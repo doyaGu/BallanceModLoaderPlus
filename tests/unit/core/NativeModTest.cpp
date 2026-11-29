@@ -70,7 +70,7 @@ TEST(NativeMod, DependencyValuesAndCViewsOwnShortAndLongDeclarations) {
     versions.reserve(64);
     for (int i = 0; i != 64; ++i) {
         ids.push_back("dep." + std::to_string(i) + (i % 2 ? std::string(400, 'a') : ""));
-        versions.push_back("1.2.3");
+        versions.push_back("1.2.3-rc.1+build.001");
     }
     const auto expected = ids;
     std::vector<BML_ModDependency> declarations;
@@ -90,12 +90,41 @@ TEST(NativeMod, DependencyValuesAndCViewsOwnShortAndLongDeclarations) {
         const auto &value = mod->Dependencies()[i];
         const auto &view = mod->Definition().Dependencies[i];
         EXPECT_EQ(value.Id, expected[i]);
-        EXPECT_EQ(value.MinVersion, BMLVersion(1, 2, 3));
+        EXPECT_EQ(value.MinVersion, "1.2.3-rc.1+build.001");
         EXPECT_EQ(value.Optional, i % 2 != 0);
         EXPECT_STREQ(view.Id, expected[i].c_str());
-        EXPECT_STREQ(view.MinimumVersion, "1.2.3");
+        EXPECT_STREQ(view.MinimumVersion, "1.2.3-rc.1+build.001");
         EXPECT_EQ(view.Optional, i % 2);
     }
+}
+
+TEST(NativeMod, PreservesPrereleaseVersionInDefinition) {
+    Fixture fixture;
+    fixture.Definition.Version = "2.0.0-beta.1+build.001";
+    std::string diagnostic;
+    auto mod = NativeMod::Query(nullptr, &fixture.Api, diagnostic);
+    ASSERT_TRUE(mod) << diagnostic;
+    EXPECT_STREQ(mod->GetVersion(), "2.0.0-beta.1+build.001");
+    EXPECT_STREQ(mod->Definition().Version, "2.0.0-beta.1+build.001");
+}
+
+TEST(NativeMod, ValidatesModAndLoaderVersionsIndependently) {
+    Fixture fixture;
+    fixture.Definition.Version = "2147483648.0.0-beta.1";
+    fixture.Dep.MinimumVersion = "2147483648.0.0-rc.2";
+    std::string diagnostic;
+    auto mod = NativeMod::Query(nullptr, &fixture.Api, diagnostic);
+    ASSERT_TRUE(mod) << diagnostic;
+    EXPECT_STREQ(mod->Definition().Version, fixture.Definition.Version);
+    EXPECT_STREQ(mod->Definition().Dependencies[0].MinimumVersion, fixture.Dep.MinimumVersion);
+
+    fixture.Dep.MinimumVersion = "2147483648.0.0-rc.02";
+    EXPECT_FALSE(NativeMod::Query(nullptr, &fixture.Api, diagnostic));
+    fixture.Dep.MinimumVersion = nullptr;
+    fixture.Definition.MinimumLoaderVersion = "0.4.0-beta.1";
+    EXPECT_FALSE(NativeMod::Query(nullptr, &fixture.Api, diagnostic));
+    fixture.Definition.MinimumLoaderVersion = "2147483648.0.0";
+    EXPECT_FALSE(NativeMod::Query(nullptr, &fixture.Api, diagnostic));
 }
 
 TEST(NativeMod, FailedOnLoadStillUnloadsAndFailedCleanupCanBeRetried) {

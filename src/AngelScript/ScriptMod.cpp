@@ -1089,9 +1089,7 @@ bool ScriptMod::ValidateReloadDefinition(const ScriptModDefinition &candidate,
 
     auto dependencyKey = [](const ModDependency &dependency) {
         return dependency.Id + "\n" +
-               std::to_string(dependency.MinVersion.major) + "." +
-               std::to_string(dependency.MinVersion.minor) + "." +
-               std::to_string(dependency.MinVersion.patch) + "\n" +
+               dependency.MinVersion + "\n" +
                (dependency.Optional ? "optional" : "required");
     };
     std::vector<std::string> oldDependencies;

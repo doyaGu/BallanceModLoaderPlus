@@ -935,16 +935,15 @@ ScriptModSnapshot ScriptDevToolsService::BuildSnapshot(ScriptMod *mod) const {
     for (const auto &dependency : definition.Dependencies) {
         ScriptDependencySnapshot item;
         item.Id = dependency.Id;
-        item.MinVersion = dependency.MinVersion.ToString();
+        item.MinVersion = dependency.MinVersion;
         item.Optional = dependency.Optional;
         ModRecord *target =
             m_Context ? m_Context->GetModLoader().FindMod(dependency.Id.c_str()) : nullptr;
         item.Satisfied = dependency.Optional;
         if (!dependency.Optional && target && !IsFailedScriptMod(target)) {
-            BMLVersion version(0, 0, 0);
             const char *text = target->GetVersion();
-            item.Satisfied =
-                text && ParseModVersion(text, version) && version >= dependency.MinVersion;
+            const auto version = text ? ModVersion::Parse(text) : std::nullopt;
+            item.Satisfied = version && MeetsModVersion(*version, dependency.MinVersion);
         }
         snapshot.Dependencies.push_back(std::move(item));
     }

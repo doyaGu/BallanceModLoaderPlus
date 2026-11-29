@@ -38,7 +38,7 @@ struct BMLVersion {
 // C strings at the bml.mod protocol boundary.
 struct ModDependency {
     std::string Id;
-    BMLVersion MinVersion{0, 0, 0};
+    std::string MinVersion;
     bool Optional = false;
 };
 

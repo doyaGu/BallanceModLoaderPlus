@@ -263,9 +263,9 @@ bool ModLoader::CanUseProvider(const ModRecord *consumer, const ModRecord *provi
         return false;
     for (const auto &d : it->second)
         if (d.Id == id) {
-            BMLVersion version(0, 0, 0);
             const char *text = provider->GetVersion();
-            return text && BML::ParseModVersion(text, version) && !(version < d.MinVersion);
+            const auto version = text ? BML::ModVersion::Parse(text) : std::nullopt;
+            return version && BML::MeetsModVersion(*version, d.MinVersion);
         }
     return false;
 }
@@ -919,7 +919,7 @@ int ModLoader::EvaluateDependencies(ModRecord *mod, std::string *diagnostic) con
     try {
         struct DependencySnapshot {
             std::string Id;
-            BMLVersion MinVersion;
+            std::string MinVersion;
             bool Optional = false;
             ModRecord *Mod = nullptr;
         };
@@ -967,8 +967,8 @@ int ModLoader::EvaluateDependencies(ModRecord *mod, std::string *diagnostic) con
             }
 #endif
             const char *verStr = depMod->GetVersion();
-            BMLVersion have(0, 0, 0);
-            if (!verStr || !BML::ParseModVersion(verStr, have)) {
+            const auto have = verStr ? BML::ModVersion::Parse(verStr) : std::nullopt;
+            if (!have) {
                 if (dependency.Optional)
                     continue;
                 if (diagnostic)
@@ -978,12 +978,12 @@ int ModLoader::EvaluateDependencies(ModRecord *mod, std::string *diagnostic) con
             }
 
             // If version is older than required and it's not optional -> not satisfied
-            if (have < dependency.MinVersion) {
+            if (!BML::MeetsModVersion(*have, dependency.MinVersion)) {
                 if (!dependency.Optional) {
                     if (diagnostic) {
                         *diagnostic = "required dependency '" + dependency.Id + "' is version '" +
                                       (verStr ? verStr : "") + "'; version " +
-                                      dependency.MinVersion.ToString() + " or newer is required.";
+                                      dependency.MinVersion + " or newer is required.";
                     }
                     return 0;
                 }
@@ -1449,8 +1449,8 @@ bool ModLoader::ValidateScriptModReloadDependencies(const BML::ScriptMod *mod,
             }
             continue;
         }
-        BMLVersion have(0, 0, 0);
-        if (!BML::ParseModVersion(dependencyIt->Version, have)) {
+        const auto have = BML::ModVersion::Parse(dependencyIt->Version);
+        if (!have) {
             if (dependency.Optional)
                 continue;
             diagnostic =
@@ -1458,7 +1458,7 @@ bool ModLoader::ValidateScriptModReloadDependencies(const BML::ScriptMod *mod,
             addDependencyBoundary(dependency, "fix_dependency_metadata");
             return false;
         }
-        if (have < dependency.MinVersion && !dependency.Optional) {
+        if (!dependency.Optional && !BML::MeetsModVersion(*have, dependency.MinVersion)) {
             diagnostic = "Script mod reload dependency '" + dependency.Id + "' is older than required. "
                          "Hot reload does not cascade reload dependencies; update/reload that dependency first, or restart.";
             addDependencyBoundary(dependency, "update_or_reload_dependency_or_restart");
@@ -1466,8 +1466,8 @@ bool ModLoader::ValidateScriptModReloadDependencies(const BML::ScriptMod *mod,
         }
     }
 
-    BMLVersion candidateVersion(0, 0, 0);
-    if (!BML::ParseModVersion(candidate.Version, candidateVersion)) {
+    const auto candidateVersion = BML::ModVersion::Parse(candidate.Version);
+    if (!candidateVersion) {
         diagnostic = "Script mod reload candidate has an invalid version.";
         addField("boundary", "mod_version");
         addField("action", "fix_metadata");
@@ -1480,7 +1480,7 @@ bool ModLoader::ValidateScriptModReloadDependencies(const BML::ScriptMod *mod,
         for (const ModDependency &dependency : dependent.Dependencies) {
             if (dependency.Id != candidate.Id)
                 continue;
-            if (!dependency.Optional && candidateVersion < dependency.MinVersion) {
+            if (!dependency.Optional && !BML::MeetsModVersion(*candidateVersion, dependency.MinVersion)) {
                 diagnostic = "Script mod reload version would no longer satisfy dependent mod '";
                 diagnostic += dependent.Id;
                 diagnostic += "'. Hot reload does not cascade reload dependent mods; restart or reload dependent mods explicitly.";
@@ -1683,10 +1683,9 @@ bool ModLoader::RegisterMod(ModRecord *mod, const std::shared_ptr<void> &dllHand
         }
         modId = reportedId;
         const char *reportedVersion = mod->GetVersion();
-        BMLVersion version(0, 0, 0);
-        if (!reportedVersion || !BML::ParseModVersion(reportedVersion, version)) {
+        if (!reportedVersion || !BML::ModVersion::Parse(reportedVersion)) {
             m_Context.GetLogger()->Error(
-                "Mod registration failed for %s: version must be MAJOR.MINOR.PATCH.",
+                "Mod registration failed for %s: version must be a semantic version.",
                 modId.c_str());
             return false;
         }
@@ -2045,9 +2044,15 @@ bool ModLoader::ResolveDependencies() {
             if (depInSet == modMap.end()) {
                 if (!dep.Optional) {
                     if (m_Context.GetLogger()) {
-                        m_Context.GetLogger()->Error(
-                            "Cannot initialize Mod %s: required dependency '%s' version %s or newer is not installed.",
-                            mid.c_str(), depId.c_str(), dep.MinVersion.ToString().c_str());
+                        if (dep.MinVersion.empty()) {
+                            m_Context.GetLogger()->Error(
+                                "Cannot initialize Mod %s: required dependency '%s' is not installed.",
+                                mid.c_str(), depId.c_str());
+                        } else {
+                            m_Context.GetLogger()->Error(
+                                "Cannot initialize Mod %s: required dependency '%s' version %s or newer is not installed.",
+                                mid.c_str(), depId.c_str(), dep.MinVersion.c_str());
+                        }
                     }
                     return false;
                 }

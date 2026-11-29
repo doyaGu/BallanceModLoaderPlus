@@ -154,6 +154,7 @@ set(BML_MODS_SOURCES
 
 set(BML_LOADER_PRIVATE_HEADERS
         Loader/ModContext.h
+        Loader/ModDefinitionValidation.h
         Loader/ModRecord.h
         Loader/ModVersion.h
         Loader/ModCallbacks.h
@@ -167,6 +168,7 @@ set(BML_LOADER_SOURCES
         Loader/ModRecord.cpp
         Loader/BuiltinMods.cpp
         Loader/ModContext.cpp
+        Loader/ModDefinitionValidation.cpp
         Loader/ModInvocationGate.cpp
         Loader/ModLoader.cpp
         Loader/ModManager.cpp

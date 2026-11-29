@@ -21,9 +21,8 @@ std::unique_ptr<NativeMod> NativeMod::Query(ModContext *host, const BML_ModInter
         return reject("Definition.Id must contain only letters, digits, '.', '_' or '-'");
     if (!def->Name || !*def->Name)
         return reject("Definition.Name is required");
-    BMLVersion parsed{0, 0, 0};
-    if (!def->Version || !BML::ParseModVersion(def->Version, parsed))
-        return reject("Definition.Version must be MAJOR.MINOR.PATCH");
+    if (!def->Version || !BML::ModVersion::Parse(def->Version))
+        return reject("Definition.Version must be a semantic version (for example 2.0.0-beta.1)");
     auto result = std::unique_ptr<NativeMod>(new NativeMod(host));
     result->m_Id = def->Id;
     result->m_Name = def->Name;
@@ -32,7 +31,7 @@ std::unique_ptr<NativeMod> NativeMod::Query(ModContext *host, const BML_ModInter
     result->m_Description = def->Description ? def->Description : "";
     result->m_MinimumText = def->MinimumLoaderVersion ? def->MinimumLoaderVersion : "";
     if (!result->m_MinimumText.empty() &&
-        !BML::ParseModVersion(result->m_MinimumText, result->m_MinimumVersion))
+        !BML::ParseLoaderVersion(result->m_MinimumText, result->m_MinimumVersion))
         return reject("Definition.MinimumLoaderVersion must be MAJOR.MINOR.PATCH");
     if (def->DependencyCount &&
         (!def->Dependencies || def->DependencyStride < BML_MOD_DEPENDENCY_1_0_SIZE ||
@@ -40,7 +39,6 @@ std::unique_ptr<NativeMod> NativeMod::Query(ModContext *host, const BML_ModInter
          def->DependencyCount > std::numeric_limits<size_t>::max() / def->DependencyStride))
         return reject("invalid dependency array or stride");
     result->m_Dependencies.reserve(def->DependencyCount);
-    result->m_DependencyVersions.reserve(def->DependencyCount);
     result->m_DependencyViews.reserve(def->DependencyCount);
     std::unordered_set<std::string> ids;
     for (size_t i = 0; i != def->DependencyCount; ++i) {
@@ -50,17 +48,15 @@ std::unique_ptr<NativeMod> NativeMod::Query(ModContext *host, const BML_ModInter
             dep->StructSize > def->DependencyStride || !dep->Id || !BML::IsModId(dep->Id) ||
             dep->Optional > 1 || dep->Id == result->m_Id || !ids.insert(dep->Id).second)
             return reject("invalid, duplicate or self dependency");
-        const std::string minimum = dep->MinimumVersion ? dep->MinimumVersion : "";
-        BMLVersion version{0, 0, 0};
-        if (!minimum.empty() && !BML::ParseModVersion(minimum, version))
-            return reject("dependency MinimumVersion must be MAJOR.MINOR.PATCH");
-        result->m_Dependencies.emplace_back(dep->Id, version, dep->Optional != 0);
-        result->m_DependencyVersions.push_back(minimum);
+        const std::string_view minimum = dep->MinimumVersion ? dep->MinimumVersion : "";
+        if (!minimum.empty() && !BML::ModVersion::Parse(minimum))
+            return reject("dependency MinimumVersion must be a semantic version");
+        result->m_Dependencies.emplace_back(dep->Id, std::string(minimum), dep->Optional != 0);
     }
     for (size_t i = 0; i != result->m_Dependencies.size(); ++i) {
         const auto &dep = result->m_Dependencies[i];
         result->m_DependencyViews.push_back({sizeof(BML_ModDependency), dep.Id.c_str(),
-                                             result->m_DependencyVersions[i].c_str(),
+                                             dep.MinVersion.c_str(),
                                              static_cast<uint32_t>(dep.Optional)});
     }
     result->m_Definition = {sizeof(BML_ModDefinition),        result->m_Id.c_str(),

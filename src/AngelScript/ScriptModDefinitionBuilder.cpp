@@ -139,11 +139,8 @@ bool ScriptModDefinitionBuilder::Build(CKContext *context,
         reflected.Id = RequireMetadataArg(tag, "id", record.Metadata, diagnostics);
         reflected.Name = RequireMetadataArg(tag, "name", record.Metadata, diagnostics);
         reflected.Version = RequireMetadataArg(tag, "version", record.Metadata, diagnostics);
-        if (!reflected.Version.empty()) {
-            BMLVersion version(0, 0, 0);
-            if (!ParseModVersion(reflected.Version, version))
-                diagnostics.push_back("bml.mod version must use canonical MAJOR.MINOR.PATCH decimal form.");
-        }
+        if (!reflected.Version.empty() && !ModVersion::Parse(reflected.Version))
+            diagnostics.push_back("bml.mod version must be a semantic version.");
         reflected.Author = MetadataArg(tag, "author");
         reflected.Description = MetadataArg(tag, "description");
         reflected.ReloadPolicy = MetadataArg(tag, "reload");
@@ -155,7 +152,7 @@ bool ScriptModDefinitionBuilder::Build(CKContext *context,
         if (!bmlVersion.empty()) {
             reflected.Metadata["bml"] = bmlVersion;
             BMLVersion version(0, 0, 0);
-            if (ParseModVersion(bmlVersion, version))
+            if (ParseLoaderVersion(bmlVersion, version))
                 reflected.MinBmlVersion = version;
             else
                 diagnostics.push_back("bml.mod bml must use canonical MAJOR.MINOR.PATCH decimal form.");
@@ -173,9 +170,9 @@ bool ScriptModDefinitionBuilder::Build(CKContext *context,
             ModDependency dependency;
             dependency.Id = RequireMetadataArg(tag, "id", record.Metadata, diagnostics);
             dependency.Optional = tag.Name == "bml.optional";
-            const std::string version = MetadataArg(tag, "version");
-            if (!version.empty() && !ParseModVersion(version, dependency.MinVersion))
-                diagnostics.push_back(tag.Name + " version must use canonical MAJOR.MINOR.PATCH decimal form.");
+            dependency.MinVersion = MetadataArg(tag, "version");
+            if (!dependency.MinVersion.empty() && !ModVersion::Parse(dependency.MinVersion))
+                diagnostics.push_back(tag.Name + " version must be a semantic version.");
             reflected.Dependencies.push_back(dependency);
             continue;
         }

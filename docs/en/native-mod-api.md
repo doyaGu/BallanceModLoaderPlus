@@ -51,9 +51,11 @@ Both forms evaluate metadata once at the first successful query, inside the
 exception-safe entry. They do not add initialization at module load or a new C ABI.
 
 Id, Name and Version are required. Author and Description may be empty.
-Versions use `MAJOR.MINOR.PATCH` with no leading zeroes or suffixes. Declare
-required and optional dependencies in `Definition::Dependencies`; an empty
-minimum version imposes no version floor. Do not register dependencies from
+Mod versions and dependency floors accept semantic versions such as
+`2.0.0-beta.1+build.5`. Prereleases rank below their final release, and build
+metadata does not affect precedence. `MinimumLoaderVersion` uses
+`MAJOR.MINOR.PATCH`. Declare dependencies in `Definition::Dependencies`. An
+empty minimum version imposes no version floor. Do not register dependencies from
 OnProcess. The SDK does not silently raise the minimum loader version.
 
 Override only the callbacks needed. Their existing names remain available:

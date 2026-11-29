@@ -56,21 +56,12 @@ int VisitOne(ModContext &ctx, ModRecord &mod, BML_ModVisitor visitor, void *data
                       author = mod.GetAuthor(), description = mod.GetDescription();
     const std::string minimum = mod.GetBMLVersion().ToString();
     const auto source = ctx.GetModLoader().ReadDependencies(&mod);
-    std::vector<std::string> ids, versions;
-    std::vector<uint32_t> optional;
-    ids.reserve(source.size());
-    versions.reserve(source.size());
-    optional.reserve(source.size());
-    for (const auto &d : source) {
-        ids.push_back(d.Id);
-        versions.push_back(d.MinVersion.ToString());
-        optional.push_back(d.Optional ? 1u : 0u);
-    }
     std::vector<BML_ModDependency> dependencies;
-    dependencies.reserve(ids.size());
-    for (size_t i = 0; i < ids.size(); ++i)
-        dependencies.push_back(
-            {sizeof(BML_ModDependency), ids[i].c_str(), versions[i].c_str(), optional[i]});
+    dependencies.reserve(source.size());
+    for (const auto &dependency : source) {
+        dependencies.push_back({sizeof(BML_ModDependency), dependency.Id.c_str(),
+                                dependency.MinVersion.c_str(), dependency.Optional ? 1u : 0u});
+    }
     const BML_ModDefinition definition{
         sizeof(BML_ModDefinition), id.c_str(),          name.c_str(),
         version.c_str(),           author.c_str(),      description.c_str(),

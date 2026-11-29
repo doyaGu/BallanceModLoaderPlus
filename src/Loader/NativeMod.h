@@ -79,7 +79,6 @@ private:
     std::string m_Description;
     std::string m_MinimumText;
     std::vector<ModDependency> m_Dependencies;
-    std::vector<std::string> m_DependencyVersions;
     std::vector<BML_ModDependency> m_DependencyViews;
     BML_ModDefinition m_Definition{};
     BMLVersion m_MinimumVersion{0, 0, 0};

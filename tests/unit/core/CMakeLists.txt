@@ -56,7 +56,9 @@ add_bml_test(ModDefinitionTest
 )
 
 add_bml_test(NativeModTest
-    SOURCES NativeModTest.cpp ${BML_SOURCE_DIR}/Loader/NativeMod.cpp
+    SOURCES NativeModTest.cpp
+        ${BML_SOURCE_DIR}/Loader/NativeMod.cpp
+        ${BML_SOURCE_DIR}/Loader/ModDefinitionValidation.cpp
     DEPENDENCIES CK2 VxMath)
 
 add_bml_test(ModRecordTest
@@ -64,4 +66,4 @@ add_bml_test(ModRecordTest
     DEPENDENCIES CK2 VxMath)
 
 add_bml_test(ModDefinitionValidationTest
-    SOURCES ModDefinitionValidationTest.cpp)
+    SOURCES ModDefinitionValidationTest.cpp ${BML_SOURCE_DIR}/Loader/ModDefinitionValidation.cpp)
