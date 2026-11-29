@@ -495,7 +495,7 @@ void MessageBoard::RenderMessages(ImDrawList *drawList, ImVec2 startPos, float w
         // Messages are custom draw-list text rather than ImGui widgets. Give
         // each visible production message a non-interactive test landmark so
         // acceptance can prove command output reached the board.
-        const char *label = msg.GetMessage();
+        const char *label = msg.GetOriginalText();
         if (label && *label) {
             ImGuiWindow *window = ImGui::GetCurrentWindow();
             const ImGuiID id = window->GetID(label);

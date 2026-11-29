@@ -60,7 +60,7 @@ public:
         MessageUnit(const MessageUnit &other) = default;
         MessageUnit &operator=(const MessageUnit &other) = default;
 
-        const char *GetMessage() const { return ansiText.GetOriginalText().c_str(); }
+        const char *GetOriginalText() const { return ansiText.GetOriginalText().c_str(); }
         void SetMessage(const char *msg);
         float GetTimer() const { return timer; }
         void SetTimer(float t) { timer = t; }
