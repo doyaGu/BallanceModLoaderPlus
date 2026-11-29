@@ -318,13 +318,20 @@ bool BMLImGuiAS_ColorPicker4NoRef(const std::string &label, ImVec4 &color, ImGui
     return result;
 }
 
+void BMLImGuiAS_SetColorEditOptions(ImGuiColorEditFlags flags) {
+    BMLImGuiASCallScope scope;
+    if (!BMLImGuiASBeginCall(&scope)) return;
+    ImGui::SetColorEditOptions(flags);
+    BMLImGuiASEndCall(&scope);
+}
+
 bool BMLImGuiASBeginBorrowedObjectCall(const void *self, BMLImGuiASCallScope *scope) {
     if (!self) { return false; }
     return BMLImGuiASBeginCall(scope);
 }
 
 void BMLImGuiAS_DrawListAddLine(ImDrawList *self, const ImVec2 &p1, const ImVec2 &p2, ImU32 col, float thickness) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->AddLine(p1, p2, col, thickness); BMLImGuiASEndCall(&scope); }
-void BMLImGuiAS_DrawListAddRect(ImDrawList *self, const ImVec2 &p_min, const ImVec2 &p_max, ImU32 col, float rounding, ImDrawFlags flags, float thickness) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->AddRect(p_min, p_max, col, rounding, flags, thickness); BMLImGuiASEndCall(&scope); }
+void BMLImGuiAS_DrawListAddRect(ImDrawList *self, const ImVec2 &p_min, const ImVec2 &p_max, ImU32 col, float rounding, ImDrawFlags flags, float thickness) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->AddRect(p_min, p_max, col, rounding, thickness, flags); BMLImGuiASEndCall(&scope); }
 void BMLImGuiAS_DrawListAddRectFilled(ImDrawList *self, const ImVec2 &p_min, const ImVec2 &p_max, ImU32 col, float rounding, ImDrawFlags flags) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->AddRectFilled(p_min, p_max, col, rounding, flags); BMLImGuiASEndCall(&scope); }
 void BMLImGuiAS_DrawListAddCircle(ImDrawList *self, const ImVec2 &center, float radius, ImU32 col, int num_segments, float thickness) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->AddCircle(center, radius, col, num_segments, thickness); BMLImGuiASEndCall(&scope); }
 void BMLImGuiAS_DrawListAddCircleFilled(ImDrawList *self, const ImVec2 &center, float radius, ImU32 col, int num_segments) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->AddCircleFilled(center, radius, col, num_segments); BMLImGuiASEndCall(&scope); }
@@ -336,7 +343,7 @@ void BMLImGuiAS_DrawListAddBezierCubic(ImDrawList *self, const ImVec2 &p1, const
 void BMLImGuiAS_DrawListAddBezierQuadratic(ImDrawList *self, const ImVec2 &p1, const ImVec2 &p2, const ImVec2 &p3, ImU32 col, float thickness, int numSegments) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->AddBezierQuadratic(p1, p2, p3, col, thickness, numSegments); BMLImGuiASEndCall(&scope); }
 void BMLImGuiAS_DrawListAddNgon(ImDrawList *self, const ImVec2 &center, float radius, ImU32 col, int numSegments, float thickness) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->AddNgon(center, radius, col, numSegments, thickness); BMLImGuiASEndCall(&scope); }
 void BMLImGuiAS_DrawListAddNgonFilled(ImDrawList *self, const ImVec2 &center, float radius, ImU32 col, int numSegments) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->AddNgonFilled(center, radius, col, numSegments); BMLImGuiASEndCall(&scope); }
-void BMLImGuiAS_DrawListAddPolyline4(ImDrawList *self, const ImVec2 &p1, const ImVec2 &p2, const ImVec2 &p3, const ImVec2 &p4, ImU32 col, ImDrawFlags flags, float thickness) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; ImVec2 points[4] = {p1, p2, p3, p4}; self->AddPolyline(points, 4, col, flags, thickness); BMLImGuiASEndCall(&scope); }
+void BMLImGuiAS_DrawListAddPolyline4(ImDrawList *self, const ImVec2 &p1, const ImVec2 &p2, const ImVec2 &p3, const ImVec2 &p4, ImU32 col, ImDrawFlags flags, float thickness) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; ImVec2 points[4] = {p1, p2, p3, p4}; self->AddPolyline(points, 4, col, thickness, flags); BMLImGuiASEndCall(&scope); }
 void BMLImGuiAS_DrawListAddText(ImDrawList *self, const ImVec2 &pos, ImU32 col, const std::string &text) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->AddText(pos, col, text.c_str()); BMLImGuiASEndCall(&scope); }
 void BMLImGuiAS_DrawListAddImage(ImDrawList *self, CKTexture *texture, const ImVec2 &p_min, const ImVec2 &p_max, const ImVec2 &uv_min, const ImVec2 &uv_max, ImU32 col) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; if (!texture) { BMLImGuiASReportRuntimeWarning("ImDrawList.AddImage called with null CKTexture."); BMLImGuiASEndCall(&scope); return; } self->AddImage(ImTextureRef((void *)texture), p_min, p_max, uv_min, uv_max, col); BMLImGuiASEndCall(&scope); }
 void BMLImGuiAS_DrawListPathClear(ImDrawList *self) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->PathClear(); BMLImGuiASEndCall(&scope); }
@@ -347,7 +354,7 @@ void BMLImGuiAS_DrawListPathBezierCubicCurveTo(ImDrawList *self, const ImVec2 &p
 void BMLImGuiAS_DrawListPathBezierQuadraticCurveTo(ImDrawList *self, const ImVec2 &p2, const ImVec2 &p3, int numSegments) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->PathBezierQuadraticCurveTo(p2, p3, numSegments); BMLImGuiASEndCall(&scope); }
 void BMLImGuiAS_DrawListPathRect(ImDrawList *self, const ImVec2 &rectMin, const ImVec2 &rectMax, float rounding, ImDrawFlags flags) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->PathRect(rectMin, rectMax, rounding, flags); BMLImGuiASEndCall(&scope); }
 void BMLImGuiAS_DrawListPathFillConvex(ImDrawList *self, ImU32 col) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->PathFillConvex(col); BMLImGuiASEndCall(&scope); }
-void BMLImGuiAS_DrawListPathStroke(ImDrawList *self, ImU32 col, ImDrawFlags flags, float thickness) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->PathStroke(col, flags, thickness); BMLImGuiASEndCall(&scope); }
+void BMLImGuiAS_DrawListPathStroke(ImDrawList *self, ImU32 col, ImDrawFlags flags, float thickness) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return; self->PathStroke(col, thickness, flags); BMLImGuiASEndCall(&scope); }
 
 ImGuiConfigFlags BMLImGuiAS_Get_ImGuiIO_ConfigFlags(ImGuiIO *self) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return ImGuiConfigFlags(); ImGuiConfigFlags value = self->ConfigFlags; BMLImGuiASEndCall(&scope); return value; }
 ImGuiBackendFlags BMLImGuiAS_Get_ImGuiIO_BackendFlags(ImGuiIO *self) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return ImGuiBackendFlags(); ImGuiBackendFlags value = self->BackendFlags; BMLImGuiASEndCall(&scope); return value; }
@@ -470,7 +477,7 @@ unsigned int BMLImGuiAS_Get_ImFont_EllipsisChar(ImFont *self) { BMLImGuiASCallSc
 unsigned int BMLImGuiAS_Get_ImFont_FallbackChar(ImFont *self) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return 0u; unsigned int value = self->FallbackChar; BMLImGuiASEndCall(&scope); return value; }
 bool BMLImGuiAS_Get_ImFont_EllipsisAutoBake(ImFont *self) { BMLImGuiASCallScope scope; if (!BMLImGuiASBeginBorrowedObjectCall(self, &scope)) return false; bool value = self->EllipsisAutoBake; BMLImGuiASEndCall(&scope); return value; }
 
-void BMLImGuiAS_336_igAlignTextToFramePadding() {
+void BMLImGuiAS_346_igAlignTextToFramePadding() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -479,7 +486,7 @@ void BMLImGuiAS_336_igAlignTextToFramePadding() {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_337_igArrowButton(const std::string & str_id, ImGuiDir dir) {
+bool BMLImGuiAS_347_igArrowButton(const std::string & str_id, ImGuiDir dir) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -489,7 +496,7 @@ bool BMLImGuiAS_337_igArrowButton(const std::string & str_id, ImGuiDir dir) {
     return result;
 }
 
-bool BMLImGuiAS_338_igBegin(const std::string & name, bool & p_open, ImGuiWindowFlags flags) {
+bool BMLImGuiAS_348_igBegin(const std::string & name, bool & p_open, ImGuiWindowFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -500,7 +507,7 @@ bool BMLImGuiAS_338_igBegin(const std::string & name, bool & p_open, ImGuiWindow
     return result;
 }
 
-bool BMLImGuiAS_339_igBeginChild(const std::string & str_id, const ImVec2 & size, ImGuiChildFlags child_flags, ImGuiWindowFlags window_flags) {
+bool BMLImGuiAS_349_igBeginChild(const std::string & str_id, const ImVec2 & size, ImGuiChildFlags child_flags, ImGuiWindowFlags window_flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -510,7 +517,7 @@ bool BMLImGuiAS_339_igBeginChild(const std::string & str_id, const ImVec2 & size
     return result;
 }
 
-bool BMLImGuiAS_340_igBeginChild(ImGuiID id, const ImVec2 & size, ImGuiChildFlags child_flags, ImGuiWindowFlags window_flags) {
+bool BMLImGuiAS_350_igBeginChild(ImGuiID id, const ImVec2 & size, ImGuiChildFlags child_flags, ImGuiWindowFlags window_flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -520,7 +527,7 @@ bool BMLImGuiAS_340_igBeginChild(ImGuiID id, const ImVec2 & size, ImGuiChildFlag
     return result;
 }
 
-bool BMLImGuiAS_341_igBeginCombo(const std::string & label, const std::string & preview_value, ImGuiComboFlags flags) {
+bool BMLImGuiAS_351_igBeginCombo(const std::string & label, const std::string & preview_value, ImGuiComboFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -530,7 +537,7 @@ bool BMLImGuiAS_341_igBeginCombo(const std::string & label, const std::string & 
     return result;
 }
 
-void BMLImGuiAS_342_igBeginDisabled(bool disabled) {
+void BMLImGuiAS_352_igBeginDisabled(bool disabled) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -539,7 +546,7 @@ void BMLImGuiAS_342_igBeginDisabled(bool disabled) {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_343_igBeginDragDropSource(ImGuiDragDropFlags flags) {
+bool BMLImGuiAS_353_igBeginDragDropSource(ImGuiDragDropFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -549,7 +556,7 @@ bool BMLImGuiAS_343_igBeginDragDropSource(ImGuiDragDropFlags flags) {
     return result;
 }
 
-bool BMLImGuiAS_344_igBeginDragDropTarget() {
+bool BMLImGuiAS_354_igBeginDragDropTarget() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -559,7 +566,7 @@ bool BMLImGuiAS_344_igBeginDragDropTarget() {
     return result;
 }
 
-void BMLImGuiAS_345_igBeginGroup() {
+void BMLImGuiAS_355_igBeginGroup() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -568,7 +575,7 @@ void BMLImGuiAS_345_igBeginGroup() {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_346_igBeginItemTooltip() {
+bool BMLImGuiAS_356_igBeginItemTooltip() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -578,7 +585,7 @@ bool BMLImGuiAS_346_igBeginItemTooltip() {
     return result;
 }
 
-bool BMLImGuiAS_347_igBeginListBox(const std::string & label, const ImVec2 & size) {
+bool BMLImGuiAS_357_igBeginListBox(const std::string & label, const ImVec2 & size) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -588,7 +595,7 @@ bool BMLImGuiAS_347_igBeginListBox(const std::string & label, const ImVec2 & siz
     return result;
 }
 
-bool BMLImGuiAS_348_igBeginMainMenuBar() {
+bool BMLImGuiAS_358_igBeginMainMenuBar() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -598,7 +605,7 @@ bool BMLImGuiAS_348_igBeginMainMenuBar() {
     return result;
 }
 
-bool BMLImGuiAS_349_igBeginMenu(const std::string & label, bool enabled) {
+bool BMLImGuiAS_359_igBeginMenu(const std::string & label, bool enabled) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -608,7 +615,7 @@ bool BMLImGuiAS_349_igBeginMenu(const std::string & label, bool enabled) {
     return result;
 }
 
-bool BMLImGuiAS_350_igBeginMenuBar() {
+bool BMLImGuiAS_360_igBeginMenuBar() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -618,7 +625,7 @@ bool BMLImGuiAS_350_igBeginMenuBar() {
     return result;
 }
 
-bool BMLImGuiAS_352_igBeginPopup(const std::string & str_id, ImGuiWindowFlags flags) {
+bool BMLImGuiAS_362_igBeginPopup(const std::string & str_id, ImGuiWindowFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -628,7 +635,7 @@ bool BMLImGuiAS_352_igBeginPopup(const std::string & str_id, ImGuiWindowFlags fl
     return result;
 }
 
-bool BMLImGuiAS_353_igBeginPopupContextItem(const std::string & str_id, ImGuiPopupFlags popup_flags) {
+bool BMLImGuiAS_363_igBeginPopupContextItem(const std::string & str_id, ImGuiPopupFlags popup_flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -638,7 +645,7 @@ bool BMLImGuiAS_353_igBeginPopupContextItem(const std::string & str_id, ImGuiPop
     return result;
 }
 
-bool BMLImGuiAS_354_igBeginPopupContextVoid(const std::string & str_id, ImGuiPopupFlags popup_flags) {
+bool BMLImGuiAS_364_igBeginPopupContextVoid(const std::string & str_id, ImGuiPopupFlags popup_flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -648,7 +655,7 @@ bool BMLImGuiAS_354_igBeginPopupContextVoid(const std::string & str_id, ImGuiPop
     return result;
 }
 
-bool BMLImGuiAS_355_igBeginPopupContextWindow(const std::string & str_id, ImGuiPopupFlags popup_flags) {
+bool BMLImGuiAS_365_igBeginPopupContextWindow(const std::string & str_id, ImGuiPopupFlags popup_flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -658,7 +665,7 @@ bool BMLImGuiAS_355_igBeginPopupContextWindow(const std::string & str_id, ImGuiP
     return result;
 }
 
-bool BMLImGuiAS_356_igBeginPopupModal(const std::string & name, bool & p_open, ImGuiWindowFlags flags) {
+bool BMLImGuiAS_366_igBeginPopupModal(const std::string & name, bool & p_open, ImGuiWindowFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -668,7 +675,7 @@ bool BMLImGuiAS_356_igBeginPopupModal(const std::string & name, bool & p_open, I
     return result;
 }
 
-bool BMLImGuiAS_357_igBeginTabBar(const std::string & str_id, ImGuiTabBarFlags flags) {
+bool BMLImGuiAS_367_igBeginTabBar(const std::string & str_id, ImGuiTabBarFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -678,7 +685,7 @@ bool BMLImGuiAS_357_igBeginTabBar(const std::string & str_id, ImGuiTabBarFlags f
     return result;
 }
 
-bool BMLImGuiAS_358_igBeginTabItem(const std::string & label, bool & p_open, ImGuiTabItemFlags flags) {
+bool BMLImGuiAS_368_igBeginTabItem(const std::string & label, bool & p_open, ImGuiTabItemFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -688,7 +695,7 @@ bool BMLImGuiAS_358_igBeginTabItem(const std::string & label, bool & p_open, ImG
     return result;
 }
 
-bool BMLImGuiAS_359_igBeginTable(const std::string & str_id, int columns, ImGuiTableFlags flags, const ImVec2 & outer_size, float inner_width) {
+bool BMLImGuiAS_369_igBeginTable(const std::string & str_id, int columns, ImGuiTableFlags flags, const ImVec2 & outer_size, float inner_width) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -698,7 +705,7 @@ bool BMLImGuiAS_359_igBeginTable(const std::string & str_id, int columns, ImGuiT
     return result;
 }
 
-bool BMLImGuiAS_360_igBeginTooltip() {
+bool BMLImGuiAS_370_igBeginTooltip() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -708,7 +715,7 @@ bool BMLImGuiAS_360_igBeginTooltip() {
     return result;
 }
 
-void BMLImGuiAS_361_igBullet() {
+void BMLImGuiAS_371_igBullet() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -717,7 +724,7 @@ void BMLImGuiAS_361_igBullet() {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_364_igButton(const std::string & label, const ImVec2 & size) {
+bool BMLImGuiAS_375_igButton(const std::string & label, const ImVec2 & size) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -727,7 +734,7 @@ bool BMLImGuiAS_364_igButton(const std::string & label, const ImVec2 & size) {
     return result;
 }
 
-float BMLImGuiAS_365_igCalcItemWidth() {
+float BMLImGuiAS_376_igCalcItemWidth() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -737,7 +744,7 @@ float BMLImGuiAS_365_igCalcItemWidth() {
     return result;
 }
 
-bool BMLImGuiAS_367_igCheckbox(const std::string & label, bool & v) {
+bool BMLImGuiAS_378_igCheckbox(const std::string & label, bool & v) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -747,7 +754,7 @@ bool BMLImGuiAS_367_igCheckbox(const std::string & label, bool & v) {
     return result;
 }
 
-bool BMLImGuiAS_368_igCheckboxFlags(const std::string & label, int & flags, int flags_value) {
+bool BMLImGuiAS_379_igCheckboxFlags(const std::string & label, int & flags, int flags_value) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -757,7 +764,7 @@ bool BMLImGuiAS_368_igCheckboxFlags(const std::string & label, int & flags, int 
     return result;
 }
 
-bool BMLImGuiAS_369_igCheckboxFlags(const std::string & label, unsigned int & flags, unsigned int flags_value) {
+bool BMLImGuiAS_380_igCheckboxFlags(const std::string & label, unsigned int & flags, unsigned int flags_value) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -767,7 +774,7 @@ bool BMLImGuiAS_369_igCheckboxFlags(const std::string & label, unsigned int & fl
     return result;
 }
 
-void BMLImGuiAS_370_igCloseCurrentPopup() {
+void BMLImGuiAS_381_igCloseCurrentPopup() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -776,7 +783,7 @@ void BMLImGuiAS_370_igCloseCurrentPopup() {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_371_igCollapsingHeader(const std::string & label, ImGuiTreeNodeFlags flags) {
+bool BMLImGuiAS_382_igCollapsingHeader(const std::string & label, ImGuiTreeNodeFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -786,7 +793,7 @@ bool BMLImGuiAS_371_igCollapsingHeader(const std::string & label, ImGuiTreeNodeF
     return result;
 }
 
-bool BMLImGuiAS_372_igCollapsingHeader(const std::string & label, bool & p_visible, ImGuiTreeNodeFlags flags) {
+bool BMLImGuiAS_383_igCollapsingHeader(const std::string & label, bool & p_visible, ImGuiTreeNodeFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -796,7 +803,7 @@ bool BMLImGuiAS_372_igCollapsingHeader(const std::string & label, bool & p_visib
     return result;
 }
 
-bool BMLImGuiAS_373_igColorButton(const std::string & desc_id, const ImVec4 & col, ImGuiColorEditFlags flags, const ImVec2 & size) {
+bool BMLImGuiAS_384_igColorButton(const std::string & desc_id, const ImVec4 & col, ImGuiColorEditFlags flags, const ImVec2 & size) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -806,25 +813,25 @@ bool BMLImGuiAS_373_igColorButton(const std::string & desc_id, const ImVec4 & co
     return result;
 }
 
-ImU32 BMLImGuiAS_374_igColorConvertFloat4ToU32(const ImVec4 & in_value) {
+ImU32 BMLImGuiAS_385_igColorConvertFloat4ToU32(const ImVec4 & in_value) {
     ImU32 result = ImGui::ColorConvertFloat4ToU32(in_value);
     return result;
 }
 
-void BMLImGuiAS_375_igColorConvertHSVtoRGB(float h, float s, float v, float & out_r, float & out_g, float & out_b) {
+void BMLImGuiAS_386_igColorConvertHSVtoRGB(float h, float s, float v, float & out_r, float & out_g, float & out_b) {
     ImGui::ColorConvertHSVtoRGB(h, s, v, out_r, out_g, out_b);
 }
 
-void BMLImGuiAS_376_igColorConvertRGBtoHSV(float r, float g, float b, float & out_h, float & out_s, float & out_v) {
+void BMLImGuiAS_387_igColorConvertRGBtoHSV(float r, float g, float b, float & out_h, float & out_s, float & out_v) {
     ImGui::ColorConvertRGBtoHSV(r, g, b, out_h, out_s, out_v);
 }
 
-ImVec4 BMLImGuiAS_377_igColorConvertU32ToFloat4(ImU32 in_value) {
+ImVec4 BMLImGuiAS_388_igColorConvertU32ToFloat4(ImU32 in_value) {
     ImVec4 result = ImGui::ColorConvertU32ToFloat4(in_value);
     return result;
 }
 
-bool BMLImGuiAS_378_igColorEdit3(const std::string & label, BMLImGuiASVec3 & col, ImGuiColorEditFlags flags) {
+bool BMLImGuiAS_389_igColorEdit3(const std::string & label, BMLImGuiASVec3 & col, ImGuiColorEditFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -834,7 +841,7 @@ bool BMLImGuiAS_378_igColorEdit3(const std::string & label, BMLImGuiASVec3 & col
     return result;
 }
 
-bool BMLImGuiAS_379_igColorEdit4(const std::string & label, ImVec4 & col, ImGuiColorEditFlags flags) {
+bool BMLImGuiAS_390_igColorEdit4(const std::string & label, ImVec4 & col, ImGuiColorEditFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -844,7 +851,7 @@ bool BMLImGuiAS_379_igColorEdit4(const std::string & label, ImVec4 & col, ImGuiC
     return result;
 }
 
-bool BMLImGuiAS_380_igColorPicker3(const std::string & label, BMLImGuiASVec3 & col, ImGuiColorEditFlags flags) {
+bool BMLImGuiAS_391_igColorPicker3(const std::string & label, BMLImGuiASVec3 & col, ImGuiColorEditFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -854,7 +861,7 @@ bool BMLImGuiAS_380_igColorPicker3(const std::string & label, BMLImGuiASVec3 & c
     return result;
 }
 
-void BMLImGuiAS_382_igColumns(int count, const std::string & id, bool borders) {
+void BMLImGuiAS_393_igColumns(int count, const std::string & id, bool borders) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -863,7 +870,7 @@ void BMLImGuiAS_382_igColumns(int count, const std::string & id, bool borders) {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_384_igCombo(const std::string & label, int & current_item, const std::string & items_separated_by_zeros, int popup_max_height_in_items) {
+bool BMLImGuiAS_395_igCombo(const std::string & label, int & current_item, const std::string & items_separated_by_zeros, int popup_max_height_in_items) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -873,7 +880,7 @@ bool BMLImGuiAS_384_igCombo(const std::string & label, int & current_item, const
     return result;
 }
 
-bool BMLImGuiAS_397_igDragFloat(const std::string & label, float & v, float v_speed, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_406_igDragFloat(const std::string & label, float & v, float v_speed, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -883,7 +890,7 @@ bool BMLImGuiAS_397_igDragFloat(const std::string & label, float & v, float v_sp
     return result;
 }
 
-bool BMLImGuiAS_398_igDragFloat2(const std::string & label, ImVec2 & v, float v_speed, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_407_igDragFloat2(const std::string & label, ImVec2 & v, float v_speed, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -893,7 +900,7 @@ bool BMLImGuiAS_398_igDragFloat2(const std::string & label, ImVec2 & v, float v_
     return result;
 }
 
-bool BMLImGuiAS_399_igDragFloat3(const std::string & label, BMLImGuiASVec3 & v, float v_speed, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_408_igDragFloat3(const std::string & label, BMLImGuiASVec3 & v, float v_speed, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -903,7 +910,7 @@ bool BMLImGuiAS_399_igDragFloat3(const std::string & label, BMLImGuiASVec3 & v, 
     return result;
 }
 
-bool BMLImGuiAS_400_igDragFloat4(const std::string & label, ImVec4 & v, float v_speed, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_409_igDragFloat4(const std::string & label, ImVec4 & v, float v_speed, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -913,7 +920,7 @@ bool BMLImGuiAS_400_igDragFloat4(const std::string & label, ImVec4 & v, float v_
     return result;
 }
 
-bool BMLImGuiAS_401_igDragFloatRange2(const std::string & label, float & v_current_min, float & v_current_max, float v_speed, float v_min, float v_max, const std::string & format, const std::string & format_max, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_410_igDragFloatRange2(const std::string & label, float & v_current_min, float & v_current_max, float v_speed, float v_min, float v_max, const std::string & format, const std::string & format_max, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -923,7 +930,7 @@ bool BMLImGuiAS_401_igDragFloatRange2(const std::string & label, float & v_curre
     return result;
 }
 
-bool BMLImGuiAS_402_igDragInt(const std::string & label, int & v, float v_speed, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_411_igDragInt(const std::string & label, int & v, float v_speed, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -933,7 +940,7 @@ bool BMLImGuiAS_402_igDragInt(const std::string & label, int & v, float v_speed,
     return result;
 }
 
-bool BMLImGuiAS_403_igDragInt2(const std::string & label, BMLImGuiASInt2 & v, float v_speed, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_412_igDragInt2(const std::string & label, BMLImGuiASInt2 & v, float v_speed, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -943,7 +950,7 @@ bool BMLImGuiAS_403_igDragInt2(const std::string & label, BMLImGuiASInt2 & v, fl
     return result;
 }
 
-bool BMLImGuiAS_404_igDragInt3(const std::string & label, BMLImGuiASInt3 & v, float v_speed, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_413_igDragInt3(const std::string & label, BMLImGuiASInt3 & v, float v_speed, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -953,7 +960,7 @@ bool BMLImGuiAS_404_igDragInt3(const std::string & label, BMLImGuiASInt3 & v, fl
     return result;
 }
 
-bool BMLImGuiAS_405_igDragInt4(const std::string & label, BMLImGuiASInt4 & v, float v_speed, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_414_igDragInt4(const std::string & label, BMLImGuiASInt4 & v, float v_speed, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -963,7 +970,7 @@ bool BMLImGuiAS_405_igDragInt4(const std::string & label, BMLImGuiASInt4 & v, fl
     return result;
 }
 
-bool BMLImGuiAS_406_igDragIntRange2(const std::string & label, int & v_current_min, int & v_current_max, float v_speed, int v_min, int v_max, const std::string & format, const std::string & format_max, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_415_igDragIntRange2(const std::string & label, int & v_current_min, int & v_current_max, float v_speed, int v_min, int v_max, const std::string & format, const std::string & format_max, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -973,7 +980,7 @@ bool BMLImGuiAS_406_igDragIntRange2(const std::string & label, int & v_current_m
     return result;
 }
 
-void BMLImGuiAS_409_igDummy(const ImVec2 & size) {
+void BMLImGuiAS_418_igDummy(const ImVec2 & size) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -982,7 +989,7 @@ void BMLImGuiAS_409_igDummy(const ImVec2 & size) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_410_igEnd() {
+void BMLImGuiAS_419_igEnd() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -991,7 +998,7 @@ void BMLImGuiAS_410_igEnd() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_411_igEndChild() {
+void BMLImGuiAS_420_igEndChild() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1000,7 +1007,7 @@ void BMLImGuiAS_411_igEndChild() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_412_igEndCombo() {
+void BMLImGuiAS_421_igEndCombo() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1009,7 +1016,7 @@ void BMLImGuiAS_412_igEndCombo() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_413_igEndDisabled() {
+void BMLImGuiAS_422_igEndDisabled() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1018,7 +1025,7 @@ void BMLImGuiAS_413_igEndDisabled() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_414_igEndDragDropSource() {
+void BMLImGuiAS_423_igEndDragDropSource() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1027,7 +1034,7 @@ void BMLImGuiAS_414_igEndDragDropSource() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_415_igEndDragDropTarget() {
+void BMLImGuiAS_424_igEndDragDropTarget() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1036,7 +1043,7 @@ void BMLImGuiAS_415_igEndDragDropTarget() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_417_igEndGroup() {
+void BMLImGuiAS_426_igEndGroup() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1045,7 +1052,7 @@ void BMLImGuiAS_417_igEndGroup() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_418_igEndListBox() {
+void BMLImGuiAS_427_igEndListBox() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1054,7 +1061,7 @@ void BMLImGuiAS_418_igEndListBox() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_419_igEndMainMenuBar() {
+void BMLImGuiAS_428_igEndMainMenuBar() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1063,7 +1070,7 @@ void BMLImGuiAS_419_igEndMainMenuBar() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_420_igEndMenu() {
+void BMLImGuiAS_429_igEndMenu() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1072,7 +1079,7 @@ void BMLImGuiAS_420_igEndMenu() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_421_igEndMenuBar() {
+void BMLImGuiAS_430_igEndMenuBar() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1081,7 +1088,7 @@ void BMLImGuiAS_421_igEndMenuBar() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_423_igEndPopup() {
+void BMLImGuiAS_432_igEndPopup() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1090,7 +1097,7 @@ void BMLImGuiAS_423_igEndPopup() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_424_igEndTabBar() {
+void BMLImGuiAS_433_igEndTabBar() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1099,7 +1106,7 @@ void BMLImGuiAS_424_igEndTabBar() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_425_igEndTabItem() {
+void BMLImGuiAS_434_igEndTabItem() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1108,7 +1115,7 @@ void BMLImGuiAS_425_igEndTabItem() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_426_igEndTable() {
+void BMLImGuiAS_435_igEndTable() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1117,7 +1124,7 @@ void BMLImGuiAS_426_igEndTable() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_427_igEndTooltip() {
+void BMLImGuiAS_436_igEndTooltip() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1126,7 +1133,7 @@ void BMLImGuiAS_427_igEndTooltip() {
     BMLImGuiASEndCall(&scope);
 }
 
-std::string BMLImGuiAS_432_igGetClipboardText() {
+std::string BMLImGuiAS_439_igGetClipboardText() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return std::string();
@@ -1137,7 +1144,7 @@ std::string BMLImGuiAS_432_igGetClipboardText() {
     return copy;
 }
 
-ImU32 BMLImGuiAS_433_igGetColorU32(ImGuiCol idx, float alpha_mul) {
+ImU32 BMLImGuiAS_440_igGetColorU32(ImGuiCol idx, float alpha_mul) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1147,7 +1154,7 @@ ImU32 BMLImGuiAS_433_igGetColorU32(ImGuiCol idx, float alpha_mul) {
     return result;
 }
 
-ImU32 BMLImGuiAS_434_igGetColorU32(const ImVec4 & col) {
+ImU32 BMLImGuiAS_441_igGetColorU32(const ImVec4 & col) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1157,7 +1164,7 @@ ImU32 BMLImGuiAS_434_igGetColorU32(const ImVec4 & col) {
     return result;
 }
 
-ImU32 BMLImGuiAS_435_igGetColorU32(ImU32 col, float alpha_mul) {
+ImU32 BMLImGuiAS_442_igGetColorU32(ImU32 col, float alpha_mul) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1167,7 +1174,7 @@ ImU32 BMLImGuiAS_435_igGetColorU32(ImU32 col, float alpha_mul) {
     return result;
 }
 
-int BMLImGuiAS_436_igGetColumnIndex() {
+int BMLImGuiAS_443_igGetColumnIndex() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1177,7 +1184,7 @@ int BMLImGuiAS_436_igGetColumnIndex() {
     return result;
 }
 
-float BMLImGuiAS_437_igGetColumnOffset(int column_index) {
+float BMLImGuiAS_444_igGetColumnOffset(int column_index) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1187,7 +1194,7 @@ float BMLImGuiAS_437_igGetColumnOffset(int column_index) {
     return result;
 }
 
-float BMLImGuiAS_438_igGetColumnWidth(int column_index) {
+float BMLImGuiAS_445_igGetColumnWidth(int column_index) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1197,7 +1204,7 @@ float BMLImGuiAS_438_igGetColumnWidth(int column_index) {
     return result;
 }
 
-int BMLImGuiAS_439_igGetColumnsCount() {
+int BMLImGuiAS_446_igGetColumnsCount() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1207,7 +1214,7 @@ int BMLImGuiAS_439_igGetColumnsCount() {
     return result;
 }
 
-ImVec2 BMLImGuiAS_440_igGetContentRegionAvail() {
+ImVec2 BMLImGuiAS_447_igGetContentRegionAvail() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1217,7 +1224,7 @@ ImVec2 BMLImGuiAS_440_igGetContentRegionAvail() {
     return result;
 }
 
-ImVec2 BMLImGuiAS_442_igGetCursorPos() {
+ImVec2 BMLImGuiAS_449_igGetCursorPos() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1227,7 +1234,7 @@ ImVec2 BMLImGuiAS_442_igGetCursorPos() {
     return result;
 }
 
-float BMLImGuiAS_443_igGetCursorPosX() {
+float BMLImGuiAS_450_igGetCursorPosX() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1237,7 +1244,7 @@ float BMLImGuiAS_443_igGetCursorPosX() {
     return result;
 }
 
-float BMLImGuiAS_444_igGetCursorPosY() {
+float BMLImGuiAS_451_igGetCursorPosY() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1247,7 +1254,7 @@ float BMLImGuiAS_444_igGetCursorPosY() {
     return result;
 }
 
-ImVec2 BMLImGuiAS_445_igGetCursorScreenPos() {
+ImVec2 BMLImGuiAS_452_igGetCursorScreenPos() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1257,7 +1264,7 @@ ImVec2 BMLImGuiAS_445_igGetCursorScreenPos() {
     return result;
 }
 
-ImVec2 BMLImGuiAS_446_igGetCursorStartPos() {
+ImVec2 BMLImGuiAS_453_igGetCursorStartPos() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1267,7 +1274,7 @@ ImVec2 BMLImGuiAS_446_igGetCursorStartPos() {
     return result;
 }
 
-ImFont * BMLImGuiAS_450_igGetFont() {
+ImFont * BMLImGuiAS_457_igGetFont() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1277,7 +1284,7 @@ ImFont * BMLImGuiAS_450_igGetFont() {
     return result;
 }
 
-float BMLImGuiAS_452_igGetFontSize() {
+float BMLImGuiAS_459_igGetFontSize() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1287,7 +1294,7 @@ float BMLImGuiAS_452_igGetFontSize() {
     return result;
 }
 
-ImVec2 BMLImGuiAS_453_igGetFontTexUvWhitePixel() {
+ImVec2 BMLImGuiAS_460_igGetFontTexUvWhitePixel() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1297,7 +1304,7 @@ ImVec2 BMLImGuiAS_453_igGetFontTexUvWhitePixel() {
     return result;
 }
 
-int BMLImGuiAS_455_igGetFrameCount() {
+int BMLImGuiAS_462_igGetFrameCount() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1307,7 +1314,7 @@ int BMLImGuiAS_455_igGetFrameCount() {
     return result;
 }
 
-float BMLImGuiAS_456_igGetFrameHeight() {
+float BMLImGuiAS_463_igGetFrameHeight() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1317,7 +1324,7 @@ float BMLImGuiAS_456_igGetFrameHeight() {
     return result;
 }
 
-float BMLImGuiAS_457_igGetFrameHeightWithSpacing() {
+float BMLImGuiAS_464_igGetFrameHeightWithSpacing() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1327,7 +1334,7 @@ float BMLImGuiAS_457_igGetFrameHeightWithSpacing() {
     return result;
 }
 
-ImGuiID BMLImGuiAS_458_igGetID(const std::string & str_id) {
+ImGuiID BMLImGuiAS_465_igGetID(const std::string & str_id) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1337,7 +1344,7 @@ ImGuiID BMLImGuiAS_458_igGetID(const std::string & str_id) {
     return result;
 }
 
-ImGuiID BMLImGuiAS_459_igGetID(const std::string & str_id_begin, const std::string & str_id_end) {
+ImGuiID BMLImGuiAS_466_igGetID(const std::string & str_id_begin, const std::string & str_id_end) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1347,7 +1354,7 @@ ImGuiID BMLImGuiAS_459_igGetID(const std::string & str_id_begin, const std::stri
     return result;
 }
 
-ImGuiID BMLImGuiAS_461_igGetID(int int_id) {
+ImGuiID BMLImGuiAS_468_igGetID(int int_id) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1357,7 +1364,7 @@ ImGuiID BMLImGuiAS_461_igGetID(int int_id) {
     return result;
 }
 
-ImGuiIO * BMLImGuiAS_462_igGetIO() {
+ImGuiIO * BMLImGuiAS_469_igGetIO() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1367,7 +1374,17 @@ ImGuiIO * BMLImGuiAS_462_igGetIO() {
     return result;
 }
 
-ImGuiItemFlags BMLImGuiAS_463_igGetItemFlags() {
+int BMLImGuiAS_470_igGetItemClickedCountWithSingleClickDelay(ImGuiMouseButton mouse_button, float delay) {
+    BMLImGuiASCallScope scope;
+    if (!BMLImGuiASBeginCall(&scope)) {
+        return 0;
+    }
+    int result = ImGui::GetItemClickedCountWithSingleClickDelay(mouse_button, delay);
+    BMLImGuiASEndCall(&scope);
+    return result;
+}
+
+ImGuiItemFlags BMLImGuiAS_471_igGetItemFlags() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1377,7 +1394,7 @@ ImGuiItemFlags BMLImGuiAS_463_igGetItemFlags() {
     return result;
 }
 
-ImGuiID BMLImGuiAS_464_igGetItemID() {
+ImGuiID BMLImGuiAS_472_igGetItemID() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1387,7 +1404,7 @@ ImGuiID BMLImGuiAS_464_igGetItemID() {
     return result;
 }
 
-ImVec2 BMLImGuiAS_465_igGetItemRectMax() {
+ImVec2 BMLImGuiAS_473_igGetItemRectMax() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1397,7 +1414,7 @@ ImVec2 BMLImGuiAS_465_igGetItemRectMax() {
     return result;
 }
 
-ImVec2 BMLImGuiAS_466_igGetItemRectMin() {
+ImVec2 BMLImGuiAS_474_igGetItemRectMin() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1407,7 +1424,7 @@ ImVec2 BMLImGuiAS_466_igGetItemRectMin() {
     return result;
 }
 
-ImVec2 BMLImGuiAS_467_igGetItemRectSize() {
+ImVec2 BMLImGuiAS_475_igGetItemRectSize() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1417,7 +1434,7 @@ ImVec2 BMLImGuiAS_467_igGetItemRectSize() {
     return result;
 }
 
-std::string BMLImGuiAS_468_igGetKeyName(ImGuiKey key) {
+std::string BMLImGuiAS_476_igGetKeyName(ImGuiKey key) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return std::string();
@@ -1428,7 +1445,7 @@ std::string BMLImGuiAS_468_igGetKeyName(ImGuiKey key) {
     return copy;
 }
 
-int BMLImGuiAS_469_igGetKeyPressedAmount(ImGuiKey key, float repeat_delay, float rate) {
+int BMLImGuiAS_477_igGetKeyPressedAmount(ImGuiKey key, float repeat_delay, float rate) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1438,7 +1455,7 @@ int BMLImGuiAS_469_igGetKeyPressedAmount(ImGuiKey key, float repeat_delay, float
     return result;
 }
 
-ImGuiViewport * BMLImGuiAS_470_igGetMainViewport() {
+ImGuiViewport * BMLImGuiAS_478_igGetMainViewport() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1448,7 +1465,7 @@ ImGuiViewport * BMLImGuiAS_470_igGetMainViewport() {
     return result;
 }
 
-int BMLImGuiAS_471_igGetMouseClickedCount(ImGuiMouseButton button) {
+int BMLImGuiAS_479_igGetMouseClickedCount(ImGuiMouseButton button) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1458,7 +1475,7 @@ int BMLImGuiAS_471_igGetMouseClickedCount(ImGuiMouseButton button) {
     return result;
 }
 
-ImGuiMouseCursor BMLImGuiAS_472_igGetMouseCursor() {
+ImGuiMouseCursor BMLImGuiAS_480_igGetMouseCursor() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1468,7 +1485,7 @@ ImGuiMouseCursor BMLImGuiAS_472_igGetMouseCursor() {
     return result;
 }
 
-ImVec2 BMLImGuiAS_473_igGetMouseDragDelta(ImGuiMouseButton button, float lock_threshold) {
+ImVec2 BMLImGuiAS_481_igGetMouseDragDelta(ImGuiMouseButton button, float lock_threshold) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1478,7 +1495,7 @@ ImVec2 BMLImGuiAS_473_igGetMouseDragDelta(ImGuiMouseButton button, float lock_th
     return result;
 }
 
-ImVec2 BMLImGuiAS_474_igGetMousePos() {
+ImVec2 BMLImGuiAS_482_igGetMousePos() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1488,7 +1505,7 @@ ImVec2 BMLImGuiAS_474_igGetMousePos() {
     return result;
 }
 
-ImVec2 BMLImGuiAS_475_igGetMousePosOnOpeningCurrentPopup() {
+ImVec2 BMLImGuiAS_483_igGetMousePosOnOpeningCurrentPopup() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1498,7 +1515,7 @@ ImVec2 BMLImGuiAS_475_igGetMousePosOnOpeningCurrentPopup() {
     return result;
 }
 
-float BMLImGuiAS_477_igGetScrollMaxX() {
+float BMLImGuiAS_485_igGetScrollMaxX() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1508,7 +1525,7 @@ float BMLImGuiAS_477_igGetScrollMaxX() {
     return result;
 }
 
-float BMLImGuiAS_478_igGetScrollMaxY() {
+float BMLImGuiAS_486_igGetScrollMaxY() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1518,7 +1535,7 @@ float BMLImGuiAS_478_igGetScrollMaxY() {
     return result;
 }
 
-float BMLImGuiAS_479_igGetScrollX() {
+float BMLImGuiAS_487_igGetScrollX() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1528,7 +1545,7 @@ float BMLImGuiAS_479_igGetScrollX() {
     return result;
 }
 
-float BMLImGuiAS_480_igGetScrollY() {
+float BMLImGuiAS_488_igGetScrollY() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1538,7 +1555,7 @@ float BMLImGuiAS_480_igGetScrollY() {
     return result;
 }
 
-ImGuiStorage * BMLImGuiAS_481_igGetStateStorage() {
+ImGuiStorage * BMLImGuiAS_489_igGetStateStorage() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1548,7 +1565,7 @@ ImGuiStorage * BMLImGuiAS_481_igGetStateStorage() {
     return result;
 }
 
-ImGuiStyle * BMLImGuiAS_482_igGetStyle() {
+ImGuiStyle * BMLImGuiAS_490_igGetStyle() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1558,7 +1575,7 @@ ImGuiStyle * BMLImGuiAS_482_igGetStyle() {
     return result;
 }
 
-std::string BMLImGuiAS_483_igGetStyleColorName(ImGuiCol idx) {
+std::string BMLImGuiAS_491_igGetStyleColorName(ImGuiCol idx) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return std::string();
@@ -1569,7 +1586,7 @@ std::string BMLImGuiAS_483_igGetStyleColorName(ImGuiCol idx) {
     return copy;
 }
 
-float BMLImGuiAS_485_igGetTextLineHeight() {
+float BMLImGuiAS_493_igGetTextLineHeight() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1579,7 +1596,7 @@ float BMLImGuiAS_485_igGetTextLineHeight() {
     return result;
 }
 
-float BMLImGuiAS_486_igGetTextLineHeightWithSpacing() {
+float BMLImGuiAS_494_igGetTextLineHeightWithSpacing() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1589,7 +1606,7 @@ float BMLImGuiAS_486_igGetTextLineHeightWithSpacing() {
     return result;
 }
 
-double BMLImGuiAS_487_igGetTime() {
+double BMLImGuiAS_495_igGetTime() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1599,7 +1616,7 @@ double BMLImGuiAS_487_igGetTime() {
     return result;
 }
 
-float BMLImGuiAS_488_igGetTreeNodeToLabelSpacing() {
+float BMLImGuiAS_496_igGetTreeNodeToLabelSpacing() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1609,13 +1626,13 @@ float BMLImGuiAS_488_igGetTreeNodeToLabelSpacing() {
     return result;
 }
 
-std::string BMLImGuiAS_489_igGetVersion() {
+std::string BMLImGuiAS_497_igGetVersion() {
     const char *result = ImGui::GetVersion();
     std::string copy = result ? result : "";
     return copy;
 }
 
-ImDrawList * BMLImGuiAS_492_igGetWindowDrawList() {
+ImDrawList * BMLImGuiAS_498_igGetWindowDrawList() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1625,7 +1642,7 @@ ImDrawList * BMLImGuiAS_492_igGetWindowDrawList() {
     return result;
 }
 
-float BMLImGuiAS_493_igGetWindowHeight() {
+float BMLImGuiAS_499_igGetWindowHeight() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1635,7 +1652,7 @@ float BMLImGuiAS_493_igGetWindowHeight() {
     return result;
 }
 
-ImVec2 BMLImGuiAS_494_igGetWindowPos() {
+ImVec2 BMLImGuiAS_500_igGetWindowPos() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1645,7 +1662,7 @@ ImVec2 BMLImGuiAS_494_igGetWindowPos() {
     return result;
 }
 
-ImVec2 BMLImGuiAS_495_igGetWindowSize() {
+ImVec2 BMLImGuiAS_501_igGetWindowSize() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return ImVec2();
@@ -1655,7 +1672,7 @@ ImVec2 BMLImGuiAS_495_igGetWindowSize() {
     return result;
 }
 
-float BMLImGuiAS_497_igGetWindowWidth() {
+float BMLImGuiAS_502_igGetWindowWidth() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0.0f;
@@ -1665,7 +1682,7 @@ float BMLImGuiAS_497_igGetWindowWidth() {
     return result;
 }
 
-void BMLImGuiAS_501_igIndent(float indent_w) {
+void BMLImGuiAS_506_igIndent(float indent_w) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -1674,7 +1691,7 @@ void BMLImGuiAS_501_igIndent(float indent_w) {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_502_igInputDouble(const std::string & label, double & v, double step, double step_fast, const std::string & format, ImGuiInputTextFlags flags) {
+bool BMLImGuiAS_507_igInputDouble(const std::string & label, double & v, double step, double step_fast, const std::string & format, ImGuiInputTextFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1684,7 +1701,7 @@ bool BMLImGuiAS_502_igInputDouble(const std::string & label, double & v, double 
     return result;
 }
 
-bool BMLImGuiAS_503_igInputFloat(const std::string & label, float & v, float step, float step_fast, const std::string & format, ImGuiInputTextFlags flags) {
+bool BMLImGuiAS_508_igInputFloat(const std::string & label, float & v, float step, float step_fast, const std::string & format, ImGuiInputTextFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1694,7 +1711,7 @@ bool BMLImGuiAS_503_igInputFloat(const std::string & label, float & v, float ste
     return result;
 }
 
-bool BMLImGuiAS_504_igInputFloat2(const std::string & label, ImVec2 & v, const std::string & format, ImGuiInputTextFlags flags) {
+bool BMLImGuiAS_509_igInputFloat2(const std::string & label, ImVec2 & v, const std::string & format, ImGuiInputTextFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1704,7 +1721,7 @@ bool BMLImGuiAS_504_igInputFloat2(const std::string & label, ImVec2 & v, const s
     return result;
 }
 
-bool BMLImGuiAS_505_igInputFloat3(const std::string & label, BMLImGuiASVec3 & v, const std::string & format, ImGuiInputTextFlags flags) {
+bool BMLImGuiAS_510_igInputFloat3(const std::string & label, BMLImGuiASVec3 & v, const std::string & format, ImGuiInputTextFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1714,7 +1731,7 @@ bool BMLImGuiAS_505_igInputFloat3(const std::string & label, BMLImGuiASVec3 & v,
     return result;
 }
 
-bool BMLImGuiAS_506_igInputFloat4(const std::string & label, ImVec4 & v, const std::string & format, ImGuiInputTextFlags flags) {
+bool BMLImGuiAS_511_igInputFloat4(const std::string & label, ImVec4 & v, const std::string & format, ImGuiInputTextFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1724,7 +1741,7 @@ bool BMLImGuiAS_506_igInputFloat4(const std::string & label, ImVec4 & v, const s
     return result;
 }
 
-bool BMLImGuiAS_507_igInputInt(const std::string & label, int & v, int step, int step_fast, ImGuiInputTextFlags flags) {
+bool BMLImGuiAS_512_igInputInt(const std::string & label, int & v, int step, int step_fast, ImGuiInputTextFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1734,7 +1751,7 @@ bool BMLImGuiAS_507_igInputInt(const std::string & label, int & v, int step, int
     return result;
 }
 
-bool BMLImGuiAS_508_igInputInt2(const std::string & label, BMLImGuiASInt2 & v, ImGuiInputTextFlags flags) {
+bool BMLImGuiAS_513_igInputInt2(const std::string & label, BMLImGuiASInt2 & v, ImGuiInputTextFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1744,7 +1761,7 @@ bool BMLImGuiAS_508_igInputInt2(const std::string & label, BMLImGuiASInt2 & v, I
     return result;
 }
 
-bool BMLImGuiAS_509_igInputInt3(const std::string & label, BMLImGuiASInt3 & v, ImGuiInputTextFlags flags) {
+bool BMLImGuiAS_514_igInputInt3(const std::string & label, BMLImGuiASInt3 & v, ImGuiInputTextFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1754,7 +1771,7 @@ bool BMLImGuiAS_509_igInputInt3(const std::string & label, BMLImGuiASInt3 & v, I
     return result;
 }
 
-bool BMLImGuiAS_510_igInputInt4(const std::string & label, BMLImGuiASInt4 & v, ImGuiInputTextFlags flags) {
+bool BMLImGuiAS_515_igInputInt4(const std::string & label, BMLImGuiASInt4 & v, ImGuiInputTextFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1764,7 +1781,7 @@ bool BMLImGuiAS_510_igInputInt4(const std::string & label, BMLImGuiASInt4 & v, I
     return result;
 }
 
-bool BMLImGuiAS_513_igInputText(const std::string & label, std::string & buf, size_t buf_size, ImGuiInputTextFlags flags) {
+bool BMLImGuiAS_518_igInputText(const std::string & label, std::string & buf, size_t buf_size, ImGuiInputTextFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1780,7 +1797,7 @@ bool BMLImGuiAS_513_igInputText(const std::string & label, std::string & buf, si
     return result;
 }
 
-bool BMLImGuiAS_514_igInputTextMultiline(const std::string & label, std::string & buf, size_t buf_size, const ImVec2 & size, ImGuiInputTextFlags flags) {
+bool BMLImGuiAS_519_igInputTextMultiline(const std::string & label, std::string & buf, size_t buf_size, const ImVec2 & size, ImGuiInputTextFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1796,7 +1813,7 @@ bool BMLImGuiAS_514_igInputTextMultiline(const std::string & label, std::string 
     return result;
 }
 
-bool BMLImGuiAS_515_igInputTextWithHint(const std::string & label, const std::string & hint, std::string & buf, size_t buf_size, ImGuiInputTextFlags flags) {
+bool BMLImGuiAS_520_igInputTextWithHint(const std::string & label, const std::string & hint, std::string & buf, size_t buf_size, ImGuiInputTextFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1812,7 +1829,7 @@ bool BMLImGuiAS_515_igInputTextWithHint(const std::string & label, const std::st
     return result;
 }
 
-bool BMLImGuiAS_516_igInvisibleButton(const std::string & str_id, const ImVec2 & size, ImGuiButtonFlags flags) {
+bool BMLImGuiAS_521_igInvisibleButton(const std::string & str_id, const ImVec2 & size, ImGuiButtonFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1822,7 +1839,7 @@ bool BMLImGuiAS_516_igInvisibleButton(const std::string & str_id, const ImVec2 &
     return result;
 }
 
-bool BMLImGuiAS_517_igIsAnyItemActive() {
+bool BMLImGuiAS_522_igIsAnyItemActive() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1832,7 +1849,7 @@ bool BMLImGuiAS_517_igIsAnyItemActive() {
     return result;
 }
 
-bool BMLImGuiAS_518_igIsAnyItemFocused() {
+bool BMLImGuiAS_523_igIsAnyItemFocused() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1842,7 +1859,7 @@ bool BMLImGuiAS_518_igIsAnyItemFocused() {
     return result;
 }
 
-bool BMLImGuiAS_519_igIsAnyItemHovered() {
+bool BMLImGuiAS_524_igIsAnyItemHovered() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1852,7 +1869,7 @@ bool BMLImGuiAS_519_igIsAnyItemHovered() {
     return result;
 }
 
-bool BMLImGuiAS_520_igIsAnyMouseDown() {
+bool BMLImGuiAS_525_igIsAnyMouseDown() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1862,7 +1879,7 @@ bool BMLImGuiAS_520_igIsAnyMouseDown() {
     return result;
 }
 
-bool BMLImGuiAS_521_igIsItemActivated() {
+bool BMLImGuiAS_526_igIsItemActivated() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1872,7 +1889,7 @@ bool BMLImGuiAS_521_igIsItemActivated() {
     return result;
 }
 
-bool BMLImGuiAS_522_igIsItemActive() {
+bool BMLImGuiAS_527_igIsItemActive() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1882,7 +1899,7 @@ bool BMLImGuiAS_522_igIsItemActive() {
     return result;
 }
 
-bool BMLImGuiAS_523_igIsItemClicked(ImGuiMouseButton mouse_button) {
+bool BMLImGuiAS_528_igIsItemClicked(ImGuiMouseButton mouse_button) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1892,7 +1909,7 @@ bool BMLImGuiAS_523_igIsItemClicked(ImGuiMouseButton mouse_button) {
     return result;
 }
 
-bool BMLImGuiAS_524_igIsItemDeactivated() {
+bool BMLImGuiAS_529_igIsItemDeactivated() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1902,7 +1919,7 @@ bool BMLImGuiAS_524_igIsItemDeactivated() {
     return result;
 }
 
-bool BMLImGuiAS_525_igIsItemDeactivatedAfterEdit() {
+bool BMLImGuiAS_530_igIsItemDeactivatedAfterEdit() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1912,7 +1929,17 @@ bool BMLImGuiAS_525_igIsItemDeactivatedAfterEdit() {
     return result;
 }
 
-bool BMLImGuiAS_526_igIsItemEdited() {
+bool BMLImGuiAS_531_igIsItemDisabled() {
+    BMLImGuiASCallScope scope;
+    if (!BMLImGuiASBeginCall(&scope)) {
+        return 0;
+    }
+    bool result = ImGui::IsItemDisabled();
+    BMLImGuiASEndCall(&scope);
+    return result;
+}
+
+bool BMLImGuiAS_532_igIsItemEdited() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1922,7 +1949,7 @@ bool BMLImGuiAS_526_igIsItemEdited() {
     return result;
 }
 
-bool BMLImGuiAS_527_igIsItemFocused() {
+bool BMLImGuiAS_533_igIsItemFocused() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1932,7 +1959,7 @@ bool BMLImGuiAS_527_igIsItemFocused() {
     return result;
 }
 
-bool BMLImGuiAS_528_igIsItemHovered(ImGuiHoveredFlags flags) {
+bool BMLImGuiAS_534_igIsItemHovered(ImGuiHoveredFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1942,7 +1969,7 @@ bool BMLImGuiAS_528_igIsItemHovered(ImGuiHoveredFlags flags) {
     return result;
 }
 
-bool BMLImGuiAS_529_igIsItemToggledOpen() {
+bool BMLImGuiAS_535_igIsItemToggledOpen() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1952,7 +1979,7 @@ bool BMLImGuiAS_529_igIsItemToggledOpen() {
     return result;
 }
 
-bool BMLImGuiAS_530_igIsItemToggledSelection() {
+bool BMLImGuiAS_536_igIsItemToggledSelection() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1962,7 +1989,7 @@ bool BMLImGuiAS_530_igIsItemToggledSelection() {
     return result;
 }
 
-bool BMLImGuiAS_531_igIsItemVisible() {
+bool BMLImGuiAS_537_igIsItemVisible() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1972,7 +1999,7 @@ bool BMLImGuiAS_531_igIsItemVisible() {
     return result;
 }
 
-bool BMLImGuiAS_532_igIsKeyChordPressed(ImGuiKeyChord key_chord) {
+bool BMLImGuiAS_538_igIsKeyChordPressed(ImGuiKeyChord key_chord) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1982,7 +2009,7 @@ bool BMLImGuiAS_532_igIsKeyChordPressed(ImGuiKeyChord key_chord) {
     return result;
 }
 
-bool BMLImGuiAS_533_igIsKeyDown(ImGuiKey key) {
+bool BMLImGuiAS_539_igIsKeyDown(ImGuiKey key) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -1992,7 +2019,7 @@ bool BMLImGuiAS_533_igIsKeyDown(ImGuiKey key) {
     return result;
 }
 
-bool BMLImGuiAS_534_igIsKeyPressed(ImGuiKey key, bool repeat) {
+bool BMLImGuiAS_540_igIsKeyPressed(ImGuiKey key, bool repeat) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2002,7 +2029,7 @@ bool BMLImGuiAS_534_igIsKeyPressed(ImGuiKey key, bool repeat) {
     return result;
 }
 
-bool BMLImGuiAS_535_igIsKeyReleased(ImGuiKey key) {
+bool BMLImGuiAS_541_igIsKeyReleased(ImGuiKey key) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2012,7 +2039,7 @@ bool BMLImGuiAS_535_igIsKeyReleased(ImGuiKey key) {
     return result;
 }
 
-bool BMLImGuiAS_536_igIsMouseClicked(ImGuiMouseButton button, bool repeat) {
+bool BMLImGuiAS_542_igIsMouseClicked(ImGuiMouseButton button, bool repeat) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2022,7 +2049,7 @@ bool BMLImGuiAS_536_igIsMouseClicked(ImGuiMouseButton button, bool repeat) {
     return result;
 }
 
-bool BMLImGuiAS_537_igIsMouseDoubleClicked(ImGuiMouseButton button) {
+bool BMLImGuiAS_543_igIsMouseDoubleClicked(ImGuiMouseButton button) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2032,7 +2059,7 @@ bool BMLImGuiAS_537_igIsMouseDoubleClicked(ImGuiMouseButton button) {
     return result;
 }
 
-bool BMLImGuiAS_538_igIsMouseDown(ImGuiMouseButton button) {
+bool BMLImGuiAS_544_igIsMouseDown(ImGuiMouseButton button) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2042,7 +2069,7 @@ bool BMLImGuiAS_538_igIsMouseDown(ImGuiMouseButton button) {
     return result;
 }
 
-bool BMLImGuiAS_539_igIsMouseDragging(ImGuiMouseButton button, float lock_threshold) {
+bool BMLImGuiAS_545_igIsMouseDragging(ImGuiMouseButton button, float lock_threshold) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2052,7 +2079,7 @@ bool BMLImGuiAS_539_igIsMouseDragging(ImGuiMouseButton button, float lock_thresh
     return result;
 }
 
-bool BMLImGuiAS_540_igIsMouseHoveringRect(const ImVec2 & r_min, const ImVec2 & r_max, bool clip) {
+bool BMLImGuiAS_546_igIsMouseHoveringRect(const ImVec2 & r_min, const ImVec2 & r_max, bool clip) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2062,7 +2089,7 @@ bool BMLImGuiAS_540_igIsMouseHoveringRect(const ImVec2 & r_min, const ImVec2 & r
     return result;
 }
 
-bool BMLImGuiAS_541_igIsMousePosValid() {
+bool BMLImGuiAS_547_igIsMousePosValid() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2072,7 +2099,7 @@ bool BMLImGuiAS_541_igIsMousePosValid() {
     return result;
 }
 
-bool BMLImGuiAS_542_igIsMouseReleased(ImGuiMouseButton button) {
+bool BMLImGuiAS_548_igIsMouseReleased(ImGuiMouseButton button) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2082,7 +2109,7 @@ bool BMLImGuiAS_542_igIsMouseReleased(ImGuiMouseButton button) {
     return result;
 }
 
-bool BMLImGuiAS_543_igIsMouseReleasedWithDelay(ImGuiMouseButton button, float delay) {
+bool BMLImGuiAS_549_igIsMouseReleasedWithDelay(ImGuiMouseButton button, float delay) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2092,7 +2119,7 @@ bool BMLImGuiAS_543_igIsMouseReleasedWithDelay(ImGuiMouseButton button, float de
     return result;
 }
 
-bool BMLImGuiAS_544_igIsPopupOpen(const std::string & str_id, ImGuiPopupFlags flags) {
+bool BMLImGuiAS_550_igIsPopupOpen(const std::string & str_id, ImGuiPopupFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2102,7 +2129,7 @@ bool BMLImGuiAS_544_igIsPopupOpen(const std::string & str_id, ImGuiPopupFlags fl
     return result;
 }
 
-bool BMLImGuiAS_545_igIsRectVisible(const ImVec2 & size) {
+bool BMLImGuiAS_551_igIsRectVisible(const ImVec2 & size) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2112,7 +2139,7 @@ bool BMLImGuiAS_545_igIsRectVisible(const ImVec2 & size) {
     return result;
 }
 
-bool BMLImGuiAS_546_igIsRectVisible(const ImVec2 & rect_min, const ImVec2 & rect_max) {
+bool BMLImGuiAS_552_igIsRectVisible(const ImVec2 & rect_min, const ImVec2 & rect_max) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2122,7 +2149,7 @@ bool BMLImGuiAS_546_igIsRectVisible(const ImVec2 & rect_min, const ImVec2 & rect
     return result;
 }
 
-bool BMLImGuiAS_547_igIsWindowAppearing() {
+bool BMLImGuiAS_553_igIsWindowAppearing() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2132,7 +2159,7 @@ bool BMLImGuiAS_547_igIsWindowAppearing() {
     return result;
 }
 
-bool BMLImGuiAS_548_igIsWindowCollapsed() {
+bool BMLImGuiAS_554_igIsWindowCollapsed() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2142,7 +2169,7 @@ bool BMLImGuiAS_548_igIsWindowCollapsed() {
     return result;
 }
 
-bool BMLImGuiAS_550_igIsWindowFocused(ImGuiFocusedFlags flags) {
+bool BMLImGuiAS_555_igIsWindowFocused(ImGuiFocusedFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2152,7 +2179,7 @@ bool BMLImGuiAS_550_igIsWindowFocused(ImGuiFocusedFlags flags) {
     return result;
 }
 
-bool BMLImGuiAS_551_igIsWindowHovered(ImGuiHoveredFlags flags) {
+bool BMLImGuiAS_556_igIsWindowHovered(ImGuiHoveredFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2162,7 +2189,7 @@ bool BMLImGuiAS_551_igIsWindowHovered(ImGuiHoveredFlags flags) {
     return result;
 }
 
-void BMLImGuiAS_556_igLoadIniSettingsFromDisk(const std::string & ini_filename) {
+void BMLImGuiAS_562_igLoadIniSettingsFromDisk(const std::string & ini_filename) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2171,7 +2198,7 @@ void BMLImGuiAS_556_igLoadIniSettingsFromDisk(const std::string & ini_filename) 
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_557_igLoadIniSettingsFromMemory(const std::string & ini_data, size_t ini_size) {
+void BMLImGuiAS_563_igLoadIniSettingsFromMemory(const std::string & ini_data, size_t ini_size) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2180,7 +2207,7 @@ void BMLImGuiAS_557_igLoadIniSettingsFromMemory(const std::string & ini_data, si
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_558_igLogButtons() {
+void BMLImGuiAS_564_igLogButtons() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2189,7 +2216,7 @@ void BMLImGuiAS_558_igLogButtons() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_559_igLogFinish() {
+void BMLImGuiAS_565_igLogFinish() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2198,7 +2225,7 @@ void BMLImGuiAS_559_igLogFinish() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_562_igLogToClipboard(int auto_open_depth) {
+void BMLImGuiAS_569_igLogToClipboard(int auto_open_depth) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2207,7 +2234,7 @@ void BMLImGuiAS_562_igLogToClipboard(int auto_open_depth) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_563_igLogToFile(int auto_open_depth, const std::string & filename) {
+void BMLImGuiAS_570_igLogToFile(int auto_open_depth, const std::string & filename) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2216,7 +2243,7 @@ void BMLImGuiAS_563_igLogToFile(int auto_open_depth, const std::string & filenam
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_564_igLogToTTY(int auto_open_depth) {
+void BMLImGuiAS_571_igLogToTTY(int auto_open_depth) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2225,7 +2252,7 @@ void BMLImGuiAS_564_igLogToTTY(int auto_open_depth) {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_567_igMenuItem(const std::string & label, const std::string & shortcut, bool selected, bool enabled) {
+bool BMLImGuiAS_574_igMenuItem(const std::string & label, const std::string & shortcut, bool selected, bool enabled) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2235,7 +2262,7 @@ bool BMLImGuiAS_567_igMenuItem(const std::string & label, const std::string & sh
     return result;
 }
 
-bool BMLImGuiAS_568_igMenuItem(const std::string & label, const std::string & shortcut, bool & p_selected, bool enabled) {
+bool BMLImGuiAS_575_igMenuItem(const std::string & label, const std::string & shortcut, bool & p_selected, bool enabled) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2245,7 +2272,7 @@ bool BMLImGuiAS_568_igMenuItem(const std::string & label, const std::string & sh
     return result;
 }
 
-void BMLImGuiAS_570_igNewLine() {
+void BMLImGuiAS_577_igNewLine() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2254,7 +2281,7 @@ void BMLImGuiAS_570_igNewLine() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_571_igNextColumn() {
+void BMLImGuiAS_578_igNextColumn() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2263,7 +2290,7 @@ void BMLImGuiAS_571_igNextColumn() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_572_igOpenPopup(const std::string & str_id, ImGuiPopupFlags popup_flags) {
+void BMLImGuiAS_579_igOpenPopup(const std::string & str_id, ImGuiPopupFlags popup_flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2272,7 +2299,7 @@ void BMLImGuiAS_572_igOpenPopup(const std::string & str_id, ImGuiPopupFlags popu
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_573_igOpenPopup(ImGuiID id, ImGuiPopupFlags popup_flags) {
+void BMLImGuiAS_580_igOpenPopup(ImGuiID id, ImGuiPopupFlags popup_flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2281,7 +2308,7 @@ void BMLImGuiAS_573_igOpenPopup(ImGuiID id, ImGuiPopupFlags popup_flags) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_574_igOpenPopupOnItemClick(const std::string & str_id, ImGuiPopupFlags popup_flags) {
+void BMLImGuiAS_581_igOpenPopupOnItemClick(const std::string & str_id, ImGuiPopupFlags popup_flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2290,7 +2317,7 @@ void BMLImGuiAS_574_igOpenPopupOnItemClick(const std::string & str_id, ImGuiPopu
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_575_igPlotHistogram(const std::string & label, float & values, int values_count, int values_offset, const std::string & overlay_text, float scale_min, float scale_max, const ImVec2 & graph_size, int stride) {
+void BMLImGuiAS_582_igPlotHistogram(const std::string & label, float & values, int values_count, int values_offset, const std::string & overlay_text, float scale_min, float scale_max, const ImVec2 & graph_size, int stride) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2299,7 +2326,7 @@ void BMLImGuiAS_575_igPlotHistogram(const std::string & label, float & values, i
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_577_igPlotLines(const std::string & label, float & values, int values_count, int values_offset, const std::string & overlay_text, float scale_min, float scale_max, const ImVec2 & graph_size, int stride) {
+void BMLImGuiAS_584_igPlotLines(const std::string & label, float & values, int values_count, int values_offset, const std::string & overlay_text, float scale_min, float scale_max, const ImVec2 & graph_size, int stride) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2308,7 +2335,7 @@ void BMLImGuiAS_577_igPlotLines(const std::string & label, float & values, int v
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_579_igPopClipRect() {
+void BMLImGuiAS_586_igPopClipRect() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2317,7 +2344,7 @@ void BMLImGuiAS_579_igPopClipRect() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_580_igPopFont() {
+void BMLImGuiAS_587_igPopFont() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2326,7 +2353,7 @@ void BMLImGuiAS_580_igPopFont() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_581_igPopID() {
+void BMLImGuiAS_588_igPopID() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2335,7 +2362,7 @@ void BMLImGuiAS_581_igPopID() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_582_igPopItemFlag() {
+void BMLImGuiAS_589_igPopItemFlag() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2344,7 +2371,7 @@ void BMLImGuiAS_582_igPopItemFlag() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_583_igPopItemWidth() {
+void BMLImGuiAS_590_igPopItemWidth() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2353,7 +2380,7 @@ void BMLImGuiAS_583_igPopItemWidth() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_584_igPopStyleColor(int count) {
+void BMLImGuiAS_591_igPopStyleColor(int count) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2362,7 +2389,7 @@ void BMLImGuiAS_584_igPopStyleColor(int count) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_585_igPopStyleVar(int count) {
+void BMLImGuiAS_592_igPopStyleVar(int count) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2371,7 +2398,7 @@ void BMLImGuiAS_585_igPopStyleVar(int count) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_586_igPopTextWrapPos() {
+void BMLImGuiAS_593_igPopTextWrapPos() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2380,7 +2407,7 @@ void BMLImGuiAS_586_igPopTextWrapPos() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_587_igProgressBar(float fraction, const ImVec2 & size_arg, const std::string & overlay) {
+void BMLImGuiAS_594_igProgressBar(float fraction, const ImVec2 & size_arg, const std::string & overlay) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2389,7 +2416,7 @@ void BMLImGuiAS_587_igProgressBar(float fraction, const ImVec2 & size_arg, const
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_588_igPushClipRect(const ImVec2 & clip_rect_min, const ImVec2 & clip_rect_max, bool intersect_with_current_clip_rect) {
+void BMLImGuiAS_595_igPushClipRect(const ImVec2 & clip_rect_min, const ImVec2 & clip_rect_max, bool intersect_with_current_clip_rect) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2398,7 +2425,7 @@ void BMLImGuiAS_588_igPushClipRect(const ImVec2 & clip_rect_min, const ImVec2 & 
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_589_igPushFont(ImFont * font, float font_size_base_unscaled) {
+void BMLImGuiAS_596_igPushFont(ImFont * font, float font_size_base_unscaled) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2407,7 +2434,7 @@ void BMLImGuiAS_589_igPushFont(ImFont * font, float font_size_base_unscaled) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_590_igPushID(const std::string & str_id) {
+void BMLImGuiAS_597_igPushID(const std::string & str_id) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2416,7 +2443,7 @@ void BMLImGuiAS_590_igPushID(const std::string & str_id) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_591_igPushID(const std::string & str_id_begin, const std::string & str_id_end) {
+void BMLImGuiAS_598_igPushID(const std::string & str_id_begin, const std::string & str_id_end) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2425,7 +2452,7 @@ void BMLImGuiAS_591_igPushID(const std::string & str_id_begin, const std::string
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_593_igPushID(int int_id) {
+void BMLImGuiAS_600_igPushID(int int_id) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2434,7 +2461,7 @@ void BMLImGuiAS_593_igPushID(int int_id) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_594_igPushItemFlag(ImGuiItemFlags option, bool enabled) {
+void BMLImGuiAS_601_igPushItemFlag(ImGuiItemFlags option, bool enabled) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2443,7 +2470,7 @@ void BMLImGuiAS_594_igPushItemFlag(ImGuiItemFlags option, bool enabled) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_595_igPushItemWidth(float item_width) {
+void BMLImGuiAS_602_igPushItemWidth(float item_width) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2452,7 +2479,7 @@ void BMLImGuiAS_595_igPushItemWidth(float item_width) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_596_igPushStyleColor(ImGuiCol idx, ImU32 col) {
+void BMLImGuiAS_603_igPushStyleColor(ImGuiCol idx, ImU32 col) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2461,7 +2488,7 @@ void BMLImGuiAS_596_igPushStyleColor(ImGuiCol idx, ImU32 col) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_597_igPushStyleColor(ImGuiCol idx, const ImVec4 & col) {
+void BMLImGuiAS_604_igPushStyleColor(ImGuiCol idx, const ImVec4 & col) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2470,7 +2497,7 @@ void BMLImGuiAS_597_igPushStyleColor(ImGuiCol idx, const ImVec4 & col) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_598_igPushStyleVar(ImGuiStyleVar idx, float val) {
+void BMLImGuiAS_605_igPushStyleVar(ImGuiStyleVar idx, float val) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2479,7 +2506,7 @@ void BMLImGuiAS_598_igPushStyleVar(ImGuiStyleVar idx, float val) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_599_igPushStyleVar(ImGuiStyleVar idx, const ImVec2 & val) {
+void BMLImGuiAS_606_igPushStyleVar(ImGuiStyleVar idx, const ImVec2 & val) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2488,7 +2515,7 @@ void BMLImGuiAS_599_igPushStyleVar(ImGuiStyleVar idx, const ImVec2 & val) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_600_igPushStyleVarX(ImGuiStyleVar idx, float val_x) {
+void BMLImGuiAS_607_igPushStyleVarX(ImGuiStyleVar idx, float val_x) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2497,7 +2524,7 @@ void BMLImGuiAS_600_igPushStyleVarX(ImGuiStyleVar idx, float val_x) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_601_igPushStyleVarY(ImGuiStyleVar idx, float val_y) {
+void BMLImGuiAS_608_igPushStyleVarY(ImGuiStyleVar idx, float val_y) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2506,7 +2533,7 @@ void BMLImGuiAS_601_igPushStyleVarY(ImGuiStyleVar idx, float val_y) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_602_igPushTextWrapPos(float wrap_local_pos_x) {
+void BMLImGuiAS_609_igPushTextWrapPos(float wrap_local_pos_x) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2515,7 +2542,7 @@ void BMLImGuiAS_602_igPushTextWrapPos(float wrap_local_pos_x) {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_603_igRadioButton(const std::string & label, bool active) {
+bool BMLImGuiAS_610_igRadioButton(const std::string & label, bool active) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2525,7 +2552,7 @@ bool BMLImGuiAS_603_igRadioButton(const std::string & label, bool active) {
     return result;
 }
 
-bool BMLImGuiAS_604_igRadioButton(const std::string & label, int & v, int v_button) {
+bool BMLImGuiAS_611_igRadioButton(const std::string & label, int & v, int v_button) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2535,7 +2562,7 @@ bool BMLImGuiAS_604_igRadioButton(const std::string & label, int & v, int v_butt
     return result;
 }
 
-void BMLImGuiAS_607_igResetMouseDragDelta(ImGuiMouseButton button) {
+void BMLImGuiAS_613_igResetMouseDragDelta(ImGuiMouseButton button) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2544,7 +2571,7 @@ void BMLImGuiAS_607_igResetMouseDragDelta(ImGuiMouseButton button) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_608_igSameLine(float offset_from_start_x, float spacing) {
+void BMLImGuiAS_614_igSameLine(float offset_from_start_x, float spacing) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2553,7 +2580,7 @@ void BMLImGuiAS_608_igSameLine(float offset_from_start_x, float spacing) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_609_igSaveIniSettingsToDisk(const std::string & ini_filename) {
+void BMLImGuiAS_615_igSaveIniSettingsToDisk(const std::string & ini_filename) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2562,7 +2589,7 @@ void BMLImGuiAS_609_igSaveIniSettingsToDisk(const std::string & ini_filename) {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_611_igSelectable(const std::string & label, bool selected, ImGuiSelectableFlags flags, const ImVec2 & size) {
+bool BMLImGuiAS_617_igSelectable(const std::string & label, bool selected, ImGuiSelectableFlags flags, const ImVec2 & size) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2572,7 +2599,7 @@ bool BMLImGuiAS_611_igSelectable(const std::string & label, bool selected, ImGui
     return result;
 }
 
-bool BMLImGuiAS_612_igSelectable(const std::string & label, bool & p_selected, ImGuiSelectableFlags flags, const ImVec2 & size) {
+bool BMLImGuiAS_618_igSelectable(const std::string & label, bool & p_selected, ImGuiSelectableFlags flags, const ImVec2 & size) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -2582,7 +2609,7 @@ bool BMLImGuiAS_612_igSelectable(const std::string & label, bool & p_selected, I
     return result;
 }
 
-void BMLImGuiAS_613_igSeparator() {
+void BMLImGuiAS_619_igSeparator() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2591,7 +2618,7 @@ void BMLImGuiAS_613_igSeparator() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_614_igSeparatorText(const std::string & label) {
+void BMLImGuiAS_620_igSeparatorText(const std::string & label) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2600,7 +2627,7 @@ void BMLImGuiAS_614_igSeparatorText(const std::string & label) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_616_igSetClipboardText(const std::string & text) {
+void BMLImGuiAS_622_igSetClipboardText(const std::string & text) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2609,16 +2636,7 @@ void BMLImGuiAS_616_igSetClipboardText(const std::string & text) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_617_igSetColorEditOptions(ImGuiColorEditFlags flags) {
-    BMLImGuiASCallScope scope;
-    if (!BMLImGuiASBeginCall(&scope)) {
-        return;
-    }
-    ImGui::SetColorEditOptions(flags);
-    BMLImGuiASEndCall(&scope);
-}
-
-void BMLImGuiAS_618_igSetColumnOffset(int column_index, float offset_x) {
+void BMLImGuiAS_623_igSetColumnOffset(int column_index, float offset_x) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2627,7 +2645,7 @@ void BMLImGuiAS_618_igSetColumnOffset(int column_index, float offset_x) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_619_igSetColumnWidth(int column_index, float width) {
+void BMLImGuiAS_624_igSetColumnWidth(int column_index, float width) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2636,7 +2654,7 @@ void BMLImGuiAS_619_igSetColumnWidth(int column_index, float width) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_621_igSetCursorPos(const ImVec2 & local_pos) {
+void BMLImGuiAS_626_igSetCursorPos(const ImVec2 & local_pos) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2645,7 +2663,7 @@ void BMLImGuiAS_621_igSetCursorPos(const ImVec2 & local_pos) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_622_igSetCursorPosX(float local_x) {
+void BMLImGuiAS_627_igSetCursorPosX(float local_x) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2654,7 +2672,7 @@ void BMLImGuiAS_622_igSetCursorPosX(float local_x) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_623_igSetCursorPosY(float local_y) {
+void BMLImGuiAS_628_igSetCursorPosY(float local_y) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2663,7 +2681,7 @@ void BMLImGuiAS_623_igSetCursorPosY(float local_y) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_624_igSetCursorScreenPos(const ImVec2 & pos) {
+void BMLImGuiAS_629_igSetCursorScreenPos(const ImVec2 & pos) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2672,7 +2690,7 @@ void BMLImGuiAS_624_igSetCursorScreenPos(const ImVec2 & pos) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_626_igSetItemDefaultFocus() {
+void BMLImGuiAS_631_igSetItemDefaultFocus() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2681,7 +2699,7 @@ void BMLImGuiAS_626_igSetItemDefaultFocus() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_627_igSetItemKeyOwner(ImGuiKey key) {
+void BMLImGuiAS_632_igSetItemKeyOwner(ImGuiKey key) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2690,7 +2708,7 @@ void BMLImGuiAS_627_igSetItemKeyOwner(ImGuiKey key) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_630_igSetKeyboardFocusHere(int offset) {
+void BMLImGuiAS_636_igSetKeyboardFocusHere(int offset) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2699,7 +2717,7 @@ void BMLImGuiAS_630_igSetKeyboardFocusHere(int offset) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_631_igSetMouseCursor(ImGuiMouseCursor cursor_type) {
+void BMLImGuiAS_637_igSetMouseCursor(ImGuiMouseCursor cursor_type) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2708,7 +2726,7 @@ void BMLImGuiAS_631_igSetMouseCursor(ImGuiMouseCursor cursor_type) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_632_igSetNavCursorVisible(bool visible) {
+void BMLImGuiAS_638_igSetNavCursorVisible(bool visible) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2717,7 +2735,7 @@ void BMLImGuiAS_632_igSetNavCursorVisible(bool visible) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_633_igSetNextFrameWantCaptureKeyboard(bool want_capture_keyboard) {
+void BMLImGuiAS_639_igSetNextFrameWantCaptureKeyboard(bool want_capture_keyboard) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2726,7 +2744,7 @@ void BMLImGuiAS_633_igSetNextFrameWantCaptureKeyboard(bool want_capture_keyboard
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_634_igSetNextFrameWantCaptureMouse(bool want_capture_mouse) {
+void BMLImGuiAS_640_igSetNextFrameWantCaptureMouse(bool want_capture_mouse) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2735,7 +2753,7 @@ void BMLImGuiAS_634_igSetNextFrameWantCaptureMouse(bool want_capture_mouse) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_635_igSetNextItemAllowOverlap() {
+void BMLImGuiAS_641_igSetNextItemAllowOverlap() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2744,7 +2762,7 @@ void BMLImGuiAS_635_igSetNextItemAllowOverlap() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_636_igSetNextItemOpen(bool is_open, ImGuiCond cond) {
+void BMLImGuiAS_642_igSetNextItemOpen(bool is_open, ImGuiCond cond) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2753,7 +2771,7 @@ void BMLImGuiAS_636_igSetNextItemOpen(bool is_open, ImGuiCond cond) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_637_igSetNextItemSelectionUserData(ImGuiSelectionUserData selection_user_data) {
+void BMLImGuiAS_643_igSetNextItemSelectionUserData(ImGuiSelectionUserData selection_user_data) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2762,7 +2780,7 @@ void BMLImGuiAS_637_igSetNextItemSelectionUserData(ImGuiSelectionUserData select
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_638_igSetNextItemShortcut(ImGuiKeyChord key_chord, ImGuiInputFlags flags) {
+void BMLImGuiAS_644_igSetNextItemShortcut(ImGuiKeyChord key_chord, ImGuiInputFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2771,7 +2789,7 @@ void BMLImGuiAS_638_igSetNextItemShortcut(ImGuiKeyChord key_chord, ImGuiInputFla
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_639_igSetNextItemStorageID(ImGuiID storage_id) {
+void BMLImGuiAS_645_igSetNextItemStorageID(ImGuiID storage_id) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2780,7 +2798,7 @@ void BMLImGuiAS_639_igSetNextItemStorageID(ImGuiID storage_id) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_640_igSetNextItemWidth(float item_width) {
+void BMLImGuiAS_646_igSetNextItemWidth(float item_width) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2789,7 +2807,7 @@ void BMLImGuiAS_640_igSetNextItemWidth(float item_width) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_641_igSetNextWindowBgAlpha(float alpha) {
+void BMLImGuiAS_647_igSetNextWindowBgAlpha(float alpha) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2798,7 +2816,7 @@ void BMLImGuiAS_641_igSetNextWindowBgAlpha(float alpha) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_643_igSetNextWindowCollapsed(bool collapsed, ImGuiCond cond) {
+void BMLImGuiAS_648_igSetNextWindowCollapsed(bool collapsed, ImGuiCond cond) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2807,7 +2825,7 @@ void BMLImGuiAS_643_igSetNextWindowCollapsed(bool collapsed, ImGuiCond cond) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_644_igSetNextWindowContentSize(const ImVec2 & size) {
+void BMLImGuiAS_649_igSetNextWindowContentSize(const ImVec2 & size) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2816,7 +2834,7 @@ void BMLImGuiAS_644_igSetNextWindowContentSize(const ImVec2 & size) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_646_igSetNextWindowFocus() {
+void BMLImGuiAS_650_igSetNextWindowFocus() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2825,7 +2843,7 @@ void BMLImGuiAS_646_igSetNextWindowFocus() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_647_igSetNextWindowPos(const ImVec2 & pos, ImGuiCond cond, const ImVec2 & pivot) {
+void BMLImGuiAS_651_igSetNextWindowPos(const ImVec2 & pos, ImGuiCond cond, const ImVec2 & pivot) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2834,7 +2852,7 @@ void BMLImGuiAS_647_igSetNextWindowPos(const ImVec2 & pos, ImGuiCond cond, const
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_648_igSetNextWindowScroll(const ImVec2 & scroll) {
+void BMLImGuiAS_652_igSetNextWindowScroll(const ImVec2 & scroll) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2843,7 +2861,7 @@ void BMLImGuiAS_648_igSetNextWindowScroll(const ImVec2 & scroll) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_649_igSetNextWindowSize(const ImVec2 & size, ImGuiCond cond) {
+void BMLImGuiAS_653_igSetNextWindowSize(const ImVec2 & size, ImGuiCond cond) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2852,7 +2870,7 @@ void BMLImGuiAS_649_igSetNextWindowSize(const ImVec2 & size, ImGuiCond cond) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_650_igSetNextWindowSizeConstraints(const ImVec2 & size_min, const ImVec2 & size_max) {
+void BMLImGuiAS_654_igSetNextWindowSizeConstraints(const ImVec2 & size_min, const ImVec2 & size_max) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2861,7 +2879,7 @@ void BMLImGuiAS_650_igSetNextWindowSizeConstraints(const ImVec2 & size_min, cons
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_652_igSetScrollFromPosX(float local_x, float center_x_ratio) {
+void BMLImGuiAS_655_igSetScrollFromPosX(float local_x, float center_x_ratio) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2870,7 +2888,7 @@ void BMLImGuiAS_652_igSetScrollFromPosX(float local_x, float center_x_ratio) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_653_igSetScrollFromPosY(float local_y, float center_y_ratio) {
+void BMLImGuiAS_656_igSetScrollFromPosY(float local_y, float center_y_ratio) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2879,7 +2897,7 @@ void BMLImGuiAS_653_igSetScrollFromPosY(float local_y, float center_y_ratio) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_654_igSetScrollHereX(float center_x_ratio) {
+void BMLImGuiAS_657_igSetScrollHereX(float center_x_ratio) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2888,7 +2906,7 @@ void BMLImGuiAS_654_igSetScrollHereX(float center_x_ratio) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_655_igSetScrollHereY(float center_y_ratio) {
+void BMLImGuiAS_658_igSetScrollHereY(float center_y_ratio) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2897,7 +2915,7 @@ void BMLImGuiAS_655_igSetScrollHereY(float center_y_ratio) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_656_igSetScrollX(float scroll_x) {
+void BMLImGuiAS_659_igSetScrollX(float scroll_x) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2906,7 +2924,7 @@ void BMLImGuiAS_656_igSetScrollX(float scroll_x) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_657_igSetScrollY(float scroll_y) {
+void BMLImGuiAS_660_igSetScrollY(float scroll_y) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2915,7 +2933,7 @@ void BMLImGuiAS_657_igSetScrollY(float scroll_y) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_658_igSetStateStorage(ImGuiStorage * storage) {
+void BMLImGuiAS_661_igSetStateStorage(ImGuiStorage * storage) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2924,7 +2942,7 @@ void BMLImGuiAS_658_igSetStateStorage(ImGuiStorage * storage) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_659_igSetTabItemClosed(const std::string & tab_or_docked_window_label) {
+void BMLImGuiAS_662_igSetTabItemClosed(const std::string & tab_or_docked_window_label) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2933,7 +2951,7 @@ void BMLImGuiAS_659_igSetTabItemClosed(const std::string & tab_or_docked_window_
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_662_igSetWindowCollapsed(bool collapsed, ImGuiCond cond) {
+void BMLImGuiAS_666_igSetWindowCollapsed(bool collapsed, ImGuiCond cond) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2942,7 +2960,7 @@ void BMLImGuiAS_662_igSetWindowCollapsed(bool collapsed, ImGuiCond cond) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_663_igSetWindowCollapsed(const std::string & name, bool collapsed, ImGuiCond cond) {
+void BMLImGuiAS_667_igSetWindowCollapsed(const std::string & name, bool collapsed, ImGuiCond cond) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2951,7 +2969,7 @@ void BMLImGuiAS_663_igSetWindowCollapsed(const std::string & name, bool collapse
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_664_igSetWindowFocus() {
+void BMLImGuiAS_668_igSetWindowFocus() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2960,7 +2978,7 @@ void BMLImGuiAS_664_igSetWindowFocus() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_665_igSetWindowFocus(const std::string & name) {
+void BMLImGuiAS_669_igSetWindowFocus(const std::string & name) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2969,7 +2987,7 @@ void BMLImGuiAS_665_igSetWindowFocus(const std::string & name) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_666_igSetWindowPos(const ImVec2 & pos, ImGuiCond cond) {
+void BMLImGuiAS_670_igSetWindowPos(const ImVec2 & pos, ImGuiCond cond) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2978,7 +2996,7 @@ void BMLImGuiAS_666_igSetWindowPos(const ImVec2 & pos, ImGuiCond cond) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_667_igSetWindowPos(const std::string & name, const ImVec2 & pos, ImGuiCond cond) {
+void BMLImGuiAS_671_igSetWindowPos(const std::string & name, const ImVec2 & pos, ImGuiCond cond) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2987,7 +3005,7 @@ void BMLImGuiAS_667_igSetWindowPos(const std::string & name, const ImVec2 & pos,
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_668_igSetWindowSize(const ImVec2 & size, ImGuiCond cond) {
+void BMLImGuiAS_672_igSetWindowSize(const ImVec2 & size, ImGuiCond cond) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -2996,7 +3014,7 @@ void BMLImGuiAS_668_igSetWindowSize(const ImVec2 & size, ImGuiCond cond) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_669_igSetWindowSize(const std::string & name, const ImVec2 & size, ImGuiCond cond) {
+void BMLImGuiAS_673_igSetWindowSize(const std::string & name, const ImVec2 & size, ImGuiCond cond) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3005,7 +3023,7 @@ void BMLImGuiAS_669_igSetWindowSize(const std::string & name, const ImVec2 & siz
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_670_igShortcut(ImGuiKeyChord key_chord, ImGuiInputFlags flags) {
+bool BMLImGuiAS_674_igShortcut(ImGuiKeyChord key_chord, ImGuiInputFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3015,7 +3033,7 @@ bool BMLImGuiAS_670_igShortcut(ImGuiKeyChord key_chord, ImGuiInputFlags flags) {
     return result;
 }
 
-void BMLImGuiAS_671_igShowAboutWindow(bool & p_open) {
+void BMLImGuiAS_675_igShowAboutWindow(bool & p_open) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3024,7 +3042,7 @@ void BMLImGuiAS_671_igShowAboutWindow(bool & p_open) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_673_igShowDemoWindow(bool & p_open) {
+void BMLImGuiAS_677_igShowDemoWindow(bool & p_open) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3033,7 +3051,7 @@ void BMLImGuiAS_673_igShowDemoWindow(bool & p_open) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_674_igShowFontSelector(const std::string & label) {
+void BMLImGuiAS_678_igShowFontSelector(const std::string & label) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3042,7 +3060,7 @@ void BMLImGuiAS_674_igShowFontSelector(const std::string & label) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_675_igShowIDStackToolWindow(bool & p_open) {
+void BMLImGuiAS_679_igShowIDStackToolWindow(bool & p_open) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3051,7 +3069,7 @@ void BMLImGuiAS_675_igShowIDStackToolWindow(bool & p_open) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_676_igShowMetricsWindow(bool & p_open) {
+void BMLImGuiAS_680_igShowMetricsWindow(bool & p_open) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3060,7 +3078,7 @@ void BMLImGuiAS_676_igShowMetricsWindow(bool & p_open) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_677_igShowStyleEditor(ImGuiStyle * ref) {
+void BMLImGuiAS_681_igShowStyleEditor(ImGuiStyle * ref) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3069,7 +3087,7 @@ void BMLImGuiAS_677_igShowStyleEditor(ImGuiStyle * ref) {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_678_igShowStyleSelector(const std::string & label) {
+bool BMLImGuiAS_682_igShowStyleSelector(const std::string & label) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3079,7 +3097,7 @@ bool BMLImGuiAS_678_igShowStyleSelector(const std::string & label) {
     return result;
 }
 
-void BMLImGuiAS_679_igShowUserGuide() {
+void BMLImGuiAS_683_igShowUserGuide() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3088,7 +3106,7 @@ void BMLImGuiAS_679_igShowUserGuide() {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_680_igSliderAngle(const std::string & label, float & v_rad, float v_degrees_min, float v_degrees_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_684_igSliderAngle(const std::string & label, float & v_rad, float v_degrees_min, float v_degrees_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3098,7 +3116,7 @@ bool BMLImGuiAS_680_igSliderAngle(const std::string & label, float & v_rad, floa
     return result;
 }
 
-bool BMLImGuiAS_681_igSliderFloat(const std::string & label, float & v, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_685_igSliderFloat(const std::string & label, float & v, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3108,7 +3126,7 @@ bool BMLImGuiAS_681_igSliderFloat(const std::string & label, float & v, float v_
     return result;
 }
 
-bool BMLImGuiAS_682_igSliderFloat2(const std::string & label, ImVec2 & v, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_686_igSliderFloat2(const std::string & label, ImVec2 & v, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3118,7 +3136,7 @@ bool BMLImGuiAS_682_igSliderFloat2(const std::string & label, ImVec2 & v, float 
     return result;
 }
 
-bool BMLImGuiAS_683_igSliderFloat3(const std::string & label, BMLImGuiASVec3 & v, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_687_igSliderFloat3(const std::string & label, BMLImGuiASVec3 & v, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3128,7 +3146,7 @@ bool BMLImGuiAS_683_igSliderFloat3(const std::string & label, BMLImGuiASVec3 & v
     return result;
 }
 
-bool BMLImGuiAS_684_igSliderFloat4(const std::string & label, ImVec4 & v, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_688_igSliderFloat4(const std::string & label, ImVec4 & v, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3138,7 +3156,7 @@ bool BMLImGuiAS_684_igSliderFloat4(const std::string & label, ImVec4 & v, float 
     return result;
 }
 
-bool BMLImGuiAS_685_igSliderInt(const std::string & label, int & v, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_689_igSliderInt(const std::string & label, int & v, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3148,7 +3166,7 @@ bool BMLImGuiAS_685_igSliderInt(const std::string & label, int & v, int v_min, i
     return result;
 }
 
-bool BMLImGuiAS_686_igSliderInt2(const std::string & label, BMLImGuiASInt2 & v, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_690_igSliderInt2(const std::string & label, BMLImGuiASInt2 & v, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3158,7 +3176,7 @@ bool BMLImGuiAS_686_igSliderInt2(const std::string & label, BMLImGuiASInt2 & v, 
     return result;
 }
 
-bool BMLImGuiAS_687_igSliderInt3(const std::string & label, BMLImGuiASInt3 & v, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_691_igSliderInt3(const std::string & label, BMLImGuiASInt3 & v, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3168,7 +3186,7 @@ bool BMLImGuiAS_687_igSliderInt3(const std::string & label, BMLImGuiASInt3 & v, 
     return result;
 }
 
-bool BMLImGuiAS_688_igSliderInt4(const std::string & label, BMLImGuiASInt4 & v, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_692_igSliderInt4(const std::string & label, BMLImGuiASInt4 & v, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3178,7 +3196,7 @@ bool BMLImGuiAS_688_igSliderInt4(const std::string & label, BMLImGuiASInt4 & v, 
     return result;
 }
 
-bool BMLImGuiAS_691_igSmallButton(const std::string & label) {
+bool BMLImGuiAS_695_igSmallButton(const std::string & label) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3188,7 +3206,7 @@ bool BMLImGuiAS_691_igSmallButton(const std::string & label) {
     return result;
 }
 
-void BMLImGuiAS_692_igSpacing() {
+void BMLImGuiAS_696_igSpacing() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3197,7 +3215,7 @@ void BMLImGuiAS_692_igSpacing() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_693_igStyleColorsClassic(ImGuiStyle * dst) {
+void BMLImGuiAS_697_igStyleColorsClassic(ImGuiStyle * dst) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3206,7 +3224,7 @@ void BMLImGuiAS_693_igStyleColorsClassic(ImGuiStyle * dst) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_694_igStyleColorsDark(ImGuiStyle * dst) {
+void BMLImGuiAS_698_igStyleColorsDark(ImGuiStyle * dst) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3215,7 +3233,7 @@ void BMLImGuiAS_694_igStyleColorsDark(ImGuiStyle * dst) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_695_igStyleColorsLight(ImGuiStyle * dst) {
+void BMLImGuiAS_699_igStyleColorsLight(ImGuiStyle * dst) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3224,7 +3242,7 @@ void BMLImGuiAS_695_igStyleColorsLight(ImGuiStyle * dst) {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_696_igTabItemButton(const std::string & label, ImGuiTabItemFlags flags) {
+bool BMLImGuiAS_700_igTabItemButton(const std::string & label, ImGuiTabItemFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3234,7 +3252,7 @@ bool BMLImGuiAS_696_igTabItemButton(const std::string & label, ImGuiTabItemFlags
     return result;
 }
 
-void BMLImGuiAS_697_igTableAngledHeadersRow() {
+void BMLImGuiAS_701_igTableAngledHeadersRow() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3243,7 +3261,7 @@ void BMLImGuiAS_697_igTableAngledHeadersRow() {
     BMLImGuiASEndCall(&scope);
 }
 
-int BMLImGuiAS_698_igTableGetColumnCount() {
+int BMLImGuiAS_702_igTableGetColumnCount() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3253,7 +3271,7 @@ int BMLImGuiAS_698_igTableGetColumnCount() {
     return result;
 }
 
-ImGuiTableColumnFlags BMLImGuiAS_699_igTableGetColumnFlags(int column_n) {
+ImGuiTableColumnFlags BMLImGuiAS_703_igTableGetColumnFlags(int column_n) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3263,7 +3281,7 @@ ImGuiTableColumnFlags BMLImGuiAS_699_igTableGetColumnFlags(int column_n) {
     return result;
 }
 
-int BMLImGuiAS_700_igTableGetColumnIndex() {
+int BMLImGuiAS_704_igTableGetColumnIndex() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3273,7 +3291,7 @@ int BMLImGuiAS_700_igTableGetColumnIndex() {
     return result;
 }
 
-std::string BMLImGuiAS_701_igTableGetColumnName(int column_n) {
+std::string BMLImGuiAS_705_igTableGetColumnName(int column_n) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return std::string();
@@ -3284,7 +3302,7 @@ std::string BMLImGuiAS_701_igTableGetColumnName(int column_n) {
     return copy;
 }
 
-int BMLImGuiAS_702_igTableGetHoveredColumn() {
+int BMLImGuiAS_706_igTableGetHoveredColumn() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3294,7 +3312,7 @@ int BMLImGuiAS_702_igTableGetHoveredColumn() {
     return result;
 }
 
-int BMLImGuiAS_703_igTableGetRowIndex() {
+int BMLImGuiAS_707_igTableGetRowIndex() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3304,7 +3322,7 @@ int BMLImGuiAS_703_igTableGetRowIndex() {
     return result;
 }
 
-void BMLImGuiAS_705_igTableHeader(const std::string & label) {
+void BMLImGuiAS_709_igTableHeader(const std::string & label) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3313,7 +3331,7 @@ void BMLImGuiAS_705_igTableHeader(const std::string & label) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_706_igTableHeadersRow() {
+void BMLImGuiAS_710_igTableHeadersRow() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3322,7 +3340,7 @@ void BMLImGuiAS_706_igTableHeadersRow() {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_707_igTableNextColumn() {
+bool BMLImGuiAS_711_igTableNextColumn() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3332,7 +3350,7 @@ bool BMLImGuiAS_707_igTableNextColumn() {
     return result;
 }
 
-void BMLImGuiAS_708_igTableNextRow(ImGuiTableRowFlags row_flags, float min_row_height) {
+void BMLImGuiAS_712_igTableNextRow(ImGuiTableRowFlags row_flags, float min_row_height) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3341,7 +3359,7 @@ void BMLImGuiAS_708_igTableNextRow(ImGuiTableRowFlags row_flags, float min_row_h
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_709_igTableSetBgColor(ImGuiTableBgTarget target, ImU32 color, int column_n) {
+void BMLImGuiAS_713_igTableSetBgColor(ImGuiTableBgTarget target, ImU32 color, int column_n) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3350,7 +3368,7 @@ void BMLImGuiAS_709_igTableSetBgColor(ImGuiTableBgTarget target, ImU32 color, in
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_710_igTableSetColumnEnabled(int column_n, bool v) {
+void BMLImGuiAS_714_igTableSetColumnEnabled(int column_n, bool v) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3359,7 +3377,7 @@ void BMLImGuiAS_710_igTableSetColumnEnabled(int column_n, bool v) {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_711_igTableSetColumnIndex(int column_n) {
+bool BMLImGuiAS_715_igTableSetColumnIndex(int column_n) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3369,16 +3387,16 @@ bool BMLImGuiAS_711_igTableSetColumnIndex(int column_n) {
     return result;
 }
 
-void BMLImGuiAS_712_igTableSetupColumn(const std::string & label, ImGuiTableColumnFlags flags, float init_width_or_weight, ImGuiID user_id) {
+void BMLImGuiAS_716_igTableSetupColumn(const std::string & label, ImGuiTableColumnFlags flags, float init_width_or_weight, ImGuiID user_data) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
     }
-    ImGui::TableSetupColumn(label.c_str(), flags, init_width_or_weight, user_id);
+    ImGui::TableSetupColumn(label.c_str(), flags, init_width_or_weight, user_data);
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_713_igTableSetupScrollFreeze(int cols, int rows) {
+void BMLImGuiAS_717_igTableSetupScrollFreeze(int cols, int rows) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3387,7 +3405,7 @@ void BMLImGuiAS_713_igTableSetupScrollFreeze(int cols, int rows) {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_719_igTextLink(const std::string & label) {
+bool BMLImGuiAS_726_igTextLink(const std::string & label) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3397,7 +3415,7 @@ bool BMLImGuiAS_719_igTextLink(const std::string & label) {
     return result;
 }
 
-bool BMLImGuiAS_720_igTextLinkOpenURL(const std::string & label, const std::string & url) {
+bool BMLImGuiAS_727_igTextLinkOpenURL(const std::string & label, const std::string & url) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3407,7 +3425,7 @@ bool BMLImGuiAS_720_igTextLinkOpenURL(const std::string & label, const std::stri
     return result;
 }
 
-bool BMLImGuiAS_725_igTreeNode(const std::string & label) {
+bool BMLImGuiAS_733_igTreeNode(const std::string & label) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3417,7 +3435,7 @@ bool BMLImGuiAS_725_igTreeNode(const std::string & label) {
     return result;
 }
 
-bool BMLImGuiAS_728_igTreeNodeEx(const std::string & label, ImGuiTreeNodeFlags flags) {
+bool BMLImGuiAS_738_igTreeNodeEx(const std::string & label, ImGuiTreeNodeFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3427,7 +3445,17 @@ bool BMLImGuiAS_728_igTreeNodeEx(const std::string & label, ImGuiTreeNodeFlags f
     return result;
 }
 
-void BMLImGuiAS_735_igTreePop() {
+bool BMLImGuiAS_745_igTreeNodeGetOpen(ImGuiID storage_id, ImGuiTreeNodeFlags flags) {
+    BMLImGuiASCallScope scope;
+    if (!BMLImGuiASBeginCall(&scope)) {
+        return 0;
+    }
+    bool result = ImGui::TreeNodeGetOpen(storage_id, flags);
+    BMLImGuiASEndCall(&scope);
+    return result;
+}
+
+void BMLImGuiAS_748_igTreePop() {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3436,7 +3464,7 @@ void BMLImGuiAS_735_igTreePop() {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_736_igTreePush(const std::string & str_id) {
+void BMLImGuiAS_749_igTreePush(const std::string & str_id) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3445,7 +3473,7 @@ void BMLImGuiAS_736_igTreePush(const std::string & str_id) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_738_igUnindent(float indent_w) {
+void BMLImGuiAS_751_igUnindent(float indent_w) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3454,7 +3482,7 @@ void BMLImGuiAS_738_igUnindent(float indent_w) {
     BMLImGuiASEndCall(&scope);
 }
 
-bool BMLImGuiAS_740_igVSliderFloat(const std::string & label, const ImVec2 & size, float & v, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_752_igVSliderFloat(const std::string & label, const ImVec2 & size, float & v, float v_min, float v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3464,7 +3492,7 @@ bool BMLImGuiAS_740_igVSliderFloat(const std::string & label, const ImVec2 & siz
     return result;
 }
 
-bool BMLImGuiAS_741_igVSliderInt(const std::string & label, const ImVec2 & size, int & v, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
+bool BMLImGuiAS_753_igVSliderInt(const std::string & label, const ImVec2 & size, int & v, int v_min, int v_max, const std::string & format, ImGuiSliderFlags flags) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return 0;
@@ -3474,7 +3502,7 @@ bool BMLImGuiAS_741_igVSliderInt(const std::string & label, const ImVec2 & size,
     return result;
 }
 
-void BMLImGuiAS_743_igValue(const std::string & prefix, bool b) {
+void BMLImGuiAS_755_igValue(const std::string & prefix, bool b) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3483,7 +3511,7 @@ void BMLImGuiAS_743_igValue(const std::string & prefix, bool b) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_744_igValue(const std::string & prefix, int v) {
+void BMLImGuiAS_756_igValue(const std::string & prefix, int v) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3492,7 +3520,7 @@ void BMLImGuiAS_744_igValue(const std::string & prefix, int v) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_745_igValue(const std::string & prefix, unsigned int v) {
+void BMLImGuiAS_757_igValue(const std::string & prefix, unsigned int v) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3501,7 +3529,7 @@ void BMLImGuiAS_745_igValue(const std::string & prefix, unsigned int v) {
     BMLImGuiASEndCall(&scope);
 }
 
-void BMLImGuiAS_746_igValue(const std::string & prefix, float v, const std::string & float_format) {
+void BMLImGuiAS_758_igValue(const std::string & prefix, float v, const std::string & float_format) {
     BMLImGuiASCallScope scope;
     if (!BMLImGuiASBeginCall(&scope)) {
         return;
@@ -3562,7 +3590,36 @@ int RegisterBMLImGuiAngelScriptBindings(asIScriptEngine *engine, const char **er
     r = engine->RegisterObjectType("ImGuiViewport", 0, asOBJ_REF | asOBJ_NOCOUNT); BML_IMGUI_AS_CHECK(r, "RegisterObjectType(ImGuiViewport)");
     r = engine->RegisterEnum("ImDrawFlags"); BML_IMGUI_AS_CHECK(r, "RegisterEnum(ImDrawFlags)");
     r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_None", 0); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_None)");
-    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_Closed", 1); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_Closed)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundTopLeft", 16); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundTopLeft)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundTopRight", 32); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundTopRight)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundBottomLeft", 64); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundBottomLeft)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundBottomRight", 128); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundBottomRight)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundNone", 256); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundNone)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundAll", 240); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundAll)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundTop", 48); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundTop)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundBottom", 192); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundBottom)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundLeft", 80); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundLeft)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundRight", 160); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundRight)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_Closed", 512); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_Closed)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_JoinMiter", 1024); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_JoinMiter)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_CapSquare", 2048); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_CapSquare)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_AAFill", 4096); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_AAFill)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_AALines", 8192); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_AALines)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_AALineEnds", 16384); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_AALineEnds)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_StrokeInside", 131072); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_StrokeInside)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_StrokeCenter", 262144); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_StrokeCenter)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_StrokeCenterBiased", 393216); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_StrokeCenterBiased)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_StrokeOutside", 524288); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_StrokeOutside)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_StrokeLegacy", 917504); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_StrokeLegacy)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_TextNoPixelSnap", 1048576); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_TextNoPixelSnap)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_UseTexForRoundCorners", 2097152); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_UseTexForRoundCorners)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_UseVtxOffset", 4194304); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_UseVtxOffset)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_AllowTexForRoundCorners_", 8388608); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_AllowTexForRoundCorners_)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundMask_", 496); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundMask_)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_AllowInPushScope_", 8286704); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_AllowInPushScope_)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_AllowInFrameScope_", 16675312); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_AllowInFrameScope_)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_StrokeMask_", 917504); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_StrokeMask_)");
+    r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_InvalidMask_", -2147483633); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_InvalidMask_)");
     r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundCornersTopLeft", 16); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundCornersTopLeft)");
     r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundCornersTopRight", 32); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundCornersTopRight)");
     r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundCornersBottomLeft", 64); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundCornersBottomLeft)");
@@ -3577,15 +3634,16 @@ int RegisterBMLImGuiAngelScriptBindings(asIScriptEngine *engine, const char **er
     r = engine->RegisterEnumValue("ImDrawFlags", "ImDrawFlags_RoundCornersMask_", 496); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawFlags_RoundCornersMask_)");
     r = engine->RegisterEnum("ImDrawListFlags"); BML_IMGUI_AS_CHECK(r, "RegisterEnum(ImDrawListFlags)");
     r = engine->RegisterEnumValue("ImDrawListFlags", "ImDrawListFlags_None", 0); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawListFlags_None)");
-    r = engine->RegisterEnumValue("ImDrawListFlags", "ImDrawListFlags_AntiAliasedLines", 1); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawListFlags_AntiAliasedLines)");
-    r = engine->RegisterEnumValue("ImDrawListFlags", "ImDrawListFlags_AntiAliasedLinesUseTex", 2); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawListFlags_AntiAliasedLinesUseTex)");
-    r = engine->RegisterEnumValue("ImDrawListFlags", "ImDrawListFlags_AntiAliasedFill", 4); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawListFlags_AntiAliasedFill)");
-    r = engine->RegisterEnumValue("ImDrawListFlags", "ImDrawListFlags_AllowVtxOffset", 8); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawListFlags_AllowVtxOffset)");
+    r = engine->RegisterEnumValue("ImDrawListFlags", "ImDrawListFlags_AntiAliasedLines", 8192); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawListFlags_AntiAliasedLines)");
+    r = engine->RegisterEnumValue("ImDrawListFlags", "ImDrawListFlags_AntiAliasedLinesUseTex", 8192); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawListFlags_AntiAliasedLinesUseTex)");
+    r = engine->RegisterEnumValue("ImDrawListFlags", "ImDrawListFlags_AntiAliasedFill", 4096); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawListFlags_AntiAliasedFill)");
+    r = engine->RegisterEnumValue("ImDrawListFlags", "ImDrawListFlags_AllowVtxOffset", 4194304); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImDrawListFlags_AllowVtxOffset)");
     r = engine->RegisterEnum("ImFontFlags"); BML_IMGUI_AS_CHECK(r, "RegisterEnum(ImFontFlags)");
     r = engine->RegisterEnumValue("ImFontFlags", "ImFontFlags_None", 0); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImFontFlags_None)");
     r = engine->RegisterEnumValue("ImFontFlags", "ImFontFlags_NoLoadError", 2); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImFontFlags_NoLoadError)");
     r = engine->RegisterEnumValue("ImFontFlags", "ImFontFlags_NoLoadGlyphs", 4); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImFontFlags_NoLoadGlyphs)");
     r = engine->RegisterEnumValue("ImFontFlags", "ImFontFlags_LockBakedSizes", 8); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImFontFlags_LockBakedSizes)");
+    r = engine->RegisterEnumValue("ImFontFlags", "ImFontFlags_ImplicitRefSize", 16); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImFontFlags_ImplicitRefSize)");
     r = engine->RegisterEnum("ImGuiBackendFlags"); BML_IMGUI_AS_CHECK(r, "RegisterEnum(ImGuiBackendFlags)");
     r = engine->RegisterEnumValue("ImGuiBackendFlags", "ImGuiBackendFlags_None", 0); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiBackendFlags_None)");
     r = engine->RegisterEnumValue("ImGuiBackendFlags", "ImGuiBackendFlags_HasGamepad", 1); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiBackendFlags_HasGamepad)");
@@ -3600,6 +3658,7 @@ int RegisterBMLImGuiAngelScriptBindings(asIScriptEngine *engine, const char **er
     r = engine->RegisterEnumValue("ImGuiButtonFlags", "ImGuiButtonFlags_MouseButtonMiddle", 4); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiButtonFlags_MouseButtonMiddle)");
     r = engine->RegisterEnumValue("ImGuiButtonFlags", "ImGuiButtonFlags_MouseButtonMask_", 7); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiButtonFlags_MouseButtonMask_)");
     r = engine->RegisterEnumValue("ImGuiButtonFlags", "ImGuiButtonFlags_EnableNav", 8); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiButtonFlags_EnableNav)");
+    r = engine->RegisterEnumValue("ImGuiButtonFlags", "ImGuiButtonFlags_AllowOverlap", 4096); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiButtonFlags_AllowOverlap)");
     r = engine->RegisterEnum("ImGuiChildFlags"); BML_IMGUI_AS_CHECK(r, "RegisterEnum(ImGuiChildFlags)");
     r = engine->RegisterEnumValue("ImGuiChildFlags", "ImGuiChildFlags_None", 0); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiChildFlags_None)");
     r = engine->RegisterEnumValue("ImGuiChildFlags", "ImGuiChildFlags_Borders", 1); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiChildFlags_Borders)");
@@ -3631,48 +3690,49 @@ int RegisterBMLImGuiAngelScriptBindings(asIScriptEngine *engine, const char **er
     r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ScrollbarGrabHovered", 16); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ScrollbarGrabHovered)");
     r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ScrollbarGrabActive", 17); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ScrollbarGrabActive)");
     r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_CheckMark", 18); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_CheckMark)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_SliderGrab", 19); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_SliderGrab)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_SliderGrabActive", 20); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_SliderGrabActive)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_Button", 21); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_Button)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ButtonHovered", 22); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ButtonHovered)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ButtonActive", 23); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ButtonActive)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_Header", 24); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_Header)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_HeaderHovered", 25); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_HeaderHovered)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_HeaderActive", 26); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_HeaderActive)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_Separator", 27); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_Separator)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_SeparatorHovered", 28); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_SeparatorHovered)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_SeparatorActive", 29); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_SeparatorActive)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ResizeGrip", 30); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ResizeGrip)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ResizeGripHovered", 31); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ResizeGripHovered)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ResizeGripActive", 32); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ResizeGripActive)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_InputTextCursor", 33); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_InputTextCursor)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TabHovered", 34); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TabHovered)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_Tab", 35); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_Tab)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TabSelected", 36); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TabSelected)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TabSelectedOverline", 37); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TabSelectedOverline)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TabDimmed", 38); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TabDimmed)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TabDimmedSelected", 39); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TabDimmedSelected)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TabDimmedSelectedOverline", 40); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TabDimmedSelectedOverline)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_PlotLines", 43); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_PlotLines)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_PlotLinesHovered", 44); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_PlotLinesHovered)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_PlotHistogram", 45); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_PlotHistogram)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_PlotHistogramHovered", 46); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_PlotHistogramHovered)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TableHeaderBg", 47); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TableHeaderBg)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TableBorderStrong", 48); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TableBorderStrong)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TableBorderLight", 49); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TableBorderLight)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TableRowBg", 50); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TableRowBg)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TableRowBgAlt", 51); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TableRowBgAlt)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TextLink", 52); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TextLink)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TextSelectedBg", 53); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TextSelectedBg)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TreeLines", 54); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TreeLines)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_DragDropTarget", 55); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_DragDropTarget)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_DragDropTargetBg", 56); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_DragDropTargetBg)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_UnsavedMarker", 57); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_UnsavedMarker)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_NavCursor", 58); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_NavCursor)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_NavWindowingHighlight", 59); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_NavWindowingHighlight)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_NavWindowingDimBg", 60); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_NavWindowingDimBg)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ModalWindowDimBg", 61); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ModalWindowDimBg)");
-    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_COUNT", 62); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_COUNT)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_CheckboxSelectedBg", 19); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_CheckboxSelectedBg)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_SliderGrab", 20); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_SliderGrab)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_SliderGrabActive", 21); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_SliderGrabActive)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_Button", 22); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_Button)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ButtonHovered", 23); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ButtonHovered)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ButtonActive", 24); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ButtonActive)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_Header", 25); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_Header)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_HeaderHovered", 26); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_HeaderHovered)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_HeaderActive", 27); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_HeaderActive)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_Separator", 28); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_Separator)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_SeparatorHovered", 29); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_SeparatorHovered)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_SeparatorActive", 30); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_SeparatorActive)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ResizeGrip", 31); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ResizeGrip)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ResizeGripHovered", 32); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ResizeGripHovered)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ResizeGripActive", 33); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ResizeGripActive)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_InputTextCursor", 34); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_InputTextCursor)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TabHovered", 35); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TabHovered)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_Tab", 36); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_Tab)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TabSelected", 37); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TabSelected)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TabSelectedOverline", 38); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TabSelectedOverline)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TabDimmed", 39); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TabDimmed)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TabDimmedSelected", 40); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TabDimmedSelected)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TabDimmedSelectedOverline", 41); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TabDimmedSelectedOverline)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_PlotLines", 42); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_PlotLines)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_PlotLinesHovered", 43); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_PlotLinesHovered)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_PlotHistogram", 44); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_PlotHistogram)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_PlotHistogramHovered", 45); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_PlotHistogramHovered)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TableHeaderBg", 46); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TableHeaderBg)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TableBorderStrong", 47); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TableBorderStrong)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TableBorderLight", 48); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TableBorderLight)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TableRowBg", 49); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TableRowBg)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TableRowBgAlt", 50); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TableRowBgAlt)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TextLink", 51); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TextLink)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TextSelectedBg", 52); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TextSelectedBg)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_TreeLines", 53); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_TreeLines)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_DragDropTarget", 54); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_DragDropTarget)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_DragDropTargetBg", 55); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_DragDropTargetBg)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_UnsavedMarker", 56); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_UnsavedMarker)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_NavCursor", 57); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_NavCursor)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_NavWindowingHighlight", 58); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_NavWindowingHighlight)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_NavWindowingDimBg", 59); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_NavWindowingDimBg)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_ModalWindowDimBg", 60); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_ModalWindowDimBg)");
+    r = engine->RegisterEnumValue("ImGuiCol", "ImGuiCol_COUNT", 61); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiCol_COUNT)");
     r = engine->RegisterEnum("ImGuiColorEditFlags"); BML_IMGUI_AS_CHECK(r, "RegisterEnum(ImGuiColorEditFlags)");
     r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_None", 0); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_None)");
     r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_NoAlpha", 2); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_NoAlpha)");
@@ -3698,14 +3758,15 @@ int RegisterBMLImGuiAngelScriptBindings(asIScriptEngine *engine, const char **er
     r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_Float", 16777216); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_Float)");
     r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_PickerHueBar", 33554432); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_PickerHueBar)");
     r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_PickerHueWheel", 67108864); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_PickerHueWheel)");
-    r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_InputRGB", 134217728); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_InputRGB)");
-    r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_InputHSV", 268435456); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_InputHSV)");
-    r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_DefaultOptions_", 177209344); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_DefaultOptions_)");
+    r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_PickerNoRotate", 134217728); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_PickerNoRotate)");
+    r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_InputRGB", 268435456); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_InputRGB)");
+    r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_InputHSV", 536870912); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_InputHSV)");
+    r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_DefaultOptions_", 311427072); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_DefaultOptions_)");
     r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_AlphaMask_", 28674); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_AlphaMask_)");
     r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_DisplayMask_", 7340032); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_DisplayMask_)");
     r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_DataTypeMask_", 25165824); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_DataTypeMask_)");
     r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_PickerMask_", 100663296); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_PickerMask_)");
-    r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_InputMask_", 402653184); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_InputMask_)");
+    r = engine->RegisterEnumValue("ImGuiColorEditFlags", "ImGuiColorEditFlags_InputMask_", 805306368); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiColorEditFlags_InputMask_)");
     r = engine->RegisterEnum("ImGuiComboFlags"); BML_IMGUI_AS_CHECK(r, "RegisterEnum(ImGuiComboFlags)");
     r = engine->RegisterEnumValue("ImGuiComboFlags", "ImGuiComboFlags_None", 0); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiComboFlags_None)");
     r = engine->RegisterEnumValue("ImGuiComboFlags", "ImGuiComboFlags_PopupAlignLeft", 1); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiComboFlags_PopupAlignLeft)");
@@ -3844,6 +3905,10 @@ int RegisterBMLImGuiAngelScriptBindings(asIScriptEngine *engine, const char **er
     r = engine->RegisterEnumValue("ImGuiItemFlags", "ImGuiItemFlags_AutoClosePopups", 16); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiItemFlags_AutoClosePopups)");
     r = engine->RegisterEnumValue("ImGuiItemFlags", "ImGuiItemFlags_AllowDuplicateId", 32); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiItemFlags_AllowDuplicateId)");
     r = engine->RegisterEnumValue("ImGuiItemFlags", "ImGuiItemFlags_Disabled", 64); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiItemFlags_Disabled)");
+    r = engine->RegisterEnumValue("ImGuiItemFlags", "ImGuiItemFlags_LiveEditOnInputText", 128); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiItemFlags_LiveEditOnInputText)");
+    r = engine->RegisterEnumValue("ImGuiItemFlags", "ImGuiItemFlags_LiveEditOnInputScalar", 256); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiItemFlags_LiveEditOnInputScalar)");
+    r = engine->RegisterEnumValue("ImGuiItemFlags", "ImGuiItemFlags_LiveEditOnInput", 384); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiItemFlags_LiveEditOnInput)");
+    r = engine->RegisterEnumValue("ImGuiItemFlags", "ImGuiItemFlags_MixedValue", 512); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiItemFlags_MixedValue)");
     r = engine->RegisterEnum("ImGuiKey"); BML_IMGUI_AS_CHECK(r, "RegisterEnum(ImGuiKey)");
     r = engine->RegisterEnumValue("ImGuiKey", "ImGuiKey_None", 0); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiKey_None)");
     r = engine->RegisterEnumValue("ImGuiKey", "ImGuiKey_NamedKey_BEGIN", 512); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiKey_NamedKey_BEGIN)");
@@ -4100,12 +4165,16 @@ int RegisterBMLImGuiAngelScriptBindings(asIScriptEngine *engine, const char **er
     r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_TableAngledHeadersTextAlign", 32); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_TableAngledHeadersTextAlign)");
     r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_TreeLinesSize", 33); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_TreeLinesSize)");
     r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_TreeLinesRounding", 34); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_TreeLinesRounding)");
-    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_ButtonTextAlign", 35); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_ButtonTextAlign)");
-    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_SelectableTextAlign", 36); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_SelectableTextAlign)");
-    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_SeparatorTextBorderSize", 37); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_SeparatorTextBorderSize)");
-    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_SeparatorTextAlign", 38); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_SeparatorTextAlign)");
-    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_SeparatorTextPadding", 39); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_SeparatorTextPadding)");
-    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_COUNT", 41); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_COUNT)");
+    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_MenuItemRounding", 35); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_MenuItemRounding)");
+    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_SelectableRounding", 36); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_SelectableRounding)");
+    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_DragDropTargetRounding", 37); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_DragDropTargetRounding)");
+    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_ButtonTextAlign", 38); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_ButtonTextAlign)");
+    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_SelectableTextAlign", 39); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_SelectableTextAlign)");
+    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_SeparatorSize", 40); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_SeparatorSize)");
+    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_SeparatorTextBorderSize", 41); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_SeparatorTextBorderSize)");
+    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_SeparatorTextAlign", 42); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_SeparatorTextAlign)");
+    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_SeparatorTextPadding", 43); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_SeparatorTextPadding)");
+    r = engine->RegisterEnumValue("ImGuiStyleVar", "ImGuiStyleVar_COUNT", 44); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiStyleVar_COUNT)");
     r = engine->RegisterEnum("ImGuiTabBarFlags"); BML_IMGUI_AS_CHECK(r, "RegisterEnum(ImGuiTabBarFlags)");
     r = engine->RegisterEnumValue("ImGuiTabBarFlags", "ImGuiTabBarFlags_None", 0); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiTabBarFlags_None)");
     r = engine->RegisterEnumValue("ImGuiTabBarFlags", "ImGuiTabBarFlags_Reorderable", 1); BML_IMGUI_AS_CHECK(r, "RegisterEnumValue(ImGuiTabBarFlags_Reorderable)");
@@ -4437,329 +4506,332 @@ int RegisterBMLImGuiAngelScriptBindings(asIScriptEngine *engine, const char **er
     r = engine->RegisterGlobalFunction("bool ComboText(const string &in label, int &inout current_item, const string &in newline_separated_items, int popup_max_height_in_items = -1)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_ComboText), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ComboText(const string &in label, int &inout current_item, const string &in newline_separated_items, int popup_max_height_in_items = -1)");
     r = engine->RegisterGlobalFunction("bool ListBoxText(const string &in label, int &inout current_item, const string &in newline_separated_items, int height_in_items = -1)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_ListBoxText), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ListBoxText(const string &in label, int &inout current_item, const string &in newline_separated_items, int height_in_items = -1)");
     r = engine->RegisterGlobalFunction("bool ColorPicker4(const string &in label, ImVec4 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_ColorPicker4NoRef), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ColorPicker4(const string &in label, ImVec4 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)");
+    r = engine->RegisterGlobalFunction("void SetColorEditOptions(ImGuiColorEditFlags flags)", asFUNCTION(BMLImGuiAS_SetColorEditOptions), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetColorEditOptions(ImGuiColorEditFlags flags)");
     r = engine->RegisterGlobalFunction("void Image(CKTexture@ texture, const ImVec2 &in size, const ImVec2 &in uv0 = ImVec2(0,0), const ImVec2 &in uv1 = ImVec2(1,1))", asFUNCTION(BMLImGuiAS_Image), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Image(CKTexture@ texture, const ImVec2 &in size, const ImVec2 &in uv0 = ImVec2(0,0), const ImVec2 &in uv1 = ImVec2(1,1))");
     r = engine->RegisterGlobalFunction("void ImageWithBg(CKTexture@ texture, const ImVec2 &in size, const ImVec2 &in uv0 = ImVec2(0,0), const ImVec2 &in uv1 = ImVec2(1,1), const ImVec4 &in bg_col = ImVec4(0,0,0,0), const ImVec4 &in tint_col = ImVec4(1,1,1,1))", asFUNCTION(BMLImGuiAS_ImageWithBg), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ImageWithBg(CKTexture@ texture, const ImVec2 &in size, const ImVec2 &in uv0 = ImVec2(0,0), const ImVec2 &in uv1 = ImVec2(1,1), const ImVec4 &in bg_col = ImVec4(0,0,0,0), const ImVec4 &in tint_col = ImVec4(1,1,1,1))");
     r = engine->RegisterGlobalFunction("bool ImageButton(const string &in id, CKTexture@ texture, const ImVec2 &in size, const ImVec2 &in uv0 = ImVec2(0,0), const ImVec2 &in uv1 = ImVec2(1,1), const ImVec4 &in bg_col = ImVec4(0,0,0,0), const ImVec4 &in tint_col = ImVec4(1,1,1,1))", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_ImageButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ImageButton(const string &in id, CKTexture@ texture, const ImVec2 &in size, const ImVec2 &in uv0 = ImVec2(0,0), const ImVec2 &in uv1 = ImVec2(1,1), const ImVec4 &in bg_col = ImVec4(0,0,0,0), const ImVec4 &in tint_col = ImVec4(1,1,1,1))");
     r = engine->RegisterGlobalFunction("ImDrawList@ GetBackgroundDrawList()", asFUNCTION(BMLImGuiASGetBackgroundDrawList), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImDrawList@ GetBackgroundDrawList()");
     r = engine->RegisterGlobalFunction("ImDrawList@ GetForegroundDrawList()", asFUNCTION(BMLImGuiASGetForegroundDrawList), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImDrawList@ GetForegroundDrawList()");
-    r = engine->RegisterGlobalFunction("void AlignTextToFramePadding()", asFUNCTION(BMLImGuiAS_336_igAlignTextToFramePadding), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void AlignTextToFramePadding()");
-    r = engine->RegisterGlobalFunction("bool ArrowButton(const string &in str_id, ImGuiDir dir)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_337_igArrowButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ArrowButton(const string &in str_id, ImGuiDir dir)");
-    r = engine->RegisterGlobalFunction("bool Begin(const string &in name, bool &inout p_open, ImGuiWindowFlags flags = ImGuiWindowFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_338_igBegin), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Begin(const string &in name, bool &inout p_open, ImGuiWindowFlags flags = ImGuiWindowFlags_None)");
-    r = engine->RegisterGlobalFunction("bool BeginChild(const string &in str_id, const ImVec2 &in size = ImVec2(0,0), ImGuiChildFlags child_flags = ImGuiChildFlags_None, ImGuiWindowFlags window_flags = ImGuiWindowFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_339_igBeginChild), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginChild(const string &in str_id, const ImVec2 &in size = ImVec2(0,0), ImGuiChildFlags child_flags = ImGuiChildFlags_None, ImGuiWindowFlags window_flags = ImGuiWindowFlags_None)");
-    r = engine->RegisterGlobalFunction("bool BeginChild(uint id, const ImVec2 &in size = ImVec2(0,0), ImGuiChildFlags child_flags = ImGuiChildFlags_None, ImGuiWindowFlags window_flags = ImGuiWindowFlags_None)", asFUNCTION(BMLImGuiAS_340_igBeginChild), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginChild(uint id, const ImVec2 &in size = ImVec2(0,0), ImGuiChildFlags child_flags = ImGuiChildFlags_None, ImGuiWindowFlags window_flags = ImGuiWindowFlags_None)");
-    r = engine->RegisterGlobalFunction("bool BeginCombo(const string &in label, const string &in preview_value, ImGuiComboFlags flags = ImGuiComboFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_341_igBeginCombo), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginCombo(const string &in label, const string &in preview_value, ImGuiComboFlags flags = ImGuiComboFlags_None)");
-    r = engine->RegisterGlobalFunction("void BeginDisabled(bool disabled = true)", asFUNCTION(BMLImGuiAS_342_igBeginDisabled), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void BeginDisabled(bool disabled = true)");
-    r = engine->RegisterGlobalFunction("bool BeginDragDropSource(ImGuiDragDropFlags flags = ImGuiDragDropFlags_None)", asFUNCTION(BMLImGuiAS_343_igBeginDragDropSource), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginDragDropSource(ImGuiDragDropFlags flags = ImGuiDragDropFlags_None)");
-    r = engine->RegisterGlobalFunction("bool BeginDragDropTarget()", asFUNCTION(BMLImGuiAS_344_igBeginDragDropTarget), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginDragDropTarget()");
-    r = engine->RegisterGlobalFunction("void BeginGroup()", asFUNCTION(BMLImGuiAS_345_igBeginGroup), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void BeginGroup()");
-    r = engine->RegisterGlobalFunction("bool BeginItemTooltip()", asFUNCTION(BMLImGuiAS_346_igBeginItemTooltip), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginItemTooltip()");
-    r = engine->RegisterGlobalFunction("bool BeginListBox(const string &in label, const ImVec2 &in size = ImVec2(0,0))", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_347_igBeginListBox), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginListBox(const string &in label, const ImVec2 &in size = ImVec2(0,0))");
-    r = engine->RegisterGlobalFunction("bool BeginMainMenuBar()", asFUNCTION(BMLImGuiAS_348_igBeginMainMenuBar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginMainMenuBar()");
-    r = engine->RegisterGlobalFunction("bool BeginMenu(const string &in label, bool enabled = true)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_349_igBeginMenu), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginMenu(const string &in label, bool enabled = true)");
-    r = engine->RegisterGlobalFunction("bool BeginMenuBar()", asFUNCTION(BMLImGuiAS_350_igBeginMenuBar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginMenuBar()");
-    r = engine->RegisterGlobalFunction("bool BeginPopup(const string &in str_id, ImGuiWindowFlags flags = ImGuiWindowFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_352_igBeginPopup), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginPopup(const string &in str_id, ImGuiWindowFlags flags = ImGuiWindowFlags_None)");
-    r = engine->RegisterGlobalFunction("bool BeginPopupContextItem(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_353_igBeginPopupContextItem), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginPopupContextItem(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)");
-    r = engine->RegisterGlobalFunction("bool BeginPopupContextVoid(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_354_igBeginPopupContextVoid), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginPopupContextVoid(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)");
-    r = engine->RegisterGlobalFunction("bool BeginPopupContextWindow(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_355_igBeginPopupContextWindow), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginPopupContextWindow(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)");
-    r = engine->RegisterGlobalFunction("bool BeginPopupModal(const string &in name, bool &inout p_open, ImGuiWindowFlags flags = ImGuiWindowFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_356_igBeginPopupModal), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginPopupModal(const string &in name, bool &inout p_open, ImGuiWindowFlags flags = ImGuiWindowFlags_None)");
-    r = engine->RegisterGlobalFunction("bool BeginTabBar(const string &in str_id, ImGuiTabBarFlags flags = ImGuiTabBarFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_357_igBeginTabBar), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginTabBar(const string &in str_id, ImGuiTabBarFlags flags = ImGuiTabBarFlags_None)");
-    r = engine->RegisterGlobalFunction("bool BeginTabItem(const string &in label, bool &inout p_open, ImGuiTabItemFlags flags = ImGuiTabItemFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_358_igBeginTabItem), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginTabItem(const string &in label, bool &inout p_open, ImGuiTabItemFlags flags = ImGuiTabItemFlags_None)");
-    r = engine->RegisterGlobalFunction("bool BeginTable(const string &in str_id, int columns, ImGuiTableFlags flags = ImGuiTableFlags_None, const ImVec2 &in outer_size = ImVec2(0.0f,0.0f), float inner_width = 0.0)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_359_igBeginTable), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginTable(const string &in str_id, int columns, ImGuiTableFlags flags = ImGuiTableFlags_None, const ImVec2 &in outer_size = ImVec2(0.0f,0.0f), float inner_width = 0.0)");
-    r = engine->RegisterGlobalFunction("bool BeginTooltip()", asFUNCTION(BMLImGuiAS_360_igBeginTooltip), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginTooltip()");
-    r = engine->RegisterGlobalFunction("void Bullet()", asFUNCTION(BMLImGuiAS_361_igBullet), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Bullet()");
-    r = engine->RegisterGlobalFunction("bool Button(const string &in label, const ImVec2 &in size = ImVec2(0,0))", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_364_igButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Button(const string &in label, const ImVec2 &in size = ImVec2(0,0))");
-    r = engine->RegisterGlobalFunction("float CalcItemWidth()", asFUNCTION(BMLImGuiAS_365_igCalcItemWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float CalcItemWidth()");
-    r = engine->RegisterGlobalFunction("bool Checkbox(const string &in label, bool &inout v)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_367_igCheckbox), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Checkbox(const string &in label, bool &inout v)");
-    r = engine->RegisterGlobalFunction("bool CheckboxFlags(const string &in label, int &inout flags, int flags_value)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_368_igCheckboxFlags), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool CheckboxFlags(const string &in label, int &inout flags, int flags_value)");
-    r = engine->RegisterGlobalFunction("bool CheckboxFlags(const string &in label, uint &inout flags, uint flags_value)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_369_igCheckboxFlags), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool CheckboxFlags(const string &in label, uint &inout flags, uint flags_value)");
-    r = engine->RegisterGlobalFunction("void CloseCurrentPopup()", asFUNCTION(BMLImGuiAS_370_igCloseCurrentPopup), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void CloseCurrentPopup()");
-    r = engine->RegisterGlobalFunction("bool CollapsingHeader(const string &in label, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_371_igCollapsingHeader), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool CollapsingHeader(const string &in label, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)");
-    r = engine->RegisterGlobalFunction("bool CollapsingHeader(const string &in label, bool &inout p_visible, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_372_igCollapsingHeader), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool CollapsingHeader(const string &in label, bool &inout p_visible, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)");
-    r = engine->RegisterGlobalFunction("bool ColorButton(const string &in desc_id, const ImVec4 &in col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None, const ImVec2 &in size = ImVec2(0,0))", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_373_igColorButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ColorButton(const string &in desc_id, const ImVec4 &in col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None, const ImVec2 &in size = ImVec2(0,0))");
-    r = engine->RegisterGlobalFunction("uint ColorConvertFloat4ToU32(const ImVec4 &in in_value)", asFUNCTION(BMLImGuiAS_374_igColorConvertFloat4ToU32), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint ColorConvertFloat4ToU32(const ImVec4 &in in_value)");
-    r = engine->RegisterGlobalFunction("void ColorConvertHSVtoRGB(float h, float s, float v, float &inout out_r, float &inout out_g, float &inout out_b)", asFUNCTION(BMLImGuiAS_375_igColorConvertHSVtoRGB), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ColorConvertHSVtoRGB(float h, float s, float v, float &inout out_r, float &inout out_g, float &inout out_b)");
-    r = engine->RegisterGlobalFunction("void ColorConvertRGBtoHSV(float r, float g, float b, float &inout out_h, float &inout out_s, float &inout out_v)", asFUNCTION(BMLImGuiAS_376_igColorConvertRGBtoHSV), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ColorConvertRGBtoHSV(float r, float g, float b, float &inout out_h, float &inout out_s, float &inout out_v)");
-    r = engine->RegisterGlobalFunction("ImVec4 ColorConvertU32ToFloat4(uint in_value)", asFUNCTION(BMLImGuiAS_377_igColorConvertU32ToFloat4), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec4 ColorConvertU32ToFloat4(uint in_value)");
-    r = engine->RegisterGlobalFunction("bool ColorEdit3(const string &in label, ImVec3 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_378_igColorEdit3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ColorEdit3(const string &in label, ImVec3 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)");
-    r = engine->RegisterGlobalFunction("bool ColorEdit4(const string &in label, ImVec4 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_379_igColorEdit4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ColorEdit4(const string &in label, ImVec4 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)");
-    r = engine->RegisterGlobalFunction("bool ColorPicker3(const string &in label, ImVec3 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_380_igColorPicker3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ColorPicker3(const string &in label, ImVec3 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)");
-    r = engine->RegisterGlobalFunction("void Columns(int count = 1, const string &in id = \"\", bool borders = true)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_382_igColumns), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Columns(int count = 1, const string &in id = \"\", bool borders = true)");
-    r = engine->RegisterGlobalFunction("bool Combo(const string &in label, int &inout current_item, const string &in items_separated_by_zeros, int popup_max_height_in_items = -1)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_384_igCombo), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Combo(const string &in label, int &inout current_item, const string &in items_separated_by_zeros, int popup_max_height_in_items = -1)");
-    r = engine->RegisterGlobalFunction("bool DragFloat(const string &in label, float &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_397_igDragFloat), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragFloat(const string &in label, float &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool DragFloat2(const string &in label, ImVec2 &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_398_igDragFloat2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragFloat2(const string &in label, ImVec2 &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool DragFloat3(const string &in label, ImVec3 &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_399_igDragFloat3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragFloat3(const string &in label, ImVec3 &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool DragFloat4(const string &in label, ImVec4 &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_400_igDragFloat4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragFloat4(const string &in label, ImVec4 &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool DragFloatRange2(const string &in label, float &inout v_current_min, float &inout v_current_max, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", const string &in format_max = \"\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_401_igDragFloatRange2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragFloatRange2(const string &in label, float &inout v_current_min, float &inout v_current_max, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", const string &in format_max = \"\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool DragInt(const string &in label, int &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_402_igDragInt), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragInt(const string &in label, int &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool DragInt2(const string &in label, ImGuiInt2 &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_403_igDragInt2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragInt2(const string &in label, ImGuiInt2 &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool DragInt3(const string &in label, ImGuiInt3 &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_404_igDragInt3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragInt3(const string &in label, ImGuiInt3 &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool DragInt4(const string &in label, ImGuiInt4 &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_405_igDragInt4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragInt4(const string &in label, ImGuiInt4 &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool DragIntRange2(const string &in label, int &inout v_current_min, int &inout v_current_max, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", const string &in format_max = \"\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_406_igDragIntRange2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragIntRange2(const string &in label, int &inout v_current_min, int &inout v_current_max, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", const string &in format_max = \"\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("void Dummy(const ImVec2 &in size)", asFUNCTION(BMLImGuiAS_409_igDummy), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Dummy(const ImVec2 &in size)");
-    r = engine->RegisterGlobalFunction("void End()", asFUNCTION(BMLImGuiAS_410_igEnd), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void End()");
-    r = engine->RegisterGlobalFunction("void EndChild()", asFUNCTION(BMLImGuiAS_411_igEndChild), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndChild()");
-    r = engine->RegisterGlobalFunction("void EndCombo()", asFUNCTION(BMLImGuiAS_412_igEndCombo), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndCombo()");
-    r = engine->RegisterGlobalFunction("void EndDisabled()", asFUNCTION(BMLImGuiAS_413_igEndDisabled), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndDisabled()");
-    r = engine->RegisterGlobalFunction("void EndDragDropSource()", asFUNCTION(BMLImGuiAS_414_igEndDragDropSource), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndDragDropSource()");
-    r = engine->RegisterGlobalFunction("void EndDragDropTarget()", asFUNCTION(BMLImGuiAS_415_igEndDragDropTarget), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndDragDropTarget()");
-    r = engine->RegisterGlobalFunction("void EndGroup()", asFUNCTION(BMLImGuiAS_417_igEndGroup), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndGroup()");
-    r = engine->RegisterGlobalFunction("void EndListBox()", asFUNCTION(BMLImGuiAS_418_igEndListBox), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndListBox()");
-    r = engine->RegisterGlobalFunction("void EndMainMenuBar()", asFUNCTION(BMLImGuiAS_419_igEndMainMenuBar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndMainMenuBar()");
-    r = engine->RegisterGlobalFunction("void EndMenu()", asFUNCTION(BMLImGuiAS_420_igEndMenu), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndMenu()");
-    r = engine->RegisterGlobalFunction("void EndMenuBar()", asFUNCTION(BMLImGuiAS_421_igEndMenuBar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndMenuBar()");
-    r = engine->RegisterGlobalFunction("void EndPopup()", asFUNCTION(BMLImGuiAS_423_igEndPopup), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndPopup()");
-    r = engine->RegisterGlobalFunction("void EndTabBar()", asFUNCTION(BMLImGuiAS_424_igEndTabBar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndTabBar()");
-    r = engine->RegisterGlobalFunction("void EndTabItem()", asFUNCTION(BMLImGuiAS_425_igEndTabItem), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndTabItem()");
-    r = engine->RegisterGlobalFunction("void EndTable()", asFUNCTION(BMLImGuiAS_426_igEndTable), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndTable()");
-    r = engine->RegisterGlobalFunction("void EndTooltip()", asFUNCTION(BMLImGuiAS_427_igEndTooltip), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndTooltip()");
-    r = engine->RegisterGlobalFunction("string GetClipboardText()", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_432_igGetClipboardText), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "string GetClipboardText()");
-    r = engine->RegisterGlobalFunction("uint GetColorU32(ImGuiCol idx, float alpha_mul = 1.0)", asFUNCTION(BMLImGuiAS_433_igGetColorU32), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetColorU32(ImGuiCol idx, float alpha_mul = 1.0)");
-    r = engine->RegisterGlobalFunction("uint GetColorU32(const ImVec4 &in col)", asFUNCTION(BMLImGuiAS_434_igGetColorU32), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetColorU32(const ImVec4 &in col)");
-    r = engine->RegisterGlobalFunction("uint GetColorU32(uint col, float alpha_mul = 1.0)", asFUNCTION(BMLImGuiAS_435_igGetColorU32), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetColorU32(uint col, float alpha_mul = 1.0)");
-    r = engine->RegisterGlobalFunction("int GetColumnIndex()", asFUNCTION(BMLImGuiAS_436_igGetColumnIndex), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int GetColumnIndex()");
-    r = engine->RegisterGlobalFunction("float GetColumnOffset(int column_index = -1)", asFUNCTION(BMLImGuiAS_437_igGetColumnOffset), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetColumnOffset(int column_index = -1)");
-    r = engine->RegisterGlobalFunction("float GetColumnWidth(int column_index = -1)", asFUNCTION(BMLImGuiAS_438_igGetColumnWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetColumnWidth(int column_index = -1)");
-    r = engine->RegisterGlobalFunction("int GetColumnsCount()", asFUNCTION(BMLImGuiAS_439_igGetColumnsCount), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int GetColumnsCount()");
-    r = engine->RegisterGlobalFunction("ImVec2 GetContentRegionAvail()", asFUNCTION(BMLImGuiAS_440_igGetContentRegionAvail), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetContentRegionAvail()");
-    r = engine->RegisterGlobalFunction("ImVec2 GetCursorPos()", asFUNCTION(BMLImGuiAS_442_igGetCursorPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetCursorPos()");
-    r = engine->RegisterGlobalFunction("float GetCursorPosX()", asFUNCTION(BMLImGuiAS_443_igGetCursorPosX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetCursorPosX()");
-    r = engine->RegisterGlobalFunction("float GetCursorPosY()", asFUNCTION(BMLImGuiAS_444_igGetCursorPosY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetCursorPosY()");
-    r = engine->RegisterGlobalFunction("ImVec2 GetCursorScreenPos()", asFUNCTION(BMLImGuiAS_445_igGetCursorScreenPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetCursorScreenPos()");
-    r = engine->RegisterGlobalFunction("ImVec2 GetCursorStartPos()", asFUNCTION(BMLImGuiAS_446_igGetCursorStartPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetCursorStartPos()");
-    r = engine->RegisterGlobalFunction("ImFont@ GetFont()", asFUNCTION(BMLImGuiAS_450_igGetFont), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImFont@ GetFont()");
-    r = engine->RegisterGlobalFunction("float GetFontSize()", asFUNCTION(BMLImGuiAS_452_igGetFontSize), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetFontSize()");
-    r = engine->RegisterGlobalFunction("ImVec2 GetFontTexUvWhitePixel()", asFUNCTION(BMLImGuiAS_453_igGetFontTexUvWhitePixel), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetFontTexUvWhitePixel()");
-    r = engine->RegisterGlobalFunction("int GetFrameCount()", asFUNCTION(BMLImGuiAS_455_igGetFrameCount), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int GetFrameCount()");
-    r = engine->RegisterGlobalFunction("float GetFrameHeight()", asFUNCTION(BMLImGuiAS_456_igGetFrameHeight), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetFrameHeight()");
-    r = engine->RegisterGlobalFunction("float GetFrameHeightWithSpacing()", asFUNCTION(BMLImGuiAS_457_igGetFrameHeightWithSpacing), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetFrameHeightWithSpacing()");
-    r = engine->RegisterGlobalFunction("uint GetID(const string &in str_id)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_458_igGetID), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetID(const string &in str_id)");
-    r = engine->RegisterGlobalFunction("uint GetID(const string &in str_id_begin, const string &in str_id_end)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_459_igGetID), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetID(const string &in str_id_begin, const string &in str_id_end)");
-    r = engine->RegisterGlobalFunction("uint GetID(int int_id)", asFUNCTION(BMLImGuiAS_461_igGetID), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetID(int int_id)");
-    r = engine->RegisterGlobalFunction("ImGuiIO@ GetIO()", asFUNCTION(BMLImGuiAS_462_igGetIO), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiIO@ GetIO()");
-    r = engine->RegisterGlobalFunction("ImGuiItemFlags GetItemFlags()", asFUNCTION(BMLImGuiAS_463_igGetItemFlags), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiItemFlags GetItemFlags()");
-    r = engine->RegisterGlobalFunction("uint GetItemID()", asFUNCTION(BMLImGuiAS_464_igGetItemID), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetItemID()");
-    r = engine->RegisterGlobalFunction("ImVec2 GetItemRectMax()", asFUNCTION(BMLImGuiAS_465_igGetItemRectMax), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetItemRectMax()");
-    r = engine->RegisterGlobalFunction("ImVec2 GetItemRectMin()", asFUNCTION(BMLImGuiAS_466_igGetItemRectMin), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetItemRectMin()");
-    r = engine->RegisterGlobalFunction("ImVec2 GetItemRectSize()", asFUNCTION(BMLImGuiAS_467_igGetItemRectSize), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetItemRectSize()");
-    r = engine->RegisterGlobalFunction("string GetKeyName(ImGuiKey key)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_468_igGetKeyName), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "string GetKeyName(ImGuiKey key)");
-    r = engine->RegisterGlobalFunction("int GetKeyPressedAmount(ImGuiKey key, float repeat_delay, float rate)", asFUNCTION(BMLImGuiAS_469_igGetKeyPressedAmount), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int GetKeyPressedAmount(ImGuiKey key, float repeat_delay, float rate)");
-    r = engine->RegisterGlobalFunction("ImGuiViewport@ GetMainViewport()", asFUNCTION(BMLImGuiAS_470_igGetMainViewport), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiViewport@ GetMainViewport()");
-    r = engine->RegisterGlobalFunction("int GetMouseClickedCount(ImGuiMouseButton button)", asFUNCTION(BMLImGuiAS_471_igGetMouseClickedCount), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int GetMouseClickedCount(ImGuiMouseButton button)");
-    r = engine->RegisterGlobalFunction("ImGuiMouseCursor GetMouseCursor()", asFUNCTION(BMLImGuiAS_472_igGetMouseCursor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiMouseCursor GetMouseCursor()");
-    r = engine->RegisterGlobalFunction("ImVec2 GetMouseDragDelta(ImGuiMouseButton button = ImGuiMouseButton_Left, float lock_threshold = -1.0)", asFUNCTION(BMLImGuiAS_473_igGetMouseDragDelta), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetMouseDragDelta(ImGuiMouseButton button = ImGuiMouseButton_Left, float lock_threshold = -1.0)");
-    r = engine->RegisterGlobalFunction("ImVec2 GetMousePos()", asFUNCTION(BMLImGuiAS_474_igGetMousePos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetMousePos()");
-    r = engine->RegisterGlobalFunction("ImVec2 GetMousePosOnOpeningCurrentPopup()", asFUNCTION(BMLImGuiAS_475_igGetMousePosOnOpeningCurrentPopup), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetMousePosOnOpeningCurrentPopup()");
-    r = engine->RegisterGlobalFunction("float GetScrollMaxX()", asFUNCTION(BMLImGuiAS_477_igGetScrollMaxX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetScrollMaxX()");
-    r = engine->RegisterGlobalFunction("float GetScrollMaxY()", asFUNCTION(BMLImGuiAS_478_igGetScrollMaxY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetScrollMaxY()");
-    r = engine->RegisterGlobalFunction("float GetScrollX()", asFUNCTION(BMLImGuiAS_479_igGetScrollX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetScrollX()");
-    r = engine->RegisterGlobalFunction("float GetScrollY()", asFUNCTION(BMLImGuiAS_480_igGetScrollY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetScrollY()");
-    r = engine->RegisterGlobalFunction("ImGuiStorage@ GetStateStorage()", asFUNCTION(BMLImGuiAS_481_igGetStateStorage), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiStorage@ GetStateStorage()");
-    r = engine->RegisterGlobalFunction("ImGuiStyle@ GetStyle()", asFUNCTION(BMLImGuiAS_482_igGetStyle), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiStyle@ GetStyle()");
-    r = engine->RegisterGlobalFunction("string GetStyleColorName(ImGuiCol idx)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_483_igGetStyleColorName), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "string GetStyleColorName(ImGuiCol idx)");
-    r = engine->RegisterGlobalFunction("float GetTextLineHeight()", asFUNCTION(BMLImGuiAS_485_igGetTextLineHeight), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetTextLineHeight()");
-    r = engine->RegisterGlobalFunction("float GetTextLineHeightWithSpacing()", asFUNCTION(BMLImGuiAS_486_igGetTextLineHeightWithSpacing), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetTextLineHeightWithSpacing()");
-    r = engine->RegisterGlobalFunction("double GetTime()", asFUNCTION(BMLImGuiAS_487_igGetTime), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "double GetTime()");
-    r = engine->RegisterGlobalFunction("float GetTreeNodeToLabelSpacing()", asFUNCTION(BMLImGuiAS_488_igGetTreeNodeToLabelSpacing), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetTreeNodeToLabelSpacing()");
-    r = engine->RegisterGlobalFunction("string GetVersion()", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_489_igGetVersion), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "string GetVersion()");
-    r = engine->RegisterGlobalFunction("ImDrawList@ GetWindowDrawList()", asFUNCTION(BMLImGuiAS_492_igGetWindowDrawList), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImDrawList@ GetWindowDrawList()");
-    r = engine->RegisterGlobalFunction("float GetWindowHeight()", asFUNCTION(BMLImGuiAS_493_igGetWindowHeight), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetWindowHeight()");
-    r = engine->RegisterGlobalFunction("ImVec2 GetWindowPos()", asFUNCTION(BMLImGuiAS_494_igGetWindowPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetWindowPos()");
-    r = engine->RegisterGlobalFunction("ImVec2 GetWindowSize()", asFUNCTION(BMLImGuiAS_495_igGetWindowSize), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetWindowSize()");
-    r = engine->RegisterGlobalFunction("float GetWindowWidth()", asFUNCTION(BMLImGuiAS_497_igGetWindowWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetWindowWidth()");
-    r = engine->RegisterGlobalFunction("void Indent(float indent_w = 0.0)", asFUNCTION(BMLImGuiAS_501_igIndent), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Indent(float indent_w = 0.0)");
-    r = engine->RegisterGlobalFunction("bool InputDouble(const string &in label, double &inout v, double step = 0.0, double step_fast = 0.0, const string &in format = \"%.6f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_502_igInputDouble), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputDouble(const string &in label, double &inout v, double step = 0.0, double step_fast = 0.0, const string &in format = \"%.6f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
-    r = engine->RegisterGlobalFunction("bool InputFloat(const string &in label, float &inout v, float step = 0.0, float step_fast = 0.0, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_503_igInputFloat), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputFloat(const string &in label, float &inout v, float step = 0.0, float step_fast = 0.0, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
-    r = engine->RegisterGlobalFunction("bool InputFloat2(const string &in label, ImVec2 &inout v, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_504_igInputFloat2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputFloat2(const string &in label, ImVec2 &inout v, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
-    r = engine->RegisterGlobalFunction("bool InputFloat3(const string &in label, ImVec3 &inout v, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_505_igInputFloat3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputFloat3(const string &in label, ImVec3 &inout v, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
-    r = engine->RegisterGlobalFunction("bool InputFloat4(const string &in label, ImVec4 &inout v, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_506_igInputFloat4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputFloat4(const string &in label, ImVec4 &inout v, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
-    r = engine->RegisterGlobalFunction("bool InputInt(const string &in label, int &inout v, int step = 1, int step_fast = 100, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_507_igInputInt), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputInt(const string &in label, int &inout v, int step = 1, int step_fast = 100, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
-    r = engine->RegisterGlobalFunction("bool InputInt2(const string &in label, ImGuiInt2 &inout v, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_508_igInputInt2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputInt2(const string &in label, ImGuiInt2 &inout v, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
-    r = engine->RegisterGlobalFunction("bool InputInt3(const string &in label, ImGuiInt3 &inout v, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_509_igInputInt3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputInt3(const string &in label, ImGuiInt3 &inout v, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
-    r = engine->RegisterGlobalFunction("bool InputInt4(const string &in label, ImGuiInt4 &inout v, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_510_igInputInt4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputInt4(const string &in label, ImGuiInt4 &inout v, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
-    r = engine->RegisterGlobalFunction("bool InputText(const string &in label, string &inout buf, uint buf_size = 256, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_513_igInputText), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputText(const string &in label, string &inout buf, uint buf_size = 256, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
-    r = engine->RegisterGlobalFunction("bool InputTextMultiline(const string &in label, string &inout buf, uint buf_size = 256, const ImVec2 &in size = ImVec2(0,0), ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_514_igInputTextMultiline), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputTextMultiline(const string &in label, string &inout buf, uint buf_size = 256, const ImVec2 &in size = ImVec2(0,0), ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
-    r = engine->RegisterGlobalFunction("bool InputTextWithHint(const string &in label, const string &in hint, string &inout buf, uint buf_size = 256, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_515_igInputTextWithHint), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputTextWithHint(const string &in label, const string &in hint, string &inout buf, uint buf_size = 256, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
-    r = engine->RegisterGlobalFunction("bool InvisibleButton(const string &in str_id, const ImVec2 &in size, ImGuiButtonFlags flags = ImGuiButtonFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_516_igInvisibleButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InvisibleButton(const string &in str_id, const ImVec2 &in size, ImGuiButtonFlags flags = ImGuiButtonFlags_None)");
-    r = engine->RegisterGlobalFunction("bool IsAnyItemActive()", asFUNCTION(BMLImGuiAS_517_igIsAnyItemActive), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsAnyItemActive()");
-    r = engine->RegisterGlobalFunction("bool IsAnyItemFocused()", asFUNCTION(BMLImGuiAS_518_igIsAnyItemFocused), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsAnyItemFocused()");
-    r = engine->RegisterGlobalFunction("bool IsAnyItemHovered()", asFUNCTION(BMLImGuiAS_519_igIsAnyItemHovered), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsAnyItemHovered()");
-    r = engine->RegisterGlobalFunction("bool IsAnyMouseDown()", asFUNCTION(BMLImGuiAS_520_igIsAnyMouseDown), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsAnyMouseDown()");
-    r = engine->RegisterGlobalFunction("bool IsItemActivated()", asFUNCTION(BMLImGuiAS_521_igIsItemActivated), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemActivated()");
-    r = engine->RegisterGlobalFunction("bool IsItemActive()", asFUNCTION(BMLImGuiAS_522_igIsItemActive), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemActive()");
-    r = engine->RegisterGlobalFunction("bool IsItemClicked(ImGuiMouseButton mouse_button = ImGuiMouseButton_Left)", asFUNCTION(BMLImGuiAS_523_igIsItemClicked), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemClicked(ImGuiMouseButton mouse_button = ImGuiMouseButton_Left)");
-    r = engine->RegisterGlobalFunction("bool IsItemDeactivated()", asFUNCTION(BMLImGuiAS_524_igIsItemDeactivated), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemDeactivated()");
-    r = engine->RegisterGlobalFunction("bool IsItemDeactivatedAfterEdit()", asFUNCTION(BMLImGuiAS_525_igIsItemDeactivatedAfterEdit), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemDeactivatedAfterEdit()");
-    r = engine->RegisterGlobalFunction("bool IsItemEdited()", asFUNCTION(BMLImGuiAS_526_igIsItemEdited), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemEdited()");
-    r = engine->RegisterGlobalFunction("bool IsItemFocused()", asFUNCTION(BMLImGuiAS_527_igIsItemFocused), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemFocused()");
-    r = engine->RegisterGlobalFunction("bool IsItemHovered(ImGuiHoveredFlags flags = ImGuiHoveredFlags_None)", asFUNCTION(BMLImGuiAS_528_igIsItemHovered), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemHovered(ImGuiHoveredFlags flags = ImGuiHoveredFlags_None)");
-    r = engine->RegisterGlobalFunction("bool IsItemToggledOpen()", asFUNCTION(BMLImGuiAS_529_igIsItemToggledOpen), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemToggledOpen()");
-    r = engine->RegisterGlobalFunction("bool IsItemToggledSelection()", asFUNCTION(BMLImGuiAS_530_igIsItemToggledSelection), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemToggledSelection()");
-    r = engine->RegisterGlobalFunction("bool IsItemVisible()", asFUNCTION(BMLImGuiAS_531_igIsItemVisible), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemVisible()");
-    r = engine->RegisterGlobalFunction("bool IsKeyChordPressed(int key_chord)", asFUNCTION(BMLImGuiAS_532_igIsKeyChordPressed), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsKeyChordPressed(int key_chord)");
-    r = engine->RegisterGlobalFunction("bool IsKeyDown(ImGuiKey key)", asFUNCTION(BMLImGuiAS_533_igIsKeyDown), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsKeyDown(ImGuiKey key)");
-    r = engine->RegisterGlobalFunction("bool IsKeyPressed(ImGuiKey key, bool repeat = true)", asFUNCTION(BMLImGuiAS_534_igIsKeyPressed), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsKeyPressed(ImGuiKey key, bool repeat = true)");
-    r = engine->RegisterGlobalFunction("bool IsKeyReleased(ImGuiKey key)", asFUNCTION(BMLImGuiAS_535_igIsKeyReleased), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsKeyReleased(ImGuiKey key)");
-    r = engine->RegisterGlobalFunction("bool IsMouseClicked(ImGuiMouseButton button, bool repeat = false)", asFUNCTION(BMLImGuiAS_536_igIsMouseClicked), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseClicked(ImGuiMouseButton button, bool repeat = false)");
-    r = engine->RegisterGlobalFunction("bool IsMouseDoubleClicked(ImGuiMouseButton button)", asFUNCTION(BMLImGuiAS_537_igIsMouseDoubleClicked), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseDoubleClicked(ImGuiMouseButton button)");
-    r = engine->RegisterGlobalFunction("bool IsMouseDown(ImGuiMouseButton button)", asFUNCTION(BMLImGuiAS_538_igIsMouseDown), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseDown(ImGuiMouseButton button)");
-    r = engine->RegisterGlobalFunction("bool IsMouseDragging(ImGuiMouseButton button, float lock_threshold = -1.0)", asFUNCTION(BMLImGuiAS_539_igIsMouseDragging), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseDragging(ImGuiMouseButton button, float lock_threshold = -1.0)");
-    r = engine->RegisterGlobalFunction("bool IsMouseHoveringRect(const ImVec2 &in r_min, const ImVec2 &in r_max, bool clip = true)", asFUNCTION(BMLImGuiAS_540_igIsMouseHoveringRect), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseHoveringRect(const ImVec2 &in r_min, const ImVec2 &in r_max, bool clip = true)");
-    r = engine->RegisterGlobalFunction("bool IsMousePosValid()", asFUNCTION(BMLImGuiAS_541_igIsMousePosValid), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMousePosValid()");
-    r = engine->RegisterGlobalFunction("bool IsMouseReleased(ImGuiMouseButton button)", asFUNCTION(BMLImGuiAS_542_igIsMouseReleased), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseReleased(ImGuiMouseButton button)");
-    r = engine->RegisterGlobalFunction("bool IsMouseReleasedWithDelay(ImGuiMouseButton button, float delay)", asFUNCTION(BMLImGuiAS_543_igIsMouseReleasedWithDelay), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseReleasedWithDelay(ImGuiMouseButton button, float delay)");
-    r = engine->RegisterGlobalFunction("bool IsPopupOpen(const string &in str_id, ImGuiPopupFlags flags = ImGuiPopupFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_544_igIsPopupOpen), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsPopupOpen(const string &in str_id, ImGuiPopupFlags flags = ImGuiPopupFlags_None)");
-    r = engine->RegisterGlobalFunction("bool IsRectVisible(const ImVec2 &in size)", asFUNCTION(BMLImGuiAS_545_igIsRectVisible), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsRectVisible(const ImVec2 &in size)");
-    r = engine->RegisterGlobalFunction("bool IsRectVisible(const ImVec2 &in rect_min, const ImVec2 &in rect_max)", asFUNCTION(BMLImGuiAS_546_igIsRectVisible), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsRectVisible(const ImVec2 &in rect_min, const ImVec2 &in rect_max)");
-    r = engine->RegisterGlobalFunction("bool IsWindowAppearing()", asFUNCTION(BMLImGuiAS_547_igIsWindowAppearing), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsWindowAppearing()");
-    r = engine->RegisterGlobalFunction("bool IsWindowCollapsed()", asFUNCTION(BMLImGuiAS_548_igIsWindowCollapsed), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsWindowCollapsed()");
-    r = engine->RegisterGlobalFunction("bool IsWindowFocused(ImGuiFocusedFlags flags = ImGuiFocusedFlags_None)", asFUNCTION(BMLImGuiAS_550_igIsWindowFocused), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsWindowFocused(ImGuiFocusedFlags flags = ImGuiFocusedFlags_None)");
-    r = engine->RegisterGlobalFunction("bool IsWindowHovered(ImGuiHoveredFlags flags = ImGuiHoveredFlags_None)", asFUNCTION(BMLImGuiAS_551_igIsWindowHovered), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsWindowHovered(ImGuiHoveredFlags flags = ImGuiHoveredFlags_None)");
-    r = engine->RegisterGlobalFunction("void LoadIniSettingsFromDisk(const string &in ini_filename)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_556_igLoadIniSettingsFromDisk), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LoadIniSettingsFromDisk(const string &in ini_filename)");
-    r = engine->RegisterGlobalFunction("void LoadIniSettingsFromMemory(const string &in ini_data, uint ini_size = 0)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_557_igLoadIniSettingsFromMemory), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LoadIniSettingsFromMemory(const string &in ini_data, uint ini_size = 0)");
-    r = engine->RegisterGlobalFunction("void LogButtons()", asFUNCTION(BMLImGuiAS_558_igLogButtons), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LogButtons()");
-    r = engine->RegisterGlobalFunction("void LogFinish()", asFUNCTION(BMLImGuiAS_559_igLogFinish), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LogFinish()");
-    r = engine->RegisterGlobalFunction("void LogToClipboard(int auto_open_depth = -1)", asFUNCTION(BMLImGuiAS_562_igLogToClipboard), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LogToClipboard(int auto_open_depth = -1)");
-    r = engine->RegisterGlobalFunction("void LogToFile(int auto_open_depth = -1, const string &in filename = \"\")", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_563_igLogToFile), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LogToFile(int auto_open_depth = -1, const string &in filename = \"\")");
-    r = engine->RegisterGlobalFunction("void LogToTTY(int auto_open_depth = -1)", asFUNCTION(BMLImGuiAS_564_igLogToTTY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LogToTTY(int auto_open_depth = -1)");
-    r = engine->RegisterGlobalFunction("bool MenuItem(const string &in label, const string &in shortcut = \"\", bool selected = false, bool enabled = true)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_567_igMenuItem), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool MenuItem(const string &in label, const string &in shortcut = \"\", bool selected = false, bool enabled = true)");
-    r = engine->RegisterGlobalFunction("bool MenuItem(const string &in label, const string &in shortcut, bool &inout p_selected, bool enabled = true)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_568_igMenuItem), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool MenuItem(const string &in label, const string &in shortcut, bool &inout p_selected, bool enabled = true)");
-    r = engine->RegisterGlobalFunction("void NewLine()", asFUNCTION(BMLImGuiAS_570_igNewLine), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void NewLine()");
-    r = engine->RegisterGlobalFunction("void NextColumn()", asFUNCTION(BMLImGuiAS_571_igNextColumn), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void NextColumn()");
-    r = engine->RegisterGlobalFunction("void OpenPopup(const string &in str_id, ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_572_igOpenPopup), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void OpenPopup(const string &in str_id, ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)");
-    r = engine->RegisterGlobalFunction("void OpenPopup(uint id, ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)", asFUNCTION(BMLImGuiAS_573_igOpenPopup), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void OpenPopup(uint id, ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)");
-    r = engine->RegisterGlobalFunction("void OpenPopupOnItemClick(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_574_igOpenPopupOnItemClick), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void OpenPopupOnItemClick(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)");
-    r = engine->RegisterGlobalFunction("void PlotHistogram(const string &in label, float &inout values, int values_count, int values_offset, const string &in overlay_text, float scale_min, float scale_max, const ImVec2 &in graph_size, int stride)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_575_igPlotHistogram), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PlotHistogram(const string &in label, float &inout values, int values_count, int values_offset, const string &in overlay_text, float scale_min, float scale_max, const ImVec2 &in graph_size, int stride)");
-    r = engine->RegisterGlobalFunction("void PlotLines(const string &in label, float &inout values, int values_count, int values_offset, const string &in overlay_text, float scale_min, float scale_max, const ImVec2 &in graph_size, int stride)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_577_igPlotLines), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PlotLines(const string &in label, float &inout values, int values_count, int values_offset, const string &in overlay_text, float scale_min, float scale_max, const ImVec2 &in graph_size, int stride)");
-    r = engine->RegisterGlobalFunction("void PopClipRect()", asFUNCTION(BMLImGuiAS_579_igPopClipRect), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopClipRect()");
-    r = engine->RegisterGlobalFunction("void PopFont()", asFUNCTION(BMLImGuiAS_580_igPopFont), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopFont()");
-    r = engine->RegisterGlobalFunction("void PopID()", asFUNCTION(BMLImGuiAS_581_igPopID), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopID()");
-    r = engine->RegisterGlobalFunction("void PopItemFlag()", asFUNCTION(BMLImGuiAS_582_igPopItemFlag), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopItemFlag()");
-    r = engine->RegisterGlobalFunction("void PopItemWidth()", asFUNCTION(BMLImGuiAS_583_igPopItemWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopItemWidth()");
-    r = engine->RegisterGlobalFunction("void PopStyleColor(int count = 1)", asFUNCTION(BMLImGuiAS_584_igPopStyleColor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopStyleColor(int count = 1)");
-    r = engine->RegisterGlobalFunction("void PopStyleVar(int count = 1)", asFUNCTION(BMLImGuiAS_585_igPopStyleVar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopStyleVar(int count = 1)");
-    r = engine->RegisterGlobalFunction("void PopTextWrapPos()", asFUNCTION(BMLImGuiAS_586_igPopTextWrapPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopTextWrapPos()");
-    r = engine->RegisterGlobalFunction("void ProgressBar(float fraction, const ImVec2 &in size_arg = ImVec2(-3.402823466e38f,0), const string &in overlay = \"\")", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_587_igProgressBar), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ProgressBar(float fraction, const ImVec2 &in size_arg = ImVec2(-3.402823466e38f,0), const string &in overlay = \"\")");
-    r = engine->RegisterGlobalFunction("void PushClipRect(const ImVec2 &in clip_rect_min, const ImVec2 &in clip_rect_max, bool intersect_with_current_clip_rect)", asFUNCTION(BMLImGuiAS_588_igPushClipRect), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushClipRect(const ImVec2 &in clip_rect_min, const ImVec2 &in clip_rect_max, bool intersect_with_current_clip_rect)");
-    r = engine->RegisterGlobalFunction("void PushFont(ImFont@ font, float font_size_base_unscaled)", asFUNCTION(BMLImGuiAS_589_igPushFont), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushFont(ImFont@ font, float font_size_base_unscaled)");
-    r = engine->RegisterGlobalFunction("void PushID(const string &in str_id)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_590_igPushID), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushID(const string &in str_id)");
-    r = engine->RegisterGlobalFunction("void PushID(const string &in str_id_begin, const string &in str_id_end)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_591_igPushID), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushID(const string &in str_id_begin, const string &in str_id_end)");
-    r = engine->RegisterGlobalFunction("void PushID(int int_id)", asFUNCTION(BMLImGuiAS_593_igPushID), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushID(int int_id)");
-    r = engine->RegisterGlobalFunction("void PushItemFlag(ImGuiItemFlags option, bool enabled)", asFUNCTION(BMLImGuiAS_594_igPushItemFlag), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushItemFlag(ImGuiItemFlags option, bool enabled)");
-    r = engine->RegisterGlobalFunction("void PushItemWidth(float item_width)", asFUNCTION(BMLImGuiAS_595_igPushItemWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushItemWidth(float item_width)");
-    r = engine->RegisterGlobalFunction("void PushStyleColor(ImGuiCol idx, uint col)", asFUNCTION(BMLImGuiAS_596_igPushStyleColor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushStyleColor(ImGuiCol idx, uint col)");
-    r = engine->RegisterGlobalFunction("void PushStyleColor(ImGuiCol idx, const ImVec4 &in col)", asFUNCTION(BMLImGuiAS_597_igPushStyleColor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushStyleColor(ImGuiCol idx, const ImVec4 &in col)");
-    r = engine->RegisterGlobalFunction("void PushStyleVar(ImGuiStyleVar idx, float val)", asFUNCTION(BMLImGuiAS_598_igPushStyleVar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushStyleVar(ImGuiStyleVar idx, float val)");
-    r = engine->RegisterGlobalFunction("void PushStyleVar(ImGuiStyleVar idx, const ImVec2 &in val)", asFUNCTION(BMLImGuiAS_599_igPushStyleVar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushStyleVar(ImGuiStyleVar idx, const ImVec2 &in val)");
-    r = engine->RegisterGlobalFunction("void PushStyleVarX(ImGuiStyleVar idx, float val_x)", asFUNCTION(BMLImGuiAS_600_igPushStyleVarX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushStyleVarX(ImGuiStyleVar idx, float val_x)");
-    r = engine->RegisterGlobalFunction("void PushStyleVarY(ImGuiStyleVar idx, float val_y)", asFUNCTION(BMLImGuiAS_601_igPushStyleVarY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushStyleVarY(ImGuiStyleVar idx, float val_y)");
-    r = engine->RegisterGlobalFunction("void PushTextWrapPos(float wrap_local_pos_x = 0.0)", asFUNCTION(BMLImGuiAS_602_igPushTextWrapPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushTextWrapPos(float wrap_local_pos_x = 0.0)");
-    r = engine->RegisterGlobalFunction("bool RadioButton(const string &in label, bool active)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_603_igRadioButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool RadioButton(const string &in label, bool active)");
-    r = engine->RegisterGlobalFunction("bool RadioButton(const string &in label, int &inout v, int v_button)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_604_igRadioButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool RadioButton(const string &in label, int &inout v, int v_button)");
-    r = engine->RegisterGlobalFunction("void ResetMouseDragDelta(ImGuiMouseButton button = ImGuiMouseButton_Left)", asFUNCTION(BMLImGuiAS_607_igResetMouseDragDelta), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ResetMouseDragDelta(ImGuiMouseButton button = ImGuiMouseButton_Left)");
-    r = engine->RegisterGlobalFunction("void SameLine(float offset_from_start_x = 0.0, float spacing = -1.0)", asFUNCTION(BMLImGuiAS_608_igSameLine), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SameLine(float offset_from_start_x = 0.0, float spacing = -1.0)");
-    r = engine->RegisterGlobalFunction("void SaveIniSettingsToDisk(const string &in ini_filename)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_609_igSaveIniSettingsToDisk), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SaveIniSettingsToDisk(const string &in ini_filename)");
-    r = engine->RegisterGlobalFunction("bool Selectable(const string &in label, bool selected = false, ImGuiSelectableFlags flags = ImGuiSelectableFlags_None, const ImVec2 &in size = ImVec2(0,0))", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_611_igSelectable), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Selectable(const string &in label, bool selected = false, ImGuiSelectableFlags flags = ImGuiSelectableFlags_None, const ImVec2 &in size = ImVec2(0,0))");
-    r = engine->RegisterGlobalFunction("bool Selectable(const string &in label, bool &inout p_selected, ImGuiSelectableFlags flags = ImGuiSelectableFlags_None, const ImVec2 &in size = ImVec2(0,0))", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_612_igSelectable), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Selectable(const string &in label, bool &inout p_selected, ImGuiSelectableFlags flags = ImGuiSelectableFlags_None, const ImVec2 &in size = ImVec2(0,0))");
-    r = engine->RegisterGlobalFunction("void Separator()", asFUNCTION(BMLImGuiAS_613_igSeparator), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Separator()");
-    r = engine->RegisterGlobalFunction("void SeparatorText(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_614_igSeparatorText), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SeparatorText(const string &in label)");
-    r = engine->RegisterGlobalFunction("void SetClipboardText(const string &in text)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_616_igSetClipboardText), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetClipboardText(const string &in text)");
-    r = engine->RegisterGlobalFunction("void SetColorEditOptions(ImGuiColorEditFlags flags)", asFUNCTION(BMLImGuiAS_617_igSetColorEditOptions), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetColorEditOptions(ImGuiColorEditFlags flags)");
-    r = engine->RegisterGlobalFunction("void SetColumnOffset(int column_index, float offset_x)", asFUNCTION(BMLImGuiAS_618_igSetColumnOffset), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetColumnOffset(int column_index, float offset_x)");
-    r = engine->RegisterGlobalFunction("void SetColumnWidth(int column_index, float width)", asFUNCTION(BMLImGuiAS_619_igSetColumnWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetColumnWidth(int column_index, float width)");
-    r = engine->RegisterGlobalFunction("void SetCursorPos(const ImVec2 &in local_pos)", asFUNCTION(BMLImGuiAS_621_igSetCursorPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetCursorPos(const ImVec2 &in local_pos)");
-    r = engine->RegisterGlobalFunction("void SetCursorPosX(float local_x)", asFUNCTION(BMLImGuiAS_622_igSetCursorPosX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetCursorPosX(float local_x)");
-    r = engine->RegisterGlobalFunction("void SetCursorPosY(float local_y)", asFUNCTION(BMLImGuiAS_623_igSetCursorPosY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetCursorPosY(float local_y)");
-    r = engine->RegisterGlobalFunction("void SetCursorScreenPos(const ImVec2 &in pos)", asFUNCTION(BMLImGuiAS_624_igSetCursorScreenPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetCursorScreenPos(const ImVec2 &in pos)");
-    r = engine->RegisterGlobalFunction("void SetItemDefaultFocus()", asFUNCTION(BMLImGuiAS_626_igSetItemDefaultFocus), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetItemDefaultFocus()");
-    r = engine->RegisterGlobalFunction("void SetItemKeyOwner(ImGuiKey key)", asFUNCTION(BMLImGuiAS_627_igSetItemKeyOwner), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetItemKeyOwner(ImGuiKey key)");
-    r = engine->RegisterGlobalFunction("void SetKeyboardFocusHere(int offset = 0)", asFUNCTION(BMLImGuiAS_630_igSetKeyboardFocusHere), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetKeyboardFocusHere(int offset = 0)");
-    r = engine->RegisterGlobalFunction("void SetMouseCursor(ImGuiMouseCursor cursor_type)", asFUNCTION(BMLImGuiAS_631_igSetMouseCursor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetMouseCursor(ImGuiMouseCursor cursor_type)");
-    r = engine->RegisterGlobalFunction("void SetNavCursorVisible(bool visible)", asFUNCTION(BMLImGuiAS_632_igSetNavCursorVisible), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNavCursorVisible(bool visible)");
-    r = engine->RegisterGlobalFunction("void SetNextFrameWantCaptureKeyboard(bool want_capture_keyboard)", asFUNCTION(BMLImGuiAS_633_igSetNextFrameWantCaptureKeyboard), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextFrameWantCaptureKeyboard(bool want_capture_keyboard)");
-    r = engine->RegisterGlobalFunction("void SetNextFrameWantCaptureMouse(bool want_capture_mouse)", asFUNCTION(BMLImGuiAS_634_igSetNextFrameWantCaptureMouse), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextFrameWantCaptureMouse(bool want_capture_mouse)");
-    r = engine->RegisterGlobalFunction("void SetNextItemAllowOverlap()", asFUNCTION(BMLImGuiAS_635_igSetNextItemAllowOverlap), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextItemAllowOverlap()");
-    r = engine->RegisterGlobalFunction("void SetNextItemOpen(bool is_open, ImGuiCond cond = ImGuiCond_None)", asFUNCTION(BMLImGuiAS_636_igSetNextItemOpen), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextItemOpen(bool is_open, ImGuiCond cond = ImGuiCond_None)");
-    r = engine->RegisterGlobalFunction("void SetNextItemSelectionUserData(int64 selection_user_data)", asFUNCTION(BMLImGuiAS_637_igSetNextItemSelectionUserData), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextItemSelectionUserData(int64 selection_user_data)");
-    r = engine->RegisterGlobalFunction("void SetNextItemShortcut(int key_chord, ImGuiInputFlags flags = ImGuiInputFlags_None)", asFUNCTION(BMLImGuiAS_638_igSetNextItemShortcut), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextItemShortcut(int key_chord, ImGuiInputFlags flags = ImGuiInputFlags_None)");
-    r = engine->RegisterGlobalFunction("void SetNextItemStorageID(uint storage_id)", asFUNCTION(BMLImGuiAS_639_igSetNextItemStorageID), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextItemStorageID(uint storage_id)");
-    r = engine->RegisterGlobalFunction("void SetNextItemWidth(float item_width)", asFUNCTION(BMLImGuiAS_640_igSetNextItemWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextItemWidth(float item_width)");
-    r = engine->RegisterGlobalFunction("void SetNextWindowBgAlpha(float alpha)", asFUNCTION(BMLImGuiAS_641_igSetNextWindowBgAlpha), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowBgAlpha(float alpha)");
-    r = engine->RegisterGlobalFunction("void SetNextWindowCollapsed(bool collapsed, ImGuiCond cond = ImGuiCond_None)", asFUNCTION(BMLImGuiAS_643_igSetNextWindowCollapsed), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowCollapsed(bool collapsed, ImGuiCond cond = ImGuiCond_None)");
-    r = engine->RegisterGlobalFunction("void SetNextWindowContentSize(const ImVec2 &in size)", asFUNCTION(BMLImGuiAS_644_igSetNextWindowContentSize), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowContentSize(const ImVec2 &in size)");
-    r = engine->RegisterGlobalFunction("void SetNextWindowFocus()", asFUNCTION(BMLImGuiAS_646_igSetNextWindowFocus), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowFocus()");
-    r = engine->RegisterGlobalFunction("void SetNextWindowPos(const ImVec2 &in pos, ImGuiCond cond = ImGuiCond_None, const ImVec2 &in pivot = ImVec2(0,0))", asFUNCTION(BMLImGuiAS_647_igSetNextWindowPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowPos(const ImVec2 &in pos, ImGuiCond cond = ImGuiCond_None, const ImVec2 &in pivot = ImVec2(0,0))");
-    r = engine->RegisterGlobalFunction("void SetNextWindowScroll(const ImVec2 &in scroll)", asFUNCTION(BMLImGuiAS_648_igSetNextWindowScroll), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowScroll(const ImVec2 &in scroll)");
-    r = engine->RegisterGlobalFunction("void SetNextWindowSize(const ImVec2 &in size, ImGuiCond cond = ImGuiCond_None)", asFUNCTION(BMLImGuiAS_649_igSetNextWindowSize), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowSize(const ImVec2 &in size, ImGuiCond cond = ImGuiCond_None)");
-    r = engine->RegisterGlobalFunction("void SetNextWindowSizeConstraints(const ImVec2 &in size_min, const ImVec2 &in size_max)", asFUNCTION(BMLImGuiAS_650_igSetNextWindowSizeConstraints), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowSizeConstraints(const ImVec2 &in size_min, const ImVec2 &in size_max)");
-    r = engine->RegisterGlobalFunction("void SetScrollFromPosX(float local_x, float center_x_ratio = 0.5)", asFUNCTION(BMLImGuiAS_652_igSetScrollFromPosX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetScrollFromPosX(float local_x, float center_x_ratio = 0.5)");
-    r = engine->RegisterGlobalFunction("void SetScrollFromPosY(float local_y, float center_y_ratio = 0.5)", asFUNCTION(BMLImGuiAS_653_igSetScrollFromPosY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetScrollFromPosY(float local_y, float center_y_ratio = 0.5)");
-    r = engine->RegisterGlobalFunction("void SetScrollHereX(float center_x_ratio = 0.5)", asFUNCTION(BMLImGuiAS_654_igSetScrollHereX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetScrollHereX(float center_x_ratio = 0.5)");
-    r = engine->RegisterGlobalFunction("void SetScrollHereY(float center_y_ratio = 0.5)", asFUNCTION(BMLImGuiAS_655_igSetScrollHereY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetScrollHereY(float center_y_ratio = 0.5)");
-    r = engine->RegisterGlobalFunction("void SetScrollX(float scroll_x)", asFUNCTION(BMLImGuiAS_656_igSetScrollX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetScrollX(float scroll_x)");
-    r = engine->RegisterGlobalFunction("void SetScrollY(float scroll_y)", asFUNCTION(BMLImGuiAS_657_igSetScrollY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetScrollY(float scroll_y)");
-    r = engine->RegisterGlobalFunction("void SetStateStorage(ImGuiStorage@ storage)", asFUNCTION(BMLImGuiAS_658_igSetStateStorage), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetStateStorage(ImGuiStorage@ storage)");
-    r = engine->RegisterGlobalFunction("void SetTabItemClosed(const string &in tab_or_docked_window_label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_659_igSetTabItemClosed), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetTabItemClosed(const string &in tab_or_docked_window_label)");
-    r = engine->RegisterGlobalFunction("void SetWindowCollapsed(bool collapsed, ImGuiCond cond = ImGuiCond_None)", asFUNCTION(BMLImGuiAS_662_igSetWindowCollapsed), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowCollapsed(bool collapsed, ImGuiCond cond = ImGuiCond_None)");
-    r = engine->RegisterGlobalFunction("void SetWindowCollapsed(const string &in name, bool collapsed, ImGuiCond cond = ImGuiCond_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_663_igSetWindowCollapsed), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowCollapsed(const string &in name, bool collapsed, ImGuiCond cond = ImGuiCond_None)");
-    r = engine->RegisterGlobalFunction("void SetWindowFocus()", asFUNCTION(BMLImGuiAS_664_igSetWindowFocus), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowFocus()");
-    r = engine->RegisterGlobalFunction("void SetWindowFocus(const string &in name)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_665_igSetWindowFocus), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowFocus(const string &in name)");
-    r = engine->RegisterGlobalFunction("void SetWindowPos(const ImVec2 &in pos, ImGuiCond cond = ImGuiCond_None)", asFUNCTION(BMLImGuiAS_666_igSetWindowPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowPos(const ImVec2 &in pos, ImGuiCond cond = ImGuiCond_None)");
-    r = engine->RegisterGlobalFunction("void SetWindowPos(const string &in name, const ImVec2 &in pos, ImGuiCond cond = ImGuiCond_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_667_igSetWindowPos), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowPos(const string &in name, const ImVec2 &in pos, ImGuiCond cond = ImGuiCond_None)");
-    r = engine->RegisterGlobalFunction("void SetWindowSize(const ImVec2 &in size, ImGuiCond cond = ImGuiCond_None)", asFUNCTION(BMLImGuiAS_668_igSetWindowSize), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowSize(const ImVec2 &in size, ImGuiCond cond = ImGuiCond_None)");
-    r = engine->RegisterGlobalFunction("void SetWindowSize(const string &in name, const ImVec2 &in size, ImGuiCond cond = ImGuiCond_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_669_igSetWindowSize), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowSize(const string &in name, const ImVec2 &in size, ImGuiCond cond = ImGuiCond_None)");
-    r = engine->RegisterGlobalFunction("bool Shortcut(int key_chord, ImGuiInputFlags flags = ImGuiInputFlags_None)", asFUNCTION(BMLImGuiAS_670_igShortcut), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Shortcut(int key_chord, ImGuiInputFlags flags = ImGuiInputFlags_None)");
-    r = engine->RegisterGlobalFunction("void ShowAboutWindow(bool &inout p_open)", asFUNCTION(BMLImGuiAS_671_igShowAboutWindow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowAboutWindow(bool &inout p_open)");
-    r = engine->RegisterGlobalFunction("void ShowDemoWindow(bool &inout p_open)", asFUNCTION(BMLImGuiAS_673_igShowDemoWindow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowDemoWindow(bool &inout p_open)");
-    r = engine->RegisterGlobalFunction("void ShowFontSelector(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_674_igShowFontSelector), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowFontSelector(const string &in label)");
-    r = engine->RegisterGlobalFunction("void ShowIDStackToolWindow(bool &inout p_open)", asFUNCTION(BMLImGuiAS_675_igShowIDStackToolWindow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowIDStackToolWindow(bool &inout p_open)");
-    r = engine->RegisterGlobalFunction("void ShowMetricsWindow(bool &inout p_open)", asFUNCTION(BMLImGuiAS_676_igShowMetricsWindow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowMetricsWindow(bool &inout p_open)");
-    r = engine->RegisterGlobalFunction("void ShowStyleEditor(ImGuiStyle@ ref = null)", asFUNCTION(BMLImGuiAS_677_igShowStyleEditor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowStyleEditor(ImGuiStyle@ ref = null)");
-    r = engine->RegisterGlobalFunction("bool ShowStyleSelector(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_678_igShowStyleSelector), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ShowStyleSelector(const string &in label)");
-    r = engine->RegisterGlobalFunction("void ShowUserGuide()", asFUNCTION(BMLImGuiAS_679_igShowUserGuide), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowUserGuide()");
-    r = engine->RegisterGlobalFunction("bool SliderAngle(const string &in label, float &inout v_rad, float v_degrees_min = -360.0, float v_degrees_max = +360.0, const string &in format = \"%.0f deg\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_680_igSliderAngle), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderAngle(const string &in label, float &inout v_rad, float v_degrees_min = -360.0, float v_degrees_max = +360.0, const string &in format = \"%.0f deg\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool SliderFloat(const string &in label, float &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_681_igSliderFloat), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderFloat(const string &in label, float &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool SliderFloat2(const string &in label, ImVec2 &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_682_igSliderFloat2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderFloat2(const string &in label, ImVec2 &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool SliderFloat3(const string &in label, ImVec3 &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_683_igSliderFloat3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderFloat3(const string &in label, ImVec3 &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool SliderFloat4(const string &in label, ImVec4 &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_684_igSliderFloat4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderFloat4(const string &in label, ImVec4 &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool SliderInt(const string &in label, int &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_685_igSliderInt), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderInt(const string &in label, int &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool SliderInt2(const string &in label, ImGuiInt2 &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_686_igSliderInt2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderInt2(const string &in label, ImGuiInt2 &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool SliderInt3(const string &in label, ImGuiInt3 &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_687_igSliderInt3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderInt3(const string &in label, ImGuiInt3 &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool SliderInt4(const string &in label, ImGuiInt4 &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_688_igSliderInt4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderInt4(const string &in label, ImGuiInt4 &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool SmallButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_691_igSmallButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SmallButton(const string &in label)");
-    r = engine->RegisterGlobalFunction("void Spacing()", asFUNCTION(BMLImGuiAS_692_igSpacing), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Spacing()");
-    r = engine->RegisterGlobalFunction("void StyleColorsClassic(ImGuiStyle@ dst = null)", asFUNCTION(BMLImGuiAS_693_igStyleColorsClassic), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void StyleColorsClassic(ImGuiStyle@ dst = null)");
-    r = engine->RegisterGlobalFunction("void StyleColorsDark(ImGuiStyle@ dst = null)", asFUNCTION(BMLImGuiAS_694_igStyleColorsDark), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void StyleColorsDark(ImGuiStyle@ dst = null)");
-    r = engine->RegisterGlobalFunction("void StyleColorsLight(ImGuiStyle@ dst = null)", asFUNCTION(BMLImGuiAS_695_igStyleColorsLight), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void StyleColorsLight(ImGuiStyle@ dst = null)");
-    r = engine->RegisterGlobalFunction("bool TabItemButton(const string &in label, ImGuiTabItemFlags flags = ImGuiTabItemFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_696_igTabItemButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TabItemButton(const string &in label, ImGuiTabItemFlags flags = ImGuiTabItemFlags_None)");
-    r = engine->RegisterGlobalFunction("void TableAngledHeadersRow()", asFUNCTION(BMLImGuiAS_697_igTableAngledHeadersRow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableAngledHeadersRow()");
-    r = engine->RegisterGlobalFunction("int TableGetColumnCount()", asFUNCTION(BMLImGuiAS_698_igTableGetColumnCount), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int TableGetColumnCount()");
-    r = engine->RegisterGlobalFunction("ImGuiTableColumnFlags TableGetColumnFlags(int column_n = -1)", asFUNCTION(BMLImGuiAS_699_igTableGetColumnFlags), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiTableColumnFlags TableGetColumnFlags(int column_n = -1)");
-    r = engine->RegisterGlobalFunction("int TableGetColumnIndex()", asFUNCTION(BMLImGuiAS_700_igTableGetColumnIndex), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int TableGetColumnIndex()");
-    r = engine->RegisterGlobalFunction("string TableGetColumnName(int column_n = -1)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_701_igTableGetColumnName), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "string TableGetColumnName(int column_n = -1)");
-    r = engine->RegisterGlobalFunction("int TableGetHoveredColumn()", asFUNCTION(BMLImGuiAS_702_igTableGetHoveredColumn), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int TableGetHoveredColumn()");
-    r = engine->RegisterGlobalFunction("int TableGetRowIndex()", asFUNCTION(BMLImGuiAS_703_igTableGetRowIndex), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int TableGetRowIndex()");
-    r = engine->RegisterGlobalFunction("void TableHeader(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_705_igTableHeader), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableHeader(const string &in label)");
-    r = engine->RegisterGlobalFunction("void TableHeadersRow()", asFUNCTION(BMLImGuiAS_706_igTableHeadersRow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableHeadersRow()");
-    r = engine->RegisterGlobalFunction("bool TableNextColumn()", asFUNCTION(BMLImGuiAS_707_igTableNextColumn), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TableNextColumn()");
-    r = engine->RegisterGlobalFunction("void TableNextRow(ImGuiTableRowFlags row_flags = ImGuiTableRowFlags_None, float min_row_height = 0.0)", asFUNCTION(BMLImGuiAS_708_igTableNextRow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableNextRow(ImGuiTableRowFlags row_flags = ImGuiTableRowFlags_None, float min_row_height = 0.0)");
-    r = engine->RegisterGlobalFunction("void TableSetBgColor(ImGuiTableBgTarget target, uint color, int column_n = -1)", asFUNCTION(BMLImGuiAS_709_igTableSetBgColor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableSetBgColor(ImGuiTableBgTarget target, uint color, int column_n = -1)");
-    r = engine->RegisterGlobalFunction("void TableSetColumnEnabled(int column_n, bool v)", asFUNCTION(BMLImGuiAS_710_igTableSetColumnEnabled), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableSetColumnEnabled(int column_n, bool v)");
-    r = engine->RegisterGlobalFunction("bool TableSetColumnIndex(int column_n)", asFUNCTION(BMLImGuiAS_711_igTableSetColumnIndex), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TableSetColumnIndex(int column_n)");
-    r = engine->RegisterGlobalFunction("void TableSetupColumn(const string &in label, ImGuiTableColumnFlags flags = ImGuiTableColumnFlags_None, float init_width_or_weight = 0.0, uint user_id = 0)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_712_igTableSetupColumn), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableSetupColumn(const string &in label, ImGuiTableColumnFlags flags = ImGuiTableColumnFlags_None, float init_width_or_weight = 0.0, uint user_id = 0)");
-    r = engine->RegisterGlobalFunction("void TableSetupScrollFreeze(int cols, int rows)", asFUNCTION(BMLImGuiAS_713_igTableSetupScrollFreeze), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableSetupScrollFreeze(int cols, int rows)");
-    r = engine->RegisterGlobalFunction("bool TextLink(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_719_igTextLink), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TextLink(const string &in label)");
-    r = engine->RegisterGlobalFunction("bool TextLinkOpenURL(const string &in label, const string &in url = \"\")", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_720_igTextLinkOpenURL), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TextLinkOpenURL(const string &in label, const string &in url = \"\")");
-    r = engine->RegisterGlobalFunction("bool TreeNode(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_725_igTreeNode), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TreeNode(const string &in label)");
-    r = engine->RegisterGlobalFunction("bool TreeNodeEx(const string &in label, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_728_igTreeNodeEx), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TreeNodeEx(const string &in label, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)");
-    r = engine->RegisterGlobalFunction("void TreePop()", asFUNCTION(BMLImGuiAS_735_igTreePop), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TreePop()");
-    r = engine->RegisterGlobalFunction("void TreePush(const string &in str_id)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_736_igTreePush), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TreePush(const string &in str_id)");
-    r = engine->RegisterGlobalFunction("void Unindent(float indent_w = 0.0)", asFUNCTION(BMLImGuiAS_738_igUnindent), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Unindent(float indent_w = 0.0)");
-    r = engine->RegisterGlobalFunction("bool VSliderFloat(const string &in label, const ImVec2 &in size, float &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_740_igVSliderFloat), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool VSliderFloat(const string &in label, const ImVec2 &in size, float &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("bool VSliderInt(const string &in label, const ImVec2 &in size, int &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_741_igVSliderInt), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool VSliderInt(const string &in label, const ImVec2 &in size, int &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
-    r = engine->RegisterGlobalFunction("void Value(const string &in prefix, bool b)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_743_igValue), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Value(const string &in prefix, bool b)");
-    r = engine->RegisterGlobalFunction("void Value(const string &in prefix, int v)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_744_igValue), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Value(const string &in prefix, int v)");
-    r = engine->RegisterGlobalFunction("void Value(const string &in prefix, uint v)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_745_igValue), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Value(const string &in prefix, uint v)");
-    r = engine->RegisterGlobalFunction("void Value(const string &in prefix, float v, const string &in float_format = \"\")", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_746_igValue), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Value(const string &in prefix, float v, const string &in float_format = \"\")");
+    r = engine->RegisterGlobalFunction("void AlignTextToFramePadding()", asFUNCTION(BMLImGuiAS_346_igAlignTextToFramePadding), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void AlignTextToFramePadding()");
+    r = engine->RegisterGlobalFunction("bool ArrowButton(const string &in str_id, ImGuiDir dir)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_347_igArrowButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ArrowButton(const string &in str_id, ImGuiDir dir)");
+    r = engine->RegisterGlobalFunction("bool Begin(const string &in name, bool &inout p_open, ImGuiWindowFlags flags = ImGuiWindowFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_348_igBegin), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Begin(const string &in name, bool &inout p_open, ImGuiWindowFlags flags = ImGuiWindowFlags_None)");
+    r = engine->RegisterGlobalFunction("bool BeginChild(const string &in str_id, const ImVec2 &in size = ImVec2(0,0), ImGuiChildFlags child_flags = ImGuiChildFlags_None, ImGuiWindowFlags window_flags = ImGuiWindowFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_349_igBeginChild), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginChild(const string &in str_id, const ImVec2 &in size = ImVec2(0,0), ImGuiChildFlags child_flags = ImGuiChildFlags_None, ImGuiWindowFlags window_flags = ImGuiWindowFlags_None)");
+    r = engine->RegisterGlobalFunction("bool BeginChild(uint id, const ImVec2 &in size = ImVec2(0,0), ImGuiChildFlags child_flags = ImGuiChildFlags_None, ImGuiWindowFlags window_flags = ImGuiWindowFlags_None)", asFUNCTION(BMLImGuiAS_350_igBeginChild), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginChild(uint id, const ImVec2 &in size = ImVec2(0,0), ImGuiChildFlags child_flags = ImGuiChildFlags_None, ImGuiWindowFlags window_flags = ImGuiWindowFlags_None)");
+    r = engine->RegisterGlobalFunction("bool BeginCombo(const string &in label, const string &in preview_value, ImGuiComboFlags flags = ImGuiComboFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_351_igBeginCombo), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginCombo(const string &in label, const string &in preview_value, ImGuiComboFlags flags = ImGuiComboFlags_None)");
+    r = engine->RegisterGlobalFunction("void BeginDisabled(bool disabled = true)", asFUNCTION(BMLImGuiAS_352_igBeginDisabled), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void BeginDisabled(bool disabled = true)");
+    r = engine->RegisterGlobalFunction("bool BeginDragDropSource(ImGuiDragDropFlags flags = ImGuiDragDropFlags_None)", asFUNCTION(BMLImGuiAS_353_igBeginDragDropSource), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginDragDropSource(ImGuiDragDropFlags flags = ImGuiDragDropFlags_None)");
+    r = engine->RegisterGlobalFunction("bool BeginDragDropTarget()", asFUNCTION(BMLImGuiAS_354_igBeginDragDropTarget), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginDragDropTarget()");
+    r = engine->RegisterGlobalFunction("void BeginGroup()", asFUNCTION(BMLImGuiAS_355_igBeginGroup), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void BeginGroup()");
+    r = engine->RegisterGlobalFunction("bool BeginItemTooltip()", asFUNCTION(BMLImGuiAS_356_igBeginItemTooltip), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginItemTooltip()");
+    r = engine->RegisterGlobalFunction("bool BeginListBox(const string &in label, const ImVec2 &in size = ImVec2(0,0))", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_357_igBeginListBox), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginListBox(const string &in label, const ImVec2 &in size = ImVec2(0,0))");
+    r = engine->RegisterGlobalFunction("bool BeginMainMenuBar()", asFUNCTION(BMLImGuiAS_358_igBeginMainMenuBar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginMainMenuBar()");
+    r = engine->RegisterGlobalFunction("bool BeginMenu(const string &in label, bool enabled = true)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_359_igBeginMenu), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginMenu(const string &in label, bool enabled = true)");
+    r = engine->RegisterGlobalFunction("bool BeginMenuBar()", asFUNCTION(BMLImGuiAS_360_igBeginMenuBar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginMenuBar()");
+    r = engine->RegisterGlobalFunction("bool BeginPopup(const string &in str_id, ImGuiWindowFlags flags = ImGuiWindowFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_362_igBeginPopup), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginPopup(const string &in str_id, ImGuiWindowFlags flags = ImGuiWindowFlags_None)");
+    r = engine->RegisterGlobalFunction("bool BeginPopupContextItem(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_363_igBeginPopupContextItem), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginPopupContextItem(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)");
+    r = engine->RegisterGlobalFunction("bool BeginPopupContextVoid(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_364_igBeginPopupContextVoid), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginPopupContextVoid(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)");
+    r = engine->RegisterGlobalFunction("bool BeginPopupContextWindow(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_365_igBeginPopupContextWindow), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginPopupContextWindow(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)");
+    r = engine->RegisterGlobalFunction("bool BeginPopupModal(const string &in name, bool &inout p_open, ImGuiWindowFlags flags = ImGuiWindowFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_366_igBeginPopupModal), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginPopupModal(const string &in name, bool &inout p_open, ImGuiWindowFlags flags = ImGuiWindowFlags_None)");
+    r = engine->RegisterGlobalFunction("bool BeginTabBar(const string &in str_id, ImGuiTabBarFlags flags = ImGuiTabBarFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_367_igBeginTabBar), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginTabBar(const string &in str_id, ImGuiTabBarFlags flags = ImGuiTabBarFlags_None)");
+    r = engine->RegisterGlobalFunction("bool BeginTabItem(const string &in label, bool &inout p_open, ImGuiTabItemFlags flags = ImGuiTabItemFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_368_igBeginTabItem), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginTabItem(const string &in label, bool &inout p_open, ImGuiTabItemFlags flags = ImGuiTabItemFlags_None)");
+    r = engine->RegisterGlobalFunction("bool BeginTable(const string &in str_id, int columns, ImGuiTableFlags flags = ImGuiTableFlags_None, const ImVec2 &in outer_size = ImVec2(0.0f,0.0f), float inner_width = 0.0)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_369_igBeginTable), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginTable(const string &in str_id, int columns, ImGuiTableFlags flags = ImGuiTableFlags_None, const ImVec2 &in outer_size = ImVec2(0.0f,0.0f), float inner_width = 0.0)");
+    r = engine->RegisterGlobalFunction("bool BeginTooltip()", asFUNCTION(BMLImGuiAS_370_igBeginTooltip), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool BeginTooltip()");
+    r = engine->RegisterGlobalFunction("void Bullet()", asFUNCTION(BMLImGuiAS_371_igBullet), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Bullet()");
+    r = engine->RegisterGlobalFunction("bool Button(const string &in label, const ImVec2 &in size = ImVec2(0,0))", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_375_igButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Button(const string &in label, const ImVec2 &in size = ImVec2(0,0))");
+    r = engine->RegisterGlobalFunction("float CalcItemWidth()", asFUNCTION(BMLImGuiAS_376_igCalcItemWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float CalcItemWidth()");
+    r = engine->RegisterGlobalFunction("bool Checkbox(const string &in label, bool &inout v)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_378_igCheckbox), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Checkbox(const string &in label, bool &inout v)");
+    r = engine->RegisterGlobalFunction("bool CheckboxFlags(const string &in label, int &inout flags, int flags_value)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_379_igCheckboxFlags), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool CheckboxFlags(const string &in label, int &inout flags, int flags_value)");
+    r = engine->RegisterGlobalFunction("bool CheckboxFlags(const string &in label, uint &inout flags, uint flags_value)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_380_igCheckboxFlags), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool CheckboxFlags(const string &in label, uint &inout flags, uint flags_value)");
+    r = engine->RegisterGlobalFunction("void CloseCurrentPopup()", asFUNCTION(BMLImGuiAS_381_igCloseCurrentPopup), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void CloseCurrentPopup()");
+    r = engine->RegisterGlobalFunction("bool CollapsingHeader(const string &in label, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_382_igCollapsingHeader), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool CollapsingHeader(const string &in label, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)");
+    r = engine->RegisterGlobalFunction("bool CollapsingHeader(const string &in label, bool &inout p_visible, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_383_igCollapsingHeader), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool CollapsingHeader(const string &in label, bool &inout p_visible, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)");
+    r = engine->RegisterGlobalFunction("bool ColorButton(const string &in desc_id, const ImVec4 &in col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None, const ImVec2 &in size = ImVec2(0,0))", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_384_igColorButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ColorButton(const string &in desc_id, const ImVec4 &in col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None, const ImVec2 &in size = ImVec2(0,0))");
+    r = engine->RegisterGlobalFunction("uint ColorConvertFloat4ToU32(const ImVec4 &in in_value)", asFUNCTION(BMLImGuiAS_385_igColorConvertFloat4ToU32), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint ColorConvertFloat4ToU32(const ImVec4 &in in_value)");
+    r = engine->RegisterGlobalFunction("void ColorConvertHSVtoRGB(float h, float s, float v, float &inout out_r, float &inout out_g, float &inout out_b)", asFUNCTION(BMLImGuiAS_386_igColorConvertHSVtoRGB), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ColorConvertHSVtoRGB(float h, float s, float v, float &inout out_r, float &inout out_g, float &inout out_b)");
+    r = engine->RegisterGlobalFunction("void ColorConvertRGBtoHSV(float r, float g, float b, float &inout out_h, float &inout out_s, float &inout out_v)", asFUNCTION(BMLImGuiAS_387_igColorConvertRGBtoHSV), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ColorConvertRGBtoHSV(float r, float g, float b, float &inout out_h, float &inout out_s, float &inout out_v)");
+    r = engine->RegisterGlobalFunction("ImVec4 ColorConvertU32ToFloat4(uint in_value)", asFUNCTION(BMLImGuiAS_388_igColorConvertU32ToFloat4), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec4 ColorConvertU32ToFloat4(uint in_value)");
+    r = engine->RegisterGlobalFunction("bool ColorEdit3(const string &in label, ImVec3 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_389_igColorEdit3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ColorEdit3(const string &in label, ImVec3 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)");
+    r = engine->RegisterGlobalFunction("bool ColorEdit4(const string &in label, ImVec4 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_390_igColorEdit4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ColorEdit4(const string &in label, ImVec4 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)");
+    r = engine->RegisterGlobalFunction("bool ColorPicker3(const string &in label, ImVec3 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_391_igColorPicker3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ColorPicker3(const string &in label, ImVec3 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)");
+    r = engine->RegisterGlobalFunction("void Columns(int count = 1, const string &in id = \"\", bool borders = true)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_393_igColumns), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Columns(int count = 1, const string &in id = \"\", bool borders = true)");
+    r = engine->RegisterGlobalFunction("bool Combo(const string &in label, int &inout current_item, const string &in items_separated_by_zeros, int popup_max_height_in_items = -1)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_395_igCombo), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Combo(const string &in label, int &inout current_item, const string &in items_separated_by_zeros, int popup_max_height_in_items = -1)");
+    r = engine->RegisterGlobalFunction("bool DragFloat(const string &in label, float &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_406_igDragFloat), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragFloat(const string &in label, float &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool DragFloat2(const string &in label, ImVec2 &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_407_igDragFloat2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragFloat2(const string &in label, ImVec2 &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool DragFloat3(const string &in label, ImVec3 &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_408_igDragFloat3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragFloat3(const string &in label, ImVec3 &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool DragFloat4(const string &in label, ImVec4 &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_409_igDragFloat4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragFloat4(const string &in label, ImVec4 &inout v, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool DragFloatRange2(const string &in label, float &inout v_current_min, float &inout v_current_max, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", const string &in format_max = \"\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_410_igDragFloatRange2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragFloatRange2(const string &in label, float &inout v_current_min, float &inout v_current_max, float v_speed = 1.0, float v_min = 0.0, float v_max = 0.0, const string &in format = \"%.3f\", const string &in format_max = \"\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool DragInt(const string &in label, int &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_411_igDragInt), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragInt(const string &in label, int &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool DragInt2(const string &in label, ImGuiInt2 &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_412_igDragInt2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragInt2(const string &in label, ImGuiInt2 &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool DragInt3(const string &in label, ImGuiInt3 &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_413_igDragInt3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragInt3(const string &in label, ImGuiInt3 &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool DragInt4(const string &in label, ImGuiInt4 &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_414_igDragInt4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragInt4(const string &in label, ImGuiInt4 &inout v, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool DragIntRange2(const string &in label, int &inout v_current_min, int &inout v_current_max, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", const string &in format_max = \"\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_415_igDragIntRange2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool DragIntRange2(const string &in label, int &inout v_current_min, int &inout v_current_max, float v_speed = 1.0, int v_min = 0, int v_max = 0, const string &in format = \"%d\", const string &in format_max = \"\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("void Dummy(const ImVec2 &in size)", asFUNCTION(BMLImGuiAS_418_igDummy), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Dummy(const ImVec2 &in size)");
+    r = engine->RegisterGlobalFunction("void End()", asFUNCTION(BMLImGuiAS_419_igEnd), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void End()");
+    r = engine->RegisterGlobalFunction("void EndChild()", asFUNCTION(BMLImGuiAS_420_igEndChild), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndChild()");
+    r = engine->RegisterGlobalFunction("void EndCombo()", asFUNCTION(BMLImGuiAS_421_igEndCombo), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndCombo()");
+    r = engine->RegisterGlobalFunction("void EndDisabled()", asFUNCTION(BMLImGuiAS_422_igEndDisabled), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndDisabled()");
+    r = engine->RegisterGlobalFunction("void EndDragDropSource()", asFUNCTION(BMLImGuiAS_423_igEndDragDropSource), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndDragDropSource()");
+    r = engine->RegisterGlobalFunction("void EndDragDropTarget()", asFUNCTION(BMLImGuiAS_424_igEndDragDropTarget), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndDragDropTarget()");
+    r = engine->RegisterGlobalFunction("void EndGroup()", asFUNCTION(BMLImGuiAS_426_igEndGroup), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndGroup()");
+    r = engine->RegisterGlobalFunction("void EndListBox()", asFUNCTION(BMLImGuiAS_427_igEndListBox), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndListBox()");
+    r = engine->RegisterGlobalFunction("void EndMainMenuBar()", asFUNCTION(BMLImGuiAS_428_igEndMainMenuBar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndMainMenuBar()");
+    r = engine->RegisterGlobalFunction("void EndMenu()", asFUNCTION(BMLImGuiAS_429_igEndMenu), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndMenu()");
+    r = engine->RegisterGlobalFunction("void EndMenuBar()", asFUNCTION(BMLImGuiAS_430_igEndMenuBar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndMenuBar()");
+    r = engine->RegisterGlobalFunction("void EndPopup()", asFUNCTION(BMLImGuiAS_432_igEndPopup), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndPopup()");
+    r = engine->RegisterGlobalFunction("void EndTabBar()", asFUNCTION(BMLImGuiAS_433_igEndTabBar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndTabBar()");
+    r = engine->RegisterGlobalFunction("void EndTabItem()", asFUNCTION(BMLImGuiAS_434_igEndTabItem), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndTabItem()");
+    r = engine->RegisterGlobalFunction("void EndTable()", asFUNCTION(BMLImGuiAS_435_igEndTable), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndTable()");
+    r = engine->RegisterGlobalFunction("void EndTooltip()", asFUNCTION(BMLImGuiAS_436_igEndTooltip), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void EndTooltip()");
+    r = engine->RegisterGlobalFunction("string GetClipboardText()", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_439_igGetClipboardText), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "string GetClipboardText()");
+    r = engine->RegisterGlobalFunction("uint GetColorU32(ImGuiCol idx, float alpha_mul = 1.0)", asFUNCTION(BMLImGuiAS_440_igGetColorU32), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetColorU32(ImGuiCol idx, float alpha_mul = 1.0)");
+    r = engine->RegisterGlobalFunction("uint GetColorU32(const ImVec4 &in col)", asFUNCTION(BMLImGuiAS_441_igGetColorU32), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetColorU32(const ImVec4 &in col)");
+    r = engine->RegisterGlobalFunction("uint GetColorU32(uint col, float alpha_mul = 1.0)", asFUNCTION(BMLImGuiAS_442_igGetColorU32), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetColorU32(uint col, float alpha_mul = 1.0)");
+    r = engine->RegisterGlobalFunction("int GetColumnIndex()", asFUNCTION(BMLImGuiAS_443_igGetColumnIndex), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int GetColumnIndex()");
+    r = engine->RegisterGlobalFunction("float GetColumnOffset(int column_index = -1)", asFUNCTION(BMLImGuiAS_444_igGetColumnOffset), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetColumnOffset(int column_index = -1)");
+    r = engine->RegisterGlobalFunction("float GetColumnWidth(int column_index = -1)", asFUNCTION(BMLImGuiAS_445_igGetColumnWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetColumnWidth(int column_index = -1)");
+    r = engine->RegisterGlobalFunction("int GetColumnsCount()", asFUNCTION(BMLImGuiAS_446_igGetColumnsCount), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int GetColumnsCount()");
+    r = engine->RegisterGlobalFunction("ImVec2 GetContentRegionAvail()", asFUNCTION(BMLImGuiAS_447_igGetContentRegionAvail), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetContentRegionAvail()");
+    r = engine->RegisterGlobalFunction("ImVec2 GetCursorPos()", asFUNCTION(BMLImGuiAS_449_igGetCursorPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetCursorPos()");
+    r = engine->RegisterGlobalFunction("float GetCursorPosX()", asFUNCTION(BMLImGuiAS_450_igGetCursorPosX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetCursorPosX()");
+    r = engine->RegisterGlobalFunction("float GetCursorPosY()", asFUNCTION(BMLImGuiAS_451_igGetCursorPosY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetCursorPosY()");
+    r = engine->RegisterGlobalFunction("ImVec2 GetCursorScreenPos()", asFUNCTION(BMLImGuiAS_452_igGetCursorScreenPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetCursorScreenPos()");
+    r = engine->RegisterGlobalFunction("ImVec2 GetCursorStartPos()", asFUNCTION(BMLImGuiAS_453_igGetCursorStartPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetCursorStartPos()");
+    r = engine->RegisterGlobalFunction("ImFont@ GetFont()", asFUNCTION(BMLImGuiAS_457_igGetFont), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImFont@ GetFont()");
+    r = engine->RegisterGlobalFunction("float GetFontSize()", asFUNCTION(BMLImGuiAS_459_igGetFontSize), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetFontSize()");
+    r = engine->RegisterGlobalFunction("ImVec2 GetFontTexUvWhitePixel()", asFUNCTION(BMLImGuiAS_460_igGetFontTexUvWhitePixel), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetFontTexUvWhitePixel()");
+    r = engine->RegisterGlobalFunction("int GetFrameCount()", asFUNCTION(BMLImGuiAS_462_igGetFrameCount), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int GetFrameCount()");
+    r = engine->RegisterGlobalFunction("float GetFrameHeight()", asFUNCTION(BMLImGuiAS_463_igGetFrameHeight), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetFrameHeight()");
+    r = engine->RegisterGlobalFunction("float GetFrameHeightWithSpacing()", asFUNCTION(BMLImGuiAS_464_igGetFrameHeightWithSpacing), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetFrameHeightWithSpacing()");
+    r = engine->RegisterGlobalFunction("uint GetID(const string &in str_id)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_465_igGetID), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetID(const string &in str_id)");
+    r = engine->RegisterGlobalFunction("uint GetID(const string &in str_id_begin, const string &in str_id_end)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_466_igGetID), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetID(const string &in str_id_begin, const string &in str_id_end)");
+    r = engine->RegisterGlobalFunction("uint GetID(int int_id)", asFUNCTION(BMLImGuiAS_468_igGetID), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetID(int int_id)");
+    r = engine->RegisterGlobalFunction("ImGuiIO@ GetIO()", asFUNCTION(BMLImGuiAS_469_igGetIO), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiIO@ GetIO()");
+    r = engine->RegisterGlobalFunction("int GetItemClickedCountWithSingleClickDelay(ImGuiMouseButton mouse_button = ImGuiMouseButton_Left, float delay = -1.0)", asFUNCTION(BMLImGuiAS_470_igGetItemClickedCountWithSingleClickDelay), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int GetItemClickedCountWithSingleClickDelay(ImGuiMouseButton mouse_button = ImGuiMouseButton_Left, float delay = -1.0)");
+    r = engine->RegisterGlobalFunction("ImGuiItemFlags GetItemFlags()", asFUNCTION(BMLImGuiAS_471_igGetItemFlags), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiItemFlags GetItemFlags()");
+    r = engine->RegisterGlobalFunction("uint GetItemID()", asFUNCTION(BMLImGuiAS_472_igGetItemID), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "uint GetItemID()");
+    r = engine->RegisterGlobalFunction("ImVec2 GetItemRectMax()", asFUNCTION(BMLImGuiAS_473_igGetItemRectMax), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetItemRectMax()");
+    r = engine->RegisterGlobalFunction("ImVec2 GetItemRectMin()", asFUNCTION(BMLImGuiAS_474_igGetItemRectMin), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetItemRectMin()");
+    r = engine->RegisterGlobalFunction("ImVec2 GetItemRectSize()", asFUNCTION(BMLImGuiAS_475_igGetItemRectSize), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetItemRectSize()");
+    r = engine->RegisterGlobalFunction("string GetKeyName(ImGuiKey key)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_476_igGetKeyName), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "string GetKeyName(ImGuiKey key)");
+    r = engine->RegisterGlobalFunction("int GetKeyPressedAmount(ImGuiKey key, float repeat_delay, float rate)", asFUNCTION(BMLImGuiAS_477_igGetKeyPressedAmount), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int GetKeyPressedAmount(ImGuiKey key, float repeat_delay, float rate)");
+    r = engine->RegisterGlobalFunction("ImGuiViewport@ GetMainViewport()", asFUNCTION(BMLImGuiAS_478_igGetMainViewport), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiViewport@ GetMainViewport()");
+    r = engine->RegisterGlobalFunction("int GetMouseClickedCount(ImGuiMouseButton button)", asFUNCTION(BMLImGuiAS_479_igGetMouseClickedCount), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int GetMouseClickedCount(ImGuiMouseButton button)");
+    r = engine->RegisterGlobalFunction("ImGuiMouseCursor GetMouseCursor()", asFUNCTION(BMLImGuiAS_480_igGetMouseCursor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiMouseCursor GetMouseCursor()");
+    r = engine->RegisterGlobalFunction("ImVec2 GetMouseDragDelta(ImGuiMouseButton button = ImGuiMouseButton_Left, float lock_threshold = -1.0)", asFUNCTION(BMLImGuiAS_481_igGetMouseDragDelta), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetMouseDragDelta(ImGuiMouseButton button = ImGuiMouseButton_Left, float lock_threshold = -1.0)");
+    r = engine->RegisterGlobalFunction("ImVec2 GetMousePos()", asFUNCTION(BMLImGuiAS_482_igGetMousePos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetMousePos()");
+    r = engine->RegisterGlobalFunction("ImVec2 GetMousePosOnOpeningCurrentPopup()", asFUNCTION(BMLImGuiAS_483_igGetMousePosOnOpeningCurrentPopup), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetMousePosOnOpeningCurrentPopup()");
+    r = engine->RegisterGlobalFunction("float GetScrollMaxX()", asFUNCTION(BMLImGuiAS_485_igGetScrollMaxX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetScrollMaxX()");
+    r = engine->RegisterGlobalFunction("float GetScrollMaxY()", asFUNCTION(BMLImGuiAS_486_igGetScrollMaxY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetScrollMaxY()");
+    r = engine->RegisterGlobalFunction("float GetScrollX()", asFUNCTION(BMLImGuiAS_487_igGetScrollX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetScrollX()");
+    r = engine->RegisterGlobalFunction("float GetScrollY()", asFUNCTION(BMLImGuiAS_488_igGetScrollY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetScrollY()");
+    r = engine->RegisterGlobalFunction("ImGuiStorage@ GetStateStorage()", asFUNCTION(BMLImGuiAS_489_igGetStateStorage), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiStorage@ GetStateStorage()");
+    r = engine->RegisterGlobalFunction("ImGuiStyle@ GetStyle()", asFUNCTION(BMLImGuiAS_490_igGetStyle), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiStyle@ GetStyle()");
+    r = engine->RegisterGlobalFunction("string GetStyleColorName(ImGuiCol idx)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_491_igGetStyleColorName), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "string GetStyleColorName(ImGuiCol idx)");
+    r = engine->RegisterGlobalFunction("float GetTextLineHeight()", asFUNCTION(BMLImGuiAS_493_igGetTextLineHeight), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetTextLineHeight()");
+    r = engine->RegisterGlobalFunction("float GetTextLineHeightWithSpacing()", asFUNCTION(BMLImGuiAS_494_igGetTextLineHeightWithSpacing), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetTextLineHeightWithSpacing()");
+    r = engine->RegisterGlobalFunction("double GetTime()", asFUNCTION(BMLImGuiAS_495_igGetTime), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "double GetTime()");
+    r = engine->RegisterGlobalFunction("float GetTreeNodeToLabelSpacing()", asFUNCTION(BMLImGuiAS_496_igGetTreeNodeToLabelSpacing), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetTreeNodeToLabelSpacing()");
+    r = engine->RegisterGlobalFunction("string GetVersion()", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_497_igGetVersion), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "string GetVersion()");
+    r = engine->RegisterGlobalFunction("ImDrawList@ GetWindowDrawList()", asFUNCTION(BMLImGuiAS_498_igGetWindowDrawList), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImDrawList@ GetWindowDrawList()");
+    r = engine->RegisterGlobalFunction("float GetWindowHeight()", asFUNCTION(BMLImGuiAS_499_igGetWindowHeight), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetWindowHeight()");
+    r = engine->RegisterGlobalFunction("ImVec2 GetWindowPos()", asFUNCTION(BMLImGuiAS_500_igGetWindowPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetWindowPos()");
+    r = engine->RegisterGlobalFunction("ImVec2 GetWindowSize()", asFUNCTION(BMLImGuiAS_501_igGetWindowSize), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImVec2 GetWindowSize()");
+    r = engine->RegisterGlobalFunction("float GetWindowWidth()", asFUNCTION(BMLImGuiAS_502_igGetWindowWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "float GetWindowWidth()");
+    r = engine->RegisterGlobalFunction("void Indent(float indent_w = 0.0)", asFUNCTION(BMLImGuiAS_506_igIndent), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Indent(float indent_w = 0.0)");
+    r = engine->RegisterGlobalFunction("bool InputDouble(const string &in label, double &inout v, double step = 0.0, double step_fast = 0.0, const string &in format = \"%.6f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_507_igInputDouble), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputDouble(const string &in label, double &inout v, double step = 0.0, double step_fast = 0.0, const string &in format = \"%.6f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
+    r = engine->RegisterGlobalFunction("bool InputFloat(const string &in label, float &inout v, float step = 0.0, float step_fast = 0.0, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_508_igInputFloat), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputFloat(const string &in label, float &inout v, float step = 0.0, float step_fast = 0.0, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
+    r = engine->RegisterGlobalFunction("bool InputFloat2(const string &in label, ImVec2 &inout v, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_509_igInputFloat2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputFloat2(const string &in label, ImVec2 &inout v, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
+    r = engine->RegisterGlobalFunction("bool InputFloat3(const string &in label, ImVec3 &inout v, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_510_igInputFloat3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputFloat3(const string &in label, ImVec3 &inout v, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
+    r = engine->RegisterGlobalFunction("bool InputFloat4(const string &in label, ImVec4 &inout v, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_511_igInputFloat4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputFloat4(const string &in label, ImVec4 &inout v, const string &in format = \"%.3f\", ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
+    r = engine->RegisterGlobalFunction("bool InputInt(const string &in label, int &inout v, int step = 1, int step_fast = 100, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_512_igInputInt), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputInt(const string &in label, int &inout v, int step = 1, int step_fast = 100, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
+    r = engine->RegisterGlobalFunction("bool InputInt2(const string &in label, ImGuiInt2 &inout v, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_513_igInputInt2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputInt2(const string &in label, ImGuiInt2 &inout v, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
+    r = engine->RegisterGlobalFunction("bool InputInt3(const string &in label, ImGuiInt3 &inout v, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_514_igInputInt3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputInt3(const string &in label, ImGuiInt3 &inout v, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
+    r = engine->RegisterGlobalFunction("bool InputInt4(const string &in label, ImGuiInt4 &inout v, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_515_igInputInt4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputInt4(const string &in label, ImGuiInt4 &inout v, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
+    r = engine->RegisterGlobalFunction("bool InputText(const string &in label, string &inout buf, uint buf_size = 256, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_518_igInputText), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputText(const string &in label, string &inout buf, uint buf_size = 256, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
+    r = engine->RegisterGlobalFunction("bool InputTextMultiline(const string &in label, string &inout buf, uint buf_size = 256, const ImVec2 &in size = ImVec2(0,0), ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_519_igInputTextMultiline), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputTextMultiline(const string &in label, string &inout buf, uint buf_size = 256, const ImVec2 &in size = ImVec2(0,0), ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
+    r = engine->RegisterGlobalFunction("bool InputTextWithHint(const string &in label, const string &in hint, string &inout buf, uint buf_size = 256, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_520_igInputTextWithHint), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InputTextWithHint(const string &in label, const string &in hint, string &inout buf, uint buf_size = 256, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)");
+    r = engine->RegisterGlobalFunction("bool InvisibleButton(const string &in str_id, const ImVec2 &in size, ImGuiButtonFlags flags = ImGuiButtonFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_521_igInvisibleButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool InvisibleButton(const string &in str_id, const ImVec2 &in size, ImGuiButtonFlags flags = ImGuiButtonFlags_None)");
+    r = engine->RegisterGlobalFunction("bool IsAnyItemActive()", asFUNCTION(BMLImGuiAS_522_igIsAnyItemActive), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsAnyItemActive()");
+    r = engine->RegisterGlobalFunction("bool IsAnyItemFocused()", asFUNCTION(BMLImGuiAS_523_igIsAnyItemFocused), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsAnyItemFocused()");
+    r = engine->RegisterGlobalFunction("bool IsAnyItemHovered()", asFUNCTION(BMLImGuiAS_524_igIsAnyItemHovered), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsAnyItemHovered()");
+    r = engine->RegisterGlobalFunction("bool IsAnyMouseDown()", asFUNCTION(BMLImGuiAS_525_igIsAnyMouseDown), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsAnyMouseDown()");
+    r = engine->RegisterGlobalFunction("bool IsItemActivated()", asFUNCTION(BMLImGuiAS_526_igIsItemActivated), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemActivated()");
+    r = engine->RegisterGlobalFunction("bool IsItemActive()", asFUNCTION(BMLImGuiAS_527_igIsItemActive), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemActive()");
+    r = engine->RegisterGlobalFunction("bool IsItemClicked(ImGuiMouseButton mouse_button = ImGuiMouseButton_Left)", asFUNCTION(BMLImGuiAS_528_igIsItemClicked), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemClicked(ImGuiMouseButton mouse_button = ImGuiMouseButton_Left)");
+    r = engine->RegisterGlobalFunction("bool IsItemDeactivated()", asFUNCTION(BMLImGuiAS_529_igIsItemDeactivated), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemDeactivated()");
+    r = engine->RegisterGlobalFunction("bool IsItemDeactivatedAfterEdit()", asFUNCTION(BMLImGuiAS_530_igIsItemDeactivatedAfterEdit), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemDeactivatedAfterEdit()");
+    r = engine->RegisterGlobalFunction("bool IsItemDisabled()", asFUNCTION(BMLImGuiAS_531_igIsItemDisabled), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemDisabled()");
+    r = engine->RegisterGlobalFunction("bool IsItemEdited()", asFUNCTION(BMLImGuiAS_532_igIsItemEdited), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemEdited()");
+    r = engine->RegisterGlobalFunction("bool IsItemFocused()", asFUNCTION(BMLImGuiAS_533_igIsItemFocused), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemFocused()");
+    r = engine->RegisterGlobalFunction("bool IsItemHovered(ImGuiHoveredFlags flags = ImGuiHoveredFlags_None)", asFUNCTION(BMLImGuiAS_534_igIsItemHovered), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemHovered(ImGuiHoveredFlags flags = ImGuiHoveredFlags_None)");
+    r = engine->RegisterGlobalFunction("bool IsItemToggledOpen()", asFUNCTION(BMLImGuiAS_535_igIsItemToggledOpen), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemToggledOpen()");
+    r = engine->RegisterGlobalFunction("bool IsItemToggledSelection()", asFUNCTION(BMLImGuiAS_536_igIsItemToggledSelection), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemToggledSelection()");
+    r = engine->RegisterGlobalFunction("bool IsItemVisible()", asFUNCTION(BMLImGuiAS_537_igIsItemVisible), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsItemVisible()");
+    r = engine->RegisterGlobalFunction("bool IsKeyChordPressed(int key_chord)", asFUNCTION(BMLImGuiAS_538_igIsKeyChordPressed), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsKeyChordPressed(int key_chord)");
+    r = engine->RegisterGlobalFunction("bool IsKeyDown(ImGuiKey key)", asFUNCTION(BMLImGuiAS_539_igIsKeyDown), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsKeyDown(ImGuiKey key)");
+    r = engine->RegisterGlobalFunction("bool IsKeyPressed(ImGuiKey key, bool repeat = true)", asFUNCTION(BMLImGuiAS_540_igIsKeyPressed), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsKeyPressed(ImGuiKey key, bool repeat = true)");
+    r = engine->RegisterGlobalFunction("bool IsKeyReleased(ImGuiKey key)", asFUNCTION(BMLImGuiAS_541_igIsKeyReleased), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsKeyReleased(ImGuiKey key)");
+    r = engine->RegisterGlobalFunction("bool IsMouseClicked(ImGuiMouseButton button, bool repeat = false)", asFUNCTION(BMLImGuiAS_542_igIsMouseClicked), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseClicked(ImGuiMouseButton button, bool repeat = false)");
+    r = engine->RegisterGlobalFunction("bool IsMouseDoubleClicked(ImGuiMouseButton button)", asFUNCTION(BMLImGuiAS_543_igIsMouseDoubleClicked), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseDoubleClicked(ImGuiMouseButton button)");
+    r = engine->RegisterGlobalFunction("bool IsMouseDown(ImGuiMouseButton button)", asFUNCTION(BMLImGuiAS_544_igIsMouseDown), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseDown(ImGuiMouseButton button)");
+    r = engine->RegisterGlobalFunction("bool IsMouseDragging(ImGuiMouseButton button, float lock_threshold = -1.0)", asFUNCTION(BMLImGuiAS_545_igIsMouseDragging), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseDragging(ImGuiMouseButton button, float lock_threshold = -1.0)");
+    r = engine->RegisterGlobalFunction("bool IsMouseHoveringRect(const ImVec2 &in r_min, const ImVec2 &in r_max, bool clip = true)", asFUNCTION(BMLImGuiAS_546_igIsMouseHoveringRect), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseHoveringRect(const ImVec2 &in r_min, const ImVec2 &in r_max, bool clip = true)");
+    r = engine->RegisterGlobalFunction("bool IsMousePosValid()", asFUNCTION(BMLImGuiAS_547_igIsMousePosValid), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMousePosValid()");
+    r = engine->RegisterGlobalFunction("bool IsMouseReleased(ImGuiMouseButton button)", asFUNCTION(BMLImGuiAS_548_igIsMouseReleased), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseReleased(ImGuiMouseButton button)");
+    r = engine->RegisterGlobalFunction("bool IsMouseReleasedWithDelay(ImGuiMouseButton button, float delay)", asFUNCTION(BMLImGuiAS_549_igIsMouseReleasedWithDelay), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsMouseReleasedWithDelay(ImGuiMouseButton button, float delay)");
+    r = engine->RegisterGlobalFunction("bool IsPopupOpen(const string &in str_id, ImGuiPopupFlags flags = ImGuiPopupFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_550_igIsPopupOpen), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsPopupOpen(const string &in str_id, ImGuiPopupFlags flags = ImGuiPopupFlags_None)");
+    r = engine->RegisterGlobalFunction("bool IsRectVisible(const ImVec2 &in size)", asFUNCTION(BMLImGuiAS_551_igIsRectVisible), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsRectVisible(const ImVec2 &in size)");
+    r = engine->RegisterGlobalFunction("bool IsRectVisible(const ImVec2 &in rect_min, const ImVec2 &in rect_max)", asFUNCTION(BMLImGuiAS_552_igIsRectVisible), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsRectVisible(const ImVec2 &in rect_min, const ImVec2 &in rect_max)");
+    r = engine->RegisterGlobalFunction("bool IsWindowAppearing()", asFUNCTION(BMLImGuiAS_553_igIsWindowAppearing), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsWindowAppearing()");
+    r = engine->RegisterGlobalFunction("bool IsWindowCollapsed()", asFUNCTION(BMLImGuiAS_554_igIsWindowCollapsed), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsWindowCollapsed()");
+    r = engine->RegisterGlobalFunction("bool IsWindowFocused(ImGuiFocusedFlags flags = ImGuiFocusedFlags_None)", asFUNCTION(BMLImGuiAS_555_igIsWindowFocused), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsWindowFocused(ImGuiFocusedFlags flags = ImGuiFocusedFlags_None)");
+    r = engine->RegisterGlobalFunction("bool IsWindowHovered(ImGuiHoveredFlags flags = ImGuiHoveredFlags_None)", asFUNCTION(BMLImGuiAS_556_igIsWindowHovered), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool IsWindowHovered(ImGuiHoveredFlags flags = ImGuiHoveredFlags_None)");
+    r = engine->RegisterGlobalFunction("void LoadIniSettingsFromDisk(const string &in ini_filename)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_562_igLoadIniSettingsFromDisk), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LoadIniSettingsFromDisk(const string &in ini_filename)");
+    r = engine->RegisterGlobalFunction("void LoadIniSettingsFromMemory(const string &in ini_data, uint ini_size = 0)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_563_igLoadIniSettingsFromMemory), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LoadIniSettingsFromMemory(const string &in ini_data, uint ini_size = 0)");
+    r = engine->RegisterGlobalFunction("void LogButtons()", asFUNCTION(BMLImGuiAS_564_igLogButtons), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LogButtons()");
+    r = engine->RegisterGlobalFunction("void LogFinish()", asFUNCTION(BMLImGuiAS_565_igLogFinish), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LogFinish()");
+    r = engine->RegisterGlobalFunction("void LogToClipboard(int auto_open_depth = -1)", asFUNCTION(BMLImGuiAS_569_igLogToClipboard), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LogToClipboard(int auto_open_depth = -1)");
+    r = engine->RegisterGlobalFunction("void LogToFile(int auto_open_depth = -1, const string &in filename = \"\")", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_570_igLogToFile), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LogToFile(int auto_open_depth = -1, const string &in filename = \"\")");
+    r = engine->RegisterGlobalFunction("void LogToTTY(int auto_open_depth = -1)", asFUNCTION(BMLImGuiAS_571_igLogToTTY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void LogToTTY(int auto_open_depth = -1)");
+    r = engine->RegisterGlobalFunction("bool MenuItem(const string &in label, const string &in shortcut = \"\", bool selected = false, bool enabled = true)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_574_igMenuItem), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool MenuItem(const string &in label, const string &in shortcut = \"\", bool selected = false, bool enabled = true)");
+    r = engine->RegisterGlobalFunction("bool MenuItem(const string &in label, const string &in shortcut, bool &inout p_selected, bool enabled = true)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_575_igMenuItem), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool MenuItem(const string &in label, const string &in shortcut, bool &inout p_selected, bool enabled = true)");
+    r = engine->RegisterGlobalFunction("void NewLine()", asFUNCTION(BMLImGuiAS_577_igNewLine), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void NewLine()");
+    r = engine->RegisterGlobalFunction("void NextColumn()", asFUNCTION(BMLImGuiAS_578_igNextColumn), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void NextColumn()");
+    r = engine->RegisterGlobalFunction("void OpenPopup(const string &in str_id, ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_579_igOpenPopup), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void OpenPopup(const string &in str_id, ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)");
+    r = engine->RegisterGlobalFunction("void OpenPopup(uint id, ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)", asFUNCTION(BMLImGuiAS_580_igOpenPopup), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void OpenPopup(uint id, ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)");
+    r = engine->RegisterGlobalFunction("void OpenPopupOnItemClick(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_581_igOpenPopupOnItemClick), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void OpenPopupOnItemClick(const string &in str_id = \"\", ImGuiPopupFlags popup_flags = ImGuiPopupFlags_None)");
+    r = engine->RegisterGlobalFunction("void PlotHistogram(const string &in label, float &inout values, int values_count, int values_offset, const string &in overlay_text, float scale_min, float scale_max, const ImVec2 &in graph_size, int stride)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_582_igPlotHistogram), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PlotHistogram(const string &in label, float &inout values, int values_count, int values_offset, const string &in overlay_text, float scale_min, float scale_max, const ImVec2 &in graph_size, int stride)");
+    r = engine->RegisterGlobalFunction("void PlotLines(const string &in label, float &inout values, int values_count, int values_offset, const string &in overlay_text, float scale_min, float scale_max, const ImVec2 &in graph_size, int stride)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_584_igPlotLines), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PlotLines(const string &in label, float &inout values, int values_count, int values_offset, const string &in overlay_text, float scale_min, float scale_max, const ImVec2 &in graph_size, int stride)");
+    r = engine->RegisterGlobalFunction("void PopClipRect()", asFUNCTION(BMLImGuiAS_586_igPopClipRect), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopClipRect()");
+    r = engine->RegisterGlobalFunction("void PopFont()", asFUNCTION(BMLImGuiAS_587_igPopFont), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopFont()");
+    r = engine->RegisterGlobalFunction("void PopID()", asFUNCTION(BMLImGuiAS_588_igPopID), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopID()");
+    r = engine->RegisterGlobalFunction("void PopItemFlag()", asFUNCTION(BMLImGuiAS_589_igPopItemFlag), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopItemFlag()");
+    r = engine->RegisterGlobalFunction("void PopItemWidth()", asFUNCTION(BMLImGuiAS_590_igPopItemWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopItemWidth()");
+    r = engine->RegisterGlobalFunction("void PopStyleColor(int count = 1)", asFUNCTION(BMLImGuiAS_591_igPopStyleColor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopStyleColor(int count = 1)");
+    r = engine->RegisterGlobalFunction("void PopStyleVar(int count = 1)", asFUNCTION(BMLImGuiAS_592_igPopStyleVar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopStyleVar(int count = 1)");
+    r = engine->RegisterGlobalFunction("void PopTextWrapPos()", asFUNCTION(BMLImGuiAS_593_igPopTextWrapPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PopTextWrapPos()");
+    r = engine->RegisterGlobalFunction("void ProgressBar(float fraction, const ImVec2 &in size_arg = ImVec2(-3.402823466e38f,0), const string &in overlay = \"\")", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_594_igProgressBar), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ProgressBar(float fraction, const ImVec2 &in size_arg = ImVec2(-3.402823466e38f,0), const string &in overlay = \"\")");
+    r = engine->RegisterGlobalFunction("void PushClipRect(const ImVec2 &in clip_rect_min, const ImVec2 &in clip_rect_max, bool intersect_with_current_clip_rect)", asFUNCTION(BMLImGuiAS_595_igPushClipRect), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushClipRect(const ImVec2 &in clip_rect_min, const ImVec2 &in clip_rect_max, bool intersect_with_current_clip_rect)");
+    r = engine->RegisterGlobalFunction("void PushFont(ImFont@ font, float font_size_base_unscaled)", asFUNCTION(BMLImGuiAS_596_igPushFont), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushFont(ImFont@ font, float font_size_base_unscaled)");
+    r = engine->RegisterGlobalFunction("void PushID(const string &in str_id)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_597_igPushID), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushID(const string &in str_id)");
+    r = engine->RegisterGlobalFunction("void PushID(const string &in str_id_begin, const string &in str_id_end)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_598_igPushID), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushID(const string &in str_id_begin, const string &in str_id_end)");
+    r = engine->RegisterGlobalFunction("void PushID(int int_id)", asFUNCTION(BMLImGuiAS_600_igPushID), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushID(int int_id)");
+    r = engine->RegisterGlobalFunction("void PushItemFlag(ImGuiItemFlags option, bool enabled)", asFUNCTION(BMLImGuiAS_601_igPushItemFlag), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushItemFlag(ImGuiItemFlags option, bool enabled)");
+    r = engine->RegisterGlobalFunction("void PushItemWidth(float item_width)", asFUNCTION(BMLImGuiAS_602_igPushItemWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushItemWidth(float item_width)");
+    r = engine->RegisterGlobalFunction("void PushStyleColor(ImGuiCol idx, uint col)", asFUNCTION(BMLImGuiAS_603_igPushStyleColor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushStyleColor(ImGuiCol idx, uint col)");
+    r = engine->RegisterGlobalFunction("void PushStyleColor(ImGuiCol idx, const ImVec4 &in col)", asFUNCTION(BMLImGuiAS_604_igPushStyleColor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushStyleColor(ImGuiCol idx, const ImVec4 &in col)");
+    r = engine->RegisterGlobalFunction("void PushStyleVar(ImGuiStyleVar idx, float val)", asFUNCTION(BMLImGuiAS_605_igPushStyleVar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushStyleVar(ImGuiStyleVar idx, float val)");
+    r = engine->RegisterGlobalFunction("void PushStyleVar(ImGuiStyleVar idx, const ImVec2 &in val)", asFUNCTION(BMLImGuiAS_606_igPushStyleVar), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushStyleVar(ImGuiStyleVar idx, const ImVec2 &in val)");
+    r = engine->RegisterGlobalFunction("void PushStyleVarX(ImGuiStyleVar idx, float val_x)", asFUNCTION(BMLImGuiAS_607_igPushStyleVarX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushStyleVarX(ImGuiStyleVar idx, float val_x)");
+    r = engine->RegisterGlobalFunction("void PushStyleVarY(ImGuiStyleVar idx, float val_y)", asFUNCTION(BMLImGuiAS_608_igPushStyleVarY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushStyleVarY(ImGuiStyleVar idx, float val_y)");
+    r = engine->RegisterGlobalFunction("void PushTextWrapPos(float wrap_local_pos_x = 0.0)", asFUNCTION(BMLImGuiAS_609_igPushTextWrapPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void PushTextWrapPos(float wrap_local_pos_x = 0.0)");
+    r = engine->RegisterGlobalFunction("bool RadioButton(const string &in label, bool active)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_610_igRadioButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool RadioButton(const string &in label, bool active)");
+    r = engine->RegisterGlobalFunction("bool RadioButton(const string &in label, int &inout v, int v_button)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_611_igRadioButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool RadioButton(const string &in label, int &inout v, int v_button)");
+    r = engine->RegisterGlobalFunction("void ResetMouseDragDelta(ImGuiMouseButton button = ImGuiMouseButton_Left)", asFUNCTION(BMLImGuiAS_613_igResetMouseDragDelta), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ResetMouseDragDelta(ImGuiMouseButton button = ImGuiMouseButton_Left)");
+    r = engine->RegisterGlobalFunction("void SameLine(float offset_from_start_x = 0.0, float spacing = -1.0)", asFUNCTION(BMLImGuiAS_614_igSameLine), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SameLine(float offset_from_start_x = 0.0, float spacing = -1.0)");
+    r = engine->RegisterGlobalFunction("void SaveIniSettingsToDisk(const string &in ini_filename)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_615_igSaveIniSettingsToDisk), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SaveIniSettingsToDisk(const string &in ini_filename)");
+    r = engine->RegisterGlobalFunction("bool Selectable(const string &in label, bool selected = false, ImGuiSelectableFlags flags = ImGuiSelectableFlags_None, const ImVec2 &in size = ImVec2(0,0))", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_617_igSelectable), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Selectable(const string &in label, bool selected = false, ImGuiSelectableFlags flags = ImGuiSelectableFlags_None, const ImVec2 &in size = ImVec2(0,0))");
+    r = engine->RegisterGlobalFunction("bool Selectable(const string &in label, bool &inout p_selected, ImGuiSelectableFlags flags = ImGuiSelectableFlags_None, const ImVec2 &in size = ImVec2(0,0))", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_618_igSelectable), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Selectable(const string &in label, bool &inout p_selected, ImGuiSelectableFlags flags = ImGuiSelectableFlags_None, const ImVec2 &in size = ImVec2(0,0))");
+    r = engine->RegisterGlobalFunction("void Separator()", asFUNCTION(BMLImGuiAS_619_igSeparator), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Separator()");
+    r = engine->RegisterGlobalFunction("void SeparatorText(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_620_igSeparatorText), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SeparatorText(const string &in label)");
+    r = engine->RegisterGlobalFunction("void SetClipboardText(const string &in text)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_622_igSetClipboardText), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetClipboardText(const string &in text)");
+    r = engine->RegisterGlobalFunction("void SetColumnOffset(int column_index, float offset_x)", asFUNCTION(BMLImGuiAS_623_igSetColumnOffset), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetColumnOffset(int column_index, float offset_x)");
+    r = engine->RegisterGlobalFunction("void SetColumnWidth(int column_index, float width)", asFUNCTION(BMLImGuiAS_624_igSetColumnWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetColumnWidth(int column_index, float width)");
+    r = engine->RegisterGlobalFunction("void SetCursorPos(const ImVec2 &in local_pos)", asFUNCTION(BMLImGuiAS_626_igSetCursorPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetCursorPos(const ImVec2 &in local_pos)");
+    r = engine->RegisterGlobalFunction("void SetCursorPosX(float local_x)", asFUNCTION(BMLImGuiAS_627_igSetCursorPosX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetCursorPosX(float local_x)");
+    r = engine->RegisterGlobalFunction("void SetCursorPosY(float local_y)", asFUNCTION(BMLImGuiAS_628_igSetCursorPosY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetCursorPosY(float local_y)");
+    r = engine->RegisterGlobalFunction("void SetCursorScreenPos(const ImVec2 &in pos)", asFUNCTION(BMLImGuiAS_629_igSetCursorScreenPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetCursorScreenPos(const ImVec2 &in pos)");
+    r = engine->RegisterGlobalFunction("void SetItemDefaultFocus()", asFUNCTION(BMLImGuiAS_631_igSetItemDefaultFocus), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetItemDefaultFocus()");
+    r = engine->RegisterGlobalFunction("void SetItemKeyOwner(ImGuiKey key)", asFUNCTION(BMLImGuiAS_632_igSetItemKeyOwner), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetItemKeyOwner(ImGuiKey key)");
+    r = engine->RegisterGlobalFunction("void SetKeyboardFocusHere(int offset = 0)", asFUNCTION(BMLImGuiAS_636_igSetKeyboardFocusHere), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetKeyboardFocusHere(int offset = 0)");
+    r = engine->RegisterGlobalFunction("void SetMouseCursor(ImGuiMouseCursor cursor_type)", asFUNCTION(BMLImGuiAS_637_igSetMouseCursor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetMouseCursor(ImGuiMouseCursor cursor_type)");
+    r = engine->RegisterGlobalFunction("void SetNavCursorVisible(bool visible)", asFUNCTION(BMLImGuiAS_638_igSetNavCursorVisible), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNavCursorVisible(bool visible)");
+    r = engine->RegisterGlobalFunction("void SetNextFrameWantCaptureKeyboard(bool want_capture_keyboard)", asFUNCTION(BMLImGuiAS_639_igSetNextFrameWantCaptureKeyboard), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextFrameWantCaptureKeyboard(bool want_capture_keyboard)");
+    r = engine->RegisterGlobalFunction("void SetNextFrameWantCaptureMouse(bool want_capture_mouse)", asFUNCTION(BMLImGuiAS_640_igSetNextFrameWantCaptureMouse), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextFrameWantCaptureMouse(bool want_capture_mouse)");
+    r = engine->RegisterGlobalFunction("void SetNextItemAllowOverlap()", asFUNCTION(BMLImGuiAS_641_igSetNextItemAllowOverlap), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextItemAllowOverlap()");
+    r = engine->RegisterGlobalFunction("void SetNextItemOpen(bool is_open, ImGuiCond cond = ImGuiCond_None)", asFUNCTION(BMLImGuiAS_642_igSetNextItemOpen), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextItemOpen(bool is_open, ImGuiCond cond = ImGuiCond_None)");
+    r = engine->RegisterGlobalFunction("void SetNextItemSelectionUserData(int64 selection_user_data)", asFUNCTION(BMLImGuiAS_643_igSetNextItemSelectionUserData), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextItemSelectionUserData(int64 selection_user_data)");
+    r = engine->RegisterGlobalFunction("void SetNextItemShortcut(int key_chord, ImGuiInputFlags flags = ImGuiInputFlags_None)", asFUNCTION(BMLImGuiAS_644_igSetNextItemShortcut), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextItemShortcut(int key_chord, ImGuiInputFlags flags = ImGuiInputFlags_None)");
+    r = engine->RegisterGlobalFunction("void SetNextItemStorageID(uint storage_id)", asFUNCTION(BMLImGuiAS_645_igSetNextItemStorageID), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextItemStorageID(uint storage_id)");
+    r = engine->RegisterGlobalFunction("void SetNextItemWidth(float item_width)", asFUNCTION(BMLImGuiAS_646_igSetNextItemWidth), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextItemWidth(float item_width)");
+    r = engine->RegisterGlobalFunction("void SetNextWindowBgAlpha(float alpha)", asFUNCTION(BMLImGuiAS_647_igSetNextWindowBgAlpha), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowBgAlpha(float alpha)");
+    r = engine->RegisterGlobalFunction("void SetNextWindowCollapsed(bool collapsed, ImGuiCond cond = ImGuiCond_None)", asFUNCTION(BMLImGuiAS_648_igSetNextWindowCollapsed), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowCollapsed(bool collapsed, ImGuiCond cond = ImGuiCond_None)");
+    r = engine->RegisterGlobalFunction("void SetNextWindowContentSize(const ImVec2 &in size)", asFUNCTION(BMLImGuiAS_649_igSetNextWindowContentSize), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowContentSize(const ImVec2 &in size)");
+    r = engine->RegisterGlobalFunction("void SetNextWindowFocus()", asFUNCTION(BMLImGuiAS_650_igSetNextWindowFocus), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowFocus()");
+    r = engine->RegisterGlobalFunction("void SetNextWindowPos(const ImVec2 &in pos, ImGuiCond cond = ImGuiCond_None, const ImVec2 &in pivot = ImVec2(0,0))", asFUNCTION(BMLImGuiAS_651_igSetNextWindowPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowPos(const ImVec2 &in pos, ImGuiCond cond = ImGuiCond_None, const ImVec2 &in pivot = ImVec2(0,0))");
+    r = engine->RegisterGlobalFunction("void SetNextWindowScroll(const ImVec2 &in scroll)", asFUNCTION(BMLImGuiAS_652_igSetNextWindowScroll), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowScroll(const ImVec2 &in scroll)");
+    r = engine->RegisterGlobalFunction("void SetNextWindowSize(const ImVec2 &in size, ImGuiCond cond = ImGuiCond_None)", asFUNCTION(BMLImGuiAS_653_igSetNextWindowSize), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowSize(const ImVec2 &in size, ImGuiCond cond = ImGuiCond_None)");
+    r = engine->RegisterGlobalFunction("void SetNextWindowSizeConstraints(const ImVec2 &in size_min, const ImVec2 &in size_max)", asFUNCTION(BMLImGuiAS_654_igSetNextWindowSizeConstraints), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetNextWindowSizeConstraints(const ImVec2 &in size_min, const ImVec2 &in size_max)");
+    r = engine->RegisterGlobalFunction("void SetScrollFromPosX(float local_x, float center_x_ratio = 0.5)", asFUNCTION(BMLImGuiAS_655_igSetScrollFromPosX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetScrollFromPosX(float local_x, float center_x_ratio = 0.5)");
+    r = engine->RegisterGlobalFunction("void SetScrollFromPosY(float local_y, float center_y_ratio = 0.5)", asFUNCTION(BMLImGuiAS_656_igSetScrollFromPosY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetScrollFromPosY(float local_y, float center_y_ratio = 0.5)");
+    r = engine->RegisterGlobalFunction("void SetScrollHereX(float center_x_ratio = 0.5)", asFUNCTION(BMLImGuiAS_657_igSetScrollHereX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetScrollHereX(float center_x_ratio = 0.5)");
+    r = engine->RegisterGlobalFunction("void SetScrollHereY(float center_y_ratio = 0.5)", asFUNCTION(BMLImGuiAS_658_igSetScrollHereY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetScrollHereY(float center_y_ratio = 0.5)");
+    r = engine->RegisterGlobalFunction("void SetScrollX(float scroll_x)", asFUNCTION(BMLImGuiAS_659_igSetScrollX), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetScrollX(float scroll_x)");
+    r = engine->RegisterGlobalFunction("void SetScrollY(float scroll_y)", asFUNCTION(BMLImGuiAS_660_igSetScrollY), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetScrollY(float scroll_y)");
+    r = engine->RegisterGlobalFunction("void SetStateStorage(ImGuiStorage@ storage)", asFUNCTION(BMLImGuiAS_661_igSetStateStorage), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetStateStorage(ImGuiStorage@ storage)");
+    r = engine->RegisterGlobalFunction("void SetTabItemClosed(const string &in tab_or_docked_window_label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_662_igSetTabItemClosed), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetTabItemClosed(const string &in tab_or_docked_window_label)");
+    r = engine->RegisterGlobalFunction("void SetWindowCollapsed(bool collapsed, ImGuiCond cond = ImGuiCond_None)", asFUNCTION(BMLImGuiAS_666_igSetWindowCollapsed), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowCollapsed(bool collapsed, ImGuiCond cond = ImGuiCond_None)");
+    r = engine->RegisterGlobalFunction("void SetWindowCollapsed(const string &in name, bool collapsed, ImGuiCond cond = ImGuiCond_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_667_igSetWindowCollapsed), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowCollapsed(const string &in name, bool collapsed, ImGuiCond cond = ImGuiCond_None)");
+    r = engine->RegisterGlobalFunction("void SetWindowFocus()", asFUNCTION(BMLImGuiAS_668_igSetWindowFocus), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowFocus()");
+    r = engine->RegisterGlobalFunction("void SetWindowFocus(const string &in name)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_669_igSetWindowFocus), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowFocus(const string &in name)");
+    r = engine->RegisterGlobalFunction("void SetWindowPos(const ImVec2 &in pos, ImGuiCond cond = ImGuiCond_None)", asFUNCTION(BMLImGuiAS_670_igSetWindowPos), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowPos(const ImVec2 &in pos, ImGuiCond cond = ImGuiCond_None)");
+    r = engine->RegisterGlobalFunction("void SetWindowPos(const string &in name, const ImVec2 &in pos, ImGuiCond cond = ImGuiCond_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_671_igSetWindowPos), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowPos(const string &in name, const ImVec2 &in pos, ImGuiCond cond = ImGuiCond_None)");
+    r = engine->RegisterGlobalFunction("void SetWindowSize(const ImVec2 &in size, ImGuiCond cond = ImGuiCond_None)", asFUNCTION(BMLImGuiAS_672_igSetWindowSize), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowSize(const ImVec2 &in size, ImGuiCond cond = ImGuiCond_None)");
+    r = engine->RegisterGlobalFunction("void SetWindowSize(const string &in name, const ImVec2 &in size, ImGuiCond cond = ImGuiCond_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_673_igSetWindowSize), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void SetWindowSize(const string &in name, const ImVec2 &in size, ImGuiCond cond = ImGuiCond_None)");
+    r = engine->RegisterGlobalFunction("bool Shortcut(int key_chord, ImGuiInputFlags flags = ImGuiInputFlags_None)", asFUNCTION(BMLImGuiAS_674_igShortcut), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool Shortcut(int key_chord, ImGuiInputFlags flags = ImGuiInputFlags_None)");
+    r = engine->RegisterGlobalFunction("void ShowAboutWindow(bool &inout p_open)", asFUNCTION(BMLImGuiAS_675_igShowAboutWindow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowAboutWindow(bool &inout p_open)");
+    r = engine->RegisterGlobalFunction("void ShowDemoWindow(bool &inout p_open)", asFUNCTION(BMLImGuiAS_677_igShowDemoWindow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowDemoWindow(bool &inout p_open)");
+    r = engine->RegisterGlobalFunction("void ShowFontSelector(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_678_igShowFontSelector), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowFontSelector(const string &in label)");
+    r = engine->RegisterGlobalFunction("void ShowIDStackToolWindow(bool &inout p_open)", asFUNCTION(BMLImGuiAS_679_igShowIDStackToolWindow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowIDStackToolWindow(bool &inout p_open)");
+    r = engine->RegisterGlobalFunction("void ShowMetricsWindow(bool &inout p_open)", asFUNCTION(BMLImGuiAS_680_igShowMetricsWindow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowMetricsWindow(bool &inout p_open)");
+    r = engine->RegisterGlobalFunction("void ShowStyleEditor(ImGuiStyle@ ref = null)", asFUNCTION(BMLImGuiAS_681_igShowStyleEditor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowStyleEditor(ImGuiStyle@ ref = null)");
+    r = engine->RegisterGlobalFunction("bool ShowStyleSelector(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_682_igShowStyleSelector), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool ShowStyleSelector(const string &in label)");
+    r = engine->RegisterGlobalFunction("void ShowUserGuide()", asFUNCTION(BMLImGuiAS_683_igShowUserGuide), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void ShowUserGuide()");
+    r = engine->RegisterGlobalFunction("bool SliderAngle(const string &in label, float &inout v_rad, float v_degrees_min = -360.0, float v_degrees_max = +360.0, const string &in format = \"%.0f deg\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_684_igSliderAngle), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderAngle(const string &in label, float &inout v_rad, float v_degrees_min = -360.0, float v_degrees_max = +360.0, const string &in format = \"%.0f deg\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool SliderFloat(const string &in label, float &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_685_igSliderFloat), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderFloat(const string &in label, float &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool SliderFloat2(const string &in label, ImVec2 &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_686_igSliderFloat2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderFloat2(const string &in label, ImVec2 &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool SliderFloat3(const string &in label, ImVec3 &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_687_igSliderFloat3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderFloat3(const string &in label, ImVec3 &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool SliderFloat4(const string &in label, ImVec4 &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_688_igSliderFloat4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderFloat4(const string &in label, ImVec4 &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool SliderInt(const string &in label, int &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_689_igSliderInt), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderInt(const string &in label, int &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool SliderInt2(const string &in label, ImGuiInt2 &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_690_igSliderInt2), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderInt2(const string &in label, ImGuiInt2 &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool SliderInt3(const string &in label, ImGuiInt3 &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_691_igSliderInt3), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderInt3(const string &in label, ImGuiInt3 &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool SliderInt4(const string &in label, ImGuiInt4 &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_692_igSliderInt4), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SliderInt4(const string &in label, ImGuiInt4 &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool SmallButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_695_igSmallButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool SmallButton(const string &in label)");
+    r = engine->RegisterGlobalFunction("void Spacing()", asFUNCTION(BMLImGuiAS_696_igSpacing), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Spacing()");
+    r = engine->RegisterGlobalFunction("void StyleColorsClassic(ImGuiStyle@ dst = null)", asFUNCTION(BMLImGuiAS_697_igStyleColorsClassic), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void StyleColorsClassic(ImGuiStyle@ dst = null)");
+    r = engine->RegisterGlobalFunction("void StyleColorsDark(ImGuiStyle@ dst = null)", asFUNCTION(BMLImGuiAS_698_igStyleColorsDark), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void StyleColorsDark(ImGuiStyle@ dst = null)");
+    r = engine->RegisterGlobalFunction("void StyleColorsLight(ImGuiStyle@ dst = null)", asFUNCTION(BMLImGuiAS_699_igStyleColorsLight), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void StyleColorsLight(ImGuiStyle@ dst = null)");
+    r = engine->RegisterGlobalFunction("bool TabItemButton(const string &in label, ImGuiTabItemFlags flags = ImGuiTabItemFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_700_igTabItemButton), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TabItemButton(const string &in label, ImGuiTabItemFlags flags = ImGuiTabItemFlags_None)");
+    r = engine->RegisterGlobalFunction("void TableAngledHeadersRow()", asFUNCTION(BMLImGuiAS_701_igTableAngledHeadersRow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableAngledHeadersRow()");
+    r = engine->RegisterGlobalFunction("int TableGetColumnCount()", asFUNCTION(BMLImGuiAS_702_igTableGetColumnCount), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int TableGetColumnCount()");
+    r = engine->RegisterGlobalFunction("ImGuiTableColumnFlags TableGetColumnFlags(int column_n = -1)", asFUNCTION(BMLImGuiAS_703_igTableGetColumnFlags), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "ImGuiTableColumnFlags TableGetColumnFlags(int column_n = -1)");
+    r = engine->RegisterGlobalFunction("int TableGetColumnIndex()", asFUNCTION(BMLImGuiAS_704_igTableGetColumnIndex), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int TableGetColumnIndex()");
+    r = engine->RegisterGlobalFunction("string TableGetColumnName(int column_n = -1)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_705_igTableGetColumnName), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "string TableGetColumnName(int column_n = -1)");
+    r = engine->RegisterGlobalFunction("int TableGetHoveredColumn()", asFUNCTION(BMLImGuiAS_706_igTableGetHoveredColumn), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int TableGetHoveredColumn()");
+    r = engine->RegisterGlobalFunction("int TableGetRowIndex()", asFUNCTION(BMLImGuiAS_707_igTableGetRowIndex), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "int TableGetRowIndex()");
+    r = engine->RegisterGlobalFunction("void TableHeader(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_709_igTableHeader), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableHeader(const string &in label)");
+    r = engine->RegisterGlobalFunction("void TableHeadersRow()", asFUNCTION(BMLImGuiAS_710_igTableHeadersRow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableHeadersRow()");
+    r = engine->RegisterGlobalFunction("bool TableNextColumn()", asFUNCTION(BMLImGuiAS_711_igTableNextColumn), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TableNextColumn()");
+    r = engine->RegisterGlobalFunction("void TableNextRow(ImGuiTableRowFlags row_flags = ImGuiTableRowFlags_None, float min_row_height = 0.0)", asFUNCTION(BMLImGuiAS_712_igTableNextRow), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableNextRow(ImGuiTableRowFlags row_flags = ImGuiTableRowFlags_None, float min_row_height = 0.0)");
+    r = engine->RegisterGlobalFunction("void TableSetBgColor(ImGuiTableBgTarget target, uint color, int column_n = -1)", asFUNCTION(BMLImGuiAS_713_igTableSetBgColor), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableSetBgColor(ImGuiTableBgTarget target, uint color, int column_n = -1)");
+    r = engine->RegisterGlobalFunction("void TableSetColumnEnabled(int column_n, bool v)", asFUNCTION(BMLImGuiAS_714_igTableSetColumnEnabled), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableSetColumnEnabled(int column_n, bool v)");
+    r = engine->RegisterGlobalFunction("bool TableSetColumnIndex(int column_n)", asFUNCTION(BMLImGuiAS_715_igTableSetColumnIndex), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TableSetColumnIndex(int column_n)");
+    r = engine->RegisterGlobalFunction("void TableSetupColumn(const string &in label, ImGuiTableColumnFlags flags = ImGuiTableColumnFlags_None, float init_width_or_weight = 0.0, uint user_id = 0)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_716_igTableSetupColumn), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableSetupColumn(const string &in label, ImGuiTableColumnFlags flags = ImGuiTableColumnFlags_None, float init_width_or_weight = 0.0, uint user_id = 0)");
+    r = engine->RegisterGlobalFunction("void TableSetupScrollFreeze(int cols, int rows)", asFUNCTION(BMLImGuiAS_717_igTableSetupScrollFreeze), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TableSetupScrollFreeze(int cols, int rows)");
+    r = engine->RegisterGlobalFunction("bool TextLink(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_726_igTextLink), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TextLink(const string &in label)");
+    r = engine->RegisterGlobalFunction("bool TextLinkOpenURL(const string &in label, const string &in url = \"\")", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_727_igTextLinkOpenURL), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TextLinkOpenURL(const string &in label, const string &in url = \"\")");
+    r = engine->RegisterGlobalFunction("bool TreeNode(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_733_igTreeNode), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TreeNode(const string &in label)");
+    r = engine->RegisterGlobalFunction("bool TreeNodeEx(const string &in label, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_738_igTreeNodeEx), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TreeNodeEx(const string &in label, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)");
+    r = engine->RegisterGlobalFunction("bool TreeNodeGetOpen(uint storage_id, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)", asFUNCTION(BMLImGuiAS_745_igTreeNodeGetOpen), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool TreeNodeGetOpen(uint storage_id, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None)");
+    r = engine->RegisterGlobalFunction("void TreePop()", asFUNCTION(BMLImGuiAS_748_igTreePop), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TreePop()");
+    r = engine->RegisterGlobalFunction("void TreePush(const string &in str_id)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_749_igTreePush), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void TreePush(const string &in str_id)");
+    r = engine->RegisterGlobalFunction("void Unindent(float indent_w = 0.0)", asFUNCTION(BMLImGuiAS_751_igUnindent), asCALL_CDECL); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Unindent(float indent_w = 0.0)");
+    r = engine->RegisterGlobalFunction("bool VSliderFloat(const string &in label, const ImVec2 &in size, float &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_752_igVSliderFloat), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool VSliderFloat(const string &in label, const ImVec2 &in size, float &inout v, float v_min, float v_max, const string &in format = \"%.3f\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("bool VSliderInt(const string &in label, const ImVec2 &in size, int &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_753_igVSliderInt), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "bool VSliderInt(const string &in label, const ImVec2 &in size, int &inout v, int v_min, int v_max, const string &in format = \"%d\", ImGuiSliderFlags flags = ImGuiSliderFlags_None)");
+    r = engine->RegisterGlobalFunction("void Value(const string &in prefix, bool b)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_755_igValue), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Value(const string &in prefix, bool b)");
+    r = engine->RegisterGlobalFunction("void Value(const string &in prefix, int v)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_756_igValue), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Value(const string &in prefix, int v)");
+    r = engine->RegisterGlobalFunction("void Value(const string &in prefix, uint v)", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_757_igValue), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Value(const string &in prefix, uint v)");
+    r = engine->RegisterGlobalFunction("void Value(const string &in prefix, float v, const string &in float_format = \"\")", BML_AS_GENERIC_FUNCTION(&BMLImGuiAS_758_igValue), asCALL_GENERIC); BML_IMGUI_AS_CHECK_RESET_NAMESPACE(engine, r, "void Value(const string &in prefix, float v, const string &in float_format = \"\")");
     r = engine->SetDefaultNamespace(""); BML_IMGUI_AS_CHECK(r, "SetDefaultNamespace(empty)");
     return 0;
 }

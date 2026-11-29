@@ -174,7 +174,7 @@ void HUDElement::DrawPanel(ImDrawList *drawList, const ImVec2 &pos, const ImVec2
     if ((m_PanelBg >> 24) & 0xFF)
         drawList->AddRectFilled(p0, p1, scaleAlpha(m_PanelBg), m_PanelRounding);
     if (m_PanelBorderThickness > 0.0f && ((m_PanelBorder >> 24) & 0xFF))
-        drawList->AddRect(p0, p1, scaleAlpha(m_PanelBorder), m_PanelRounding, 0, m_PanelBorderThickness);
+        drawList->AddRect(p0, p1, scaleAlpha(m_PanelBorder), m_PanelRounding, m_PanelBorderThickness);
 }
 
 void HUDElement::Draw(ImDrawList *drawList, const ImVec2 &viewportSize) {

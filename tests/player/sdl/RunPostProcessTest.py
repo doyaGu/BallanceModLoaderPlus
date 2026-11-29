@@ -120,7 +120,8 @@ def run(args):
         if args.script_examples:
             for marker in ("BML single-file script smoke loaded resource=true",
                            "BML zip script smoke loaded resource=true",
-                           "BML DataArray text smoke: PASS"):
+                           "BML DataArray text smoke: PASS",
+                           "BML ImGui draw-list smoke: PASS"):
                 if marker not in log:
                     raise RuntimeError(f"Script example regression ({marker}); logs: {directory}")
         result.update(exit_code=exit_code,

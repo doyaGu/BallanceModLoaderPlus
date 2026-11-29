@@ -57,6 +57,9 @@ from the checked-out cimgui metadata; regenerate it with its binding sources
 rather than changing it independently. This checkout does not include the
 required `deps/cimgui/generator/output/definitions.json` and
 `structs_and_enums.json`; full regeneration requires matching cimgui metadata.
+For Dear ImGui 1.93.1, run the cimgui generator at
+`c4461a7eadbd17b6a6a8124a8abbf499aba6318d` with LuaJIT, the arguments
+`clang noimstrv`, and `IMGUI_PATH` pointing at this checkout's `deps/imgui`.
 The property-reference sections can be regenerated from `object_properties()`
 through `emit_stub`, which uses the same metadata as the runtime emitter.
 Check declarations against the compiled registration source when refreshing

@@ -10,8 +10,8 @@ endif ()
 # revision close in date to deps/imgui and pin both the commit and archive hash.
 FetchContent_Declare(
         imgui_test_engine
-        URL https://github.com/ocornut/imgui_test_engine/archive/88c286c82d9589ff619370355bc51b1c3b666120.tar.gz
-        URL_HASH SHA256=72812253A69F60BA1B6F1F60FD38D46430D483D98D0C9F292707357A0EEA9445
+        URL https://codeload.github.com/ocornut/imgui_test_engine/tar.gz/d701d63e917b71f6b17f79ef2ae97f6e962a8ae6
+        URL_HASH SHA256=9F9E8683FC0F45039E21974B1B1851864CE05C902C8F0336B19697105EDA03E8
 )
 FetchContent_MakeAvailable(imgui_test_engine)
 

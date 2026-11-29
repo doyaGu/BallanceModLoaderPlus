@@ -64,6 +64,7 @@ string CheckDataArrayText(CKContext@ host) {
 [bml.require id="BML" version="0.4.0"]
 class BMLBindingsSmokeMod {
   bool loggedGameplay = false;
+  bool loggedImGuiDraw = false;
   array<BML::Gameplay::CatalogEntry> catalogCache;
   BML::MenuPageRef@ menuPage;
   BML::MenuPageRef@ menuChild;
@@ -119,6 +120,25 @@ class BMLBindingsSmokeMod {
   }
 
   void OnProcess(const BML::ModContext &in ctx) {
+    if (!loggedImGuiDraw) {
+      ImDrawList@ drawList = ImGui::GetForegroundDrawList();
+      if (drawList !is null) {
+        const ImVec2 topLeft(16.0f, 96.0f);
+        const ImVec2 topRight(56.0f, 96.0f);
+        const ImVec2 bottomRight(56.0f, 120.0f);
+        const ImVec2 bottomLeft(16.0f, 120.0f);
+        const uint color = ImGui::ColorConvertFloat4ToU32(ImVec4(1.0f, 0.5f, 0.0f, 1.0f));
+        drawList.AddRect(topLeft, bottomRight, color, 4.0f, ImDrawFlags_RoundCornersTopLeft, 2.0f);
+        drawList.AddPolyline4(topLeft, topRight, bottomRight, bottomLeft, color, ImDrawFlags_Closed, 2.0f);
+        drawList.PathLineTo(topLeft);
+        drawList.PathLineTo(topRight);
+        drawList.PathLineTo(bottomRight);
+        drawList.PathStroke(color, ImDrawFlags_Closed, 2.0f);
+        ctx.LogInfo("BML ImGui draw-list smoke: PASS");
+        loggedImGuiDraw = true;
+      }
+    }
+
     if (!loggedGameplay) {
       int count = 0;
       int status = BML::Gameplay::ReadCatalogCount(count);

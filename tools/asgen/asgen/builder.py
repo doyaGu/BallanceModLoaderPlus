@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .handwritten import SCRIPT_PARAMETER_NAMES, SCRIPT_VOID_RETURNS
 from .model import FunctionBinding, ParamSpec
 from .policy import FRAME_INDEPENDENT_FUNCTIONS, SurfacePolicy
 from .type_mapper import TypeMapper
@@ -40,7 +41,8 @@ class BindingBuilder:
             self.report.append((decision.symbol, decision.reason or "skipped"))
             return None
 
-        ret = self.mapper.map_return(str(item.get("ret", "void")), funcname)
+        return_type = "void" if funcname in SCRIPT_VOID_RETURNS else str(item.get("ret", "void"))
+        ret = self.mapper.map_return(return_type, funcname)
         if not ret:
             self.report.append((cimguiname, "unsupported return type"))
             return None
@@ -89,7 +91,8 @@ class BindingBuilder:
 
         script_params = []
         for p in params:
-            text = f"{p.as_type} {p.name}"
+            script_name = SCRIPT_PARAMETER_NAMES.get((funcname, p.name), p.name)
+            text = f"{p.as_type} {script_name}"
             if p.default is not None:
                 text += f" = {p.default}"
             script_params.append(text)

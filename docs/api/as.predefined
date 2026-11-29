@@ -17446,7 +17446,36 @@ class ImGuiInt4 {
 
 enum ImDrawFlags {
   ImDrawFlags_None = 0,
-  ImDrawFlags_Closed = 1,
+  ImDrawFlags_RoundTopLeft = 16,
+  ImDrawFlags_RoundTopRight = 32,
+  ImDrawFlags_RoundBottomLeft = 64,
+  ImDrawFlags_RoundBottomRight = 128,
+  ImDrawFlags_RoundNone = 256,
+  ImDrawFlags_RoundAll = 240,
+  ImDrawFlags_RoundTop = 48,
+  ImDrawFlags_RoundBottom = 192,
+  ImDrawFlags_RoundLeft = 80,
+  ImDrawFlags_RoundRight = 160,
+  ImDrawFlags_Closed = 512,
+  ImDrawFlags_JoinMiter = 1024,
+  ImDrawFlags_CapSquare = 2048,
+  ImDrawFlags_AAFill = 4096,
+  ImDrawFlags_AALines = 8192,
+  ImDrawFlags_AALineEnds = 16384,
+  ImDrawFlags_StrokeInside = 131072,
+  ImDrawFlags_StrokeCenter = 262144,
+  ImDrawFlags_StrokeCenterBiased = 393216,
+  ImDrawFlags_StrokeOutside = 524288,
+  ImDrawFlags_StrokeLegacy = 917504,
+  ImDrawFlags_TextNoPixelSnap = 1048576,
+  ImDrawFlags_UseTexForRoundCorners = 2097152,
+  ImDrawFlags_UseVtxOffset = 4194304,
+  ImDrawFlags_AllowTexForRoundCorners_ = 8388608,
+  ImDrawFlags_RoundMask_ = 496,
+  ImDrawFlags_AllowInPushScope_ = 8286704,
+  ImDrawFlags_AllowInFrameScope_ = 16675312,
+  ImDrawFlags_StrokeMask_ = 917504,
+  ImDrawFlags_InvalidMask_ = -2147483633,
   ImDrawFlags_RoundCornersTopLeft = 16,
   ImDrawFlags_RoundCornersTopRight = 32,
   ImDrawFlags_RoundCornersBottomLeft = 64,
@@ -17463,17 +17492,18 @@ enum ImDrawFlags {
 
 enum ImDrawListFlags {
   ImDrawListFlags_None = 0,
-  ImDrawListFlags_AntiAliasedLines = 1,
-  ImDrawListFlags_AntiAliasedLinesUseTex = 2,
-  ImDrawListFlags_AntiAliasedFill = 4,
-  ImDrawListFlags_AllowVtxOffset = 8
+  ImDrawListFlags_AntiAliasedLines = 8192,
+  ImDrawListFlags_AntiAliasedLinesUseTex = 8192,
+  ImDrawListFlags_AntiAliasedFill = 4096,
+  ImDrawListFlags_AllowVtxOffset = 4194304
 }
 
 enum ImFontFlags {
   ImFontFlags_None = 0,
   ImFontFlags_NoLoadError = 2,
   ImFontFlags_NoLoadGlyphs = 4,
-  ImFontFlags_LockBakedSizes = 8
+  ImFontFlags_LockBakedSizes = 8,
+  ImFontFlags_ImplicitRefSize = 16
 }
 
 enum ImGuiBackendFlags {
@@ -17491,7 +17521,8 @@ enum ImGuiButtonFlags {
   ImGuiButtonFlags_MouseButtonRight = 2,
   ImGuiButtonFlags_MouseButtonMiddle = 4,
   ImGuiButtonFlags_MouseButtonMask_ = 7,
-  ImGuiButtonFlags_EnableNav = 8
+  ImGuiButtonFlags_EnableNav = 8,
+  ImGuiButtonFlags_AllowOverlap = 4096
 }
 
 enum ImGuiChildFlags {
@@ -17527,48 +17558,49 @@ enum ImGuiCol {
   ImGuiCol_ScrollbarGrabHovered = 16,
   ImGuiCol_ScrollbarGrabActive = 17,
   ImGuiCol_CheckMark = 18,
-  ImGuiCol_SliderGrab = 19,
-  ImGuiCol_SliderGrabActive = 20,
-  ImGuiCol_Button = 21,
-  ImGuiCol_ButtonHovered = 22,
-  ImGuiCol_ButtonActive = 23,
-  ImGuiCol_Header = 24,
-  ImGuiCol_HeaderHovered = 25,
-  ImGuiCol_HeaderActive = 26,
-  ImGuiCol_Separator = 27,
-  ImGuiCol_SeparatorHovered = 28,
-  ImGuiCol_SeparatorActive = 29,
-  ImGuiCol_ResizeGrip = 30,
-  ImGuiCol_ResizeGripHovered = 31,
-  ImGuiCol_ResizeGripActive = 32,
-  ImGuiCol_InputTextCursor = 33,
-  ImGuiCol_TabHovered = 34,
-  ImGuiCol_Tab = 35,
-  ImGuiCol_TabSelected = 36,
-  ImGuiCol_TabSelectedOverline = 37,
-  ImGuiCol_TabDimmed = 38,
-  ImGuiCol_TabDimmedSelected = 39,
-  ImGuiCol_TabDimmedSelectedOverline = 40,
-  ImGuiCol_PlotLines = 43,
-  ImGuiCol_PlotLinesHovered = 44,
-  ImGuiCol_PlotHistogram = 45,
-  ImGuiCol_PlotHistogramHovered = 46,
-  ImGuiCol_TableHeaderBg = 47,
-  ImGuiCol_TableBorderStrong = 48,
-  ImGuiCol_TableBorderLight = 49,
-  ImGuiCol_TableRowBg = 50,
-  ImGuiCol_TableRowBgAlt = 51,
-  ImGuiCol_TextLink = 52,
-  ImGuiCol_TextSelectedBg = 53,
-  ImGuiCol_TreeLines = 54,
-  ImGuiCol_DragDropTarget = 55,
-  ImGuiCol_DragDropTargetBg = 56,
-  ImGuiCol_UnsavedMarker = 57,
-  ImGuiCol_NavCursor = 58,
-  ImGuiCol_NavWindowingHighlight = 59,
-  ImGuiCol_NavWindowingDimBg = 60,
-  ImGuiCol_ModalWindowDimBg = 61,
-  ImGuiCol_COUNT = 62
+  ImGuiCol_CheckboxSelectedBg = 19,
+  ImGuiCol_SliderGrab = 20,
+  ImGuiCol_SliderGrabActive = 21,
+  ImGuiCol_Button = 22,
+  ImGuiCol_ButtonHovered = 23,
+  ImGuiCol_ButtonActive = 24,
+  ImGuiCol_Header = 25,
+  ImGuiCol_HeaderHovered = 26,
+  ImGuiCol_HeaderActive = 27,
+  ImGuiCol_Separator = 28,
+  ImGuiCol_SeparatorHovered = 29,
+  ImGuiCol_SeparatorActive = 30,
+  ImGuiCol_ResizeGrip = 31,
+  ImGuiCol_ResizeGripHovered = 32,
+  ImGuiCol_ResizeGripActive = 33,
+  ImGuiCol_InputTextCursor = 34,
+  ImGuiCol_TabHovered = 35,
+  ImGuiCol_Tab = 36,
+  ImGuiCol_TabSelected = 37,
+  ImGuiCol_TabSelectedOverline = 38,
+  ImGuiCol_TabDimmed = 39,
+  ImGuiCol_TabDimmedSelected = 40,
+  ImGuiCol_TabDimmedSelectedOverline = 41,
+  ImGuiCol_PlotLines = 42,
+  ImGuiCol_PlotLinesHovered = 43,
+  ImGuiCol_PlotHistogram = 44,
+  ImGuiCol_PlotHistogramHovered = 45,
+  ImGuiCol_TableHeaderBg = 46,
+  ImGuiCol_TableBorderStrong = 47,
+  ImGuiCol_TableBorderLight = 48,
+  ImGuiCol_TableRowBg = 49,
+  ImGuiCol_TableRowBgAlt = 50,
+  ImGuiCol_TextLink = 51,
+  ImGuiCol_TextSelectedBg = 52,
+  ImGuiCol_TreeLines = 53,
+  ImGuiCol_DragDropTarget = 54,
+  ImGuiCol_DragDropTargetBg = 55,
+  ImGuiCol_UnsavedMarker = 56,
+  ImGuiCol_NavCursor = 57,
+  ImGuiCol_NavWindowingHighlight = 58,
+  ImGuiCol_NavWindowingDimBg = 59,
+  ImGuiCol_ModalWindowDimBg = 60,
+  ImGuiCol_COUNT = 61
 }
 
 enum ImGuiColorEditFlags {
@@ -17596,14 +17628,15 @@ enum ImGuiColorEditFlags {
   ImGuiColorEditFlags_Float = 16777216,
   ImGuiColorEditFlags_PickerHueBar = 33554432,
   ImGuiColorEditFlags_PickerHueWheel = 67108864,
-  ImGuiColorEditFlags_InputRGB = 134217728,
-  ImGuiColorEditFlags_InputHSV = 268435456,
-  ImGuiColorEditFlags_DefaultOptions_ = 177209344,
+  ImGuiColorEditFlags_PickerNoRotate = 134217728,
+  ImGuiColorEditFlags_InputRGB = 268435456,
+  ImGuiColorEditFlags_InputHSV = 536870912,
+  ImGuiColorEditFlags_DefaultOptions_ = 311427072,
   ImGuiColorEditFlags_AlphaMask_ = 28674,
   ImGuiColorEditFlags_DisplayMask_ = 7340032,
   ImGuiColorEditFlags_DataTypeMask_ = 25165824,
   ImGuiColorEditFlags_PickerMask_ = 100663296,
-  ImGuiColorEditFlags_InputMask_ = 402653184
+  ImGuiColorEditFlags_InputMask_ = 805306368
 }
 
 enum ImGuiComboFlags {
@@ -17763,7 +17796,11 @@ enum ImGuiItemFlags {
   ImGuiItemFlags_ButtonRepeat = 8,
   ImGuiItemFlags_AutoClosePopups = 16,
   ImGuiItemFlags_AllowDuplicateId = 32,
-  ImGuiItemFlags_Disabled = 64
+  ImGuiItemFlags_Disabled = 64,
+  ImGuiItemFlags_LiveEditOnInputText = 128,
+  ImGuiItemFlags_LiveEditOnInputScalar = 256,
+  ImGuiItemFlags_LiveEditOnInput = 384,
+  ImGuiItemFlags_MixedValue = 512
 }
 
 enum ImGuiKey {
@@ -18034,12 +18071,16 @@ enum ImGuiStyleVar {
   ImGuiStyleVar_TableAngledHeadersTextAlign = 32,
   ImGuiStyleVar_TreeLinesSize = 33,
   ImGuiStyleVar_TreeLinesRounding = 34,
-  ImGuiStyleVar_ButtonTextAlign = 35,
-  ImGuiStyleVar_SelectableTextAlign = 36,
-  ImGuiStyleVar_SeparatorTextBorderSize = 37,
-  ImGuiStyleVar_SeparatorTextAlign = 38,
-  ImGuiStyleVar_SeparatorTextPadding = 39,
-  ImGuiStyleVar_COUNT = 41
+  ImGuiStyleVar_MenuItemRounding = 35,
+  ImGuiStyleVar_SelectableRounding = 36,
+  ImGuiStyleVar_DragDropTargetRounding = 37,
+  ImGuiStyleVar_ButtonTextAlign = 38,
+  ImGuiStyleVar_SelectableTextAlign = 39,
+  ImGuiStyleVar_SeparatorSize = 40,
+  ImGuiStyleVar_SeparatorTextBorderSize = 41,
+  ImGuiStyleVar_SeparatorTextAlign = 42,
+  ImGuiStyleVar_SeparatorTextPadding = 43,
+  ImGuiStyleVar_COUNT = 44
 }
 
 enum ImGuiTabBarFlags {
@@ -18409,6 +18450,7 @@ namespace ImGui {
   bool ComboText(const string &in label, int &inout current_item, const string &in newline_separated_items, int popup_max_height_in_items = -1);
   bool ListBoxText(const string &in label, int &inout current_item, const string &in newline_separated_items, int height_in_items = -1);
   bool ColorPicker4(const string &in label, ImVec4 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None);
+  void SetColorEditOptions(ImGuiColorEditFlags flags);
   void Image(CKTexture@ texture, const ImVec2 &in size, const ImVec2 &in uv0 = ImVec2(0,0), const ImVec2 &in uv1 = ImVec2(1,1));
   void ImageWithBg(CKTexture@ texture, const ImVec2 &in size, const ImVec2 &in uv0 = ImVec2(0,0), const ImVec2 &in uv1 = ImVec2(1,1), const ImVec4 &in bg_col = ImVec4(0,0,0,0), const ImVec4 &in tint_col = ImVec4(1,1,1,1));
   bool ImageButton(const string &in id, CKTexture@ texture, const ImVec2 &in size, const ImVec2 &in uv0 = ImVec2(0,0), const ImVec2 &in uv1 = ImVec2(1,1), const ImVec4 &in bg_col = ImVec4(0,0,0,0), const ImVec4 &in tint_col = ImVec4(1,1,1,1));
@@ -18508,6 +18550,7 @@ namespace ImGui {
   uint GetID(const string &in str_id_begin, const string &in str_id_end);
   uint GetID(int int_id);
   ImGuiIO@ GetIO();
+  int GetItemClickedCountWithSingleClickDelay(ImGuiMouseButton mouse_button = ImGuiMouseButton_Left, float delay = -1.0);
   ImGuiItemFlags GetItemFlags();
   uint GetItemID();
   ImVec2 GetItemRectMax();
@@ -18561,6 +18604,7 @@ namespace ImGui {
   bool IsItemClicked(ImGuiMouseButton mouse_button = ImGuiMouseButton_Left);
   bool IsItemDeactivated();
   bool IsItemDeactivatedAfterEdit();
+  bool IsItemDisabled();
   bool IsItemEdited();
   bool IsItemFocused();
   bool IsItemHovered(ImGuiHoveredFlags flags = ImGuiHoveredFlags_None);
@@ -18635,7 +18679,6 @@ namespace ImGui {
   void Separator();
   void SeparatorText(const string &in label);
   void SetClipboardText(const string &in text);
-  void SetColorEditOptions(ImGuiColorEditFlags flags);
   void SetColumnOffset(int column_index, float offset_x);
   void SetColumnWidth(int column_index, float width);
   void SetCursorPos(const ImVec2 &in local_pos);
@@ -18723,6 +18766,7 @@ namespace ImGui {
   bool TextLinkOpenURL(const string &in label, const string &in url = "");
   bool TreeNode(const string &in label);
   bool TreeNodeEx(const string &in label, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None);
+  bool TreeNodeGetOpen(uint storage_id, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_None);
   void TreePop();
   void TreePush(const string &in str_id);
   void Unindent(float indent_w = 0.0);

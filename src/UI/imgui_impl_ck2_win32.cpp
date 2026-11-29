@@ -931,9 +931,9 @@ static void ImGui_ImplCK2_RenderDrawDataInternal(ImDrawData *draw_data, ImGui_Im
     ImVec2 clip_scale = draw_data->FramebufferScale; // (1,1) unless using retina display which are often (2,2)
 
     // Render command lists
-    metrics->DrawListCount = (unsigned int)draw_data->CmdListsCount;
+    metrics->DrawListCount = (unsigned int)draw_data->CmdLists.Size;
     ImGui_ImplCK2_TextureBindingState texture_binding{};
-    for (int n = 0; n < draw_data->CmdListsCount; n++)
+    for (int n = 0; n < draw_data->CmdLists.Size; n++)
     {
         const ImDrawList *cmd_list = draw_data->CmdLists[n];
         const ImDrawVert *vtx_buffer = cmd_list->VtxBuffer.Data;
