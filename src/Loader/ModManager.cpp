@@ -8,6 +8,9 @@
 #include "Hooks/RenderHook.h"
 #include "UI/Overlay.h"
 #include "UI/FontRuntime.h"
+#if BML_RUNTIME_SDL
+#include <SDL3/SDL.h>
+#endif
 #if BML_ENABLE_UI_AUTOMATION
 #include "player/UiAutomation.h"
 #endif
@@ -103,7 +106,18 @@ void ModManager::SynchronizeUiFonts() {
     if (!fonts || !imgui)
         return;
 
-    fonts->Synchronize(*imgui, static_cast<float>(m_RenderContext->GetHeight()));
+    float viewportHeight = static_cast<float>(m_RenderContext->GetHeight());
+#if BML_RUNTIME_SDL
+    if (CKContext *ckContext = m_ModContext->GetCKContext()) {
+        if (auto *window = static_cast<SDL_Window *>(ckContext->GetMainWindow())) {
+            int logicalWidth = 0;
+            int logicalHeight = 0;
+            if (SDL_GetWindowSize(window, &logicalWidth, &logicalHeight) && logicalHeight > 0)
+                viewportHeight = static_cast<float>(logicalHeight);
+        }
+    }
+#endif
+    fonts->Synchronize(*imgui, viewportHeight);
     const BML::UI::FontRuntimeSnapshot &snapshot = fonts->Inspect();
     if (snapshot.Generation == 0 || snapshot.Generation == m_ReportedUiFontGeneration)
         return;
