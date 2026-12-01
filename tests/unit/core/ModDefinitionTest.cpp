@@ -67,8 +67,9 @@ TEST(ModDefinition, InlineFieldsAreLazyOwnedAndUseTheExistingProtocol) {
     EXPECT_EQ(definition.Dependencies[0].Optional, 0u);
     EXPECT_EQ(definition.Dependencies[1].Optional, 1u);
     EXPECT_EQ(api->Callbacks->OnLoad, nullptr);
-    EXPECT_EQ(api->Callbacks->OnUnload, nullptr);
+    EXPECT_NE(api->Callbacks->OnUnload, nullptr);
     EXPECT_EQ(api->Callbacks->OnProcess, nullptr);
+    EXPECT_EQ(api->Callbacks->OnRender, nullptr);
     EXPECT_NE(api->Callbacks->OnGameEvent, nullptr);
 
     void *instance = nullptr;
@@ -77,6 +78,7 @@ TEST(ModDefinition, InlineFieldsAreLazyOwnedAndUseTheExistingProtocol) {
     EXPECT_EQ(constructions, 1);
     EXPECT_EQ(api->Callbacks->OnGameEvent(instance, 123, BML_GAME_EVENT_START_LEVEL), BML_OK);
     EXPECT_EQ(starts, 1);
+    EXPECT_EQ(api->Callbacks->OnUnload(instance, 123), BML_OK);
     api->Destroy(instance);
     EXPECT_EQ(destructions, 1);
     EXPECT_STREQ(api->Definition->Id, "example.inline-definition-longer-than-SSO");

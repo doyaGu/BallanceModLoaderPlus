@@ -1,357 +1,28 @@
 #ifndef BML_MOD_HPP
 #define BML_MOD_HPP
 
+#include "BML/Context.hpp"
+#include "BML/Detail/ModRuntime.hpp"
+#include "BML/Events.hpp"
+#include "BML/Log.hpp"
 #include "BML/Mod.h"
-#include "BML/Detail/Api.hpp"
+#include "BML/Mods.hpp"
+#include "BML/Resources.hpp"
+#include "BML/Types.hpp"
 
 #include <memory>
-#include <functional>
-#include <optional>
 #include <stdexcept>
-#include <span>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
-
-namespace BML::Config {
-class View;
-}
-
-namespace BML::Input {
-class View;
-}
-
-namespace BML::Timer {
-class View;
-}
-
-namespace BML::Command {
-class View;
-}
+#include <vector>
 
 namespace BML::Mod {
 
-struct Dependency {
-    std::string Id;
-    std::string MinimumVersion;
-    bool Optional = false;
-};
-
-struct Definition {
-    std::string Id;
-    std::string Name;
-    std::string Version;
-    std::string Author;
-    std::string Description;
-    std::string MinimumLoaderVersion;
-    std::vector<Dependency> Dependencies;
-};
-
-struct Info {
-    BML_ModHandle Handle = 0;
-    uint32_t Kind = 0;
-    uint32_t State = 0;
-    BML::Mod::Definition Definition;
-    std::string Diagnostic;
-};
-
-namespace Detail {
-struct ContextAccess;
-const BML_ModContextInterface *ContextApi() noexcept;
-} // namespace Detail
-class View;
-
-class Context {
-public:
-    Context() noexcept = default;
-    [[nodiscard]] BML::Config::View Config() const noexcept;
-    [[nodiscard]] BML::Input::View Input() const noexcept;
-    [[nodiscard]] BML::Timer::View Timers() const noexcept;
-    [[nodiscard]] BML::Command::View Commands() const noexcept;
-    [[nodiscard]] bool IsValid() const noexcept;
-
-    [[nodiscard]] BML_ModContextHandle Handle() const noexcept { return m_Handle; }
-
-    [[nodiscard]] Result<View> Owner() const;
-    [[nodiscard]] Result<View> FindMod(std::string_view id) const;
-    [[nodiscard]] Result<std::vector<Info>> ReadMods() const;
-
-    [[nodiscard]] Result<void> LogInfo(std::string_view message) const noexcept {
-        return BML::Detail::ToResult(Log(BML_LOG_INFO, message));
-    }
-
-    [[nodiscard]] Result<void> LogWarn(std::string_view message) const noexcept {
-        return BML::Detail::ToResult(Log(BML_LOG_WARN, message));
-    }
-
-    [[nodiscard]] Result<void> LogError(std::string_view message) const noexcept {
-        return BML::Detail::ToResult(Log(BML_LOG_ERROR, message));
-    }
-
-    [[nodiscard]] Result<std::string> GetDirectory(uint32_t directory) const;
-    [[nodiscard]] Result<std::string> GetResourcePath(std::string_view path) const;
-    [[nodiscard]] Result<std::vector<uint8_t>> ReadResource(std::string_view path) const;
-    [[nodiscard]] Result<bool> ResourceExists(std::string_view path) const;
-
-private:
-    friend class View;
-    friend struct Detail::ContextAccess;
-
-    explicit Context(BML_ModContextHandle handle) noexcept
-        : m_Handle(handle), m_Api(Detail::ContextApi()) {}
-
-    int Log(uint32_t level, std::string_view message) const noexcept {
-        if (!BML::Detail::IsText(message))
-            return BML_ERROR_INVALID_PARAMETER;
-        return m_Api ? m_Api->Log(m_Handle, level, message.data(), message.size())
-                     : BML_ERROR_UNAVAILABLE;
-    }
-
-    BML_ModContextHandle m_Handle = 0;
-    const BML_ModContextInterface *m_Api = nullptr;
-};
-
-class View {
-public:
-    View() noexcept = default;
-    [[nodiscard]] bool IsValid() const noexcept;
-
-    [[nodiscard]] BML_ModHandle Handle() const noexcept { return m_Handle; }
-
-    [[nodiscard]] Result<Info> Read() const;
-
-private:
-    friend class Context;
-
-    View(Context context, BML_ModHandle handle) noexcept : m_Context(context), m_Handle(handle) {}
-
-    Context m_Context;
-    BML_ModHandle m_Handle = 0;
-};
-
-namespace Detail {
-struct ContextAccess {
-    static Context Make(BML_ModContextHandle handle) noexcept { return Context(handle); }
-};
-
-inline std::string_view Text(const char *value) noexcept {
-    return value ? value : "";
-}
-
-inline Definition CopyDefinition(const BML_ModDefinition &value) {
-    Definition result{std::string(Text(value.Id)),
-                      std::string(Text(value.Name)),
-                      std::string(Text(value.Version)),
-                      std::string(Text(value.Author)),
-                      std::string(Text(value.Description)),
-                      std::string(Text(value.MinimumLoaderVersion)),
-                      {}};
-    result.Dependencies.reserve(value.DependencyCount);
-    for (size_t i = 0; i < value.DependencyCount; ++i) {
-        const auto &dep = *reinterpret_cast<const BML_ModDependency *>(
-            reinterpret_cast<const unsigned char *>(value.Dependencies) +
-            i * value.DependencyStride);
-        result.Dependencies.push_back(
-            {std::string(Text(dep.Id)), std::string(Text(dep.MinimumVersion)), dep.Optional != 0});
-    }
-    return result;
-}
-
-inline Info CopyInfo(const BML_ModInfo &value) {
-    return {value.Handle, value.Kind, value.State, CopyDefinition(*value.Definition),
-            std::string(Text(value.Diagnostic))};
-}
-} // namespace Detail
-
-inline bool Context::IsValid() const noexcept {
-    BML_ModHandle owner = 0;
-    return m_Api && m_Api->GetOwner(m_Handle, &owner) == BML_OK;
-}
-inline Result<View> Context::Owner() const try {
-    BML_ModHandle owner = 0;
-    const int code = m_Api ? m_Api->GetOwner(m_Handle, &owner) : BML_ERROR_UNAVAILABLE;
-    return code == BML_OK ? Result<View>::Success(View(*this, owner)) : Result<View>::Failure(code);
-} catch (const std::bad_alloc &) {
-    return Result<View>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<View>::Failure(BML_ERROR_FAIL);
-}
-inline Result<View> Context::FindMod(std::string_view id) const try {
-    if (!BML::Detail::IsText(id))
-        return Result<View>::Failure(BML_ERROR_INVALID_PARAMETER);
-    const std::string text(id);
-    BML_ModHandle found = 0;
-    const int code = m_Api ? m_Api->FindMod(m_Handle, text.c_str(), &found) : BML_ERROR_UNAVAILABLE;
-    return code == BML_OK ? Result<View>::Success(View(*this, found)) : Result<View>::Failure(code);
-} catch (const std::bad_alloc &) {
-    return Result<View>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<View>::Failure(BML_ERROR_FAIL);
-}
-inline Result<std::vector<Info>> Context::ReadMods() const try {
-    std::vector<Info> values;
-    const int code =
-        m_Api ? m_Api->VisitMods(m_Handle,
-                                 BML::Detail::Cdecl<[](void *data, const BML_ModInfo *info) -> int {
-                                     return BML::Detail::Guard([&] {
-                                         static_cast<std::vector<Info> *>(data)->push_back(
-                                             Detail::CopyInfo(*info));
-                                         return BML_OK;
-                                     });
-                                 }>::Call,
-                                 &values)
-              : BML_ERROR_UNAVAILABLE;
-    return code == BML_OK ? Result<std::vector<Info>>::Success(std::move(values))
-                          : Result<std::vector<Info>>::Failure(code);
-} catch (const std::bad_alloc &) {
-    return Result<std::vector<Info>>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<std::vector<Info>>::Failure(BML_ERROR_FAIL);
-}
-inline Result<std::string> Context::GetDirectory(uint32_t directory) const try {
-    return BML::Detail::ReadBuffer<std::string>([&](char *p, size_t n, size_t *required) {
-        return m_Api ? m_Api->GetDirectory(m_Handle, directory, p, n, required)
-                     : BML_ERROR_UNAVAILABLE;
-    });
-} catch (const std::bad_alloc &) {
-    return Result<std::string>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<std::string>::Failure(BML_ERROR_FAIL);
-}
-inline Result<std::string> Context::GetResourcePath(std::string_view path) const try {
-    if (!BML::Detail::IsText(path))
-        return Result<std::string>::Failure(BML_ERROR_INVALID_PARAMETER);
-    const std::string text(path);
-    return BML::Detail::ReadBuffer<std::string>([&](char *p, size_t n, size_t *required) {
-        return m_Api ? m_Api->GetResourcePath(m_Handle, text.c_str(), p, n, required)
-                     : BML_ERROR_UNAVAILABLE;
-    });
-} catch (const std::bad_alloc &) {
-    return Result<std::string>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<std::string>::Failure(BML_ERROR_FAIL);
-}
-inline Result<std::vector<uint8_t>> Context::ReadResource(std::string_view path) const try {
-    if (!BML::Detail::IsText(path))
-        return Result<std::vector<uint8_t>>::Failure(BML_ERROR_INVALID_PARAMETER);
-    const std::string text(path);
-    return BML::Detail::ReadBuffer<std::vector<uint8_t>>([&](void *p, size_t n, size_t *required) {
-        return m_Api ? m_Api->ReadResource(m_Handle, text.c_str(), p, n, required)
-                     : BML_ERROR_UNAVAILABLE;
-    });
-} catch (const std::bad_alloc &) {
-    return Result<std::vector<uint8_t>>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<std::vector<uint8_t>>::Failure(BML_ERROR_FAIL);
-}
-inline Result<bool> Context::ResourceExists(std::string_view path) const try {
-    if (!BML::Detail::IsText(path))
-        return Result<bool>::Failure(BML_ERROR_INVALID_PARAMETER);
-    const std::string text(path);
-    uint32_t exists = 0;
-    const int code =
-        m_Api ? m_Api->ResourceExists(m_Handle, text.c_str(), &exists) : BML_ERROR_UNAVAILABLE;
-    return code == BML_OK ? Result<bool>::Success(exists != 0) : Result<bool>::Failure(code);
-} catch (const std::bad_alloc &) {
-    return Result<bool>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<bool>::Failure(BML_ERROR_FAIL);
-}
-
-inline bool View::IsValid() const noexcept {
-    return m_Context.m_Api &&
-           m_Context.m_Api->ReadMod(
-               m_Context.Handle(), m_Handle,
-               BML::Detail::Cdecl<[](void *, const BML_ModInfo *) -> int { return BML_OK; }>::Call,
-               nullptr) == BML_OK;
-}
-inline Result<Info> View::Read() const try {
-    Info value;
-    const int code = m_Context.m_Api
-                         ? m_Context.m_Api->ReadMod(
-                               m_Context.Handle(), m_Handle,
-                               BML::Detail::Cdecl<[](void *data, const BML_ModInfo *info) -> int {
-                                   return BML::Detail::Guard([&] {
-                                       *static_cast<Info *>(data) = Detail::CopyInfo(*info);
-                                       return BML_OK;
-                                   });
-                               }>::Call,
-                               &value)
-                         : BML_ERROR_UNAVAILABLE;
-    return code == BML_OK ? Result<Info>::Success(std::move(value)) : Result<Info>::Failure(code);
-} catch (const std::bad_alloc &) {
-    return Result<Info>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<Info>::Failure(BML_ERROR_FAIL);
-}
-
-using GameEvent = BML_GameEvent;
-using CommandEventPhase = BML_CommandEventPhase;
-
-struct RenderEvent {
-    uint32_t Flags;
-};
-
-struct CheatEvent {
-    bool Enabled;
-};
-
-struct LoadObjectEvent {
-    std::string_view Filename;
-    bool IsMap;
-    std::string_view MasterName;
-    uint32_t FilterClass;
-    bool AddToScene;
-    bool ReuseMeshes;
-    bool ReuseMaterials;
-    bool Dynamic;
-    std::span<const BML_ObjectRef> Objects;
-    BML_ObjectRef MasterObject;
-};
-
-struct LoadScriptEvent {
-    std::string_view Filename;
-    BML_ObjectRef Script;
-};
-
-struct CommandEvent {
-    CommandEventPhase Phase;
-    std::string_view Name, InvokedAs;
-    std::span<const char *const> Arguments;
-    bool Cheat;
-};
-
-struct ConfigEvent {
-    BML_ModHandle Mod;
-    std::string_view ModId, Category, Key;
-    uint32_t Type;
-    BML_ConfigPropertyHandle Property;
-};
-
-struct PhysicalizeEvent {
-    BML_ObjectRef Target;
-    bool Fixed;
-    float Friction;
-    float Elasticity;
-    float Mass;
-    std::optional<std::string_view> CollisionGroup;
-    bool StartFrozen;
-    bool EnableCollision;
-    bool CalcMassCenter;
-    float LinearDamp;
-    float RotDamp;
-    std::optional<std::string_view> CollisionSurface;
-    BML_Vec3 MassCenter;
-    std::span<const BML_ObjectRef> ConvexMeshes;
-    std::span<const BML_Vec3> SphereCenters;
-    std::span<const float> SphereRadii;
-    std::span<const BML_ObjectRef> ConcaveMeshes;
-};
-
-struct ObjectEvent {
-    BML_ObjectRef Object;
-};
-
-class Instance {
+// Transitional Phase 1 Mod::Instance interface: legacy discrete event virtuals
+// remain available until all in-tree consumers migrate to ctx.Events() in Phase 2.
+class BML_DETAIL_MODULE_LOCAL Instance {
 public:
     virtual ~Instance() noexcept = default;
 
@@ -562,21 +233,6 @@ inline void Instance::OnGameEvent(const Context &ctx, GameEvent event) {
 }
 
 namespace Detail {
-inline const BML_ModContextInterface *ContextApi() noexcept {
-    return BML::Detail::Bind<BML_ModContextInterface>(
-        BML_MOD_CONTEXT_INTERFACE_ID, 1, BML_MOD_CONTEXT_INTERFACE_1_0_SIZE,
-        +[](const BML_ModContextInterface *table) {
-            return BML_IFACE_HAS(table, BML_ModContextInterface, GetOwner) &&
-                   BML_IFACE_HAS(table, BML_ModContextInterface, ReadMod) &&
-                   BML_IFACE_HAS(table, BML_ModContextInterface, FindMod) &&
-                   BML_IFACE_HAS(table, BML_ModContextInterface, VisitMods) &&
-                   BML_IFACE_HAS(table, BML_ModContextInterface, Log) &&
-                   BML_IFACE_HAS(table, BML_ModContextInterface, GetDirectory) &&
-                   BML_IFACE_HAS(table, BML_ModContextInterface, GetResourcePath) &&
-                   BML_IFACE_HAS(table, BML_ModContextInterface, ReadResource) &&
-                   BML_IFACE_HAS(table, BML_ModContextInterface, ResourceExists);
-        });
-}
 
 struct DefinitionStorage {
     const Definition Value;
@@ -617,24 +273,97 @@ struct DefinitionStorage {
     DefinitionStorage &operator=(const DefinitionStorage &) = delete;
 };
 
-template <class T> struct Export {
+template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
     static_assert(std::is_base_of_v<Instance, T> && std::is_default_constructible_v<T>);
 
-    static int BML_CDECL Create(BML_ModContextHandle, void **out) noexcept {
+    static constexpr bool HasLegacyGameEventOverride() noexcept {
+        return !std::is_same_v<decltype(&T::OnGameEvent), decltype(&Instance::OnGameEvent)> ||
+               !std::is_same_v<decltype(&T::OnPreStartMenu), decltype(&Instance::OnPreStartMenu)> ||
+               !std::is_same_v<decltype(&T::OnPostStartMenu), decltype(&Instance::OnPostStartMenu)> ||
+               !std::is_same_v<decltype(&T::OnExitGame), decltype(&Instance::OnExitGame)> ||
+               !std::is_same_v<decltype(&T::OnPreLoadLevel), decltype(&Instance::OnPreLoadLevel)> ||
+               !std::is_same_v<decltype(&T::OnPostLoadLevel), decltype(&Instance::OnPostLoadLevel)> ||
+               !std::is_same_v<decltype(&T::OnStartLevel), decltype(&Instance::OnStartLevel)> ||
+               !std::is_same_v<decltype(&T::OnPreResetLevel), decltype(&Instance::OnPreResetLevel)> ||
+               !std::is_same_v<decltype(&T::OnPostResetLevel),
+                               decltype(&Instance::OnPostResetLevel)> ||
+               !std::is_same_v<decltype(&T::OnPauseLevel), decltype(&Instance::OnPauseLevel)> ||
+               !std::is_same_v<decltype(&T::OnUnpauseLevel), decltype(&Instance::OnUnpauseLevel)> ||
+               !std::is_same_v<decltype(&T::OnPreExitLevel), decltype(&Instance::OnPreExitLevel)> ||
+               !std::is_same_v<decltype(&T::OnPostExitLevel), decltype(&Instance::OnPostExitLevel)> ||
+               !std::is_same_v<decltype(&T::OnPreNextLevel), decltype(&Instance::OnPreNextLevel)> ||
+               !std::is_same_v<decltype(&T::OnPostNextLevel), decltype(&Instance::OnPostNextLevel)> ||
+               !std::is_same_v<decltype(&T::OnDead), decltype(&Instance::OnDead)> ||
+               !std::is_same_v<decltype(&T::OnPreEndLevel), decltype(&Instance::OnPreEndLevel)> ||
+               !std::is_same_v<decltype(&T::OnPostEndLevel), decltype(&Instance::OnPostEndLevel)> ||
+               !std::is_same_v<decltype(&T::OnCounterActive), decltype(&Instance::OnCounterActive)> ||
+               !std::is_same_v<decltype(&T::OnCounterInactive),
+                               decltype(&Instance::OnCounterInactive)> ||
+               !std::is_same_v<decltype(&T::OnBallNavActive), decltype(&Instance::OnBallNavActive)> ||
+               !std::is_same_v<decltype(&T::OnBallNavInactive),
+                               decltype(&Instance::OnBallNavInactive)> ||
+               !std::is_same_v<decltype(&T::OnCamNavActive), decltype(&Instance::OnCamNavActive)> ||
+               !std::is_same_v<decltype(&T::OnCamNavInactive),
+                               decltype(&Instance::OnCamNavInactive)> ||
+               !std::is_same_v<decltype(&T::OnBallOff), decltype(&Instance::OnBallOff)> ||
+               !std::is_same_v<decltype(&T::OnPreCheckpointReached),
+                               decltype(&Instance::OnPreCheckpointReached)> ||
+               !std::is_same_v<decltype(&T::OnPostCheckpointReached),
+                               decltype(&Instance::OnPostCheckpointReached)> ||
+               !std::is_same_v<decltype(&T::OnLevelFinish), decltype(&Instance::OnLevelFinish)> ||
+               !std::is_same_v<decltype(&T::OnGameOver), decltype(&Instance::OnGameOver)> ||
+               !std::is_same_v<decltype(&T::OnExtraPoint), decltype(&Instance::OnExtraPoint)> ||
+               !std::is_same_v<decltype(&T::OnPreSubLife), decltype(&Instance::OnPreSubLife)> ||
+               !std::is_same_v<decltype(&T::OnPostSubLife), decltype(&Instance::OnPostSubLife)> ||
+               !std::is_same_v<decltype(&T::OnPreLifeUp), decltype(&Instance::OnPreLifeUp)> ||
+               !std::is_same_v<decltype(&T::OnPostLifeUp), decltype(&Instance::OnPostLifeUp)>;
+    }
+
+    static constexpr bool HasLegacyCommandOverride() noexcept {
+        return !std::is_same_v<decltype(&T::OnCommandEvent), decltype(&Instance::OnCommandEvent)> ||
+               !std::is_same_v<decltype(&T::OnPreCommandExecute),
+                               decltype(&Instance::OnPreCommandExecute)> ||
+               !std::is_same_v<decltype(&T::OnPostCommandExecute),
+                               decltype(&Instance::OnPostCommandExecute)>;
+    }
+
+    static int CreateWithOwner(BML_ModContextHandle contextHandle, std::string_view ownerId,
+                               void **out) noexcept {
         if (!out)
             return BML_ERROR_INVALID_PARAMETER;
         *out = nullptr;
         return BML::Detail::Guard([&] {
-            *out = new T;
+            auto slot = std::make_unique<ModSlot<T>>();
+            slot->Base.OwnerId.assign(ownerId);
+            uint64_t generation = 0;
+            const int status = ModSlotMap::Instance().Insert(contextHandle, &slot->Base, generation);
+            if (status != BML_OK)
+                return status;
+            *out = slot.release();
             return BML_OK;
         });
     }
 
-    static void BML_CDECL Destroy(void *instance) noexcept { delete static_cast<T *>(instance); }
+    static int BML_CDECL Create(BML_ModContextHandle contextHandle, void **out) noexcept {
+        return CreateWithOwner(contextHandle, {}, out);
+    }
+
+    static void BML_CDECL Destroy(void *instance) noexcept {
+        if (!instance)
+            return;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
+        // Precondition (v3 §3.2): Destroy only deletes after RetirementComplete == true
+        // or when no executable host registrations were published.
+        ModSlotMap::Instance().Remove(slot->Base.Handle, &slot->Base, slot->Base.Generation);
+        delete slot;
+    }
 
     template <class Body> static int Callback(BML_ModContextHandle handle, Body &&body) noexcept {
         try {
             return body();
+        } catch (const BML::ResultError &error) {
+            (void)ContextAccess::Make(handle).LogError(error.what());
+            return error.Code();
         } catch (const std::bad_alloc &) {
             (void)ContextAccess::Make(handle).LogError("Native callback ran out of memory");
             return BML_ERROR_OUT_OF_MEMORY;
@@ -649,61 +378,104 @@ template <class T> struct Export {
     }
 
     static int BML_CDECL OnLoad(void *instance, BML_ModContextHandle contextHandle) noexcept {
-        return Callback(contextHandle, [&] {
-            static_cast<T *>(instance)->OnLoad(ContextAccess::Make(contextHandle));
+        if (!instance)
+            return BML_ERROR_INVALID_PARAMETER;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
+        slot->Base.State = SlotState::Loading;
+        const int status = Callback(contextHandle, [&] {
+            slot->ModInstance.OnLoad(ContextAccess::Make(contextHandle, slot->Base.Generation));
             return BML_OK;
         });
+        if (status == BML_OK && slot->Base.State == SlotState::Loading)
+            slot->Base.State = SlotState::Active;
+        return status;
     }
 
     static int BML_CDECL OnUnload(void *instance, BML_ModContextHandle contextHandle) noexcept {
-        return Callback(contextHandle, [&] {
-            static_cast<T *>(instance)->OnUnload(ContextAccess::Make(contextHandle));
-            return BML_OK;
-        });
+        if (!instance)
+            return BML_ERROR_INVALID_PARAMETER;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
+        slot->Base.State = SlotState::Retiring;
+        slot->Base.Owned.Freeze();
+
+        int userStatus = BML_OK;
+        if (!slot->Base.UserUnloadSucceeded) {
+            userStatus = Callback(contextHandle, [&] {
+                slot->ModInstance.OnUnload(
+                    ContextAccess::Make(contextHandle, slot->Base.Generation));
+                return BML_OK;
+            });
+            if (userStatus == BML_OK)
+                slot->Base.UserUnloadSucceeded = true;
+        }
+
+        const int retireStatus = slot->Base.RetireAll();
+        if (retireStatus != BML_OK)
+            return retireStatus;
+        return userStatus;
     }
 
     static int BML_CDECL OnProcess(void *instance, BML_ModContextHandle contextHandle) noexcept {
+        if (!instance)
+            return BML_ERROR_INVALID_PARAMETER;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
         return Callback(contextHandle, [&] {
-            static_cast<T *>(instance)->OnProcess(ContextAccess::Make(contextHandle));
+            slot->ModInstance.OnProcess(ContextAccess::Make(contextHandle, slot->Base.Generation));
             return BML_OK;
         });
     }
 
     static int BML_CDECL OnGameEvent(void *instance, BML_ModContextHandle contextHandle,
                                      BML_GameEvent eventId) noexcept {
+        if (!instance)
+            return BML_ERROR_INVALID_PARAMETER;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
         return Callback(contextHandle, [&] {
-            static_cast<T *>(instance)->OnGameEvent(ContextAccess::Make(contextHandle), eventId);
+            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
+            slot->Base.Events.DispatchGameEvent(ctx, eventId);
+            if constexpr (HasLegacyGameEventOverride())
+                slot->ModInstance.OnGameEvent(ctx, eventId);
             return BML_OK;
         });
     }
 
     static int BML_CDECL OnRender(void *instance, BML_ModContextHandle contextHandle,
                                   const BML_RenderEvent *record) noexcept {
-        if (!record || record->StructSize < BML_RENDER_EVENT_1_0_SIZE)
+        if (!instance || !record || record->StructSize < BML_RENDER_EVENT_1_0_SIZE)
             return BML_ERROR_INVALID_PARAMETER;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
         return Callback(contextHandle, [&] {
             const RenderEvent event{record->Flags};
-            static_cast<T *>(instance)->OnRender(ContextAccess::Make(contextHandle), event);
+            slot->ModInstance.OnRender(ContextAccess::Make(contextHandle, slot->Base.Generation),
+                                       event);
             return BML_OK;
         });
     }
 
     static int BML_CDECL OnCheatEnabled(void *instance, BML_ModContextHandle contextHandle,
                                         const BML_CheatEvent *record) noexcept {
-        if (!record || record->StructSize < BML_CHEAT_EVENT_1_0_SIZE)
+        if (!instance || !record || record->StructSize < BML_CHEAT_EVENT_1_0_SIZE)
             return BML_ERROR_INVALID_PARAMETER;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
         return Callback(contextHandle, [&] {
+            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
             const CheatEvent event{record->Enabled != 0};
-            static_cast<T *>(instance)->OnCheatEnabled(ContextAccess::Make(contextHandle), event);
+            slot->Base.Events.DispatchCheatChanged(ctx, event);
+            if constexpr (!std::is_same_v<decltype(&T::OnCheatEnabled),
+                                          decltype(&Instance::OnCheatEnabled)>) {
+                slot->ModInstance.OnCheatEnabled(ctx, event);
+            }
             return BML_OK;
         });
     }
 
     static int BML_CDECL OnLoadObject(void *instance, BML_ModContextHandle contextHandle,
                                       const BML_LoadObjectEvent *record) noexcept {
-        if (!record || record->StructSize < BML_LOAD_OBJECT_EVENT_1_0_SIZE)
+        if (!instance || !record || record->StructSize < BML_LOAD_OBJECT_EVENT_1_0_SIZE)
             return BML_ERROR_INVALID_PARAMETER;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
         return Callback(contextHandle, [&] {
+            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
             const LoadObjectEvent event{Text(record->Filename),
                                         record->IsMap != 0,
                                         Text(record->MasterName),
@@ -714,54 +486,76 @@ template <class T> struct Export {
                                         record->Dynamic != 0,
                                         {record->Objects, record->ObjectCount},
                                         record->MasterObject};
-            static_cast<T *>(instance)->OnLoadObject(ContextAccess::Make(contextHandle), event);
+            slot->Base.Events.DispatchLoadObject(ctx, event);
+            if constexpr (!std::is_same_v<decltype(&T::OnLoadObject),
+                                          decltype(&Instance::OnLoadObject)>) {
+                slot->ModInstance.OnLoadObject(ctx, event);
+            }
             return BML_OK;
         });
     }
 
     static int BML_CDECL OnLoadScript(void *instance, BML_ModContextHandle contextHandle,
                                       const BML_LoadScriptEvent *record) noexcept {
-        if (!record || record->StructSize < BML_LOAD_SCRIPT_EVENT_1_0_SIZE)
+        if (!instance || !record || record->StructSize < BML_LOAD_SCRIPT_EVENT_1_0_SIZE)
             return BML_ERROR_INVALID_PARAMETER;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
         return Callback(contextHandle, [&] {
+            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
             const LoadScriptEvent event{Text(record->Filename), record->Script};
-            static_cast<T *>(instance)->OnLoadScript(ContextAccess::Make(contextHandle), event);
+            slot->Base.Events.DispatchLoadScript(ctx, event);
+            if constexpr (!std::is_same_v<decltype(&T::OnLoadScript),
+                                          decltype(&Instance::OnLoadScript)>) {
+                slot->ModInstance.OnLoadScript(ctx, event);
+            }
             return BML_OK;
         });
     }
 
     static int BML_CDECL OnCommandEvent(void *instance, BML_ModContextHandle contextHandle,
                                         const BML_CommandEvent *record) noexcept {
-        if (!record || record->StructSize < BML_COMMAND_EVENT_1_0_SIZE)
+        if (!instance || !record || record->StructSize < BML_COMMAND_EVENT_1_0_SIZE)
             return BML_ERROR_INVALID_PARAMETER;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
         return Callback(contextHandle, [&] {
+            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
             const CommandEvent event{record->Phase,
                                      Text(record->Name),
                                      Text(record->InvokedAs),
                                      {record->Arguments, record->ArgumentCount},
                                      record->Cheat != 0};
-            static_cast<T *>(instance)->OnCommandEvent(ContextAccess::Make(contextHandle), event);
+            slot->Base.Events.DispatchCommand(ctx, event);
+            if constexpr (HasLegacyCommandOverride())
+                slot->ModInstance.OnCommandEvent(ctx, event);
             return BML_OK;
         });
     }
 
     static int BML_CDECL OnModifyConfig(void *instance, BML_ModContextHandle contextHandle,
                                         const BML_ConfigEvent *record) noexcept {
-        if (!record || record->StructSize < BML_CONFIG_EVENT_1_0_SIZE)
+        if (!instance || !record || record->StructSize < BML_CONFIG_EVENT_1_0_SIZE)
             return BML_ERROR_INVALID_PARAMETER;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
         return Callback(contextHandle, [&] {
+            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
             const ConfigEvent event{record->Mod,       Text(record->ModId), Text(record->Category),
                                     Text(record->Key), record->Type,        record->Property};
-            static_cast<T *>(instance)->OnModifyConfig(ContextAccess::Make(contextHandle), event);
+            slot->Base.Events.DispatchConfigChanged(ctx, event);
+            if constexpr (!std::is_same_v<decltype(&T::OnModifyConfig),
+                                          decltype(&Instance::OnModifyConfig)>) {
+                slot->ModInstance.OnModifyConfig(ctx, event);
+            }
             return BML_OK;
         });
     }
 
     static int BML_CDECL OnPhysicalize(void *instance, BML_ModContextHandle contextHandle,
                                        const BML_PhysicalizeEvent *record) noexcept {
-        if (!record || record->StructSize < BML_PHYSICALIZE_EVENT_1_0_SIZE)
+        if (!instance || !record || record->StructSize < BML_PHYSICALIZE_EVENT_1_0_SIZE)
             return BML_ERROR_INVALID_PARAMETER;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
         return Callback(contextHandle, [&] {
+            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
             const PhysicalizeEvent event{
                 record->Target,
                 record->Fixed != 0,
@@ -782,18 +576,28 @@ template <class T> struct Export {
                 {record->SphereCenters, record->SphereCount},
                 {record->SphereRadii, record->SphereCount},
                 {record->ConcaveMeshes, record->ConcaveCount}};
-            static_cast<T *>(instance)->OnPhysicalize(ContextAccess::Make(contextHandle), event);
+            slot->Base.Events.DispatchPhysicalize(ctx, event);
+            if constexpr (!std::is_same_v<decltype(&T::OnPhysicalize),
+                                          decltype(&Instance::OnPhysicalize)>) {
+                slot->ModInstance.OnPhysicalize(ctx, event);
+            }
             return BML_OK;
         });
     }
 
     static int BML_CDECL OnUnphysicalize(void *instance, BML_ModContextHandle contextHandle,
                                          const BML_ObjectEvent *record) noexcept {
-        if (!record || record->StructSize < BML_OBJECT_EVENT_1_0_SIZE)
+        if (!instance || !record || record->StructSize < BML_OBJECT_EVENT_1_0_SIZE)
             return BML_ERROR_INVALID_PARAMETER;
+        auto *slot = static_cast<ModSlot<T> *>(instance);
         return Callback(contextHandle, [&] {
+            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
             const ObjectEvent event{record->Object};
-            static_cast<T *>(instance)->OnUnphysicalize(ContextAccess::Make(contextHandle), event);
+            slot->Base.Events.DispatchUnphysicalize(ctx, event);
+            if constexpr (!std::is_same_v<decltype(&T::OnUnphysicalize),
+                                          decltype(&Instance::OnUnphysicalize)>) {
+                slot->ModInstance.OnUnphysicalize(ctx, event);
+            }
             return BML_OK;
         });
     }
@@ -803,79 +607,21 @@ template <class T> struct Export {
             sizeof(BML_ModCallbacks),
             (!std::is_same_v<decltype(&T::OnLoad), decltype(&Instance::OnLoad)>) ? &OnLoad
                                                                                  : nullptr,
-            (!std::is_same_v<decltype(&T::OnUnload), decltype(&Instance::OnUnload)>) ? &OnUnload
-                                                                                     : nullptr,
+            // Always publish the SDK unload trampoline so managed registrations
+            // retire cleanly even when the author does not override OnUnload.
+            &OnUnload,
             (!std::is_same_v<decltype(&T::OnProcess), decltype(&Instance::OnProcess)>) ? &OnProcess
                                                                                        : nullptr,
             (!std::is_same_v<decltype(&T::OnRender), decltype(&Instance::OnRender)>) ? &OnRender
                                                                                      : nullptr,
-            (!std::is_same_v<decltype(&T::OnGameEvent), decltype(&Instance::OnGameEvent)> ||
-             !std::is_same_v<decltype(&T::OnPreStartMenu), decltype(&Instance::OnPreStartMenu)> ||
-             !std::is_same_v<decltype(&T::OnPostStartMenu), decltype(&Instance::OnPostStartMenu)> ||
-             !std::is_same_v<decltype(&T::OnExitGame), decltype(&Instance::OnExitGame)> ||
-             !std::is_same_v<decltype(&T::OnPreLoadLevel), decltype(&Instance::OnPreLoadLevel)> ||
-             !std::is_same_v<decltype(&T::OnPostLoadLevel), decltype(&Instance::OnPostLoadLevel)> ||
-             !std::is_same_v<decltype(&T::OnStartLevel), decltype(&Instance::OnStartLevel)> ||
-             !std::is_same_v<decltype(&T::OnPreResetLevel), decltype(&Instance::OnPreResetLevel)> ||
-             !std::is_same_v<decltype(&T::OnPostResetLevel),
-                             decltype(&Instance::OnPostResetLevel)> ||
-             !std::is_same_v<decltype(&T::OnPauseLevel), decltype(&Instance::OnPauseLevel)> ||
-             !std::is_same_v<decltype(&T::OnUnpauseLevel), decltype(&Instance::OnUnpauseLevel)> ||
-             !std::is_same_v<decltype(&T::OnPreExitLevel), decltype(&Instance::OnPreExitLevel)> ||
-             !std::is_same_v<decltype(&T::OnPostExitLevel), decltype(&Instance::OnPostExitLevel)> ||
-             !std::is_same_v<decltype(&T::OnPreNextLevel), decltype(&Instance::OnPreNextLevel)> ||
-             !std::is_same_v<decltype(&T::OnPostNextLevel), decltype(&Instance::OnPostNextLevel)> ||
-             !std::is_same_v<decltype(&T::OnDead), decltype(&Instance::OnDead)> ||
-             !std::is_same_v<decltype(&T::OnPreEndLevel), decltype(&Instance::OnPreEndLevel)> ||
-             !std::is_same_v<decltype(&T::OnPostEndLevel), decltype(&Instance::OnPostEndLevel)> ||
-             !std::is_same_v<decltype(&T::OnCounterActive), decltype(&Instance::OnCounterActive)> ||
-             !std::is_same_v<decltype(&T::OnCounterInactive),
-                             decltype(&Instance::OnCounterInactive)> ||
-             !std::is_same_v<decltype(&T::OnBallNavActive), decltype(&Instance::OnBallNavActive)> ||
-             !std::is_same_v<decltype(&T::OnBallNavInactive),
-                             decltype(&Instance::OnBallNavInactive)> ||
-             !std::is_same_v<decltype(&T::OnCamNavActive), decltype(&Instance::OnCamNavActive)> ||
-             !std::is_same_v<decltype(&T::OnCamNavInactive),
-                             decltype(&Instance::OnCamNavInactive)> ||
-             !std::is_same_v<decltype(&T::OnBallOff), decltype(&Instance::OnBallOff)> ||
-             !std::is_same_v<decltype(&T::OnPreCheckpointReached),
-                             decltype(&Instance::OnPreCheckpointReached)> ||
-             !std::is_same_v<decltype(&T::OnPostCheckpointReached),
-                             decltype(&Instance::OnPostCheckpointReached)> ||
-             !std::is_same_v<decltype(&T::OnLevelFinish), decltype(&Instance::OnLevelFinish)> ||
-             !std::is_same_v<decltype(&T::OnGameOver), decltype(&Instance::OnGameOver)> ||
-             !std::is_same_v<decltype(&T::OnExtraPoint), decltype(&Instance::OnExtraPoint)> ||
-             !std::is_same_v<decltype(&T::OnPreSubLife), decltype(&Instance::OnPreSubLife)> ||
-             !std::is_same_v<decltype(&T::OnPostSubLife), decltype(&Instance::OnPostSubLife)> ||
-             !std::is_same_v<decltype(&T::OnPreLifeUp), decltype(&Instance::OnPreLifeUp)> ||
-             !std::is_same_v<decltype(&T::OnPostLifeUp), decltype(&Instance::OnPostLifeUp)>)
-                ? &OnGameEvent
-                : nullptr,
-            (!std::is_same_v<decltype(&T::OnCheatEnabled), decltype(&Instance::OnCheatEnabled)>)
-                ? &OnCheatEnabled
-                : nullptr,
-            (!std::is_same_v<decltype(&T::OnLoadObject), decltype(&Instance::OnLoadObject)>)
-                ? &OnLoadObject
-                : nullptr,
-            (!std::is_same_v<decltype(&T::OnLoadScript), decltype(&Instance::OnLoadScript)>)
-                ? &OnLoadScript
-                : nullptr,
-            (!std::is_same_v<decltype(&T::OnCommandEvent), decltype(&Instance::OnCommandEvent)> ||
-             !std::is_same_v<decltype(&T::OnPreCommandExecute),
-                             decltype(&Instance::OnPreCommandExecute)> ||
-             !std::is_same_v<decltype(&T::OnPostCommandExecute),
-                             decltype(&Instance::OnPostCommandExecute)>)
-                ? &OnCommandEvent
-                : nullptr,
-            (!std::is_same_v<decltype(&T::OnModifyConfig), decltype(&Instance::OnModifyConfig)>)
-                ? &OnModifyConfig
-                : nullptr,
-            (!std::is_same_v<decltype(&T::OnPhysicalize), decltype(&Instance::OnPhysicalize)>)
-                ? &OnPhysicalize
-                : nullptr,
-            (!std::is_same_v<decltype(&T::OnUnphysicalize), decltype(&Instance::OnUnphysicalize)>)
-                ? &OnUnphysicalize
-                : nullptr};
+            &OnGameEvent,
+            &OnCheatEnabled,
+            &OnLoadObject,
+            &OnLoadScript,
+            &OnCommandEvent,
+            &OnModifyConfig,
+            &OnPhysicalize,
+            &OnUnphysicalize};
     }
 };
 
@@ -890,7 +636,19 @@ Definition ResolveDefinition(Factory &&factory) {
 }
 
 template <class T, auto Factory>
-int GetInterface(uint16_t major, const BML_ModInterface **out) noexcept {
+struct BML_DETAIL_MODULE_LOCAL InterfaceBinding final {
+    static const DefinitionStorage &Metadata() {
+        static const DefinitionStorage metadata(Factory());
+        return metadata;
+    }
+
+    static int BML_CDECL Create(BML_ModContextHandle contextHandle, void **out) noexcept {
+        return Export<T>::CreateWithOwner(contextHandle, Metadata().Value.Id, out);
+    }
+};
+
+template <class T, auto Factory>
+BML_DETAIL_MODULE_LOCAL int GetInterface(uint16_t major, const BML_ModInterface **out) noexcept {
     if (!out)
         return BML_ERROR_INVALID_PARAMETER;
     *out = nullptr;
@@ -899,15 +657,16 @@ int GetInterface(uint16_t major, const BML_ModInterface **out) noexcept {
     return BML::Detail::Guard([&] {
         // Function-local initialization retries after exceptions. Metadata views
         // are wired only after their owning strings have reached final storage.
-        static const DefinitionStorage metadata(Factory());
+        const DefinitionStorage &metadata = InterfaceBinding<T, Factory>::Metadata();
         static constexpr BML_ModCallbacks callbacks = Export<T>::Callbacks();
         static const BML_ModInterface table{
             BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, 1, 0), &metadata.Record,
-            &callbacks, &Export<T>::Create, &Export<T>::Destroy};
+            &callbacks, &InterfaceBinding<T, Factory>::Create, &Export<T>::Destroy};
         *out = &table;
         return BML_OK;
     });
 }
+
 } // namespace Detail
 
 } // namespace BML::Mod
@@ -920,9 +679,10 @@ int GetInterface(uint16_t major, const BML_ModInterface **out) noexcept {
             return ::BML::Mod::Detail::ResolveDefinition(__VA_ARGS__);                             \
         }>(major, out);                                                                            \
     }
+
 // The common authoring surface is self-contained. Engine and ImGui remain opt-in.
 #include "BML/Config.hpp"
 #include "BML/Input.hpp"
 #include "BML/Timer.hpp"
 #include "BML/Command.hpp"
-#endif
+#endif // BML_MOD_HPP

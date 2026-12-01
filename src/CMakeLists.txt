@@ -86,9 +86,16 @@ set(BML_PUBLIC_HEADERS
         ${BML_VERSION_HEADER}
         ${BML_INCLUDE_DIR}/BML/Defines.h
         ${BML_INCLUDE_DIR}/BML/Result.hpp
+        ${BML_INCLUDE_DIR}/BML/SemVer.hpp
+        ${BML_INCLUDE_DIR}/BML/Types.hpp
         ${BML_INCLUDE_DIR}/BML/Interface.h
         ${BML_INCLUDE_DIR}/BML/Interface.hpp
         ${BML_INCLUDE_DIR}/BML/Mod.h
+        ${BML_INCLUDE_DIR}/BML/Context.hpp
+        ${BML_INCLUDE_DIR}/BML/Log.hpp
+        ${BML_INCLUDE_DIR}/BML/Events.hpp
+        ${BML_INCLUDE_DIR}/BML/Mods.hpp
+        ${BML_INCLUDE_DIR}/BML/Resources.hpp
         ${BML_INCLUDE_DIR}/BML/Mod.hpp
         ${BML_INCLUDE_DIR}/BML/Config.h
         ${BML_INCLUDE_DIR}/BML/Config.hpp
@@ -101,6 +108,8 @@ set(BML_PUBLIC_HEADERS
         ${BML_INCLUDE_DIR}/BML/ImGui.h
         ${BML_INCLUDE_DIR}/BML/ImGui.hpp
         ${BML_INCLUDE_DIR}/BML/Detail/Api.hpp
+        ${BML_INCLUDE_DIR}/BML/Detail/Format.hpp
+        ${BML_INCLUDE_DIR}/BML/Detail/ModRuntime.hpp
         ${BML_INCLUDE_DIR}/BML/BML.h
         ${BML_INCLUDE_DIR}/BML/Command.h
         ${BML_INCLUDE_DIR}/BML/Command.hpp

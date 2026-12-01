@@ -105,10 +105,11 @@ TEST(ModProtocol, QueryMetadataAndModuleLocalTrampolines) {
     EXPECT_STREQ(api->Definition->Dependencies[0].MinimumVersion, "1.2.3");
     EXPECT_EQ(api->Definition->Dependencies[1].Optional, 1u);
     EXPECT_EQ(api->Callbacks->OnLoad, nullptr);
+    EXPECT_NE(api->Callbacks->OnUnload, nullptr);
     EXPECT_EQ(api->Callbacks->OnRender, nullptr);
     EXPECT_NE(api->Callbacks->OnProcess, nullptr);
     EXPECT_NE(api->Callbacks->OnGameEvent, nullptr);
-    EXPECT_EQ(api->Callbacks->OnCommandEvent, nullptr);
+    EXPECT_NE(api->Callbacks->OnCommandEvent, nullptr);
 
     void *instance = reinterpret_cast<void *>(1);
     failConstructor = true;
@@ -156,22 +157,39 @@ TEST(ModProtocol, BufferGrowthHasBoundedRetriesAndNoPartialResult) {
 TEST(ModProtocol, BorrowedEventConversionDoesNotOwnOrCopyPayload) {
     struct Receiver : BML::Mod::Instance {
         const char *Expected = nullptr;
-        void OnLoadObject(const BML::Mod::Context &,
-                          const BML::Mod::LoadObjectEvent &event) override {
-            EXPECT_EQ(event.Filename.data(), Expected);
-            EXPECT_EQ(event.Objects.size(), 1u);
+        int Received = 0;
+
+        void OnLoad(const BML::Mod::Context &ctx) override {
+            ASSERT_TRUE(ctx.Events().OnLoadObject(
+                [this](const BML::Context &, const BML::Mod::LoadObjectEvent &event) {
+                    ++Received;
+                    EXPECT_EQ(event.Filename.data(), Expected);
+                    EXPECT_EQ(event.Objects.size(), 1u);
+                }));
         }
-    } receiver;
+    };
+
+    const BML_ModInterface *api = nullptr;
+    ASSERT_EQ(BML_GetModInterface(1, &api), BML_OK);
+    void *instance = nullptr;
+    ASSERT_EQ(BML::Mod::Detail::Export<Receiver>::Create(123, &instance), BML_OK);
+    ASSERT_NE(instance, nullptr);
+    auto *slot = static_cast<BML::Mod::Detail::ModSlot<Receiver> *>(instance);
     const char filename[] = "Unicode-地图.nmo";
-    receiver.Expected = filename;
+    slot->ModInstance.Expected = filename;
+
+    EXPECT_EQ(BML::Mod::Detail::Export<Receiver>::OnLoad(instance, 123), BML_OK);
     const BML_ObjectRef object{1, 2, 3};
     BML_LoadObjectEvent event{};
     event.StructSize = sizeof(event);
     event.Filename = filename;
     event.Objects = &object;
     event.ObjectCount = 1;
-    EXPECT_EQ(BML::Mod::Detail::Export<Receiver>::OnLoadObject(&receiver, 123, &event), BML_OK);
+    EXPECT_EQ(BML::Mod::Detail::Export<Receiver>::OnLoadObject(instance, 123, &event), BML_OK);
+    EXPECT_EQ(slot->ModInstance.Received, 1);
     event.StructSize = sizeof(size_t);
-    EXPECT_EQ(BML::Mod::Detail::Export<Receiver>::OnLoadObject(&receiver, 123, &event),
+    EXPECT_EQ(BML::Mod::Detail::Export<Receiver>::OnLoadObject(instance, 123, &event),
               BML_ERROR_INVALID_PARAMETER);
+    EXPECT_EQ(BML::Mod::Detail::Export<Receiver>::OnUnload(instance, 123), BML_OK);
+    BML::Mod::Detail::Export<Receiver>::Destroy(instance);
 }
