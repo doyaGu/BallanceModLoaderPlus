@@ -35,6 +35,7 @@ private:
     void DeactivateCurrentRuntime();
     void ReleaseCurrentRuntime();
     void RetainCurrentRuntime();
+    void SyncRuntimeMetadata();
     void InstallPreparedRuntime();
     void RestoreRetainedRuntime();
     void RemoveCommittedStaging(const ScriptModEntry &committedEntry);

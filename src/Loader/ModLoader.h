@@ -101,6 +101,8 @@ public:
                                            std::string &diagnostic);
     void RestoreFailedScriptModPlaceholder(BML::ScriptMod *mod, const std::string &currentId,
                                            const BML::ScriptModDefinition &oldDefinition);
+    bool ReplaceScriptModDependencies(ModRecord *mod,
+                                      const BML::ScriptModDefinition &definition) noexcept;
     BML::ScriptDevToolsService *GetScriptDevTools() const { return m_ScriptDevTools.get(); }
     void ProcessScriptState();
 #endif
@@ -180,7 +182,6 @@ private:
     };
 
     int RegisterDependency(ModRecord *mod, const ModDependency &dependency);
-    int ClearDependencies(ModRecord *mod);
     bool LoadMods();
     void UnloadMods();
     bool InitMods();
@@ -207,7 +208,6 @@ private:
                                   std::vector<BML::ScriptModLoadCandidate> &candidates,
                                   const ModPackageDirectories &packages);
     ModRecord *LoadScriptMod(const BML::ScriptModLoadCandidate &candidate);
-    void RegisterScriptModDependencies(ModRecord *mod, const BML::ScriptModDefinition &definition);
     void ProcessScriptModQueuedCallbacks();
     void ProcessScriptModFailureCleanup();
 #endif

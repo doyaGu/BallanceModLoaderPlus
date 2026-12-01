@@ -1044,20 +1044,6 @@ int ModLoader::GetDependencyCount(ModRecord *mod) const {
     }
 }
 
-int ModLoader::ClearDependencies(ModRecord *mod) {
-    if (!mod) {
-        return BML_ERROR_FAIL;
-    }
-
-    try {
-        std::lock_guard<std::mutex> lock(m_StateMutex);
-        m_ModDependencies.erase(mod);
-        return BML_OK;
-    } catch (...) {
-        return BML_ERROR_FAIL;
-    }
-}
-
 size_t ModLoader::ExploreMods(const std::wstring &path, std::vector<std::wstring> &mods,
                              ModPackageDirectories &packages, std::size_t &nextPackage) {
     if (path.empty() || !utils::DirectoryExistsW(path))
@@ -1278,7 +1264,7 @@ ModRecord *ModLoader::LoadScriptMod(const BML::ScriptModLoadCandidate &candidate
         return nullptr;
     }
 
-    RegisterScriptModDependencies(mod, loadResult.Definition);
+    ReplaceScriptModDependencies(mod, loadResult.Definition);
     if (m_ScriptHotReload)
         m_ScriptHotReload->RegisterMod(mod->Script);
     return mod;
@@ -1286,16 +1272,30 @@ ModRecord *ModLoader::LoadScriptMod(const BML::ScriptModLoadCandidate &candidate
 #endif
 
 #if BML_ENABLE_ANGELSCRIPT
-void ModLoader::RegisterScriptModDependencies(ModRecord *mod,
-                                              const BML::ScriptModDefinition &definition) {
+bool ModLoader::ReplaceScriptModDependencies(
+    ModRecord *mod,
+    const BML::ScriptModDefinition &definition) noexcept {
     if (!mod)
-        return;
+        return false;
 
-    for (const auto &dependency : definition.Dependencies) {
-        if (dependency.Id.empty())
-            continue;
+    try {
+        std::vector<ModDependency> replacement;
+        replacement.reserve(definition.Dependencies.size());
+        for (const auto &dependency : definition.Dependencies) {
+            if (!dependency.Id.empty())
+                replacement.push_back(dependency);
+        }
 
-        RegisterDependency(mod, dependency);
+        std::lock_guard<std::mutex> lock(m_StateMutex);
+        if (replacement.empty())
+            m_ModDependencies.erase(mod);
+        else
+            m_ModDependencies[mod] = std::move(replacement);
+        return true;
+    } catch (...) {
+        if (m_Context.GetLogger())
+            m_Context.GetLogger()->Error("Failed to update dependency table for script mod.");
+        return false;
     }
 }
 #endif
@@ -1572,8 +1572,7 @@ bool ModLoader::PromoteFailedScriptModPlaceholder(BML::ScriptMod *mod,
     if (changedId)
         m_Context.RetireFailedModOwner(oldId);
 
-    ClearDependencies(&mod->Registration());
-    RegisterScriptModDependencies(&mod->Registration(), candidate);
+    ReplaceScriptModDependencies(&mod->Registration(), candidate);
     return true;
 }
 #endif
@@ -1640,8 +1639,7 @@ void ModLoader::RestoreFailedScriptModPlaceholder(BML::ScriptMod *mod,
     if (changedId)
         m_Context.RetireFailedModOwner(currentId);
 
-    ClearDependencies(&mod->Registration());
-    RegisterScriptModDependencies(&mod->Registration(), oldDefinition);
+    ReplaceScriptModDependencies(&mod->Registration(), oldDefinition);
 }
 #endif
 
