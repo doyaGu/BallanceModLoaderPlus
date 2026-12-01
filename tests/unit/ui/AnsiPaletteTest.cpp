@@ -1003,3 +1003,16 @@ TEST_F(AnsiPaletteTest, CubeAndGrayNamedKeysIgnored) {
     // gray ramp start 232 = (8,8,8)
     ASSERT_TRUE(pal.GetColor(232, c)); EXPECT_EQ(c, IM_COL32(8,8,8,255));
 }
+
+TEST_F(AnsiPaletteTest, PathsUseNativeSeparators) {
+    AnsiPalette pal;
+    pal.SaveSampleIfMissing();
+    const std::wstring cfgPath = pal.GetConfigPathW();
+    const std::wstring themePath = pal.ResolveThemePathW(L"nord");
+    EXPECT_EQ(cfgPath, utils::CombinePathW(g_TestLoaderDir, L"palette.ini"));
+    EXPECT_EQ(themePath, utils::CombinePathW(ThemesDir(), L"nord.ini"));
+#ifndef _WIN32
+    EXPECT_EQ(cfgPath.find(L'\\'), std::wstring::npos);
+    EXPECT_EQ(themePath.find(L'\\'), std::wstring::npos);
+#endif
+}

@@ -983,8 +983,9 @@ bool ModContext::LoadConfig(::Config *config) {
     if (!mod)
         return false;
 
-    std::wstring configPath = m_LoaderDir;
-    configPath.append(L"\\Configs\\").append(utils::ToWString(mod->GetID())).append(L".cfg");
+    const std::wstring configPath = utils::CombinePathW(
+        utils::CombinePathW(m_LoaderDir, L"Configs"),
+        utils::ToWString(mod->GetID()) + L".cfg");
     const bool loaded = config->Load(configPath.c_str());
     if (config->GetLoadStatus() == ::Config::LoadStatus::Failed && m_Logger) {
         m_Logger->Error("Could not load config for mod %s (error %lu). Existing values are preserved; "
@@ -1005,8 +1006,9 @@ bool ModContext::SaveConfig(::Config *config, bool snapshotModMetadata) {
     if (modId.empty())
         return false;
 
-    std::wstring configPath = m_LoaderDir;
-    configPath.append(L"\\Configs\\").append(utils::ToWString(modId)).append(L".cfg");
+    const std::wstring configPath = utils::CombinePathW(
+        utils::CombinePathW(m_LoaderDir, L"Configs"),
+        utils::ToWString(modId) + L".cfg");
     return config->Save(configPath.c_str());
 }
 
@@ -1930,7 +1932,7 @@ void ModContext::SetModDataPath(const ModRecord *mod, const std::wstring &root) 
     constexpr std::array<int, 5> categories{
         DATA_PATH_IDX, DATA_PATH_IDX, DATA_PATH_IDX, BITMAP_PATH_IDX, SOUND_PATH_IDX};
     constexpr std::array<const wchar_t *, 5> suffixes{
-        L"", L"3D Entities", L"3D Entities\\PH", L"Textures", L"Sounds"};
+        L"", L"3D Entities", L"3D Entities/PH", L"Textures", L"Sounds"};
     const std::wstring base = root.empty() ? std::wstring() : utils::ResolvePathW(root);
     std::array<ModDataPathKey, 5> desired;
     for (std::size_t i = 0; i < desired.size(); ++i) {
@@ -1945,8 +1947,13 @@ void ModContext::SetModDataPath(const ModRecord *mod, const std::wstring &root) 
                 !utils::TryEncodePathForActiveCodePage(utils::GetShortPathW(directory), path))
                 continue;
 #endif
-            if (path.back() != '\\' && path.back() != '/')
+            if (!path.empty() && path.back() != '\\' && path.back() != '/') {
+#ifdef _WIN32
                 path += '\\';
+#else
+                path += '/';
+#endif
+            }
             desired[i].second = path;
             // Use the engine's spelling for an existing path so aliases share
             // the same registration and cannot remove each other's entry.

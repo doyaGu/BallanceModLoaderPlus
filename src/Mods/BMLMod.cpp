@@ -567,8 +567,8 @@ void BMLMod::InitGUI() {
 
     const std::string path = m_Host->LoaderDirectory();
 
-    m_ImGuiIniFilename = path + "\\ImGui.ini";
-    m_ImGuiLogFilename = path + "\\ImGui.log";
+    m_ImGuiIniFilename = utils::CombinePathUtf8(path, "ImGui.ini");
+    m_ImGuiLogFilename = utils::CombinePathUtf8(path, "ImGui.log");
     io.LogFilename = m_ImGuiLogFilename.c_str();
 
     if (m_EnableIniSettings->GetBoolean()) {

@@ -428,7 +428,7 @@ bool ModLoader::LoadMods() {
             modSet.emplace(id);
         }
 
-        std::wstring path = std::wstring(m_Context.GetDirectory(BML_DIR_LOADER)) + L"\\Mods";
+        std::wstring path = utils::CombinePathW(m_Context.GetDirectory(BML_DIR_LOADER), L"Mods");
         if (utils::DirectoryExistsW(path)) {
 #if BML_ENABLE_ANGELSCRIPT
             CleanupStaleScriptReloadArtifacts(path, m_Context.GetLogger());

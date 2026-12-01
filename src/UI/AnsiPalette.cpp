@@ -95,15 +95,11 @@ std::wstring AnsiPalette::GetLoaderDirW() const {
 }
 
 std::wstring AnsiPalette::GetFilePathW() const {
-    std::wstring path = GetLoaderDirW();
-    path.append(L"\\palette.ini");
-    return path;
+    return utils::CombinePathW(GetLoaderDirW(), L"palette.ini");
 }
 
 std::wstring AnsiPalette::GetThemesDirW() const {
-    std::wstring path = GetLoaderDirW();
-    path.append(L"\\Themes");
-    return path;
+    return utils::CombinePathW(GetLoaderDirW(), L"Themes");
 }
 
 void AnsiPalette::BuildDefault() {
@@ -716,9 +712,7 @@ bool AnsiPalette::SaveSampleIfMissing() {
     std::wstring themesDir = GetThemesDirW();
     if (!utils::DirectoryExistsW(themesDir)) utils::CreateDirectoryW(themesDir);
     auto write_theme_if_missing = [&](const wchar_t *name, const char *content) {
-        std::wstring p = themesDir;
-        p.append(L"\\");
-        p.append(name).append(L".ini");
+        std::wstring p = utils::CombinePathW(themesDir, std::wstring(name) + L".ini");
         if (!utils::FileExistsW(p)) {
             std::uint32_t error = 0;
             utils::WriteFileBytesAtomicW(p, content, error, false);
@@ -812,7 +806,7 @@ std::wstring AnsiPalette::ResolveThemePathW(const std::wstring &name) const {
     std::wstring themes = GetThemesDirW();
     std::wstring cand;
     auto try_name = [&](const std::wstring &fn) -> bool {
-        cand = themes + L"\\" + fn;
+        cand = utils::CombinePathW(themes, fn);
         return utils::FileExistsW(cand);
     };
     // If an explicit extension is provided, only accept .ini and .theme
