@@ -49,11 +49,19 @@ void MapStaging::Initialize(const std::wstring &gameDirectory,
                             const std::wstring &tempDirectory) {
     Shutdown();
 
-    const std::wstring binDirectory = utils::GetDirectoryW(utils::GetExecutablePathW());
+    std::wstring stagingBase = utils::GetDirectoryW(utils::GetExecutablePathW());
+    const std::wstring trimmedBase = utils::TrimTrailingSeparatorsW(stagingBase);
+    const std::wstring parentBase = utils::GetParentDirectoryW(trimmedBase);
+    if (!gameDirectory.empty() &&
+        utils::GetFileNameW(trimmedBase) == L"MacOS" &&
+        utils::FileExistsW(utils::CombinePathW(parentBase, L"Info.plist"))) {
+        stagingBase = gameDirectory;
+    }
+
     m_TempDirectory = tempDirectory;
-    m_RootDirectory = utils::CombinePathW(binDirectory, StagingRootName);
+    m_RootDirectory = utils::CombinePathW(stagingBase, StagingRootName);
     m_RelativeDirectory = utils::CombinePathW(StagingRootName, MakeSessionName());
-    m_SessionDirectory = utils::CombinePathW(binDirectory, m_RelativeDirectory);
+    m_SessionDirectory = utils::CombinePathW(stagingBase, m_RelativeDirectory);
 }
 
 void MapStaging::Shutdown() {

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "UpdaterService.h"
+#include "UpdaterSdl.h"
 
 namespace {
     std::string Narrow(const std::wstring &text) {
@@ -99,7 +100,7 @@ namespace {
     }
 
     void PrintUsage() {
-        std::cout << "--game-root <directory> selects a standard or flat runtime.\n";
+        std::cout << "--game-root <directory> selects a standard, flat, or macOS .app runtime.\n";
         std::cout <<
             "BML+ Updater\n"
             "\n"
@@ -375,7 +376,7 @@ static int RunUpdaterCli(int argc, wchar_t **argv) {
     for (int i = 0; i < argc; ++i) {
         if (i > 0 && std::wstring_view(argv[i]) == L"--game-root") {
             if (++i == argc) { std::cerr << "--game-root requires a directory\n"; return 2; }
-            context.gameRoot = utils::ResolvePathW(argv[i]);
+            context.gameRoot = bmlupdater::NormalizeGameRoot(utils::ResolvePathW(argv[i]));
             context.updaterStateRoot = bmlupdater::DefaultStateRoot(context.gameRoot);
         } else arguments.push_back(argv[i]);
     }

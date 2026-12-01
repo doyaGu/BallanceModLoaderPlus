@@ -15,6 +15,7 @@ bool CopyFileAtomic(const std::wstring &from, const std::wstring &to, uint32_t m
                     std::string_view expectedHash = {});
 Result CheckPlayerStopped();
 Result CheckUpdaterPaths(const UpdaterContext &context);
+std::wstring NormalizeGameRoot(const std::wstring &path);
 std::wstring FindPlayer(const std::wstring &gameRoot);
 bool IsExecutableFile(const std::wstring &path);
 bool IsCompatibleBinary(const std::wstring &path, const UpdateTarget &target, bool executable);

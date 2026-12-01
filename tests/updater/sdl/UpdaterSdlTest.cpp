@@ -423,6 +423,32 @@ TEST_F(UpdaterSdlTest, CaseDistinctPathsRemainDistinctOnCaseSensitiveFilesystems
     EXPECT_EQ(ReadTextFile(JoinPath(root, L"Case")), "upper");
     EXPECT_NE(ArchivePathKey("Case"), ArchivePathKey("case"));
 }
+TEST_F(UpdaterSdlTest, MacOSAppBundleNormalizesRootAndPassesDoctor) {
+    if (target.platform != "macos") GTEST_SKIP() << "macOS bundle layout test";
+    const auto bundle = JoinPath(root, L"Ballance.app");
+    const auto contents = JoinPath(bundle, L"Contents");
+    const auto resources = JoinPath(contents, L"Resources");
+    Put(JoinPath(contents, L"Info.plist"), "<plist/>");
+    const auto player = JoinPath(contents, L"MacOS/Player");
+    Put(player, Binary(target, true));
+    std::string error;
+    ASSERT_TRUE(SetFileMode(player, 0755, error)) << error;
+    Put(JoinPath(resources, L"Bin/libCK2.dylib"), Binary(target, false));
+    Put(JoinPath(resources, L"Bin/libVxMath.dylib"), Binary(target, false));
+    Put(JoinPath(resources, L"RenderEngines/libCK2_3D.dylib"), Binary(target, false));
+    Put(JoinPath(resources, loader), Binary(target, false));
+    Put(JoinPath(resources, L"ModLoader/BML.abi.json"), Abi(target));
+
+    EXPECT_EQ(NormalizeGameRoot(bundle), resources);
+    EXPECT_EQ(NormalizeGameRoot(contents), resources);
+    EXPECT_EQ(NormalizeGameRoot(resources), resources);
+    EXPECT_EQ(FindPlayer(resources), player);
+
+    UpdaterService bundleService({resources, {}});
+    std::vector<std::string> diagnostics;
+    const auto doctor = bundleService.RunDoctor(diagnostics);
+    EXPECT_TRUE(doctor.ok) << doctor.message;
+}
 #endif
 }
 

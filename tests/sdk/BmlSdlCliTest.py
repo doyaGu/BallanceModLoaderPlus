@@ -287,6 +287,32 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual((player.parent / "launched.txt").read_text().strip(), str(player.parent))
         self.assertTrue((game / "ModLoader/Mods/ScriptMod/Script.mod.as").is_file())
 
+    @unittest.skipIf(os.name == "nt", "macOS app bundle layout")
+    def test_macos_app_bundle_root_and_player_discovery(self):
+        bundle = self.root / "Ballance.app"
+        contents = bundle / "Contents"
+        resources = contents / "Resources"
+        player = contents / "MacOS/Player"
+        player.parent.mkdir(parents=True)
+        player.write_text("#!/bin/sh\n", encoding="utf-8")
+        player.chmod(0o755)
+        (contents / "Info.plist").write_text("<plist/>", encoding="utf-8")
+        resources.mkdir(parents=True)
+        cli.write_json(resources / "ModLoader/BML.abi.json", self.abi)
+        prefix, suffix = {"windows": ("", ".dll"), "linux": ("lib", ".so"),
+                          "macos": ("lib", ".dylib")}[self.abi["platform"]]
+        for directory, name in (("Managers", "BMLPlus"), ("BuildingBlocks", "AngelScript")):
+            plugin = resources / directory / f"{prefix}{name}{suffix}"
+            plugin.parent.mkdir(parents=True, exist_ok=True)
+            plugin.touch()
+
+        self.assertEqual(cli.normalize_game_root(bundle), resources.resolve())
+        self.assertEqual(cli.normalize_game_root(contents), resources.resolve())
+        self.assertEqual(cli.find_player(bundle), player.resolve())
+        self.assertEqual(cli.app_bundle_root(resources.resolve()), bundle.resolve())
+        _, args = cli.parse_command(["run", "--ballance-root", str(bundle)])
+        self.assertEqual(cli.resolve_game(args, {}), resources.resolve())
+
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0], *remaining])

@@ -54,7 +54,14 @@ namespace {
         const auto executableDirectory = utils::GetParentDirectoryW(executablePath);
         if (utils::FileExistsW(utils::CombinePathW(executableDirectory, L"base.cmo")))
             return executableDirectory;
-        return utils::GetParentDirectoryW(utils::GetParentDirectoryW(executablePath));
+        const auto parentDirectory = utils::GetParentDirectoryW(executableDirectory);
+        const auto bundleResources = utils::CombinePathW(parentDirectory, L"Resources");
+        if (utils::GetFileNameW(executableDirectory) == L"MacOS" &&
+            utils::FileExistsW(utils::CombinePathW(parentDirectory, L"Info.plist")) &&
+            utils::DirectoryExistsW(bundleResources)) {
+            return bundleResources;
+        }
+        return parentDirectory;
     }
 
     std::wstring ResolveLoaderDirectory(const std::wstring &gameDirectory) {

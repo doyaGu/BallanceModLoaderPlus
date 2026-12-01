@@ -788,9 +788,30 @@ def check_host(abi: dict[str, Any]) -> None:
         )
 
 
+def normalize_game_root(game: Path) -> Path:
+    if (game / "Contents/Resources").is_dir() and (
+        (game / "Contents/Info.plist").is_file() or (game / "Contents/MacOS/Player").is_file()
+    ):
+        return (game / "Contents/Resources").resolve()
+    if game.name == "Contents" and (game / "Resources").is_dir() and (
+        (game / "Info.plist").is_file() or (game / "MacOS/Player").is_file()
+    ):
+        return (game / "Resources").resolve()
+    return game
+
+
+def app_bundle_root(game: Path) -> Path | None:
+    if game.name == "Resources" and (game.parent / "Info.plist").is_file() and game.parent.name == "Contents":
+        return game.parent.parent
+    return None
+
+
 def find_player(game: Path) -> Path:
+    game = normalize_game_root(game)
     name = "Player.exe" if os.name == "nt" else "Player"
     candidates = [game / "Bin" / name, game / name]
+    if game.name == "Resources" and (game.parent / "Info.plist").is_file():
+        candidates.append(game.parent / "MacOS" / name)
     players = [path for path in candidates if path.is_file()]
     if len(players) != 1:
         raise BmlError(f"Expected one Player in {game}; found {len(players)}: "
@@ -880,6 +901,8 @@ def native_build_or_run(args: argparse.Namespace, script_path: Path, install: bo
     if install and not game_value:
         game_value = input("Ballance folder: ").strip()
     game = require_directory(game_value, "Ballance folder")
+    if game is not None:
+        game = normalize_game_root(game)
     if install and game is None:
         raise BmlError("A Ballance folder is required to install and run the Mod.")
 
@@ -965,6 +988,15 @@ def native_build_or_run(args: argparse.Namespace, script_path: Path, install: bo
         run_checked([cmake, "--install", str(build_dir), "--config", configuration,
                      "--prefix", str(game / "ModLoader")], "Mod installation failed", args.verbose)
         mod_path = game / "ModLoader/Mods" / mod_path.name
+        if sys.platform == "darwin":
+            codesign = shutil.which("codesign")
+            if codesign and mod_path.is_file():
+                run_checked([codesign, "--force", "--sign", "-", str(mod_path)],
+                            "Mod ad-hoc code signing failed", args.verbose)
+                bundle = app_bundle_root(game)
+                if bundle is not None:
+                    run_checked([codesign, "--force", "--sign", "-", str(bundle)],
+                                "App bundle ad-hoc code signing failed", args.verbose)
     print("Ready:")
     print(f"  {mod_path}")
     if not launch:
@@ -1170,6 +1202,7 @@ def resolve_game(args: argparse.Namespace, settings: dict[str, Any]) -> Path:
     game = require_directory(value, "Ballance folder")
     if game is None:
         raise BmlError("A Ballance folder is required to run the Mod.")
+    game = normalize_game_root(game)
     abi = game_abi(game)
     if abi["host_linkage"] != "dynamic":
         raise BmlError("The SDL static-host script workflow is not implemented.")

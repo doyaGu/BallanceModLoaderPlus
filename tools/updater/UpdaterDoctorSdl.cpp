@@ -106,7 +106,8 @@ Result RunDoctorChecks(const UpdaterContext &context, std::vector<std::string> &
     const bool executable = !player.empty() && IsExecutableFile(player);
     diagnostics.push_back(std::string("player.executable=") + (executable ? "true" : "false"));
     healthy &= executable;
-    const auto bin = player.empty() ? JoinPath(context.gameRoot, L"Bin") : ParentPath(player);
+    const auto standardBin = JoinPath(context.gameRoot, L"Bin");
+    const auto bin = (player.empty() || DirectoryExists(standardBin)) ? standardBin : ParentPath(player);
     const std::wstring prefix = target.platform == "windows" ? L"" : L"lib";
     const std::wstring suffix = target.platform == "windows" ? L".dll" : target.platform == "macos" ? L".dylib" : L".so";
     std::string error;

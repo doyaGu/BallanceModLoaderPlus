@@ -284,17 +284,54 @@ Result CheckUpdaterPaths(const UpdaterContext &context) {
     return Result::Success();
 }
 
+std::wstring NormalizeGameRoot(const std::wstring &path) {
+    const auto trimmed = utils::TrimTrailingSeparatorsW(path);
+    if (trimmed.empty()) return path;
+
+    const auto bundleContents = JoinPath(trimmed, L"Contents");
+    const auto bundleResources = JoinPath(bundleContents, L"Resources");
+    if (DirectoryExists(bundleResources) &&
+        (RegularFileExists(JoinPath(bundleContents, L"Info.plist")) ||
+         RegularFileExists(JoinPath(bundleContents, L"MacOS/Player")))) {
+        return bundleResources;
+    }
+
+    const auto nestedResources = JoinPath(trimmed, L"Resources");
+    if (FileName(trimmed) == L"Contents" && DirectoryExists(nestedResources) &&
+        (RegularFileExists(JoinPath(trimmed, L"Info.plist")) ||
+         RegularFileExists(JoinPath(trimmed, L"MacOS/Player")))) {
+        return nestedResources;
+    }
+
+    return path;
+}
+
 std::wstring FindPlayer(const std::wstring &root) {
 #ifdef _WIN32
     constexpr auto name = L"Player.exe";
 #else
     constexpr auto name = L"Player";
 #endif
+    std::vector<std::wstring> matches;
     const auto standard = JoinPath(JoinPath(root, L"Bin"), name);
+    if (RegularFileExists(standard)) matches.push_back(standard);
+
     const auto flat = JoinPath(root, name);
-    if (RegularFileExists(standard) == RegularFileExists(flat)) return {};
-    if (RegularFileExists(standard)) return standard;
-    return RegularFileExists(JoinPath(root, L"base.cmo")) ? flat : std::wstring();
+    if (RegularFileExists(flat)) {
+        if (!RegularFileExists(JoinPath(root, L"base.cmo"))) return {};
+        matches.push_back(flat);
+    }
+
+    const auto trimmedRoot = utils::TrimTrailingSeparatorsW(root);
+    if (FileName(trimmedRoot) == L"Resources") {
+        const auto contents = ParentPath(trimmedRoot);
+        const auto bundled = JoinPath(JoinPath(contents, L"MacOS"), name);
+        if (RegularFileExists(JoinPath(contents, L"Info.plist")) && RegularFileExists(bundled)) {
+            matches.push_back(bundled);
+        }
+    }
+
+    return matches.size() == 1 ? matches.front() : std::wstring();
 }
 std::string DetectInstalledVersionFromRuntime(const std::wstring &root) {
     std::string error;
@@ -303,8 +340,9 @@ std::string DetectInstalledVersionFromRuntime(const std::wstring &root) {
 }
 UpdaterContext CreateDefaultContext() {
     auto directory = ParentPath(utils::GetExecutablePathW());
-    const auto root = FileName(directory) == L"Bin" ? ParentPath(directory) :
+    const auto rawRoot = FileName(directory) == L"Bin" ? ParentPath(directory) :
         RegularFileExists(JoinPath(directory, L"ModLoader/BML.abi.json")) ? directory : utils::GetCurrentDirectoryW();
+    const auto root = NormalizeGameRoot(rawRoot);
     return {root, DefaultStateRoot(root)};
 }
 }
