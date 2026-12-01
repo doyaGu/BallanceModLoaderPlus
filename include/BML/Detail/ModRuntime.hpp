@@ -35,22 +35,55 @@ struct BML_DETAIL_MODULE_LOCAL ManagedRegistration {
 
 class BML_DETAIL_MODULE_LOCAL OwnedRegistry final {
 public:
-    OwnedRegistry() = default;
+    struct Record {
+        uint64_t Id = 0;
+        uint64_t Generation = 0;
+        uint64_t LastRetirePass = 0;
+        std::shared_ptr<ManagedRegistration> Item;
+    };
+
+    struct State final {
+        mutable std::mutex Mutex;
+        std::vector<Record> Records;
+        uint64_t NextId = 1;
+        uint64_t Generation = 1;
+        uint64_t RetirePass = 0;
+        bool Frozen = false;
+        bool HasPublished = false;
+    };
+
+    OwnedRegistry() : m_State(std::make_shared<State>()) {}
     OwnedRegistry(const OwnedRegistry &) = delete;
     OwnedRegistry &operator=(const OwnedRegistry &) = delete;
+
+    [[nodiscard]] std::weak_ptr<State> WeakState() const noexcept { return m_State; }
+
+    static void MarkReleasedState(State &state, uint64_t id) noexcept {
+        std::shared_ptr<ManagedRegistration> released;
+        {
+            std::lock_guard lock(state.Mutex);
+            for (auto it = state.Records.begin(); it != state.Records.end(); ++it) {
+                if (it->Id == id) {
+                    released = std::move(it->Item);
+                    state.Records.erase(it);
+                    break;
+                }
+            }
+        }
+    }
 
     [[nodiscard]] int Reserve(std::shared_ptr<ManagedRegistration> item, uint64_t &outId,
                               uint64_t &outGen) noexcept {
         if (!item)
             return BML_ERROR_INVALID_PARAMETER;
         try {
-            std::lock_guard lock(m_Mutex);
-            if (m_Frozen)
+            std::lock_guard lock(m_State->Mutex);
+            if (m_State->Frozen)
                 return BML_ERROR_FROZEN;
-            const uint64_t id = m_NextId++;
-            const uint64_t gen = m_Generation;
-            m_Records.push_back(Record{id, gen, std::move(item)});
-            m_HasPublished = true;
+            const uint64_t id = m_State->NextId++;
+            const uint64_t gen = m_State->Generation;
+            m_State->Records.push_back(Record{id, gen, 0, std::move(item)});
+            m_State->HasPublished = true;
             outId = id;
             outGen = gen;
             return BML_OK;
@@ -61,82 +94,102 @@ public:
         }
     }
 
-    void MarkReleased(uint64_t id) noexcept {
-        std::lock_guard lock(m_Mutex);
-        std::erase_if(m_Records, [id](const Record &r) { return r.Id == id; });
-    }
+    void MarkReleased(uint64_t id) noexcept { MarkReleasedState(*m_State, id); }
 
     void AbortReservation(uint64_t id) noexcept { MarkReleased(id); }
 
     void Freeze() noexcept {
-        std::lock_guard lock(m_Mutex);
-        m_Frozen = true;
+        std::lock_guard lock(m_State->Mutex);
+        m_State->Frozen = true;
     }
 
-    // LIFO request order across active records; never holds m_Mutex during Retire().
+    // LIFO request order across active records with zero heap allocation and no lock held
+    // during IsRetired(), Retire(), or ManagedRegistration destruction.
     int RetireAll() noexcept {
-        std::vector<Record> snapshot;
+        uint64_t pass = 0;
         {
-            std::lock_guard lock(m_Mutex);
-            m_Frozen = true;
-            snapshot.reserve(m_Records.size());
-            for (auto it = m_Records.rbegin(); it != m_Records.rend(); ++it) {
-                if (it->Item && !it->Item->IsRetired())
-                    snapshot.push_back(*it);
-            }
+            std::lock_guard lock(m_State->Mutex);
+            m_State->Frozen = true;
+            pass = ++m_State->RetirePass;
         }
 
         int firstError = BML_OK;
-        std::vector<uint64_t> retiredIds;
-        retiredIds.reserve(snapshot.size());
-        for (const auto &rec : snapshot) {
-            const int status = rec.Item->Retire();
-            if (status == BML_OK || status == BML_ERROR_INVALID_HANDLE ||
-                status == BML_ERROR_NOT_FOUND) {
-                retiredIds.push_back(rec.Id);
-            } else if (firstError == BML_OK) {
-                firstError = status;
+        for (;;) {
+            uint64_t nextId = 0;
+            std::shared_ptr<ManagedRegistration> nextItem;
+            {
+                std::lock_guard lock(m_State->Mutex);
+                for (auto it = m_State->Records.rbegin(); it != m_State->Records.rend(); ++it) {
+                    if (it->LastRetirePass != pass) {
+                        it->LastRetirePass = pass;
+                        nextId = it->Id;
+                        nextItem = it->Item;
+                        break;
+                    }
+                }
             }
+            if (nextId == 0)
+                break;
+
+            if (!nextItem || nextItem->IsRetired()) {
+                MarkReleased(nextId);
+                continue;
+            }
+
+            const int status = nextItem->Retire();
+            if (status != BML_OK && firstError == BML_OK)
+                firstError = status;
+            if (nextItem->IsRetired())
+                MarkReleased(nextId);
         }
 
-        if (!retiredIds.empty()) {
-            std::lock_guard lock(m_Mutex);
-            std::erase_if(m_Records, [&](const Record &r) {
-                return (r.Item && r.Item->IsRetired()) ||
-                       std::find(retiredIds.begin(), retiredIds.end(), r.Id) != retiredIds.end();
-            });
+        uint64_t sweepPass = 0;
+        {
+            std::lock_guard lock(m_State->Mutex);
+            sweepPass = ++m_State->RetirePass;
         }
-        return firstError;
+        for (;;) {
+            uint64_t nextId = 0;
+            std::shared_ptr<ManagedRegistration> nextItem;
+            {
+                std::lock_guard lock(m_State->Mutex);
+                for (auto it = m_State->Records.rbegin(); it != m_State->Records.rend(); ++it) {
+                    if (it->LastRetirePass != sweepPass) {
+                        it->LastRetirePass = sweepPass;
+                        nextId = it->Id;
+                        nextItem = it->Item;
+                        break;
+                    }
+                }
+            }
+            if (nextId == 0)
+                break;
+            if (!nextItem || nextItem->IsRetired())
+                MarkReleased(nextId);
+        }
+
+        if (firstError != BML_OK)
+            return firstError;
+        return Empty() ? BML_OK : BML_ERROR_BUSY;
     }
 
     [[nodiscard]] bool HasPublished() const noexcept {
-        std::lock_guard lock(m_Mutex);
-        return m_HasPublished;
+        std::lock_guard lock(m_State->Mutex);
+        return m_State->HasPublished;
     }
 
     [[nodiscard]] bool Empty() const noexcept {
-        std::lock_guard lock(m_Mutex);
-        return m_Records.empty();
+        std::lock_guard lock(m_State->Mutex);
+        return m_State->Records.empty();
     }
 
     [[nodiscard]] bool IsFrozen() const noexcept {
-        std::lock_guard lock(m_Mutex);
-        return m_Frozen;
+        std::lock_guard lock(m_State->Mutex);
+        return m_State->Frozen;
     }
 
 private:
-    struct Record {
-        uint64_t Id = 0;
-        uint64_t Generation = 0;
-        std::shared_ptr<ManagedRegistration> Item;
-    };
-
-    mutable std::mutex m_Mutex;
-    std::vector<Record> m_Records;
-    uint64_t m_NextId = 1;
-    uint64_t m_Generation = 1;
-    bool m_Frozen = false;
-    bool m_HasPublished = false;
+    std::shared_ptr<State> m_State;
 };
 
 // Monotonic control block handling all 4 DataShare::RequestOnce execution paths:
@@ -161,131 +214,143 @@ public:
 
     void BindReservation(OwnedRegistry *registry, uint64_t reservationId) noexcept {
         std::lock_guard lock(m_Mutex);
-        m_Registry = registry;
+        m_RegistryState =
+            registry ? registry->WeakState() : std::weak_ptr<OwnedRegistry::State>{};
         m_ReservationId = reservationId;
     }
 
     void ArmSelfHostReference() noexcept {
+        auto self = weak_from_this().lock();
         std::lock_guard lock(m_Mutex);
-        m_HostRef = shared_from_this();
+        m_HostRef = std::move(self);
     }
 
     void OnCallback(const char *key, const void *data, size_t size) noexcept {
-        CallbackFn fn;
+        auto self = weak_from_this().lock();
         {
             std::lock_guard lock(m_Mutex);
             m_CallbackSeen = true;
-            if (m_Cancelled || m_Retired || !m_Callback)
+            if (m_CallbackEntered || m_Cancelled || m_HostReleased || !m_Callback)
                 return;
-            fn = m_Callback;
-            m_InFlight.fetch_add(1, std::memory_order_acq_rel);
+            m_CallbackEntered = true;
+            ++m_InFlight;
         }
 
         try {
-            fn(key, data, size);
+            m_Callback(key, data, size);
         } catch (...) {
         }
 
-        const uint32_t remaining = m_InFlight.fetch_sub(1, std::memory_order_acq_rel) - 1;
-        if (remaining == 0) {
-            CallbackFn toDestroy;
-            {
-                std::lock_guard lock(m_Mutex);
-                if (m_CleanupSeen || m_Cancelled || m_Retired)
-                    toDestroy = std::move(m_Callback);
-            }
+        CallbackFn toDestroy;
+        std::weak_ptr<OwnedRegistry::State> registryState;
+        uint64_t reservationId = 0;
+        bool shouldDrain = false;
+        {
+            std::lock_guard lock(m_Mutex);
+            --m_InFlight;
+            if (m_InFlight == 0)
+                shouldDrain = TryBeginDrainLocked(toDestroy, registryState, reservationId);
         }
+        if (shouldDrain)
+            FinishDrain(toDestroy, registryState, reservationId);
     }
 
     void OnCleanup() noexcept {
-        OwnedRegistry *registry = nullptr;
-        uint64_t reservationId = 0;
         std::shared_ptr<DataShareRequestControl> hostRef;
         CallbackFn toDestroy;
+        std::weak_ptr<OwnedRegistry::State> registryState;
+        uint64_t reservationId = 0;
+        bool shouldDrain = false;
         {
             std::lock_guard lock(m_Mutex);
             m_CleanupSeen = true;
-            m_Retired = true;
-            registry = m_Registry;
-            reservationId = m_ReservationId;
+            m_HostReleased = true;
             hostRef = std::move(m_HostRef);
-            if (m_InFlight.load(std::memory_order_acquire) == 0)
-                toDestroy = std::move(m_Callback);
+            shouldDrain = TryBeginDrainLocked(toDestroy, registryState, reservationId);
         }
-        if (registry && reservationId != 0)
-            registry->MarkReleased(reservationId);
+        if (shouldDrain)
+            FinishDrain(toDestroy, registryState, reservationId);
     }
 
     [[nodiscard]] SubmitOutcome FinalizeSubmit(BML_DataShareRequest request) noexcept {
-        OwnedRegistry *registry = nullptr;
-        uint64_t reservationId = 0;
         std::shared_ptr<DataShareRequestControl> hostRef;
         CallbackFn toDestroy;
+        std::weak_ptr<OwnedRegistry::State> registryState;
+        uint64_t reservationId = 0;
+        bool shouldDrain = false;
         SubmitOutcome outcome = SubmitOutcome::Rejected;
 
         {
             std::lock_guard lock(m_Mutex);
             if (request == BML_DATASHARE_INVALID_REQUEST) {
-                if (m_CallbackSeen) {
-                    outcome = SubmitOutcome::AlreadyCompleted;
-                    m_Retired = true;
-                    registry = m_Registry;
-                    reservationId = m_ReservationId;
-                    if (!m_CleanupSeen)
-                        hostRef = std::move(m_HostRef);
-                    if (m_InFlight.load(std::memory_order_acquire) == 0)
-                        toDestroy = std::move(m_Callback);
-                } else {
-                    outcome = SubmitOutcome::Rejected;
-                    m_Retired = true;
-                    registry = m_Registry;
-                    reservationId = m_ReservationId;
-                    if (!m_CleanupSeen)
-                        hostRef = std::move(m_HostRef);
-                    if (m_InFlight.load(std::memory_order_acquire) == 0)
-                        toDestroy = std::move(m_Callback);
-                }
+                outcome = m_CallbackSeen ? SubmitOutcome::AlreadyCompleted : SubmitOutcome::Rejected;
+                m_HostReleased = true;
+                if (!m_CleanupSeen)
+                    hostRef = std::move(m_HostRef);
+                shouldDrain = TryBeginDrainLocked(toDestroy, registryState, reservationId);
             } else {
                 // Concurrent Set/Remove may have finished callback+cleanup before this return!
-                // State transitions are strictly monotonic; never revert m_Retired back to active.
+                // State transitions are strictly monotonic; never revert m_HostReleased back to active.
                 m_HostRequestId = request;
                 outcome = SubmitOutcome::Queued;
             }
         }
 
-        if (registry && reservationId != 0 &&
-            (outcome == SubmitOutcome::AlreadyCompleted || outcome == SubmitOutcome::Rejected)) {
-            registry->MarkReleased(reservationId);
-        }
+        if (shouldDrain)
+            FinishDrain(toDestroy, registryState, reservationId);
         return outcome;
     }
 
     [[nodiscard]] int Cancel() noexcept { return Retire(); }
 
     [[nodiscard]] int Retire() noexcept override {
+        auto self = weak_from_this().lock();
         BML_DataShareRequest request = BML_DATASHARE_INVALID_REQUEST;
-        CancelHostFn cancelHost;
+        bool shouldCancelHost = false;
         {
             std::lock_guard lock(m_Mutex);
-            if (m_CleanupSeen || m_Retired)
+            if (m_Drained)
                 return BML_OK;
             m_Cancelled = true;
-            request = m_HostRequestId;
-            cancelHost = m_CancelHost;
+            if (m_CancelInFlight)
+                return BML_ERROR_BUSY;
+            if (!m_CancelAccepted && m_HostRequestId != BML_DATASHARE_INVALID_REQUEST &&
+                static_cast<bool>(m_CancelHost)) {
+                m_CancelInFlight = true;
+                shouldCancelHost = true;
+                request = m_HostRequestId;
+            }
         }
 
-        if (request != BML_DATASHARE_INVALID_REQUEST && cancelHost) {
-            const int code = cancelHost(request);
-            if (code == BML_OK || code == BML_ERROR_INVALID_HANDLE || code == BML_ERROR_NOT_FOUND)
-                return BML_OK;
-            return code;
+        if (shouldCancelHost) {
+            int code = BML_OK;
+            bool threw = false;
+            try {
+                code = m_CancelHost(request);
+            } catch (const std::bad_alloc &) {
+                code = BML_ERROR_OUT_OF_MEMORY;
+                threw = true;
+            } catch (...) {
+                code = BML_ERROR_FAIL;
+                threw = true;
+            }
+            std::lock_guard lock(m_Mutex);
+            m_CancelInFlight = false;
+            if (threw || (code != BML_OK && code != BML_ERROR_INVALID_HANDLE &&
+                          code != BML_ERROR_NOT_FOUND)) {
+                return code;
+            }
+            m_CancelAccepted = true;
+            return m_Drained ? BML_OK : BML_ERROR_BUSY;
         }
-        return BML_OK;
+
+        std::lock_guard lock(m_Mutex);
+        return m_Drained ? BML_OK : BML_ERROR_BUSY;
     }
 
     [[nodiscard]] bool IsRetired() const noexcept override {
         std::lock_guard lock(m_Mutex);
-        return m_Retired || m_CleanupSeen;
+        return m_Drained;
     }
 
     [[nodiscard]] bool CallbackSeen() const noexcept {
@@ -304,18 +369,46 @@ public:
     }
 
 private:
+    [[nodiscard]] bool TryBeginDrainLocked(CallbackFn &outCallback,
+                                           std::weak_ptr<OwnedRegistry::State> &outRegistry,
+                                           uint64_t &outId) noexcept {
+        if (!m_HostReleased || m_InFlight != 0 || m_Draining || m_Drained)
+            return false;
+        m_Draining = true;
+        outCallback = std::move(m_Callback);
+        outRegistry = std::move(m_RegistryState);
+        outId = m_ReservationId;
+        return true;
+    }
+
+    void FinishDrain(CallbackFn &toDestroy, std::weak_ptr<OwnedRegistry::State> &registryState,
+                     uint64_t reservationId) noexcept {
+        toDestroy = {};
+        {
+            std::lock_guard lock(m_Mutex);
+            m_Drained = true;
+        }
+        if (auto state = registryState.lock(); state && reservationId != 0)
+            OwnedRegistry::MarkReleasedState(*state, reservationId);
+    }
+
     mutable std::mutex m_Mutex;
     CallbackFn m_Callback;
     CancelHostFn m_CancelHost;
-    OwnedRegistry *m_Registry = nullptr;
+    std::weak_ptr<OwnedRegistry::State> m_RegistryState;
     uint64_t m_ReservationId = 0;
     BML_DataShareRequest m_HostRequestId = BML_DATASHARE_INVALID_REQUEST;
     std::shared_ptr<DataShareRequestControl> m_HostRef;
-    std::atomic<uint32_t> m_InFlight{0};
+    uint32_t m_InFlight = 0;
     bool m_CallbackSeen = false;
+    bool m_CallbackEntered = false;
     bool m_CleanupSeen = false;
+    bool m_HostReleased = false;
     bool m_Cancelled = false;
-    bool m_Retired = false;
+    bool m_CancelInFlight = false;
+    bool m_CancelAccepted = false;
+    bool m_Draining = false;
+    bool m_Drained = false;
 };
 
 enum class EventChannelTag : uint8_t {
@@ -346,12 +439,14 @@ public:
     struct Node {
         uint64_t Id = 0;
         Fn Callback;
+        uint32_t FilterKey = 0;
+        bool MatchAll = true;
         uint32_t InFlight = 0;
         bool Cancelled = false;
     };
 
-    void Add(uint64_t id, Fn fn) {
-        auto node = std::make_shared<Node>(Node{id, std::move(fn), 0, false});
+    void Add(uint64_t id, Fn fn, uint32_t filterKey = 0, bool matchAll = true) {
+        auto node = std::make_shared<Node>(Node{id, std::move(fn), filterKey, matchAll, 0, false});
         m_Nodes.push_back(std::move(node));
         m_Empty.store(false, std::memory_order_release);
     }
@@ -364,33 +459,63 @@ public:
         return false;
     }
 
+    [[nodiscard]] bool Has(uint64_t id, uint32_t filterKey, bool matchAll) const noexcept {
+        for (const auto &node : m_Nodes) {
+            if (node && node->Id == id && node->MatchAll == matchAll &&
+                (matchAll || node->FilterKey == filterKey))
+                return !node->Cancelled;
+        }
+        return false;
+    }
+
     [[nodiscard]] bool Cancel(uint64_t id) noexcept {
-        for (auto &node : m_Nodes) {
+        DepthGuard guard{*this};
+        for (size_t i = 0; i < m_Nodes.size(); ++i) {
+            std::shared_ptr<Node> node = m_Nodes[i];
             if (!node || node->Id != id)
                 continue;
             if (node->Cancelled)
                 return false;
             node->Cancelled = true;
-            if (node->InFlight == 0)
-                node->Callback = {};
-            if (m_DispatchDepth == 0)
-                Compact();
+            if (node->InFlight == 0 && node->Callback) {
+                Fn toDestroy = std::move(node->Callback);
+                toDestroy = {};
+            }
+            return true;
+        }
+        return false;
+    }
+
+    [[nodiscard]] bool Cancel(uint64_t id, uint32_t filterKey, bool matchAll) noexcept {
+        DepthGuard guard{*this};
+        for (size_t i = 0; i < m_Nodes.size(); ++i) {
+            std::shared_ptr<Node> node = m_Nodes[i];
+            if (!node || node->Id != id || node->MatchAll != matchAll ||
+                (!matchAll && node->FilterKey != filterKey))
+                continue;
+            if (node->Cancelled)
+                return false;
+            node->Cancelled = true;
+            if (node->InFlight == 0 && node->Callback) {
+                Fn toDestroy = std::move(node->Callback);
+                toDestroy = {};
+            }
             return true;
         }
         return false;
     }
 
     void Clear() noexcept {
-        for (auto &node : m_Nodes) {
+        DepthGuard guard{*this};
+        for (size_t i = 0; i < m_Nodes.size(); ++i) {
+            std::shared_ptr<Node> node = m_Nodes[i];
             if (!node)
                 continue;
             node->Cancelled = true;
-            if (node->InFlight == 0)
-                node->Callback = {};
-        }
-        if (m_DispatchDepth == 0) {
-            m_Nodes.clear();
-            m_Empty.store(true, std::memory_order_release);
+            if (node->InFlight == 0 && node->Callback) {
+                Fn toDestroy = std::move(node->Callback);
+                toDestroy = {};
+            }
         }
     }
 
@@ -398,25 +523,19 @@ public:
         return m_Empty.load(std::memory_order_acquire);
     }
 
-    void Dispatch(Args... args) {
+    [[nodiscard]] bool DispatchFiltered(uint32_t key, Args... args) {
         if (IsEmptyFast())
-            return;
+            return false;
 
-        struct DepthGuard {
-            EventChannel &Channel;
-            ~DepthGuard() noexcept {
-                if (--Channel.m_DispatchDepth == 0)
-                    Channel.Compact();
-            }
-        };
-
-        ++m_DispatchDepth;
         DepthGuard depthGuard{*this};
 
+        bool dispatched = false;
         const size_t limit = m_Nodes.size();
         for (size_t i = 0; i < limit; ++i) {
             std::shared_ptr<Node> node = m_Nodes[i];
             if (!node || node->Cancelled || !node->Callback)
+                continue;
+            if (!node->MatchAll && node->FilterKey != key)
                 continue;
 
             struct InFlightGuard {
@@ -425,16 +544,35 @@ public:
                     ++N->InFlight;
                 }
                 ~InFlightGuard() noexcept {
-                    if (--N->InFlight == 0 && N->Cancelled)
-                        N->Callback = {};
+                    if (--N->InFlight == 0 && N->Cancelled && N->Callback) {
+                        Fn toDestroy = std::move(N->Callback);
+                        toDestroy = {};
+                    }
                 }
             } inFlightGuard(node);
 
+            dispatched = true;
             node->Callback(args...);
         }
+        return dispatched;
+    }
+
+    [[nodiscard]] bool Dispatch(Args... args) {
+        return DispatchFiltered(0, args...);
     }
 
 private:
+    struct DepthGuard {
+        EventChannel &Channel;
+        explicit DepthGuard(EventChannel &channel) noexcept : Channel(channel) {
+            ++Channel.m_ActiveDepth;
+        }
+        ~DepthGuard() noexcept {
+            if (--Channel.m_ActiveDepth == 0)
+                Channel.Compact();
+        }
+    };
+
     void Compact() noexcept {
         std::erase_if(m_Nodes, [](const std::shared_ptr<Node> &node) {
             return !node || (node->Cancelled && node->InFlight == 0);
@@ -443,7 +581,7 @@ private:
     }
 
     std::vector<std::shared_ptr<Node>> m_Nodes;
-    uint32_t m_DispatchDepth = 0;
+    uint32_t m_ActiveDepth = 0;
     std::atomic<bool> m_Empty{true};
 };
 
@@ -458,14 +596,14 @@ public:
         if (eventId >= BML::GameEventCount)
             return 0;
         const uint64_t id = m_NextId++;
-        m_GameEvents[eventId].Add(id, std::forward<Fn>(fn));
+        m_GameEvents.Add(id, std::forward<Fn>(fn), eventId, false);
         return id;
     }
 
     template <class Fn>
     [[nodiscard]] uint64_t AddAnyGameEvent(Fn &&fn) {
         const uint64_t id = m_NextId++;
-        m_AnyGameEvent.Add(id, std::forward<Fn>(fn));
+        m_GameEvents.Add(id, std::forward<Fn>(fn), 0, true);
         return id;
     }
 
@@ -493,7 +631,21 @@ public:
     template <class Fn>
     [[nodiscard]] uint64_t AddCommand(Fn &&fn) {
         const uint64_t id = m_NextId++;
-        m_Command.Add(id, std::forward<Fn>(fn));
+        m_Command.Add(id, std::forward<Fn>(fn), 0, true);
+        return id;
+    }
+
+    template <class Fn>
+    [[nodiscard]] uint64_t AddPreCommand(Fn &&fn) {
+        const uint64_t id = m_NextId++;
+        m_Command.Add(id, std::forward<Fn>(fn), BML_COMMAND_EVENT_PRE, false);
+        return id;
+    }
+
+    template <class Fn>
+    [[nodiscard]] uint64_t AddPostCommand(Fn &&fn) {
+        const uint64_t id = m_NextId++;
+        m_Command.Add(id, std::forward<Fn>(fn), BML_COMMAND_EVENT_POST, false);
         return id;
     }
 
@@ -524,9 +676,9 @@ public:
         switch (ticket.Channel) {
         case EventChannelTag::GameEvent:
             return ticket.GameEventIndex < BML::GameEventCount &&
-                   m_GameEvents[ticket.GameEventIndex].Has(ticket.ListenerId);
+                   m_GameEvents.Has(ticket.ListenerId, ticket.GameEventIndex, false);
         case EventChannelTag::AnyGameEvent:
-            return m_AnyGameEvent.Has(ticket.ListenerId);
+            return m_GameEvents.Has(ticket.ListenerId, 0, true);
         case EventChannelTag::CheatChanged:
             return m_CheatChanged.Has(ticket.ListenerId);
         case EventChannelTag::LoadObject:
@@ -551,9 +703,9 @@ public:
         switch (ticket.Channel) {
         case EventChannelTag::GameEvent:
             return ticket.GameEventIndex < BML::GameEventCount &&
-                   m_GameEvents[ticket.GameEventIndex].Cancel(ticket.ListenerId);
+                   m_GameEvents.Cancel(ticket.ListenerId, ticket.GameEventIndex, false);
         case EventChannelTag::AnyGameEvent:
-            return m_AnyGameEvent.Cancel(ticket.ListenerId);
+            return m_GameEvents.Cancel(ticket.ListenerId, 0, true);
         case EventChannelTag::CheatChanged:
             return m_CheatChanged.Cancel(ticket.ListenerId);
         case EventChannelTag::LoadObject:
@@ -573,9 +725,7 @@ public:
     }
 
     void Clear() noexcept {
-        for (auto &channel : m_GameEvents)
-            channel.Clear();
-        m_AnyGameEvent.Clear();
+        m_GameEvents.Clear();
         m_CheatChanged.Clear();
         m_LoadObject.Clear();
         m_LoadScript.Clear();
@@ -585,44 +735,41 @@ public:
         m_Unphysicalize.Clear();
     }
 
-    void DispatchGameEvent(const Context &ctx, BML_GameEvent eventId) {
-        if (eventId < BML::GameEventCount)
-            m_GameEvents[eventId].Dispatch(ctx);
-        m_AnyGameEvent.Dispatch(ctx, static_cast<BML::GameEvent>(eventId));
+    [[nodiscard]] bool DispatchGameEvent(const Context &ctx, BML_GameEvent eventId) {
+        return m_GameEvents.DispatchFiltered(eventId, ctx, static_cast<BML::GameEvent>(eventId));
     }
 
-    void DispatchCheatChanged(const Context &ctx, const CheatEvent &ev) {
-        m_CheatChanged.Dispatch(ctx, ev);
+    [[nodiscard]] bool DispatchCheatChanged(const Context &ctx, const CheatEvent &ev) {
+        return m_CheatChanged.Dispatch(ctx, ev);
     }
 
-    void DispatchLoadObject(const Context &ctx, const LoadObjectEvent &ev) {
-        m_LoadObject.Dispatch(ctx, ev);
+    [[nodiscard]] bool DispatchLoadObject(const Context &ctx, const LoadObjectEvent &ev) {
+        return m_LoadObject.Dispatch(ctx, ev);
     }
 
-    void DispatchLoadScript(const Context &ctx, const LoadScriptEvent &ev) {
-        m_LoadScript.Dispatch(ctx, ev);
+    [[nodiscard]] bool DispatchLoadScript(const Context &ctx, const LoadScriptEvent &ev) {
+        return m_LoadScript.Dispatch(ctx, ev);
     }
 
-    void DispatchCommand(const Context &ctx, const CommandEvent &ev) {
-        m_Command.Dispatch(ctx, ev);
+    [[nodiscard]] bool DispatchCommand(const Context &ctx, const CommandEvent &ev) {
+        return m_Command.DispatchFiltered(ev.Phase, ctx, ev);
     }
 
-    void DispatchConfigChanged(const Context &ctx, const ConfigEvent &ev) {
-        m_ConfigChanged.Dispatch(ctx, ev);
+    [[nodiscard]] bool DispatchConfigChanged(const Context &ctx, const ConfigEvent &ev) {
+        return m_ConfigChanged.Dispatch(ctx, ev);
     }
 
-    void DispatchPhysicalize(const Context &ctx, const PhysicalizeEvent &ev) {
-        m_Physicalize.Dispatch(ctx, ev);
+    [[nodiscard]] bool DispatchPhysicalize(const Context &ctx, const PhysicalizeEvent &ev) {
+        return m_Physicalize.Dispatch(ctx, ev);
     }
 
-    void DispatchUnphysicalize(const Context &ctx, const ObjectEvent &ev) {
-        m_Unphysicalize.Dispatch(ctx, ev);
+    [[nodiscard]] bool DispatchUnphysicalize(const Context &ctx, const ObjectEvent &ev) {
+        return m_Unphysicalize.Dispatch(ctx, ev);
     }
 
 private:
     uint64_t m_NextId = 1;
-    std::array<EventChannel<const Context &>, BML::GameEventCount> m_GameEvents;
-    EventChannel<const Context &, BML::GameEvent> m_AnyGameEvent;
+    EventChannel<const Context &, BML::GameEvent> m_GameEvents;
     EventChannel<const Context &, const CheatEvent &> m_CheatChanged;
     EventChannel<const Context &, const LoadObjectEvent &> m_LoadObject;
     EventChannel<const Context &, const LoadScriptEvent &> m_LoadScript;
@@ -657,14 +804,14 @@ struct BML_DETAIL_MODULE_LOCAL ModSlotBase {
         State = SlotState::Retiring;
         Events.Clear();
         const int code = Owned.RetireAll();
-        RetirementComplete = (code == BML_OK);
+        RetirementComplete = (code == BML_OK) && Owned.Empty();
         if (RetirementComplete && UserUnloadSucceeded)
             State = SlotState::Retired;
         return code;
     }
 
     [[nodiscard]] bool CanDestroy() const noexcept {
-        return RetirementComplete || !Owned.HasPublished();
+        return RetirementComplete || (!Owned.HasPublished() && Owned.Empty());
     }
 };
 
@@ -718,6 +865,8 @@ public:
     template <class Fn>
     [[nodiscard]] int WithGameThreadSlot(BML_ModContextHandle handle, uint64_t expectedGeneration,
                                          Fn &&fn) const {
+        if (expectedGeneration == 0)
+            return BML_ERROR_UNAVAILABLE;
         ModSlotBase *slot = nullptr;
         {
             std::lock_guard lock(m_Mutex);
@@ -728,9 +877,7 @@ public:
                     break;
                 }
             }
-            if (!found)
-                return expectedGeneration != 0 ? BML_ERROR_INVALID_HANDLE : BML_ERROR_UNAVAILABLE;
-            if (expectedGeneration != 0 && found->Generation != expectedGeneration)
+            if (!found || found->Generation != expectedGeneration)
                 return BML_ERROR_INVALID_HANDLE;
             // Check game-thread ownership BEFORE dereferencing any mutable ModSlotBase state.
             if (found->OwnerThread != std::this_thread::get_id())
@@ -742,11 +889,13 @@ public:
 
     [[nodiscard]] std::string_view OwnerIdView(BML_ModContextHandle handle,
                                                uint64_t expectedGeneration) const noexcept {
+        if (expectedGeneration == 0)
+            return {};
         std::lock_guard lock(m_Mutex);
         for (const auto &entry : m_Entries) {
             if (entry.Handle != handle)
                 continue;
-            if (expectedGeneration != 0 && entry.Generation != expectedGeneration)
+            if (entry.Generation != expectedGeneration)
                 return {};
             if (entry.OwnerThread != std::this_thread::get_id())
                 return {};

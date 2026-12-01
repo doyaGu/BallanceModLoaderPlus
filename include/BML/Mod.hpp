@@ -432,9 +432,11 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
         auto *slot = static_cast<ModSlot<T> *>(instance);
         return Callback(contextHandle, [&] {
             const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
-            slot->Base.Events.DispatchGameEvent(ctx, eventId);
-            if constexpr (HasLegacyGameEventOverride())
-                slot->ModInstance.OnGameEvent(ctx, eventId);
+            const bool dispatched = slot->Base.Events.DispatchGameEvent(ctx, eventId);
+            if (!dispatched) {
+                if constexpr (HasLegacyGameEventOverride())
+                    slot->ModInstance.OnGameEvent(ctx, eventId);
+            }
             return BML_OK;
         });
     }
@@ -460,10 +462,12 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
         return Callback(contextHandle, [&] {
             const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
             const CheatEvent event{record->Enabled != 0};
-            slot->Base.Events.DispatchCheatChanged(ctx, event);
-            if constexpr (!std::is_same_v<decltype(&T::OnCheatEnabled),
-                                          decltype(&Instance::OnCheatEnabled)>) {
-                slot->ModInstance.OnCheatEnabled(ctx, event);
+            const bool dispatched = slot->Base.Events.DispatchCheatChanged(ctx, event);
+            if (!dispatched) {
+                if constexpr (!std::is_same_v<decltype(&T::OnCheatEnabled),
+                                              decltype(&Instance::OnCheatEnabled)>) {
+                    slot->ModInstance.OnCheatEnabled(ctx, event);
+                }
             }
             return BML_OK;
         });
@@ -486,10 +490,12 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
                                         record->Dynamic != 0,
                                         {record->Objects, record->ObjectCount},
                                         record->MasterObject};
-            slot->Base.Events.DispatchLoadObject(ctx, event);
-            if constexpr (!std::is_same_v<decltype(&T::OnLoadObject),
-                                          decltype(&Instance::OnLoadObject)>) {
-                slot->ModInstance.OnLoadObject(ctx, event);
+            const bool dispatched = slot->Base.Events.DispatchLoadObject(ctx, event);
+            if (!dispatched) {
+                if constexpr (!std::is_same_v<decltype(&T::OnLoadObject),
+                                              decltype(&Instance::OnLoadObject)>) {
+                    slot->ModInstance.OnLoadObject(ctx, event);
+                }
             }
             return BML_OK;
         });
@@ -503,10 +509,12 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
         return Callback(contextHandle, [&] {
             const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
             const LoadScriptEvent event{Text(record->Filename), record->Script};
-            slot->Base.Events.DispatchLoadScript(ctx, event);
-            if constexpr (!std::is_same_v<decltype(&T::OnLoadScript),
-                                          decltype(&Instance::OnLoadScript)>) {
-                slot->ModInstance.OnLoadScript(ctx, event);
+            const bool dispatched = slot->Base.Events.DispatchLoadScript(ctx, event);
+            if (!dispatched) {
+                if constexpr (!std::is_same_v<decltype(&T::OnLoadScript),
+                                              decltype(&Instance::OnLoadScript)>) {
+                    slot->ModInstance.OnLoadScript(ctx, event);
+                }
             }
             return BML_OK;
         });
@@ -524,9 +532,11 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
                                      Text(record->InvokedAs),
                                      {record->Arguments, record->ArgumentCount},
                                      record->Cheat != 0};
-            slot->Base.Events.DispatchCommand(ctx, event);
-            if constexpr (HasLegacyCommandOverride())
-                slot->ModInstance.OnCommandEvent(ctx, event);
+            const bool dispatched = slot->Base.Events.DispatchCommand(ctx, event);
+            if (!dispatched) {
+                if constexpr (HasLegacyCommandOverride())
+                    slot->ModInstance.OnCommandEvent(ctx, event);
+            }
             return BML_OK;
         });
     }
@@ -540,10 +550,12 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
             const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
             const ConfigEvent event{record->Mod,       Text(record->ModId), Text(record->Category),
                                     Text(record->Key), record->Type,        record->Property};
-            slot->Base.Events.DispatchConfigChanged(ctx, event);
-            if constexpr (!std::is_same_v<decltype(&T::OnModifyConfig),
-                                          decltype(&Instance::OnModifyConfig)>) {
-                slot->ModInstance.OnModifyConfig(ctx, event);
+            const bool dispatched = slot->Base.Events.DispatchConfigChanged(ctx, event);
+            if (!dispatched) {
+                if constexpr (!std::is_same_v<decltype(&T::OnModifyConfig),
+                                              decltype(&Instance::OnModifyConfig)>) {
+                    slot->ModInstance.OnModifyConfig(ctx, event);
+                }
             }
             return BML_OK;
         });
@@ -576,10 +588,12 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
                 {record->SphereCenters, record->SphereCount},
                 {record->SphereRadii, record->SphereCount},
                 {record->ConcaveMeshes, record->ConcaveCount}};
-            slot->Base.Events.DispatchPhysicalize(ctx, event);
-            if constexpr (!std::is_same_v<decltype(&T::OnPhysicalize),
-                                          decltype(&Instance::OnPhysicalize)>) {
-                slot->ModInstance.OnPhysicalize(ctx, event);
+            const bool dispatched = slot->Base.Events.DispatchPhysicalize(ctx, event);
+            if (!dispatched) {
+                if constexpr (!std::is_same_v<decltype(&T::OnPhysicalize),
+                                              decltype(&Instance::OnPhysicalize)>) {
+                    slot->ModInstance.OnPhysicalize(ctx, event);
+                }
             }
             return BML_OK;
         });
@@ -593,10 +607,12 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
         return Callback(contextHandle, [&] {
             const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
             const ObjectEvent event{record->Object};
-            slot->Base.Events.DispatchUnphysicalize(ctx, event);
-            if constexpr (!std::is_same_v<decltype(&T::OnUnphysicalize),
-                                          decltype(&Instance::OnUnphysicalize)>) {
-                slot->ModInstance.OnUnphysicalize(ctx, event);
+            const bool dispatched = slot->Base.Events.DispatchUnphysicalize(ctx, event);
+            if (!dispatched) {
+                if constexpr (!std::is_same_v<decltype(&T::OnUnphysicalize),
+                                              decltype(&Instance::OnUnphysicalize)>) {
+                    slot->ModInstance.OnUnphysicalize(ctx, event);
+                }
             }
             return BML_OK;
         });

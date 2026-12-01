@@ -56,8 +56,19 @@ add_bml_test(ModDefinitionTest
 )
 
 add_bml_test(ModRuntimeTest
-        SOURCES ModRuntimeTest.cpp
+        SOURCES
+        ModRuntimeTest.cpp
+        ModRuntimeTestPeerTu.cpp
+        ModRuntimeTestPeerTu.h
 )
+
+add_bml_test(ModRuntimeNoFormatTest
+        SOURCES
+        ModRuntimeTest.cpp
+        ModRuntimeTestPeerTu.cpp
+        ModRuntimeTestPeerTu.h
+)
+target_compile_definitions(ModRuntimeNoFormatTest PRIVATE BML_NO_STD_FORMAT=1)
 
 add_bml_test(NativeModTest
     SOURCES NativeModTest.cpp

@@ -168,15 +168,10 @@ public:
 
     template <class Fn>
     [[nodiscard]] Result<Handle> OnPreCommand(Fn &&fn) const try {
-        auto inner = WrapPayloadCallback<Mod::CommandEvent>(std::forward<Fn>(fn));
-        auto filtered = [inner = std::move(inner)](const Mod::Context &ctx,
-                                                   const Mod::CommandEvent &ev) {
-            if (ev.Phase == BML_COMMAND_EVENT_PRE)
-                inner(ctx, ev);
-        };
+        auto wrapped = WrapPayloadCallback<Mod::CommandEvent>(std::forward<Fn>(fn));
         return SubscribeImpl(Mod::Detail::EventChannelTag::Command, 0,
                              [&](Mod::Detail::ModSlotBase &slot) {
-                                 return slot.Events.AddCommand(std::move(filtered));
+                                 return slot.Events.AddPreCommand(std::move(wrapped));
                              });
     } catch (const std::bad_alloc &) {
         return Result<Handle>::Failure(BML_ERROR_OUT_OF_MEMORY);
@@ -186,15 +181,10 @@ public:
 
     template <class Fn>
     [[nodiscard]] Result<Handle> OnPostCommand(Fn &&fn) const try {
-        auto inner = WrapPayloadCallback<Mod::CommandEvent>(std::forward<Fn>(fn));
-        auto filtered = [inner = std::move(inner)](const Mod::Context &ctx,
-                                                   const Mod::CommandEvent &ev) {
-            if (ev.Phase == BML_COMMAND_EVENT_POST)
-                inner(ctx, ev);
-        };
+        auto wrapped = WrapPayloadCallback<Mod::CommandEvent>(std::forward<Fn>(fn));
         return SubscribeImpl(Mod::Detail::EventChannelTag::Command, 0,
                              [&](Mod::Detail::ModSlotBase &slot) {
-                                 return slot.Events.AddCommand(std::move(filtered));
+                                 return slot.Events.AddPostCommand(std::move(wrapped));
                              });
     } catch (const std::bad_alloc &) {
         return Result<Handle>::Failure(BML_ERROR_OUT_OF_MEMORY);
@@ -243,14 +233,16 @@ public:
 
 private:
     template <class Fn>
-    static std::function<void(const Mod::Context &)> WrapGameCallback(Fn &&fn) {
+    static std::function<void(const Mod::Context &, BML::GameEvent)> WrapGameCallback(Fn &&fn) {
         using Decayed = std::decay_t<Fn>;
         if constexpr (std::is_invocable_v<Decayed &, const Mod::Context &>) {
-            return std::function<void(const Mod::Context &)>(std::forward<Fn>(fn));
+            return [cb = std::forward<Fn>(fn)](const Mod::Context &ctx, BML::GameEvent) mutable {
+                std::invoke(cb, ctx);
+            };
         } else {
             static_assert(std::is_invocable_v<Decayed &>,
                           "Game event callback must take () or (const BML::Context &)");
-            return [cb = std::forward<Fn>(fn)](const Mod::Context &) mutable {
+            return [cb = std::forward<Fn>(fn)](const Mod::Context &, BML::GameEvent) mutable {
                 std::invoke(cb);
             };
         }

@@ -1,9 +1,13 @@
+#include "ModRuntimeTestPeerTu.h"
+
 #include "BML/Mod.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -42,6 +46,19 @@ MockHostState g_Host;
 
 #if BML_HAS_STD_FORMAT
 struct ThrowingFormatterValue {};
+#else
+template <class Ctx>
+concept CanPlainLogInfo = requires(const Ctx &c) {
+    c.Log().Info("plain");
+};
+
+template <class Ctx>
+concept CanFormattedLogInfo = requires(const Ctx &c) {
+    c.Log().Info("fmt {}", 1);
+};
+
+static_assert(CanPlainLogInfo<BML::Context>);
+static_assert(!CanFormattedLogInfo<BML::Context>);
 #endif
 
 const BML_ModContextInterface g_HostContextApi{
@@ -434,12 +451,18 @@ TEST(ModRuntime, DuplicateLiveKeyRejectedAndMultiInstanceHandlesStayIsolated) {
 
 TEST(ModRuntime, SlotLessContextSupportsQueriesAndRejectsNativeSubscriptions) {
     g_Host.Reset();
-    const BML::Context ctx = BML::Mod::Detail::ContextAccess::Make(777);
+    struct LiveSevenMod final : BML::Mod::Instance {};
+    void *liveSeven = nullptr;
+    ASSERT_EQ(BML::Mod::Detail::Export<LiveSevenMod>::CreateWithOwner(7, "live.mod.seven", &liveSeven),
+              BML_OK);
+
+    const BML::Context ctx = BML::Mod::Detail::ContextAccess::Make(7);
 
     // Stateless services work without a native ModSlot.
     ctx.Log().Info("slot-less info");
     ASSERT_EQ(g_Host.Logs.size(), 1u);
     EXPECT_EQ(g_Host.Logs[0].second, "slot-less info");
+    // Slot-less Context (generation == 0) must never borrow a colliding live slot with the same handle.
     EXPECT_TRUE(ctx.Mods().Id().empty());
     auto id = ctx.Mods().TryId();
     ASSERT_TRUE(id);
@@ -450,10 +473,18 @@ TEST(ModRuntime, SlotLessContextSupportsQueriesAndRejectsNativeSubscriptions) {
     EXPECT_EQ(text.Value().size(), 10u);
     EXPECT_EQ(text.Value()[5], '\0');
 
-    // Managed native EventBus rejects slot-less Context cleanly instead of fabricating a global slot.
-    auto sub = ctx.Events().OnStartLevel([] {});
-    EXPECT_FALSE(sub);
-    EXPECT_EQ(sub.Code(), BML_ERROR_UNAVAILABLE);
+    // Managed native EventBus rejects slot-less Context cleanly even when handle 7 has a live slot.
+    auto subSameKey = ctx.Events().OnDead([] {});
+    EXPECT_FALSE(subSameKey);
+    EXPECT_EQ(subSameKey.Code(), BML_ERROR_UNAVAILABLE);
+
+    const BML::Context ctxMissing = BML::Mod::Detail::ContextAccess::Make(777);
+    auto subMissing = ctxMissing.Events().OnStartLevel([] {});
+    EXPECT_FALSE(subMissing);
+    EXPECT_EQ(subMissing.Code(), BML_ERROR_UNAVAILABLE);
+
+    EXPECT_EQ(BML::Mod::Detail::Export<LiveSevenMod>::OnUnload(liveSeven, 7), BML_OK);
+    BML::Mod::Detail::Export<LiveSevenMod>::Destroy(liveSeven);
 }
 
 TEST(ModRuntime, EventBusReallocSelfCancelNestedDispatchExceptionAndReclaim) {
@@ -654,7 +685,7 @@ TEST(ModRuntime, DataShareRequestControlCoversAllFourPaths) {
         EXPECT_EQ(cbRuns, 1);
     }
 
-    // 4. Normal queued request retired by OwnedRegistry.
+    // 4. Normal queued request: host cancel accepted does not permit destroy until OnCleanup runs.
     {
         BML_DataShareRequest cancelledReq = 0;
         auto ctrl = std::make_shared<Control>(
@@ -670,10 +701,14 @@ TEST(ModRuntime, DataShareRequestControlCoversAllFourPaths) {
         ctrl->ArmSelfHostReference();
         EXPECT_EQ(ctrl->FinalizeSubmit(99), Control::SubmitOutcome::Queued);
         EXPECT_FALSE(ctrl->IsRetired());
-        EXPECT_EQ(liveRegistry.RetireAll(), BML_OK);
+        EXPECT_EQ(liveRegistry.RetireAll(), BML_ERROR_BUSY);
         EXPECT_EQ(cancelledReq, 99u);
+        EXPECT_FALSE(ctrl->IsRetired());
+        EXPECT_FALSE(liveRegistry.Empty());
         ctrl->OnCleanup();
+        EXPECT_TRUE(ctrl->IsRetired());
         EXPECT_TRUE(liveRegistry.Empty());
+        EXPECT_EQ(liveRegistry.RetireAll(), BML_OK);
     }
 }
 
@@ -749,4 +784,734 @@ TEST(ModRuntime, LogModsAndResourcesContracts) {
 
     EXPECT_EQ(BML::Mod::Detail::Export<ServiceMod>::OnUnload(instance, 501), BML_OK);
     BML::Mod::Detail::Export<ServiceMod>::Destroy(instance);
+}
+
+TEST(ModRuntime, DelayedCleanupAndInFlightCallbackDeferRetirementWithoutRerunningUserUnload) {
+    g_Host.Reset();
+    using Control = BML::Mod::Detail::DataShareRequestControl;
+    static int userUnloadRuns = 0;
+    static int dtorRuns = 0;
+    userUnloadRuns = 0;
+    dtorRuns = 0;
+
+    struct DelayMod final : BML::Mod::Instance {
+        ~DelayMod() noexcept override { ++dtorRuns; }
+        void OnUnload(const BML::Context &) override { ++userUnloadRuns; }
+    };
+
+    // Part A: Host accepts cancel asynchronously (returns BML_OK without calling OnCleanup yet).
+    {
+        void *instance = nullptr;
+        ASSERT_EQ(BML::Mod::Detail::Export<DelayMod>::CreateWithOwner(511, "delay.cleanup", &instance),
+                  BML_OK);
+        auto *slot = static_cast<BML::Mod::Detail::ModSlot<DelayMod> *>(instance);
+        int cancelHostCalls = 0;
+        auto ctrl = std::make_shared<Control>(
+            [](const char *, const void *, size_t) {},
+            [&](BML_DataShareRequest req) {
+                ++cancelHostCalls;
+                EXPECT_EQ(req, 91u);
+                return BML_OK;
+            });
+        uint64_t id = 0, gen = 0;
+        ASSERT_EQ(slot->Base.Owned.Reserve(ctrl, id, gen), BML_OK);
+        ctrl->BindReservation(&slot->Base.Owned, id);
+        ctrl->ArmSelfHostReference();
+        ASSERT_EQ(ctrl->FinalizeSubmit(91u), Control::SubmitOutcome::Queued);
+
+        EXPECT_EQ(BML::Mod::Detail::Export<DelayMod>::OnUnload(instance, 511), BML_ERROR_BUSY);
+        EXPECT_EQ(userUnloadRuns, 1);
+        EXPECT_EQ(cancelHostCalls, 1);
+        EXPECT_TRUE(slot->Base.UserUnloadSucceeded);
+        EXPECT_FALSE(slot->Base.RetirementComplete);
+        EXPECT_FALSE(slot->Base.CanDestroy());
+        EXPECT_FALSE(slot->Base.Owned.Empty());
+        EXPECT_FALSE(ctrl->IsRetired());
+
+        // Retrying before OnCleanup arrives stays busy, does not re-run user OnUnload, and does
+        // not re-issue an accepted host cancel.
+        EXPECT_EQ(BML::Mod::Detail::Export<DelayMod>::OnUnload(instance, 511), BML_ERROR_BUSY);
+        EXPECT_EQ(userUnloadRuns, 1);
+        EXPECT_EQ(cancelHostCalls, 1);
+        EXPECT_FALSE(slot->Base.CanDestroy());
+        EXPECT_EQ(dtorRuns, 0);
+
+        // Late host cleanup drains the record and enables final retirement without re-running OnUnload.
+        ctrl->OnCleanup();
+        EXPECT_TRUE(ctrl->IsRetired());
+        EXPECT_TRUE(slot->Base.Owned.Empty());
+
+        EXPECT_EQ(BML::Mod::Detail::Export<DelayMod>::OnUnload(instance, 511), BML_OK);
+        EXPECT_EQ(userUnloadRuns, 1);
+        EXPECT_TRUE(slot->Base.RetirementComplete);
+        EXPECT_TRUE(slot->Base.CanDestroy());
+        BML::Mod::Detail::Export<DelayMod>::Destroy(instance);
+        EXPECT_EQ(dtorRuns, 1);
+    }
+
+    // Part B: Even after OnCleanup runs, an in-flight callback keeps IsRetired()==false and blocks Destroy.
+    {
+        userUnloadRuns = 0;
+        dtorRuns = 0;
+        void *instance = nullptr;
+        ASSERT_EQ(BML::Mod::Detail::Export<DelayMod>::CreateWithOwner(512, "inflight.cb", &instance),
+                  BML_OK);
+        auto *slot = static_cast<BML::Mod::Detail::ModSlot<DelayMod> *>(instance);
+
+        std::promise<void> enteredPromise;
+        std::shared_future<void> entered = enteredPromise.get_future().share();
+        std::promise<void> releasePromise;
+        std::shared_future<void> release = releasePromise.get_future().share();
+
+        std::shared_ptr<Control> ctrl;
+        ctrl = std::make_shared<Control>(
+            [&](const char *, const void *, size_t) {
+                enteredPromise.set_value();
+                release.wait();
+            },
+            [&](BML_DataShareRequest) {
+                ctrl->OnCleanup();
+                return BML_OK;
+            });
+        uint64_t id = 0, gen = 0;
+        ASSERT_EQ(slot->Base.Owned.Reserve(ctrl, id, gen), BML_OK);
+        ctrl->BindReservation(&slot->Base.Owned, id);
+        ctrl->ArmSelfHostReference();
+        ASSERT_EQ(ctrl->FinalizeSubmit(92u), Control::SubmitOutcome::Queued);
+
+        std::thread cbThread([&] { ctrl->OnCallback("k.inflight", nullptr, 0); });
+        entered.wait();
+
+        EXPECT_EQ(BML::Mod::Detail::Export<DelayMod>::OnUnload(instance, 512), BML_ERROR_BUSY);
+        EXPECT_EQ(userUnloadRuns, 1);
+        EXPECT_TRUE(ctrl->CleanupSeen());
+        EXPECT_FALSE(ctrl->IsRetired());
+        EXPECT_FALSE(slot->Base.Owned.Empty());
+        EXPECT_FALSE(slot->Base.RetirementComplete);
+        EXPECT_FALSE(slot->Base.CanDestroy());
+
+        releasePromise.set_value();
+        cbThread.join();
+
+        EXPECT_TRUE(ctrl->IsRetired());
+        EXPECT_TRUE(slot->Base.Owned.Empty());
+        EXPECT_EQ(BML::Mod::Detail::Export<DelayMod>::OnUnload(instance, 512), BML_OK);
+        EXPECT_EQ(userUnloadRuns, 1);
+        EXPECT_TRUE(slot->Base.CanDestroy());
+        BML::Mod::Detail::Export<DelayMod>::Destroy(instance);
+        EXPECT_EQ(dtorRuns, 1);
+    }
+}
+
+TEST(ModRuntime, NoexceptPathsDoNotCopyCallablesOrTerminateOnFailure) {
+    g_Host.Reset();
+    using Control = BML::Mod::Detail::DataShareRequestControl;
+
+    struct CopyBombCallback {
+        std::shared_ptr<bool> ThrowOnCopy;
+        int *Runs = nullptr;
+
+        CopyBombCallback(std::shared_ptr<bool> throwOnCopy, int *runs)
+            : ThrowOnCopy(std::move(throwOnCopy)), Runs(runs) {}
+        CopyBombCallback(const CopyBombCallback &other)
+            : ThrowOnCopy(other.ThrowOnCopy), Runs(other.Runs) {
+            if (ThrowOnCopy && *ThrowOnCopy)
+                throw std::bad_alloc();
+        }
+        CopyBombCallback(CopyBombCallback &&) noexcept = default;
+        CopyBombCallback &operator=(CopyBombCallback &&) noexcept = default;
+        void operator()(const char *, const void *, size_t) const {
+            if (Runs)
+                ++(*Runs);
+        }
+    };
+
+    static int unloadCalls = 0;
+    unloadCalls = 0;
+    struct FaultMod final : BML::Mod::Instance {
+        void OnUnload(const BML::Context &) override { ++unloadCalls; }
+    };
+
+    void *instance = nullptr;
+    ASSERT_EQ(BML::Mod::Detail::Export<FaultMod>::CreateWithOwner(521, "fault.mod", &instance),
+              BML_OK);
+    auto *slot = static_cast<BML::Mod::Detail::ModSlot<FaultMod> *>(instance);
+
+    auto throwOnCopy = std::make_shared<bool>(false);
+    int cbRuns = 0;
+    int cancelAttempts = 0;
+
+    // OnCallback runs without copying the stored user callable.
+    {
+        auto cbCtrl = std::make_shared<Control>(
+            CopyBombCallback(throwOnCopy, &cbRuns),
+            [](BML_DataShareRequest) { return BML_OK; });
+        *throwOnCopy = true;
+        cbCtrl->OnCallback("k.cb", nullptr, 0);
+        cbCtrl->OnCleanup();
+        EXPECT_EQ(cbRuns, 1);
+    }
+
+    // Retire runs without copying m_CancelHost, converts exception to retryable OOM, and keeps record.
+    *throwOnCopy = false;
+    std::shared_ptr<Control> cancelCtrl;
+    // Construct two-step via swap of placeholder? Use a shared weak holder bound after make_shared.
+    auto weakHolder = std::make_shared<std::weak_ptr<Control>>();
+    struct WeakCancel {
+        std::shared_ptr<bool> ThrowOnCopy;
+        int *Attempts = nullptr;
+        std::shared_ptr<std::weak_ptr<Control>> Ctrl;
+
+        WeakCancel(std::shared_ptr<bool> throwOnCopy, int *attempts,
+                   std::shared_ptr<std::weak_ptr<Control>> ctrl)
+            : ThrowOnCopy(std::move(throwOnCopy)), Attempts(attempts), Ctrl(std::move(ctrl)) {}
+        WeakCancel(const WeakCancel &other)
+            : ThrowOnCopy(other.ThrowOnCopy), Attempts(other.Attempts), Ctrl(other.Ctrl) {
+            if (ThrowOnCopy && *ThrowOnCopy)
+                throw std::bad_alloc();
+        }
+        WeakCancel(WeakCancel &&) noexcept = default;
+        WeakCancel &operator=(WeakCancel &&) noexcept = default;
+        int operator()(BML_DataShareRequest) const {
+            if (++(*Attempts) == 1)
+                throw std::bad_alloc();
+            if (auto locked = Ctrl->lock())
+                locked->OnCleanup();
+            return BML_OK;
+        }
+    };
+    cancelCtrl = std::make_shared<Control>(
+        CopyBombCallback(throwOnCopy, &cbRuns),
+        WeakCancel(throwOnCopy, &cancelAttempts, weakHolder));
+    *weakHolder = cancelCtrl;
+    *throwOnCopy = true;
+
+    uint64_t id = 0, gen = 0;
+    ASSERT_EQ(slot->Base.Owned.Reserve(cancelCtrl, id, gen), BML_OK);
+    cancelCtrl->BindReservation(&slot->Base.Owned, id);
+    cancelCtrl->ArmSelfHostReference();
+    ASSERT_EQ(cancelCtrl->FinalizeSubmit(303u), Control::SubmitOutcome::Queued);
+
+    EXPECT_EQ(BML::Mod::Detail::Export<FaultMod>::OnUnload(instance, 521),
+              BML_ERROR_OUT_OF_MEMORY);
+    EXPECT_EQ(unloadCalls, 1);
+    EXPECT_EQ(cancelAttempts, 1);
+    EXPECT_FALSE(slot->Base.Owned.Empty());
+    EXPECT_FALSE(slot->Base.RetirementComplete);
+    EXPECT_FALSE(slot->Base.CanDestroy());
+
+    // Second OnUnload retries retirement cleanly without re-running user OnUnload.
+    EXPECT_EQ(BML::Mod::Detail::Export<FaultMod>::OnUnload(instance, 521), BML_OK);
+    EXPECT_EQ(unloadCalls, 1);
+    EXPECT_EQ(cancelAttempts, 2);
+    EXPECT_TRUE(slot->Base.Owned.Empty());
+    EXPECT_TRUE(slot->Base.RetirementComplete);
+    EXPECT_TRUE(slot->Base.CanDestroy());
+    BML::Mod::Detail::Export<FaultMod>::Destroy(instance);
+}
+
+TEST(ModRuntime, EventBusAndLegacyOverridesNeverDoubleDispatch) {
+    g_Host.Reset();
+
+    // 1. Legacy-only overrides still receive every event once.
+    {
+        struct LegacyOnlyMod final : BML::Mod::Instance {
+            int Start = 0, Pause = 0, Cheat = 0, LoadObj = 0, PreCmd = 0, PostCmd = 0;
+            void OnStartLevel(const BML::Context &) override { ++Start; }
+            void OnPauseLevel(const BML::Context &) override { ++Pause; }
+            void OnCheatEnabled(const BML::Context &, const BML::Mod::CheatEvent &) override { ++Cheat; }
+            void OnLoadObject(const BML::Context &, const BML::Mod::LoadObjectEvent &) override { ++LoadObj; }
+            void OnPreCommandExecute(const BML::Context &, const BML::Mod::CommandEvent &) override {
+                ++PreCmd;
+            }
+            void OnPostCommandExecute(const BML::Context &, const BML::Mod::CommandEvent &) override {
+                ++PostCmd;
+            }
+        };
+
+        void *inst = nullptr;
+        ASSERT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::CreateWithOwner(531, "legacy.only", &inst),
+                  BML_OK);
+        auto &mod = static_cast<BML::Mod::Detail::ModSlot<LegacyOnlyMod> *>(inst)->ModInstance;
+
+        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnGameEvent(inst, 531,
+                                                                       BML_GAME_EVENT_START_LEVEL),
+                  BML_OK);
+        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnGameEvent(inst, 531,
+                                                                       BML_GAME_EVENT_PAUSE_LEVEL),
+                  BML_OK);
+        BML_CheatEvent cheat{sizeof(BML_CheatEvent), 1};
+        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnCheatEnabled(inst, 531, &cheat), BML_OK);
+        BML_LoadObjectEvent loadObj{sizeof(BML_LoadObjectEvent), "a.nmo", 0, "m", 0, 1, 1, 1, 0,
+                                    nullptr, 0, 0};
+        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnLoadObject(inst, 531, &loadObj), BML_OK);
+        const char *args[] = {"a"};
+        BML_CommandEvent pre{sizeof(BML_CommandEvent), BML_COMMAND_EVENT_PRE, "c", "c", args, 1, 0};
+        BML_CommandEvent post{sizeof(BML_CommandEvent), BML_COMMAND_EVENT_POST, "c", "c", args, 1, 0};
+        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnCommandEvent(inst, 531, &pre), BML_OK);
+        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnCommandEvent(inst, 531, &post), BML_OK);
+
+        EXPECT_EQ(mod.Start, 1);
+        EXPECT_EQ(mod.Pause, 1);
+        EXPECT_EQ(mod.Cheat, 1);
+        EXPECT_EQ(mod.LoadObj, 1);
+        EXPECT_EQ(mod.PreCmd, 1);
+        EXPECT_EQ(mod.PostCmd, 1);
+
+        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnUnload(inst, 531), BML_OK);
+        BML::Mod::Detail::Export<LegacyOnlyMod>::Destroy(inst);
+    }
+
+    // 2. Hybrid migration: migrating StartLevel, CheatChanged, and PreCommand suppresses ONLY those
+    // legacy virtuals while unmigrated PauseLevel and PostCommandExecute still fire cleanly.
+    {
+        struct HybridMod final : BML::Mod::Instance {
+            int LegacyStart = 0, LegacyPause = 0, LegacyCheat = 0, LegacyLoadObj = 0;
+            int LegacyPreCmd = 0, LegacyPostCmd = 0;
+            int NewStart = 0, NewCheat = 0, NewPreCmd = 0, NewAnyGame = 0;
+            BML::EventHandle HStart;
+
+            void OnLoad(const BML::Context &ctx) override {
+                auto hs = ctx.Events().OnStartLevel([this] { ++NewStart; });
+                ASSERT_TRUE(hs);
+                HStart = std::move(hs).Value();
+                ASSERT_TRUE(ctx.Events().OnCheatChanged(
+                    [this](const BML::Mod::CheatEvent &ev) {
+                        if (ev.Enabled)
+                            ++NewCheat;
+                    }));
+                ASSERT_TRUE(ctx.Events().OnPreCommand(
+                    [this](const BML::Mod::CommandEvent &) { ++NewPreCmd; }));
+            }
+
+            void OnStartLevel(const BML::Context &) override { ++LegacyStart; }
+            void OnPauseLevel(const BML::Context &) override { ++LegacyPause; }
+            void OnCheatEnabled(const BML::Context &, const BML::Mod::CheatEvent &) override {
+                ++LegacyCheat;
+            }
+            void OnLoadObject(const BML::Context &, const BML::Mod::LoadObjectEvent &) override {
+                ++LegacyLoadObj;
+            }
+            void OnPreCommandExecute(const BML::Context &, const BML::Mod::CommandEvent &) override {
+                ++LegacyPreCmd;
+            }
+            void OnPostCommandExecute(const BML::Context &, const BML::Mod::CommandEvent &) override {
+                ++LegacyPostCmd;
+            }
+        };
+
+        void *inst = nullptr;
+        ASSERT_EQ(BML::Mod::Detail::Export<HybridMod>::CreateWithOwner(532, "hybrid.mod", &inst),
+                  BML_OK);
+        auto *slot = static_cast<BML::Mod::Detail::ModSlot<HybridMod> *>(inst);
+        auto &mod = slot->ModInstance;
+        ASSERT_EQ(BML::Mod::Detail::Export<HybridMod>::OnLoad(inst, 532), BML_OK);
+
+        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnGameEvent(inst, 532,
+                                                                   BML_GAME_EVENT_START_LEVEL),
+                  BML_OK);
+        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnGameEvent(inst, 532,
+                                                                   BML_GAME_EVENT_PAUSE_LEVEL),
+                  BML_OK);
+        BML_CheatEvent cheat{sizeof(BML_CheatEvent), 1};
+        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnCheatEnabled(inst, 532, &cheat), BML_OK);
+        BML_LoadObjectEvent loadObj{sizeof(BML_LoadObjectEvent), "a.nmo", 0, "m", 0, 1, 1, 1, 0,
+                                    nullptr, 0, 0};
+        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnLoadObject(inst, 532, &loadObj), BML_OK);
+        const char *args[] = {"x"};
+        BML_CommandEvent pre{sizeof(BML_CommandEvent), BML_COMMAND_EVENT_PRE, "c", "c", args, 1, 0};
+        BML_CommandEvent post{sizeof(BML_CommandEvent), BML_COMMAND_EVENT_POST, "c", "c", args, 1, 0};
+        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnCommandEvent(inst, 532, &pre), BML_OK);
+        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnCommandEvent(inst, 532, &post), BML_OK);
+
+        EXPECT_EQ(mod.NewStart, 1);
+        EXPECT_EQ(mod.LegacyStart, 0);   // suppressed by EventBus subscriber
+        EXPECT_EQ(mod.LegacyPause, 1);   // untouched event still routes to legacy override
+        EXPECT_EQ(mod.NewCheat, 1);
+        EXPECT_EQ(mod.LegacyCheat, 0);
+        EXPECT_EQ(mod.LegacyLoadObj, 1);
+        EXPECT_EQ(mod.NewPreCmd, 1);
+        EXPECT_EQ(mod.LegacyPreCmd, 0);
+        EXPECT_EQ(mod.LegacyPostCmd, 1); // unmigrated POST still runs cleanly
+
+        // Wildcard OnAnyGameEvent also prevents legacy OnGameEvent/OnStartLevel double-dispatch.
+        ASSERT_TRUE(mod.HStart.Cancel());
+        const BML::Context ctx = BML::Mod::Detail::ContextAccess::Make(532, slot->Base.Generation);
+        ASSERT_TRUE(ctx.Events().OnAnyGameEvent([&](BML::GameEvent) { ++mod.NewAnyGame; }));
+        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnGameEvent(inst, 532,
+                                                                   BML_GAME_EVENT_START_LEVEL),
+                  BML_OK);
+        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnGameEvent(inst, 532,
+                                                                   BML_GAME_EVENT_PAUSE_LEVEL),
+                  BML_OK);
+        EXPECT_EQ(mod.NewAnyGame, 2);
+        EXPECT_EQ(mod.LegacyStart, 0);
+        EXPECT_EQ(mod.LegacyPause, 1);
+
+        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnUnload(inst, 532), BML_OK);
+        BML::Mod::Detail::Export<HybridMod>::Destroy(inst);
+    }
+}
+
+TEST(ModRuntime, GameEventAndWildcardShareSnapshotOrderAndNestedVisibility) {
+    g_Host.Reset();
+    struct OrderMod final : BML::Mod::Instance {
+        std::vector<std::string> Trace;
+        bool Recursed = false;
+    };
+
+    void *inst = nullptr;
+    ASSERT_EQ(BML::Mod::Detail::Export<OrderMod>::CreateWithOwner(541, "order.mod", &inst), BML_OK);
+    auto *slot = static_cast<BML::Mod::Detail::ModSlot<OrderMod> *>(inst);
+    auto &mod = slot->ModInstance;
+    const BML::Context ctx = BML::Mod::Detail::ContextAccess::Make(541, slot->Base.Generation);
+
+    ASSERT_TRUE(ctx.Events().OnAnyGameEvent([&](BML::GameEvent ev) {
+        if (ev == BML::GameEvent::StartLevel)
+            mod.Trace.push_back("A1");
+    }));
+    ASSERT_TRUE(ctx.Events().OnStartLevel([&] {
+        mod.Trace.push_back("S1");
+        if (!mod.Recursed) {
+            mod.Recursed = true;
+            // New wildcard and specific listeners registered mid-dispatch must NOT run in the
+            // outer loop, yet MUST appear in a nested dispatch cleanly.
+            ASSERT_TRUE(ctx.Events().OnAnyGameEvent([&](BML::GameEvent ev) {
+                if (ev == BML::GameEvent::StartLevel)
+                    mod.Trace.push_back("A_late");
+            }));
+            ASSERT_TRUE(ctx.Events().OnStartLevel([&] { mod.Trace.push_back("S_late"); }));
+            EXPECT_EQ(BML::Mod::Detail::Export<OrderMod>::OnGameEvent(inst, 541,
+                                                                    BML_GAME_EVENT_START_LEVEL),
+                      BML_OK);
+        }
+    }));
+    ASSERT_TRUE(ctx.Events().OnAnyGameEvent([&](BML::GameEvent ev) {
+        if (ev == BML::GameEvent::StartLevel)
+            mod.Trace.push_back("A2");
+    }));
+
+    EXPECT_EQ(BML::Mod::Detail::Export<OrderMod>::OnGameEvent(inst, 541,
+                                                              BML_GAME_EVENT_START_LEVEL),
+              BML_OK);
+
+    const std::vector<std::string> expected{
+        "A1",
+        "S1",
+        // nested dispatch sees all 5 in exact registration order:
+        "A1",
+        "S1",
+        "A2",
+        "A_late",
+        "S_late",
+        // outer dispatch resumes only up to its initial snapshot boundary (3):
+        "A2",
+    };
+    EXPECT_EQ(mod.Trace, expected);
+
+    EXPECT_EQ(BML::Mod::Detail::Export<OrderMod>::OnUnload(inst, 541), BML_OK);
+    BML::Mod::Detail::Export<OrderMod>::Destroy(inst);
+}
+
+TEST(ModRuntime, SameBinaryMultiTuDualInstancesShareSlotMapWithoutCrossTalk) {
+    g_Host.Reset();
+    EXPECT_EQ(BML::Tests::PeerTuSlotMapAddress(),
+              static_cast<const void *>(&BML::Mod::Detail::ModSlotMap::Instance()));
+
+    struct DualMod final : BML::Mod::Instance {};
+    void *inst1 = nullptr;
+    void *inst2 = nullptr;
+    ASSERT_EQ(BML::Mod::Detail::Export<DualMod>::CreateWithOwner(601, "tu.one", &inst1), BML_OK);
+    ASSERT_EQ(BML::Mod::Detail::Export<DualMod>::CreateWithOwner(602, "tu.two", &inst2), BML_OK);
+
+    auto *slot1 = static_cast<BML::Mod::Detail::ModSlot<DualMod> *>(inst1);
+    auto *slot2 = static_cast<BML::Mod::Detail::ModSlot<DualMod> *>(inst2);
+    const BML::Context ctx1 = BML::Mod::Detail::ContextAccess::Make(601, slot1->Base.Generation);
+    const BML::Context ctx2 = BML::Mod::Detail::ContextAccess::Make(602, slot2->Base.Generation);
+
+    EXPECT_EQ(BML::Tests::PeerTuReadOwnerId(ctx1), "tu.one");
+    EXPECT_EQ(BML::Tests::PeerTuReadOwnerId(ctx2), "tu.two");
+
+    int count1 = 0;
+    int count2 = 0;
+    auto h1Res = BML::Tests::PeerTuSubscribePauseLevel(ctx1, &count1);
+    ASSERT_TRUE(h1Res);
+    auto h1 = std::move(h1Res).Value();
+
+    auto h2Res = ctx2.Events().OnPauseLevel([&] { ++count2; });
+    ASSERT_TRUE(h2Res);
+    auto h2 = std::move(h2Res).Value();
+
+    EXPECT_EQ(BML::Mod::Detail::Export<DualMod>::OnGameEvent(inst1, 601, BML_GAME_EVENT_PAUSE_LEVEL),
+              BML_OK);
+    EXPECT_EQ(count1, 1);
+    EXPECT_EQ(count2, 0);
+
+    EXPECT_EQ(BML::Mod::Detail::Export<DualMod>::OnGameEvent(inst2, 602, BML_GAME_EVENT_PAUSE_LEVEL),
+              BML_OK);
+    EXPECT_EQ(count1, 1);
+    EXPECT_EQ(count2, 1);
+
+    EXPECT_TRUE(BML::Tests::PeerTuIsHandleValid(h2));
+    EXPECT_EQ(BML::Tests::PeerTuCancelHandle(h2), BML_OK);
+    EXPECT_FALSE(h2.IsValid());
+    EXPECT_FALSE(BML::Tests::PeerTuIsHandleValid(h2));
+
+    EXPECT_EQ(BML::Mod::Detail::Export<DualMod>::OnGameEvent(inst2, 602, BML_GAME_EVENT_PAUSE_LEVEL),
+              BML_OK);
+    EXPECT_EQ(count2, 1);
+
+    EXPECT_EQ(BML::Mod::Detail::Export<DualMod>::OnGameEvent(inst1, 601, BML_GAME_EVENT_PAUSE_LEVEL),
+              BML_OK);
+    EXPECT_EQ(count1, 2);
+
+    EXPECT_TRUE(h1.IsValid());
+    EXPECT_EQ(BML::Mod::Detail::Export<DualMod>::OnUnload(inst1, 601), BML_OK);
+    BML::Mod::Detail::Export<DualMod>::Destroy(inst1);
+    EXPECT_FALSE(h1.IsValid());
+
+    EXPECT_EQ(BML::Mod::Detail::Export<DualMod>::OnUnload(inst2, 602), BML_OK);
+    BML::Mod::Detail::Export<DualMod>::Destroy(inst2);
+}
+
+TEST(ModRuntime, DataShareSelfCancelKeepsCaptureAliveUntilCleanupAndDestroysOnce) {
+    using Control = BML::Mod::Detail::DataShareRequestControl;
+    BML::Mod::Detail::OwnedRegistry owned;
+
+    struct CaptureTracker {
+        std::atomic<int> *DtorCount = nullptr;
+        std::vector<bool> *RetiredAtDtor = nullptr;
+        std::weak_ptr<Control> Ctrl;
+        ~CaptureTracker() {
+            if (RetiredAtDtor) {
+                if (auto locked = Ctrl.lock())
+                    RetiredAtDtor->push_back(locked->IsRetired());
+            }
+            if (DtorCount)
+                ++(*DtorCount);
+        }
+    };
+
+    std::atomic<int> dtorCount{0};
+    std::vector<bool> retiredAtDtor;
+    int selfCancelCode = BML_OK;
+    int hostCancelCalls = 0;
+
+    auto tracker = std::make_shared<CaptureTracker>();
+    tracker->DtorCount = &dtorCount;
+    tracker->RetiredAtDtor = &retiredAtDtor;
+    std::weak_ptr<CaptureTracker> weakTracker = tracker;
+
+    std::shared_ptr<Control> ctrl;
+    ctrl = std::make_shared<Control>(
+        [&, cap = std::move(tracker)](const char *, const void *, size_t) {
+            (void)cap;
+            selfCancelCode = ctrl->Cancel();
+        },
+        [&](BML_DataShareRequest req) {
+            ++hostCancelCalls;
+            EXPECT_EQ(req, 777u);
+            return BML_OK; // Delay OnCleanup intentionally
+        });
+    weakTracker.lock()->Ctrl = ctrl;
+
+    uint64_t id = 0, gen = 0;
+    ASSERT_EQ(owned.Reserve(ctrl, id, gen), BML_OK);
+    ctrl->BindReservation(&owned, id);
+    ctrl->ArmSelfHostReference();
+    ASSERT_EQ(ctrl->FinalizeSubmit(777u), Control::SubmitOutcome::Queued);
+
+    ctrl->OnCallback("k.selfcancel", nullptr, 0);
+    EXPECT_EQ(selfCancelCode, BML_ERROR_BUSY);
+    EXPECT_EQ(hostCancelCalls, 1);
+    EXPECT_FALSE(ctrl->CleanupSeen());
+    EXPECT_FALSE(ctrl->IsRetired());
+    EXPECT_FALSE(weakTracker.expired());
+    EXPECT_EQ(dtorCount.load(), 0);
+    EXPECT_FALSE(owned.Empty());
+    EXPECT_EQ(owned.RetireAll(), BML_ERROR_BUSY);
+    EXPECT_EQ(dtorCount.load(), 0);
+    EXPECT_FALSE(weakTracker.expired());
+
+    ctrl->OnCleanup();
+    EXPECT_TRUE(weakTracker.expired());
+    EXPECT_EQ(dtorCount.load(), 1);
+    ASSERT_EQ(retiredAtDtor.size(), 1u);
+    EXPECT_FALSE(retiredAtDtor[0]); // Closure destructor finishes BEFORE IsRetired() flips true
+    EXPECT_TRUE(ctrl->IsRetired());
+    EXPECT_TRUE(owned.Empty());
+    EXPECT_EQ(owned.RetireAll(), BML_OK);
+
+    // Extra cleanup/retire notifications remain idempotent.
+    ctrl->OnCleanup();
+    EXPECT_EQ(ctrl->Retire(), BML_OK);
+    EXPECT_EQ(dtorCount.load(), 1);
+}
+
+TEST(ModRuntime, EventBusClearAndCancelSafelyHandleNestedCancellationFromCaptureDestructor) {
+    g_Host.Reset();
+
+    struct TrackedClosure {
+        int *Dtors = nullptr;
+        std::shared_ptr<BML::Scoped<BML::EventHandle>> NestedCancelTarget;
+        ~TrackedClosure() {
+            if (Dtors)
+                ++(*Dtors);
+            NestedCancelTarget.reset();
+        }
+    };
+
+    // Part A: EventChannel::Clear() during OnUnload destroys A's capture, cancelling B mid-Clear().
+    {
+        int dtorA = 0, dtorB = 0, dtorC = 0;
+        struct ClearMod final : BML::Mod::Instance {};
+        void *inst = nullptr;
+        ASSERT_EQ(BML::Mod::Detail::Export<ClearMod>::CreateWithOwner(611, "clear.nested", &inst),
+                  BML_OK);
+        auto *slot = static_cast<BML::Mod::Detail::ModSlot<ClearMod> *>(inst);
+        const BML::Context ctx = BML::Mod::Detail::ContextAccess::Make(611, slot->Base.Generation);
+
+        auto hBRes = ctx.Events().OnStartLevel([t = std::make_shared<TrackedClosure>(&dtorB)] {});
+        ASSERT_TRUE(hBRes);
+        auto scopedB = std::make_shared<BML::Scoped<BML::EventHandle>>(std::move(hBRes).Value());
+
+        auto hARes = ctx.Events().OnStartLevel(
+            [t = std::make_shared<TrackedClosure>(&dtorA, std::move(scopedB))] {});
+        ASSERT_TRUE(hARes);
+        auto hCRes = ctx.Events().OnStartLevel([t = std::make_shared<TrackedClosure>(&dtorC)] {});
+        ASSERT_TRUE(hCRes);
+
+        EXPECT_EQ(BML::Mod::Detail::Export<ClearMod>::OnUnload(inst, 611), BML_OK);
+        EXPECT_EQ(dtorA, 1);
+        EXPECT_EQ(dtorB, 1);
+        EXPECT_EQ(dtorC, 1);
+        BML::Mod::Detail::Export<ClearMod>::Destroy(inst);
+    }
+
+    // Part B: Direct Handle::Cancel() destroys A's capture, cancelling B in the same channel.
+    {
+        int dtorA = 0, dtorB = 0, dtorC = 0;
+        int hitsA = 0, hitsB = 0, hitsC = 0;
+        struct CancelMod final : BML::Mod::Instance {};
+        void *inst = nullptr;
+        ASSERT_EQ(BML::Mod::Detail::Export<CancelMod>::CreateWithOwner(612, "cancel.nested", &inst),
+                  BML_OK);
+        auto *slot = static_cast<BML::Mod::Detail::ModSlot<CancelMod> *>(inst);
+        const BML::Context ctx = BML::Mod::Detail::ContextAccess::Make(612, slot->Base.Generation);
+
+        auto hBRes = ctx.Events().OnStartLevel(
+            [&hitsB, t = std::make_shared<TrackedClosure>(&dtorB)] { ++hitsB; });
+        ASSERT_TRUE(hBRes);
+        auto hB = std::move(hBRes).Value();
+        auto scopedB = std::make_shared<BML::Scoped<BML::EventHandle>>(hB);
+
+        auto hARes = ctx.Events().OnStartLevel(
+            [&hitsA, t = std::make_shared<TrackedClosure>(&dtorA, std::move(scopedB))] { ++hitsA; });
+        ASSERT_TRUE(hARes);
+        auto hA = std::move(hARes).Value();
+
+        auto hCRes = ctx.Events().OnStartLevel(
+            [&hitsC, t = std::make_shared<TrackedClosure>(&dtorC)] { ++hitsC; });
+        ASSERT_TRUE(hCRes);
+        auto hC = std::move(hCRes).Value();
+
+        EXPECT_EQ(hA.Cancel().Code(), BML_OK);
+        EXPECT_EQ(dtorA, 1);
+        EXPECT_EQ(dtorB, 1);
+        EXPECT_EQ(dtorC, 0);
+        EXPECT_FALSE(hA.IsValid());
+        EXPECT_FALSE(hB.IsValid());
+        EXPECT_TRUE(hC.IsValid());
+
+        EXPECT_EQ(BML::Mod::Detail::Export<CancelMod>::OnGameEvent(inst, 612,
+                                                                   BML_GAME_EVENT_START_LEVEL),
+                  BML_OK);
+        EXPECT_EQ(hitsA, 0);
+        EXPECT_EQ(hitsB, 0);
+        EXPECT_EQ(hitsC, 1);
+
+        EXPECT_EQ(BML::Mod::Detail::Export<CancelMod>::OnUnload(inst, 612), BML_OK);
+        EXPECT_EQ(dtorC, 1);
+        BML::Mod::Detail::Export<CancelMod>::Destroy(inst);
+    }
+}
+
+TEST(ModRuntime, OverlappingCancelAndRetireIssueSingleHostCancelAndAllowRetryOnFailure) {
+    using Control = BML::Mod::Detail::DataShareRequestControl;
+
+    // Part A: Overlapping Retire() while first host cancel is in flight never cancels twice.
+    {
+        BML::Mod::Detail::OwnedRegistry owned;
+        std::atomic<int> hostCancelCalls{0};
+        std::promise<void> enteredPromise;
+        std::shared_future<void> entered = enteredPromise.get_future().share();
+        std::promise<void> releasePromise;
+        std::shared_future<void> release = releasePromise.get_future().share();
+
+        std::shared_ptr<Control> ctrl;
+        ctrl = std::make_shared<Control>(
+            [](const char *, const void *, size_t) {},
+            [&](BML_DataShareRequest req) {
+                EXPECT_EQ(req, 888u);
+                ++hostCancelCalls;
+                enteredPromise.set_value();
+                release.wait();
+                ctrl->OnCleanup();
+                return BML_OK;
+            });
+
+        uint64_t id = 0, gen = 0;
+        ASSERT_EQ(owned.Reserve(ctrl, id, gen), BML_OK);
+        ctrl->BindReservation(&owned, id);
+        ctrl->ArmSelfHostReference();
+        ASSERT_EQ(ctrl->FinalizeSubmit(888u), Control::SubmitOutcome::Queued);
+
+        int t1Result = BML_ERROR_FAIL;
+        std::thread t1([&] { t1Result = ctrl->Retire(); });
+        entered.wait();
+
+        EXPECT_EQ(ctrl->Cancel(), BML_ERROR_BUSY);
+        EXPECT_EQ(owned.RetireAll(), BML_ERROR_BUSY);
+        EXPECT_EQ(hostCancelCalls.load(), 1);
+
+        releasePromise.set_value();
+        t1.join();
+
+        EXPECT_EQ(t1Result, BML_OK);
+        EXPECT_EQ(hostCancelCalls.load(), 1);
+        EXPECT_TRUE(ctrl->IsRetired());
+        EXPECT_TRUE(owned.Empty());
+    }
+
+    // Part B: Failed host cancel resets in-flight guard so a subsequent retry can call host again.
+    {
+        BML::Mod::Detail::OwnedRegistry owned;
+        int hostCancelCalls = 0;
+        std::shared_ptr<Control> ctrl;
+        ctrl = std::make_shared<Control>(
+            [](const char *, const void *, size_t) {},
+            [&](BML_DataShareRequest req) {
+                EXPECT_EQ(req, 889u);
+                if (++hostCancelCalls == 1)
+                    return BML_ERROR_BUSY;
+                ctrl->OnCleanup();
+                return BML_OK;
+            });
+
+        uint64_t id = 0, gen = 0;
+        ASSERT_EQ(owned.Reserve(ctrl, id, gen), BML_OK);
+        ctrl->BindReservation(&owned, id);
+        ctrl->ArmSelfHostReference();
+        ASSERT_EQ(ctrl->FinalizeSubmit(889u), Control::SubmitOutcome::Queued);
+
+        EXPECT_EQ(owned.RetireAll(), BML_ERROR_BUSY);
+        EXPECT_EQ(hostCancelCalls, 1);
+        EXPECT_FALSE(ctrl->IsRetired());
+        EXPECT_FALSE(owned.Empty());
+
+        EXPECT_EQ(owned.RetireAll(), BML_OK);
+        EXPECT_EQ(hostCancelCalls, 2);
+        EXPECT_TRUE(ctrl->IsRetired());
+        EXPECT_TRUE(owned.Empty());
+    }
 }
