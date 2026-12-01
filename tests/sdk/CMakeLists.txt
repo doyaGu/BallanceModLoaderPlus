@@ -26,6 +26,13 @@ add_test(
 )
 set_tests_properties(BmlSdlCliTest PROPERTIES LABELS "sdk;workflow;sdl" RUN_SERIAL TRUE)
 
+add_test(
+        NAME BmlInstallerTest
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/BmlInstallerTest.py"
+                --source-root "${PROJECT_SOURCE_DIR}"
+)
+set_tests_properties(BmlInstallerTest PROPERTIES LABELS "sdk;workflow;installer" TIMEOUT 90)
+
 add_test(NAME SdlUpdatePackageTest
         COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/tests/updater/sdl/UpdatePackageTest.py"
                 --packager "${PROJECT_SOURCE_DIR}/scripts/package_sdl_update.py" --cmake "${CMAKE_COMMAND}")

@@ -996,9 +996,15 @@ install(DIRECTORY
 install(FILES
         "${PROJECT_SOURCE_DIR}/scripts/bml.cmd"
         "${PROJECT_SOURCE_DIR}/scripts/bml.py"
+        "${PROJECT_SOURCE_DIR}/scripts/bml_installer.py"
+        "${PROJECT_SOURCE_DIR}/scripts/install-bml.cmd"
         DESTINATION "scripts"
 )
-install(PROGRAMS "${PROJECT_SOURCE_DIR}/scripts/bml" DESTINATION "scripts")
+install(PROGRAMS
+        "${PROJECT_SOURCE_DIR}/scripts/bml"
+        "${PROJECT_SOURCE_DIR}/scripts/install-bml"
+        DESTINATION "scripts"
+)
 
 
 install(FILES
