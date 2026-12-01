@@ -150,7 +150,7 @@ void SaveState(BML::StateBag@ state) {
 }
 
 void MigrateState(const string &in fromVersion, BML::StateBag@ state) {
-    if (fromVersion == "1.0.0" && state.Has("oldMode")) {
+    if (!BML::MeetsModVersion(fromVersion, "2.0.0") && state.Has("oldMode")) {
         state.SetString("mode", state.GetString("oldMode", "idle"));
         state.Remove("oldMode");
     }
@@ -161,6 +161,8 @@ void RestoreState(BML::StateBag@ state) {
     mode = state.GetString("mode", mode);
 }
 ```
+
+`MigrateState` 收到的 `fromVersion` 为上一版本 `[bml.mod version="..."]` 的原始 SemVer 字符串（会保留 `-prerelease` 与 `+build` 元数据），请避免直接做原始字符串相等或字典序比较。可使用 `BML::IsValidModVersion(version)` 校验 SemVer 2.0.0 语法，使用 `BML::MeetsModVersion(version, minimum)` 判断是否满足最低版本要求，或调用 `BML::CompareModVersion(left, right, order)` 比较优先级（任一参数非法时返回 `false` 并将 `order` 置为 `0`，合法时返回 `true` 并向 `int &out order` 写入 `-1` / `0` / `1`）。
 
 `StateBag` 只保存 `bool`、`int`、`float`、`string`。不要把 CK 句柄、脚本对象、Timer、Command、DataShare 或 ModRef 放进去。状态迁移方法应只复制/转换纯数据，资源在 `RestoreState` 后的 `OnLoad` 里按当前状态重新创建。
 

@@ -22,6 +22,20 @@ class DependencyProbe {
             ctx.LogError("Dependency snapshot or status contract changed");
             return;
         }
+        int order = 99;
+        if (!BML::IsValidModVersion("1.0.0-beta.1+test.001") ||
+            BML::IsValidModVersion("1.0") ||
+            !BML::CompareModVersion("1.2.0+a", "1.2.0+b", order) || order != 0 ||
+            !BML::CompareModVersion("2.0.0-rc.1", "2.0.0", order) || order >= 0 ||
+            !BML::CompareModVersion("2.10.0", "2.9.0", order) || order <= 0 ||
+            BML::CompareModVersion("1.0.0", "bad", order) || order != 0 ||
+            !BML::MeetsModVersion("2.0.0-beta.1+build.1", "2.0.0-beta.1+other") ||
+            BML::MeetsModVersion("2.0.0-beta.1", "2.0.0") ||
+            !BML::MeetsModVersion("0.0.0-alpha", "") ||
+            BML::MeetsModVersion("0.0.0-alpha", "0.0.0")) {
+            ctx.LogError("AngelScript SemVer helpers contract changed");
+            return;
+        }
         BML::CommandDefinition definition;
         definition.Name = "bml_probe_dependencies";
         definition.Description = "Marks successful script dependency validation";

@@ -148,7 +148,7 @@ void SaveState(BML::StateBag@ state) {
 }
 
 void MigrateState(const string &in fromVersion, BML::StateBag@ state) {
-  if (fromVersion == "1.0.0" && state.Has("oldMode")) {
+  if (!BML::MeetsModVersion(fromVersion, "2.0.0") && state.Has("oldMode")) {
     state.SetString("mode", state.GetString("oldMode", "idle"));
     state.Remove("oldMode");
   }
@@ -159,6 +159,14 @@ void RestoreState(BML::StateBag@ state) {
   mode = state.GetString("mode", mode);
 }
 ```
+
+BML+ passes the raw SemVer string from `[bml.mod version="..."]` (including any
+`-prerelease` or `+build` metadata) as `fromVersion`, so avoid raw string
+equality or lexical comparisons. Use `BML::IsValidModVersion(version)` to
+validate SemVer 2.0.0 syntax, `BML::MeetsModVersion(version, minimum)` to check
+whether a floor is satisfied, or `BML::CompareModVersion(left, right, order)`
+to compare precedence (returns `false` and resets `order` to `0` if either input
+is invalid; otherwise returns `true` and writes `-1`, `0`, or `1` to `order`).
 
 BML+ verifies that the old runtime can restore its saved state and that the
 candidate can migrate or restore before calling `SaveState`. Candidate order is

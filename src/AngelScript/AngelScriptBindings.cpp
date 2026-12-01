@@ -2,6 +2,7 @@
 #include "AngelScriptBindings.h"
 
 #include "Loader/ModContext.h"
+#include "Loader/ModDefinitionValidation.h"
 
 #include <string>
 
@@ -89,6 +90,26 @@ std::string BMLAS_GetVersion() { return BML_VERSION; }
 int BMLAS_GetVersionMajor() { return BML_MAJOR_VERSION; }
 int BMLAS_GetVersionMinor() { return BML_MINOR_VERSION; }
 int BMLAS_GetVersionPatch() { return BML_PATCH_VERSION; }
+
+bool BMLAS_IsValidModVersion(const std::string &version) {
+    return BML::ModVersion::Parse(version).has_value();
+}
+
+bool BMLAS_CompareModVersion(const std::string &left, const std::string &right, int &order) {
+    order = 0;
+    const auto leftVersion = BML::ModVersion::Parse(left);
+    const auto rightVersion = BML::ModVersion::Parse(right);
+    if (!leftVersion || !rightVersion)
+        return false;
+    const auto comparison = leftVersion->ComparePrecedence(*rightVersion);
+    order = comparison < 0 ? -1 : (comparison > 0 ? 1 : 0);
+    return true;
+}
+
+bool BMLAS_MeetsModVersion(const std::string &version, const std::string &minimum) {
+    const auto provided = BML::ModVersion::Parse(version);
+    return provided && BML::MeetsModVersion(*provided, minimum);
+}
 
 std::string BMLAS_GetErrorString(int errorCode) {
     const char *message = BML_GetErrorString(errorCode);
@@ -2022,6 +2043,18 @@ static const ScriptGlobalFunctionRegistration kGlobalFunctionRegistrations[] = {
     {"int GetVersionMajor()", "BML::GetVersionMajor", asFUNCTION(BMLAS_GetVersionMajor), asCALL_CDECL},
     {"int GetVersionMinor()", "BML::GetVersionMinor", asFUNCTION(BMLAS_GetVersionMinor), asCALL_CDECL},
     {"int GetVersionPatch()", "BML::GetVersionPatch", asFUNCTION(BMLAS_GetVersionPatch), asCALL_CDECL},
+    {"bool IsValidModVersion(const string &in version)",
+     "BML::IsValidModVersion",
+     BML_AS_GENERIC_FUNCTION(&BMLAS_IsValidModVersion),
+     asCALL_GENERIC},
+    {"bool CompareModVersion(const string &in left, const string &in right, int &out order)",
+     "BML::CompareModVersion",
+     BML_AS_GENERIC_FUNCTION(&BMLAS_CompareModVersion),
+     asCALL_GENERIC},
+    {"bool MeetsModVersion(const string &in version, const string &in minimum)",
+     "BML::MeetsModVersion",
+     BML_AS_GENERIC_FUNCTION(&BMLAS_MeetsModVersion),
+     asCALL_GENERIC},
     {"string GetErrorString(int errorCode)", "BML::GetErrorString", BML_AS_GENERIC_FUNCTION(&BMLAS_GetErrorString), asCALL_GENERIC},
     {"string GetGameEventName(GameEvent event)", "BML::GetGameEventName", BML_AS_GENERIC_FUNCTION(&BMLAS_GetGameEventName), asCALL_GENERIC},
     {"bool BorrowCurrentContext(ModContext &out context)", "BML::BorrowCurrentContext", asFUNCTION(BMLAS_BorrowCurrentContext), asCALL_CDECL},

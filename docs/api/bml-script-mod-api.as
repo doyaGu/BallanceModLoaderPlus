@@ -1043,6 +1043,12 @@ int GetVersionMinor();
 
 int GetVersionPatch();
 
+bool IsValidModVersion(const string&in version);
+
+bool CompareModVersion(const string&in left, const string&in right, int&out order);
+
+bool MeetsModVersion(const string&in version, const string&in minimum);
+
 string GetErrorString(int errorCode);
 
 string GetGameEventName(GameEvent event);
