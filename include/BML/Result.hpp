@@ -189,6 +189,8 @@ public:
         return static_cast<T>(std::forward<U>(fallback));
     }
 
+    template <class U> [[nodiscard]] T ValueOr(U &&) const && = delete;
+
     // Transitional Phase 1 alias retained until Phase 4 cleanup.
     [[nodiscard]] T Take() { return std::move(*this).Value(); }
 

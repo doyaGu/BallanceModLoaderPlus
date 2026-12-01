@@ -62,6 +62,16 @@ concept CanValueOrFallback = requires(const T &r, int x) {
     r.ValueOr(x);
 };
 
+template <class T, class U>
+concept CanRvalueValueOr = requires(T &&value, U &&fallback) {
+    std::move(value).ValueOr(std::forward<U>(fallback));
+};
+
+template <class T, class U>
+concept CanConstRvalueValueOr = requires(const T &&value, U &&fallback) {
+    std::move(value).ValueOr(std::forward<U>(fallback));
+};
+
 static_assert(std::is_same_v<decltype(BML::Result<int>().GetStatus()), const BML::Error &>);
 static_assert(std::is_same_v<decltype(BML::Result<int>().Error()), const BML::Error &>);
 static_assert(!std::is_convertible_v<BML::Error, bool>);
@@ -69,6 +79,10 @@ static_assert(CanRvalueUnwrap<BML::Result<MoveOnly>>);
 static_assert(!CanConstRvalueUnwrap<BML::Result<int>>);
 static_assert(!CanConstRvalueDeref<BML::Result<int>>);
 static_assert(!CanValueOrFallback<BML::Result<MoveOnly>>);
+static_assert(CanRvalueValueOr<BML::Result<int>, int>);
+static_assert(CanRvalueValueOr<BML::Result<MoveOnly>, MoveOnly>);
+static_assert(!CanConstRvalueValueOr<BML::Result<int>, int>);
+static_assert(!CanConstRvalueValueOr<BML::Result<MoveOnly>, MoveOnly>);
 
 TEST(Result, DefaultStateIsFailureAndSynchronizesErrorStatus) {
     BML::Result<int> emptyInt;
