@@ -6,7 +6,7 @@
 namespace BML {
 // Shared admission state for native and script owners. Backend-specific
 // diagnostics and VM/module teardown are kept outside this state.
-class ModState {
+class ModAdmissionState {
 public:
     bool IsLoaded() const noexcept { return m_Loaded.load(std::memory_order_acquire); }
 

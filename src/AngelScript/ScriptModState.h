@@ -21,7 +21,7 @@ public:
     void ClearFailure();
 
 private:
-    ModState m_State;
+    ModAdmissionState m_State;
     ScriptDiagnostic m_LastDiagnostic;
     std::string m_LastDiagnosticText;
 };

@@ -87,7 +87,7 @@ private:
     void(BML_CDECL *m_Destroy)(void *) = nullptr;
     BML_ModContextHandle m_Context = 0;
     void *m_Instance = nullptr;
-    BML::ModState m_State;
+    BML::ModAdmissionState m_State;
     std::atomic<bool> m_Loading{false};
     std::atomic<bool> m_Unloaded{false};
     std::atomic<bool> m_Unloading{false};
