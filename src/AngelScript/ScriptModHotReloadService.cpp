@@ -10,6 +10,7 @@
 #include "Logging/Logger.h"
 #include "Loader/ModContext.h"
 #include "ScriptDevToolsService.h"
+#include "ScriptLibraryRegistry.h"
 #include "ScriptLibraryServices.h"
 #include "ScriptModHotReloadPathFilter.h"
 #include "ScriptSourceSnapshotBuilder.h"
@@ -74,7 +75,7 @@ bool AddLibraryPackage(std::vector<ScriptLibraryReloadPackage> &packages,
     std::sort(packages.begin(), packages.end(), [](const ScriptLibraryReloadPackage &left,
                                                    const ScriptLibraryReloadPackage &right) {
         if (left.Id == right.Id)
-            return left.Version < right.Version;
+            return ScriptLibraryRegistry::CompareVersionLess(left.Version, right.Version);
         return left.Id < right.Id;
     });
     return true;

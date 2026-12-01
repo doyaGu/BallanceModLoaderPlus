@@ -123,6 +123,16 @@ TEST_F(ScriptLibraryRegistryTest, ScanOrdersPackagesByIdAndNumericVersion) {
     EXPECT_EQ("1.0.0", packages[2].Version);
 }
 
+TEST_F(ScriptLibraryRegistryTest, CompareVersionLessOrdersNumerically) {
+    EXPECT_TRUE(ScriptLibraryRegistry::CompareVersionLess("1.2.0", "1.10.0"));
+    EXPECT_FALSE(ScriptLibraryRegistry::CompareVersionLess("1.10.0", "1.2.0"));
+    EXPECT_FALSE(ScriptLibraryRegistry::CompareVersionLess("1.2.0", "1.2.0"));
+    EXPECT_TRUE(ScriptLibraryRegistry::CompareVersionLess("1.2.9", "1.2.10"));
+    EXPECT_TRUE(ScriptLibraryRegistry::CompareVersionLess("2.0.0", "10.0.0"));
+    EXPECT_NE(ScriptLibraryRegistry::CompareVersionLess("01.2.0", "1.2.0"),
+              ScriptLibraryRegistry::CompareVersionLess("1.2.0", "01.2.0"));
+}
+
 TEST_F(ScriptLibraryRegistryTest, RejectsInvalidPackageDirectories) {
     Write(utils::CombinePathW(Root, L"Com.Example\\1.2.0\\api.as"), "namespace Bad {}\n");
 

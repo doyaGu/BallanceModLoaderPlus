@@ -86,20 +86,6 @@ std::string ReadVersionPart(const std::string &version, size_t &pos) {
     return value;
 }
 
-bool VersionLess(const std::string &left, const std::string &right) {
-    size_t leftPos = 0;
-    size_t rightPos = 0;
-    for (int i = 0; i < 3; ++i) {
-        const std::string leftPart = ReadVersionPart(left, leftPos);
-        const std::string rightPart = ReadVersionPart(right, rightPos);
-        if (leftPart.size() != rightPart.size())
-            return leftPart.size() < rightPart.size();
-        if (leftPart != rightPart)
-            return leftPart < rightPart;
-    }
-    return left < right;
-}
-
 } // namespace
 
 ScriptLibraryRegistry::ScriptLibraryRegistry(std::wstring rootDirectory)
@@ -154,6 +140,20 @@ bool ScriptLibraryRegistry::IsValidLibraryVersion(const std::string &version) {
         digit = true;
     }
     return digit && part == 2;
+}
+
+bool ScriptLibraryRegistry::CompareVersionLess(const std::string &left, const std::string &right) {
+    size_t leftPos = 0;
+    size_t rightPos = 0;
+    for (int i = 0; i < 3; ++i) {
+        const std::string leftPart = ReadVersionPart(left, leftPos);
+        const std::string rightPart = ReadVersionPart(right, rightPos);
+        if (leftPart.size() != rightPart.size())
+            return leftPart.size() < rightPart.size();
+        if (leftPart != rightPart)
+            return leftPart < rightPart;
+    }
+    return left < right;
 }
 
 bool ScriptLibraryRegistry::IsLibraryVirtualPath(const std::string &path) {
@@ -321,7 +321,7 @@ bool ScriptLibraryRegistry::Scan(std::string &diagnostic) {
                                                        const ScriptLibraryPackage &right) {
         if (left.Id != right.Id)
             return left.Id < right.Id;
-        return VersionLess(left.Version, right.Version);
+        return CompareVersionLess(left.Version, right.Version);
     });
     RebuildIndex();
     return true;

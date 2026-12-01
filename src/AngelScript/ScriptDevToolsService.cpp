@@ -1228,7 +1228,21 @@ std::vector<std::string> ScriptDevToolsService::FormatLibs(const std::string &id
     activeOnlyKeys.reserve(consumers.size());
     for (const auto &entry : consumers)
         activeOnlyKeys.push_back(entry.first);
-    std::sort(activeOnlyKeys.begin(), activeOnlyKeys.end());
+    auto splitLibraryKey = [](const std::string &key) {
+        const size_t at = key.find('@');
+        if (at == std::string::npos)
+            return std::pair<std::string, std::string>(key, std::string());
+        return std::pair<std::string, std::string>(key.substr(0, at), key.substr(at + 1));
+    };
+    std::sort(activeOnlyKeys.begin(),
+              activeOnlyKeys.end(),
+              [&splitLibraryKey](const std::string &left, const std::string &right) {
+                  const auto [leftId, leftVersion] = splitLibraryKey(left);
+                  const auto [rightId, rightVersion] = splitLibraryKey(right);
+                  if (leftId != rightId)
+                      return leftId < rightId;
+                  return ScriptLibraryRegistry::CompareVersionLess(leftVersion, rightVersion);
+              });
     for (const std::string &key : activeOnlyKeys) {
         if (emitted.find(key) != emitted.end())
             continue;
