@@ -6,9 +6,14 @@
 #include "Platform/ModAbi.h"
 #include <zip.h>
 #include <array>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -21,6 +26,241 @@
 static void Require(bool condition, const char *message) {
     if (!condition) throw std::runtime_error(message);
 }
+
+namespace {
+void AppendU32LE(std::string &buf, std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) buf.push_back(static_cast<char>((v >> (i * 8)) & 0xFFu));
+}
+
+void AppendU64LE(std::string &buf, std::uint64_t v) {
+    for (int i = 0; i < 8; ++i) buf.push_back(static_cast<char>((v >> (i * 8)) & 0xFFu));
+}
+
+void AppendU32BE(std::string &buf, std::uint32_t v) {
+    for (int i = 3; i >= 0; --i) buf.push_back(static_cast<char>((v >> (i * 8)) & 0xFFu));
+}
+
+void AppendU64BE(std::string &buf, std::uint64_t v) {
+    for (int i = 7; i >= 0; --i) buf.push_back(static_cast<char>((v >> (i * 8)) & 0xFFu));
+}
+
+void WriteU32LE(std::string &buf, std::size_t off, std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) buf[off + i] = static_cast<char>((v >> (i * 8)) & 0xFFu);
+}
+
+std::string MakeAbiRecord(std::string_view json, bool badMagic = false, std::uint32_t reserved = 0,
+                          std::uint32_t lengthOverride = 0) {
+    std::string rec;
+    const char magic[8] = {'B', 'M', 'L', 'A', 'B', static_cast<char>(badMagic ? 'X' : 'I'), 0, 1};
+    rec.append(magic, 8);
+    AppendU32LE(rec, lengthOverride ? lengthOverride : static_cast<std::uint32_t>(json.size()));
+    AppendU32LE(rec, reserved);
+    rec.append(json);
+    rec.push_back('\0');
+    return rec;
+}
+
+std::string MakePeImage(bool is64, std::string_view record, std::uint32_t virtualSizeOverride = 0) {
+    const std::uint32_t peOff = 0x40u;
+    const std::uint16_t optSize = is64 ? 240u : 224u;
+    const std::uint32_t rawOff = 0x200u;
+    std::string img(rawOff, '\0');
+    img[0] = 'M';
+    img[1] = 'Z';
+    WriteU32LE(img, 0x3Cu, peOff);
+    img[peOff] = 'P';
+    img[peOff + 1] = 'E';
+    const std::uint16_t machine = is64 ? 0x8664u : 0x014Cu;
+    img[peOff + 4] = static_cast<char>(machine & 0xFFu);
+    img[peOff + 5] = static_cast<char>((machine >> 8) & 0xFFu);
+    const std::uint16_t numSec = record.empty() ? 0u : 1u;
+    img[peOff + 6] = static_cast<char>(numSec & 0xFFu);
+    img[peOff + 20] = static_cast<char>(optSize & 0xFFu);
+    img[peOff + 22] = 0x00;
+    img[peOff + 23] = 0x20;
+    const std::uint16_t magic = is64 ? 0x020Bu : 0x010Bu;
+    img[peOff + 24] = static_cast<char>(magic & 0xFFu);
+    img[peOff + 25] = static_cast<char>((magic >> 8) & 0xFFu);
+    if (!record.empty()) {
+        const std::size_t secOff = peOff + 24u + optSize;
+        std::memcpy(img.data() + secOff, ".bmlabi\0", 8);
+        const std::uint32_t vsize = virtualSizeOverride ? virtualSizeOverride : static_cast<std::uint32_t>(record.size());
+        WriteU32LE(img, secOff + 8, vsize);
+        WriteU32LE(img, secOff + 16, static_cast<std::uint32_t>(record.size()));
+        WriteU32LE(img, secOff + 20, rawOff);
+        img.append(record);
+    }
+    return img;
+}
+
+std::string MakeElfImage(bool is64, bool bigEndian, std::string_view record, bool shnXindex = false) {
+    std::string strtab(1, '\0');
+    const std::uint32_t shstrName = static_cast<std::uint32_t>(strtab.size());
+    strtab.append(".shstrtab");
+    strtab.push_back('\0');
+    const std::uint32_t abiName = static_cast<std::uint32_t>(strtab.size());
+    strtab.append(".bmlabi");
+    strtab.push_back('\0');
+
+    auto append32 = [&](std::string &b, std::uint32_t v) { bigEndian ? AppendU32BE(b, v) : AppendU32LE(b, v); };
+    auto append64 = [&](std::string &b, std::uint64_t v) { bigEndian ? AppendU64BE(b, v) : AppendU64LE(b, v); };
+    auto write16 = [&](std::string &b, std::size_t off, std::uint16_t v) {
+        if (bigEndian) {
+            b[off] = static_cast<char>((v >> 8) & 0xFFu);
+            b[off + 1] = static_cast<char>(v & 0xFFu);
+        } else {
+            b[off] = static_cast<char>(v & 0xFFu);
+            b[off + 1] = static_cast<char>((v >> 8) & 0xFFu);
+        }
+    };
+    auto write32 = [&](std::string &b, std::size_t off, std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            b[off + i] = static_cast<char>((v >> ((bigEndian ? 3 - i : i) * 8)) & 0xFFu);
+        }
+    };
+    auto write64 = [&](std::string &b, std::size_t off, std::uint64_t v) {
+        for (int i = 0; i < 8; ++i) {
+            b[off + i] = static_cast<char>((v >> ((bigEndian ? 7 - i : i) * 8)) & 0xFFu);
+        }
+    };
+
+    const std::size_t hdrSize = is64 ? 64u : 52u;
+    std::string img(hdrSize, '\0');
+    img[0] = '\x7f'; img[1] = 'E'; img[2] = 'L'; img[3] = 'F';
+    img[4] = is64 ? 2 : 1;
+    img[5] = bigEndian ? 2 : 1;
+    img[6] = 1;
+    write16(img, 16, 3);
+    write16(img, 18, is64 ? 62 : 3);
+    write32(img, 20, 1);
+
+    const std::uint64_t strOff = img.size();
+    img.append(strtab);
+    const std::uint64_t abiOff = img.size();
+    img.append(record);
+    const std::uint64_t shOff = img.size();
+    const std::uint16_t shNum = record.empty() ? 2u : 3u;
+    const std::uint16_t shstrIdx = 1u;
+
+    auto writeSh = [&](std::uint32_t name, std::uint32_t type, std::uint64_t off,
+                       std::uint64_t sz, std::uint32_t link = 0) {
+        append32(img, name);
+        append32(img, type);
+        if (is64) {
+            append64(img, 0); append64(img, 0);
+            append64(img, off); append64(img, sz);
+            append32(img, link); append32(img, 0);
+            append64(img, 1); append64(img, 0);
+        } else {
+            append32(img, 0); append32(img, 0);
+            append32(img, static_cast<std::uint32_t>(off));
+            append32(img, static_cast<std::uint32_t>(sz));
+            append32(img, link); append32(img, 0);
+            append32(img, 1); append32(img, 0);
+        }
+    };
+    writeSh(0, 0, 0, shnXindex ? shNum : 0u, shnXindex ? shstrIdx : 0u);
+    writeSh(shstrName, 3, strOff, strtab.size());
+    if (!record.empty()) {
+        writeSh(abiName, 1, abiOff, record.size());
+    }
+    if (is64) {
+        write64(img, 40, shOff);
+        write16(img, 58, 64);
+        write16(img, 60, shnXindex ? 0u : shNum);
+        write16(img, 62, shnXindex ? 0xFFFFu : shstrIdx);
+    } else {
+        write32(img, 32, static_cast<std::uint32_t>(shOff));
+        write16(img, 46, 40);
+        write16(img, 48, shnXindex ? 0u : shNum);
+        write16(img, 50, shnXindex ? 0xFFFFu : shstrIdx);
+    }
+    return img;
+}
+
+std::string MakeThinMachO(bool is64, bool bigEndian, std::uint32_t cpuType, std::string_view record) {
+    auto append32 = [&](std::string &b, std::uint32_t v) { bigEndian ? AppendU32BE(b, v) : AppendU32LE(b, v); };
+    auto append64 = [&](std::string &b, std::uint64_t v) { bigEndian ? AppendU64BE(b, v) : AppendU64LE(b, v); };
+    const std::uint32_t ncmds = record.empty() ? 0u : 1u;
+    const std::uint32_t segHdr = is64 ? 72u : 56u;
+    const std::uint32_t sectEnt = is64 ? 80u : 68u;
+    const std::uint32_t cmdsize = record.empty() ? 0u : (segHdr + sectEnt);
+    const std::uint32_t hdrSize = is64 ? 32u : 28u;
+    const std::uint32_t secOff = hdrSize + cmdsize;
+    std::string img;
+    append32(img, is64 ? 0xFEEDFACFu : 0xFEEDFACEu);
+    append32(img, cpuType);
+    append32(img, 0);
+    append32(img, 6u);
+    append32(img, ncmds);
+    append32(img, cmdsize);
+    append32(img, 0);
+    if (is64) append32(img, 0);
+    if (!record.empty()) {
+        append32(img, is64 ? 0x19u : 0x01u);
+        append32(img, cmdsize);
+        std::string seg(16, '\0');
+        std::memcpy(seg.data(), "__TEXT", 6);
+        img.append(seg);
+        if (is64) {
+            append64(img, 0); append64(img, 0x1000);
+            append64(img, 0); append64(img, secOff + record.size());
+        } else {
+            append32(img, 0); append32(img, 0x1000);
+            append32(img, 0); append32(img, secOff + static_cast<std::uint32_t>(record.size()));
+        }
+        append32(img, 5); append32(img, 5);
+        append32(img, 1); append32(img, 0);
+        std::string sect(16, '\0');
+        std::memcpy(sect.data(), "__bmlabi", 8);
+        img.append(sect);
+        img.append(seg);
+        if (is64) {
+            append64(img, 0); append64(img, record.size());
+            append32(img, secOff);
+            append32(img, 2); append32(img, 0); append32(img, 0);
+            append32(img, 0); append32(img, 0); append32(img, 0); append32(img, 0);
+        } else {
+            append32(img, 0); append32(img, static_cast<std::uint32_t>(record.size()));
+            append32(img, secOff);
+            append32(img, 2); append32(img, 0); append32(img, 0);
+            append32(img, 0); append32(img, 0); append32(img, 0);
+        }
+        img.append(record);
+    }
+    return img;
+}
+
+std::string MakeFatMachO(std::string_view record, bool fat64 = false) {
+    const std::string slice1 = MakeThinMachO(true, false, 0x01000007u, record);
+    const std::string slice2 = MakeThinMachO(true, false, 0x0100000Cu, record);
+    const std::uint32_t entrySize = fat64 ? 32u : 20u;
+    const std::uint32_t off1 = 8u + 2u * entrySize;
+    const std::uint32_t off2 = off1 + static_cast<std::uint32_t>(slice1.size());
+    std::string img;
+    AppendU32BE(img, fat64 ? 0xCAFEBABFu : 0xCAFEBABEu);
+    AppendU32BE(img, 2u);
+    auto writeArch = [&](std::uint32_t cpu, std::uint64_t off, std::uint64_t sz) {
+        AppendU32BE(img, cpu);
+        AppendU32BE(img, 0);
+        if (fat64) {
+            AppendU64BE(img, off);
+            AppendU64BE(img, sz);
+            AppendU32BE(img, 0);
+            AppendU32BE(img, 0);
+        } else {
+            AppendU32BE(img, static_cast<std::uint32_t>(off));
+            AppendU32BE(img, static_cast<std::uint32_t>(sz));
+            AppendU32BE(img, 0);
+        }
+    };
+    writeArch(0x01000007u, off1, slice1.size());
+    writeArch(0x0100000Cu, off2, slice2.size());
+    img.append(slice1);
+    img.append(slice2);
+    return img;
+}
+} // namespace
 
 #ifdef _WIN32
 static HANDLE OpenConfigReader(const std::wstring &path) {
@@ -125,17 +365,59 @@ int main(int argc, char **argv) {
         descriptor.insert(descriptor.rfind('}'), ",\"extensions\":{}");
         const auto modPath = utils::CombinePathW(root, L"example.bmodp");
         std::string abiError;
-        Require(!BML::Platform::ValidateModAbi(modPath, abiError), "missing ABI rejected");
-        Require(utils::WriteFileBytesAtomicW(modPath + L".abi.json", descriptor, error), "write ABI");
-        Require(BML::Platform::ValidateModAbi(modPath, abiError), "matching ABI accepted");
-        const auto runtimeAt = descriptor.find("\"runtime\":\"");
+        std::string extracted;
+        const std::string emptyRecord;
+        const std::string validRecord = MakeAbiRecord(descriptor);
+        Require(utils::WriteFileBytesAtomicW(modPath, MakePeImage(true, emptyRecord), error), "write missing-section PE");
+        Require(!BML::Platform::ValidateModAbi(modPath, abiError), "missing embedded ABI rejected");
+        Require(!BML::Platform::ExtractEmbeddedModAbiFromBytes("MZshort", extracted, abiError) && !abiError.empty(), "short MZ sets error");
+        for (const auto &image : {
+                 MakePeImage(false, validRecord),
+                 MakePeImage(true, validRecord),
+                 MakePeImage(true, validRecord + std::string(128, '\0'), static_cast<std::uint32_t>(validRecord.size())),
+                 MakeElfImage(false, false, validRecord),
+                 MakeElfImage(true, false, validRecord),
+                 MakeElfImage(true, true, validRecord),
+                 MakeElfImage(true, false, validRecord, true),
+                 MakeThinMachO(false, false, 0x00000007u, validRecord),
+                 MakeThinMachO(true, false, 0x0100000Cu, validRecord),
+                 MakeThinMachO(true, true, 0x0100000Cu, validRecord),
+                 MakeFatMachO(validRecord, false),
+                 MakeFatMachO(validRecord, true),
+             }) {
+            Require(utils::WriteFileBytesAtomicW(modPath, image, error), "write valid ABI image");
+            Require(BML::Platform::ValidateModAbi(modPath, abiError), abiError.c_str());
+        }
+        Require(utils::WriteFileBytesAtomicW(modPath, MakePeImage(true, validRecord, static_cast<std::uint32_t>(validRecord.size() - 4u)), error), "write VirtualSize-truncated PE");
+        Require(!BML::Platform::ValidateModAbi(modPath, abiError), "VirtualSize-truncated PE rejected");
+
+        std::string schema1 = descriptor;
+        const auto schemaAt = schema1.find("\"schema\":2");
+        Require(schemaAt != std::string::npos, "schema field");
+        schema1.replace(schemaAt, sizeof("\"schema\":2") - 1, "\"schema\":1");
+        Require(utils::WriteFileBytesAtomicW(modPath, MakeElfImage(true, false, MakeAbiRecord(schema1)), error), "write schema 1 ABI");
+        Require(!BML::Platform::ValidateModAbi(modPath, abiError) && abiError.find("Old native Mod ABI") != std::string::npos, "schema 1 rejected with migration message");
+
+        std::string wrongRuntime = descriptor;
+        const auto runtimeAt = wrongRuntime.find("\"runtime\":\"");
         Require(runtimeAt != std::string::npos, "runtime descriptor");
         const auto value = runtimeAt + sizeof("\"runtime\":\"") - 1;
-        descriptor.replace(value, descriptor.find('"', value) - value, "wrong");
-        Require(utils::WriteFileBytesAtomicW(modPath + L".abi.json", descriptor, error), "write wrong ABI");
+        wrongRuntime.replace(value, wrongRuntime.find('"', value) - value, "wrong");
+        Require(utils::WriteFileBytesAtomicW(modPath, MakeElfImage(true, false, MakeAbiRecord(wrongRuntime)), error), "write wrong runtime ABI");
         Require(!BML::Platform::ValidateModAbi(modPath, abiError) && abiError.find("runtime") != std::string::npos, "wrong runtime rejected");
-        Require(utils::WriteFileBytesAtomicW(modPath + L".abi.json", "{", error), "write malformed ABI");
+        Require(utils::WriteFileBytesAtomicW(modPath, MakePeImage(true, MakeAbiRecord("{")), error), "write malformed ABI");
         Require(!BML::Platform::ValidateModAbi(modPath, abiError), "malformed ABI rejected");
+        Require(utils::WriteFileBytesAtomicW(modPath, MakePeImage(true, MakeAbiRecord(descriptor, true)), error), "write bad magic ABI");
+        Require(!BML::Platform::ValidateModAbi(modPath, abiError), "bad magic rejected");
+        Require(utils::WriteFileBytesAtomicW(modPath, MakeElfImage(true, false, MakeAbiRecord(descriptor, false, 1u)), error), "write non-zero reserved ABI");
+        Require(!BML::Platform::ValidateModAbi(modPath, abiError), "non-zero reserved rejected");
+        Require(utils::WriteFileBytesAtomicW(modPath, MakeThinMachO(true, false, 0x0100000Cu, MakeAbiRecord(descriptor, false, 0u, 99999u)), error), "write oversized length ABI");
+        Require(!BML::Platform::ValidateModAbi(modPath, abiError), "oversized length rejected");
+        for (const auto &sample : {MakePeImage(false, validRecord), MakeElfImage(true, false, validRecord), MakeFatMachO(validRecord, true)}) {
+            for (std::size_t cut = 0; cut < sample.size(); cut += 17) {
+                (void)BML::Platform::ExtractEmbeddedModAbiFromBytes(std::string_view(sample.data(), cut), extracted, abiError);
+            }
+        }
         std::string loadError;
         const auto first = BML::Platform::Module::Open(argv[1], loadError);
         const auto second = BML::Platform::Module::Open(argv[1], loadError);

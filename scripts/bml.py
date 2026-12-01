@@ -13,6 +13,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -739,32 +740,244 @@ def find_visual_studio_generator(cmake: str) -> str:
     return max(generators)[1]
 
 
-def read_abi(path: Path) -> dict[str, Any]:
-    abi = read_json(path)
+BML_EMBEDDED_ABI_MAGIC = b"BMLABI\x00\x01"
+BML_EMBEDDED_ABI_MAX_LEN = 65536
+MACHO_CPU_TYPES = {
+    "x64": 0x01000007,
+    "arm64": 0x0100000C,
+    "x86": 0x00000007,
+}
+
+
+def _parse_embedded_abi_record(section: bytes, label: str | Path) -> bytes:
+    if len(section) < 16 or section[:8] != BML_EMBEDDED_ABI_MAGIC:
+        raise BmlError(f"Invalid embedded native Mod ABI record header: {label}")
+    length, reserved = struct.unpack_from("<II", section, 8)
+    if reserved != 0 or length == 0 or length > BML_EMBEDDED_ABI_MAX_LEN or 16 + length > len(section):
+        raise BmlError(f"Invalid embedded native Mod ABI record payload: {label}")
+    return section[16 : 16 + length]
+
+
+def _extract_embedded_abi_thin_macho(data: bytes, label: str | Path) -> bytes | None:
+    if len(data) < 28:
+        return None
+    magic_le, = struct.unpack_from("<I", data, 0)
+    magic_be, = struct.unpack_from(">I", data, 0)
+    is64 = magic_le == 0xFEEDFACF or magic_be == 0xFEEDFACF
+    is32 = magic_le == 0xFEEDFACE or magic_be == 0xFEEDFACE
+    if not is64 and not is32:
+        return None
+    endian = ">" if magic_be in (0xFEEDFACF, 0xFEEDFACE) else "<"
+    header_size = 32 if is64 else 28
+    if len(data) < header_size:
+        return None
+    ncmds, sizeofcmds = struct.unpack_from(f"{endian}II", data, 16)
+    if sizeofcmds > len(data) - header_size:
+        return None
+    cmd_end = header_size + sizeofcmds
+    cmd_off = header_size
+    for _ in range(ncmds):
+        if cmd_off + 8 > cmd_end:
+            break
+        cmd, cmdsize = struct.unpack_from(f"{endian}II", data, cmd_off)
+        if cmdsize < 8 or cmdsize > cmd_end - cmd_off:
+            break
+        if cmd in (0x19, 0x01):  # LC_SEGMENT_64 / LC_SEGMENT
+            seg64 = cmd == 0x19
+            seg_hdr_size = 72 if seg64 else 56
+            sect_ent_size = 80 if seg64 else 68
+            if cmdsize >= seg_hdr_size:
+                nsects, = struct.unpack_from(f"{endian}I", data, cmd_off + (64 if seg64 else 48))
+                if nsects * sect_ent_size <= cmdsize - seg_hdr_size:
+                    for s in range(nsects):
+                        s_off = cmd_off + seg_hdr_size + s * sect_ent_size
+                        sectname = data[s_off : s_off + 16].split(b"\0", 1)[0]
+                        segname = data[s_off + 16 : s_off + 32].split(b"\0", 1)[0]
+                        if sectname == b"__bmlabi" and segname == b"__TEXT":
+                            if seg64:
+                                sec_size, sec_offset = struct.unpack_from(f"{endian}QI", data, s_off + 40)
+                            else:
+                                sec_size, sec_offset = struct.unpack_from(f"{endian}II", data, s_off + 36)
+                            if sec_offset > len(data) or sec_size > len(data) - sec_offset:
+                                raise BmlError(f"Invalid embedded native Mod ABI section bounds: {label}")
+                            return _parse_embedded_abi_record(data[sec_offset : sec_offset + sec_size], label)
+        cmd_off += cmdsize
+    return None
+
+
+def extract_embedded_mod_abi_bytes(
+    data: bytes,
+    label: str | Path = "<module>",
+    target_arch: str | None = None,
+) -> bytes | None:
+    if len(data) >= 64 and data[:2] == b"MZ":
+        pe_offset, = struct.unpack_from("<I", data, 0x3C)
+        if 64 <= pe_offset <= len(data) - 24 and data[pe_offset : pe_offset + 4] == b"PE\0\0":
+            num_sections, = struct.unpack_from("<H", data, pe_offset + 6)
+            opt_header_size, = struct.unpack_from("<H", data, pe_offset + 20)
+            sec_table = pe_offset + 24 + opt_header_size
+            if sec_table <= len(data) and num_sections * 40 <= len(data) - sec_table:
+                for i in range(num_sections):
+                    off = sec_table + i * 40
+                    if data[off : off + 8] == b".bmlabi\x00":
+                        virtual_size, = struct.unpack_from("<I", data, off + 8)
+                        size_of_raw, ptr_to_raw = struct.unpack_from("<II", data, off + 16)
+                        if ptr_to_raw > len(data) or size_of_raw > len(data) - ptr_to_raw:
+                            raise BmlError(f"Invalid embedded native Mod ABI section bounds: {label}")
+                        effective_size = virtual_size if 0 < virtual_size < size_of_raw else size_of_raw
+                        return _parse_embedded_abi_record(
+                            data[ptr_to_raw : ptr_to_raw + effective_size], label
+                        )
+        return None
+
+    if len(data) >= 20 and data[:4] == b"\x7fELF":
+        elf_class, data_enc = data[4], data[5]
+        if elf_class not in (1, 2) or data_enc not in (1, 2):
+            return None
+        is64 = elf_class == 2
+        endian = "<" if data_enc == 1 else ">"
+        min_hdr = 64 if is64 else 52
+        min_sh = 64 if is64 else 40
+        if len(data) < min_hdr:
+            return None
+        if is64:
+            shoff, = struct.unpack_from(f"{endian}Q", data, 40)
+            shentsize, raw_shnum, raw_shstrndx = struct.unpack_from(f"{endian}HHH", data, 58)
+        else:
+            shoff, = struct.unpack_from(f"{endian}I", data, 32)
+            shentsize, raw_shnum, raw_shstrndx = struct.unpack_from(f"{endian}HHH", data, 46)
+        if shoff == 0 or shentsize < min_sh or shoff > len(data) or shentsize > len(data) - shoff:
+            return None
+
+        def elf_sec(index: int) -> tuple[int, int, int, int, int]:
+            sh = shoff + index * shentsize
+            sh_name, sh_type = struct.unpack_from(f"{endian}II", data, sh)
+            if is64:
+                sec_off, sec_size = struct.unpack_from(f"{endian}QQ", data, sh + 24)
+                sh_link, = struct.unpack_from(f"{endian}I", data, sh + 40)
+            else:
+                sec_off, sec_size = struct.unpack_from(f"{endian}II", data, sh + 16)
+                sh_link, = struct.unpack_from(f"{endian}I", data, sh + 24)
+            return sh_name, sh_type, sh_link, sec_off, sec_size
+
+        _, _, sec0_link, _, sec0_size = elf_sec(0)
+        shnum = raw_shnum if raw_shnum != 0 else sec0_size
+        shstrndx = raw_shstrndx if raw_shstrndx != 0xFFFF else sec0_link
+        if shnum == 0 or shnum > (len(data) - shoff) // shentsize or shstrndx >= shnum:
+            return None
+
+        _, _, _, str_off, str_size = elf_sec(shstrndx)
+        if str_off > len(data) or str_size > len(data) - str_off:
+            return None
+        strtab = data[str_off : str_off + str_size]
+        for i in range(shnum):
+            sh_name, sh_type, _, sec_off, sec_size = elf_sec(i)
+            if sh_type == 8 or sh_name >= len(strtab):
+                continue
+            name = strtab[sh_name:].split(b"\0", 1)[0]
+            if name == b".bmlabi":
+                if sec_off > len(data) or sec_size > len(data) - sec_off:
+                    raise BmlError(f"Invalid embedded native Mod ABI section bounds: {label}")
+                return _parse_embedded_abi_record(data[sec_off : sec_off + sec_size], label)
+        return None
+
+    if len(data) >= 8:
+        magic_be, = struct.unpack_from(">I", data, 0)
+        if magic_be in (0xCAFEBABE, 0xCAFEBABF):
+            is_fat64 = magic_be == 0xCAFEBABF
+            nfat, = struct.unpack_from(">I", data, 4)
+            entry_size = 32 if is_fat64 else 20
+            if 0 < nfat <= 16 and 8 + nfat * entry_size <= len(data):
+                slices: list[tuple[int, int, int]] = []
+                for i in range(nfat):
+                    entry_off = 8 + i * entry_size
+                    cputype, = struct.unpack_from(">I", data, entry_off)
+                    if is_fat64:
+                        slice_off, slice_size = struct.unpack_from(">QQ", data, entry_off + 8)
+                    else:
+                        slice_off, slice_size = struct.unpack_from(">II", data, entry_off + 8)
+                    if slice_off > len(data) or slice_size > len(data) - slice_off:
+                        raise BmlError(f"Invalid Universal Mach-O slice bounds: {label}")
+                    slices.append((cputype, slice_off, slice_size))
+
+                if target_arch is not None:
+                    expected_cpu = MACHO_CPU_TYPES.get(target_arch)
+                    if expected_cpu is None:
+                        return None
+                    for cputype, slice_off, slice_size in slices:
+                        if cputype == expected_cpu:
+                            return _extract_embedded_abi_thin_macho(
+                                data[slice_off : slice_off + slice_size], label
+                            )
+                    return None
+
+                for _, slice_off, slice_size in slices:
+                    found = _extract_embedded_abi_thin_macho(
+                        data[slice_off : slice_off + slice_size], label
+                    )
+                    if found is not None:
+                        return found
+            return None
+        return _extract_embedded_abi_thin_macho(data, label)
+
+    return None
+
+
+def validate_abi_dict(abi: Any, label: str | Path, require_mod_schema2: bool = False) -> dict[str, Any]:
+    if not isinstance(abi, dict):
+        raise BmlError(f"Expected a JSON object in {label}.")
     runtime = abi.get("runtime")
     target = (abi.get("platform"), abi.get("architecture"), abi.get("host_linkage"))
     os_name, architecture, linkage = target
     supported = ((runtime == "virtools" and target == ("windows", "x86", "dynamic")) or
                  (runtime == "sdl" and os_name in ("windows", "linux", "macos")
                   and architecture in ("x86", "x64", "arm64") and linkage in ("dynamic", "static")))
+    allowed_schemas = (2,) if require_mod_schema2 else (1, 2)
     if (
-        abi.get("schema") not in (1, 2)
+        abi.get("schema") not in allowed_schemas
         or not supported
         or not isinstance(abi.get("sdk_abi"), str)
         or not re.fullmatch(r"[0-9a-f]{64}", abi["sdk_abi"])
         or abi.get("configuration") not in CONFIGURATIONS
     ):
-        raise BmlError(f"Invalid or unsupported BML ABI descriptor: {path}")
+        raise BmlError(f"Invalid or unsupported BML ABI descriptor: {label}")
     if abi["schema"] == 2:
         if abi.get("mod_api") != "bml.mod" or abi.get("mod_api_major") != 1:
-            raise BmlError(f"Unsupported native Mod C protocol: {path}")
+            raise BmlError(f"Unsupported native Mod C protocol: {label}")
         for name in ("extensions", "extension_abis"):
             values = abi.get(name, {})
             if not isinstance(values, dict) or any(key not in ("engine", "imgui") or not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}-(Debug|Release|RelWithDebInfo|MinSizeRel)", value) for key, value in values.items()):
-                raise BmlError(f"Invalid native Mod extension ABI: {path}")
-        if path.name.endswith(".bmodp.abi.json") and "extensions" not in abi:
-            raise BmlError(f"Native Mod extension requirements are missing: {path}")
+                raise BmlError(f"Invalid native Mod extension ABI: {label}")
+        if require_mod_schema2 and "extensions" not in abi:
+            raise BmlError(f"Native Mod extension requirements are missing: {label}")
     return abi
+
+
+def read_abi(path: Path) -> dict[str, Any]:
+    return validate_abi_dict(read_json(path), path, require_mod_schema2=False)
+
+
+def read_mod_abi_bytes(
+    data: bytes,
+    label: str | Path,
+    target_arch: str | None = None,
+) -> dict[str, Any]:
+    raw = extract_embedded_mod_abi_bytes(data, label, target_arch=target_arch)
+    if raw is None:
+        raise BmlError(f"Missing embedded native Mod ABI descriptor (.bmlabi): {label}")
+    try:
+        abi = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise BmlError(f"Invalid embedded native Mod ABI JSON in {label}: {error}") from error
+    return validate_abi_dict(abi, label, require_mod_schema2=True)
+
+
+def read_mod_abi(path: Path, target_arch: str | None = None) -> dict[str, Any]:
+    try:
+        data = path.read_bytes()
+    except OSError as error:
+        raise BmlError(f"Could not read {path}: {error}") from error
+    return read_mod_abi_bytes(data, path, target_arch=target_arch)
 
 
 def sdk_abi(sdk: Path) -> dict[str, Any]:
@@ -833,17 +1046,32 @@ def game_abi(game: Path) -> dict[str, Any]:
     return abi
 
 
-def check_abi_match(expected: dict[str, Any], actual: dict[str, Any], label: str) -> None:
+def check_abi_match(
+    expected: dict[str, Any],
+    actual: dict[str, Any],
+    label: str,
+    require_mod_extensions: bool = False,
+) -> None:
+    if actual.get("schema") != expected.get("schema"):
+        raise BmlError(f"{label} ABI mismatch for schema: expected {expected.get('schema')!r}, got {actual.get('schema')!r}.")
     fields = expected if expected.get("schema") == 1 else (
         "runtime", "platform", "architecture", "host_linkage", "mod_api", "mod_api_major")
     for field in fields:
         if actual.get(field) != expected[field]:
             raise BmlError(f"{label} ABI mismatch for {field}: expected {expected[field]!r}, got {actual.get(field)!r}.")
     if expected.get("schema") == 2:
-        available = expected.get("extension_abis", {})
-        for extension, required in actual.get("extensions", {}).items():
-            if required and required != available.get(extension):
-                raise BmlError(f"{label} ABI mismatch for {extension}: expected {available.get(extension)!r}, got {required!r}.")
+        if require_mod_extensions and "extensions" not in actual:
+            raise BmlError(f"{label} ABI is missing an extensions object.")
+        if "extensions" in actual:
+            extensions = actual["extensions"]
+            if not isinstance(extensions, dict):
+                raise BmlError(f"{label} ABI has a non-object extensions field.")
+            available = expected.get("extension_abis", {})
+            for extension, required in extensions.items():
+                if extension not in ("engine", "imgui") or not isinstance(required, str) or not required:
+                    raise BmlError(f"{label} ABI contains an invalid extension requirement: {extension!r}.")
+                if required != available.get(extension):
+                    raise BmlError(f"{label} ABI mismatch for {extension}: expected {available.get(extension)!r}, got {required!r}.")
 
 
 def player_is_running() -> bool:
@@ -979,10 +1207,10 @@ def native_build_or_run(args: argparse.Namespace, script_path: Path, install: bo
     artifact = str(manifest.get("artifact") or manifest["target"])
     mod_path = install_dir / "Mods" / f"{artifact}.bmodp"
     require_file(mod_path, "Built Mod")
-    built_abi = read_abi(mod_path.with_suffix(".bmodp.abi.json"))
-    check_abi_match(abi, built_abi, "Built Mod")
+    built_abi = read_mod_abi(mod_path, target_arch=abi["architecture"])
+    check_abi_match(abi, built_abi, "Built Mod", require_mod_extensions=True)
     if install:
-        check_abi_match(game_abi(game), built_abi, "Game")
+        check_abi_match(game_abi(game), built_abi, "Game", require_mod_extensions=True)
         if player_is_running():
             raise BmlError("Ballance is running. Close it before replacing this native Mod.")
         run_checked([cmake, "--install", str(build_dir), "--config", configuration,
@@ -1048,8 +1276,7 @@ def native_pack(args: argparse.Namespace, script_path: Path) -> None:
     _, _, settings = project_state(args.project, script_path)
     abi = sdk_abi(resolve_sdk(args, script_path, settings))
     name = str(manifest.get("artifact") or manifest["target"])
-    descriptor = artifact.with_suffix(".bmodp.abi.json")
-    check_abi_match(abi, read_abi(descriptor), "Packaged Mod")
+    check_abi_match(abi, read_mod_abi(artifact, target_arch=abi["architecture"]), "Packaged Mod", require_mod_extensions=True)
     destination = output_path(args.output, root / "dist" / f"{name}.zip", ".zip")
     if destination.exists() and not args.force:
         raise BmlError(f"Output already exists: {destination}. Pass --force to replace it.")
@@ -1058,7 +1285,6 @@ def native_pack(args: argparse.Namespace, script_path: Path) -> None:
     try:
         with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.write(artifact, artifact.name)
-            archive.write(descriptor, descriptor.name)
         os.replace(temporary, destination)
     finally:
         temporary.unlink(missing_ok=True)

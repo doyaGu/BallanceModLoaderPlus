@@ -7,8 +7,8 @@
 | 路线 | 入口 | 构建与部署 |
 | --- | --- | --- |
 | 脚本 | `[bml.mod]` 类和 `BML::ModContext` 回调 | 配套 CKAngelScript；`.mod.as`、目录或 ZIP |
-| 原生 C++20 | `BML::Mod::Instance` + `BML_DEFINE_MOD` | 版本化 C 入口；`.bmodp` + ABI 伴随文件 |
-| 原生 C11 | `Mod.h` 的 `BML_GetModInterface` | 同一 C 协议和伴随文件 |
+| 原生 C++20 | `BML::Mod::Instance` + `BML_DEFINE_MOD` | 版本化 C 入口；内嵌 ABI 的单文件 `.bmodp` |
+| 原生 C11 | `Mod.h` 的 `BML_GetModInterface` | 同一 C 协议与内嵌 ABI |
 | 原生/脚本服务 | 生成式 IMC RPC 和 Topic | `.imc`、审查后的 lock、语言绑定 |
 | 原生 provider C 表 | `Interface.hpp`、明确 provider 依赖 | 进程内 ABI 和 provider 寿命 |
 
@@ -76,7 +76,7 @@ cmake --build build --config Release
 cmake --install build --config Release --prefix /path/to/game/ModLoader
 ```
 
-`bml_add_mod` 链接核心 `BML::BML`，选择目标平台的模块类型并生成 ABI 伴随文件。
+`bml_add_mod` 链接核心 `BML::BML`，选择目标平台的模块类型并将 ABI 描述内嵌进 `.bmodp` 二进制。
 直接使用 CK/Vx/ImGui 时再显式链接 `BML::Engine`、`BML::ImGui`。这些扩展的编译器、
 标准库、运行库、配置、SDL 和引擎必须与 Player 匹配。复用 Player 的 SDL；macOS 所需
 加载路径及签名处理由 SDK CMake 在构建时完成。
@@ -103,10 +103,10 @@ CKAngelScript 扩展。
 
 ## 发布与验收
 
-原生 CLI `pack` 只归档模块和 ABI 描述；额外资源由项目自己的打包步骤处理，
+原生 CLI `pack` 只归档内嵌 ABI 描述的 `.bmodp` 模块；额外资源由项目自己的打包步骤处理，
 可参考仓库的 BallSticky/BMLModuls 包。脚本 `pack` 包含源码与资源。
 
-- 原生：一起分发 `Name.bmodp`、`Name.bmodp.abi.json`，或将两者一起放入 ZIP。
+- 原生：直接分发 `Name.bmodp`，或将其放入 ZIP。
 - 脚本：`.mod.as`、目录或 ZIP。不包含补全 stub、`.bml`、编译缓存、本机路径或凭据。
 - 资源：名称大小写精确、相对路径可移植、文本使用 UTF-8。路径优先使用 `/`，不假设
   文件系统忽略大小写或 `wchar_t` 只有两个字节。

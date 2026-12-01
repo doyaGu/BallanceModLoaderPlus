@@ -8,7 +8,7 @@
 - 本分支只接受 `BML_RUNTIME=sdl`，使用 Ballanced SDL CK2/VxMath。
 - 已实现动态宿主；配置 `BML_HOST_LINKAGE=static` 会失败。更新器识别静态包元数据，
   不等于已经实现静态 Loader 集成。
-- 原生 Mod 使用 `bml.mod` major 1 和 schema 2 ABI 伴随文件；旧 SDL C++ 入口产物需
+- 原生 Mod 使用 `bml.mod` major 1 和内嵌 schema 2 ABI 元数据；旧 SDL C++ 入口产物需
   迁移重编译。原版 Windows 后端由独立分支维护。
 - 默认启用脚本，也验证无脚本构建。
 - 本分支不含 IVP v1；不实施 IVP v2。

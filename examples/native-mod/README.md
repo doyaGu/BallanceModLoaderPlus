@@ -15,5 +15,5 @@ cmake --build build
 cmake --install build --prefix /path/to/game/ModLoader
 ```
 
-Keep the `.bmodp` and `.bmodp.abi.json` together. No engine or ImGui extension
-is needed for this example. / 同时携带模块及 ABI 伴随文件，本示例不依赖引擎或 ImGui 扩展。
+The `.bmodp` module embeds its ABI metadata directly. No engine or ImGui
+extension is needed for this example. / `.bmodp` 已内嵌 ABI 元数据，本示例不依赖引擎或 ImGui 扩展。

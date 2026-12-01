@@ -11,8 +11,7 @@ cmake --build build-mods --config Release
 cmake --install build-mods --config Release --prefix build-mods-install
 ```
 
-Install `.bmodp` with its `.abi.json`, or the resource ZIP, into
-`ModLoader/Mods`. `BallStickyPackage` and `BMLModulsPackage` regenerate resource
+Install `.bmodp` or the resource ZIP into `ModLoader/Mods`. `BallStickyPackage` and `BMLModulsPackage` regenerate resource
 archives. The installed inventory is `share/BML/mods.txt`.
 
 ## Inventory

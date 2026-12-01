@@ -80,12 +80,13 @@ cmake --build build --config Release
 cmake --install build --config Release --prefix "/path/to/game/ModLoader"
 ```
 
-Keep `.bmodp` and `.bmodp.abi.json` together. `pack` produces a ZIP with both
+Each `.bmodp` embeds its ABI metadata. `pack` produces a ZIP with the module
 and rejects accidental overwrite without `--force`. Native `pack` currently
-contains only that pair; projects with extra resources need their own CMake
-resource-package step. Script `pack` includes source/resources and excludes
-editor stubs and local settings. Copy that ZIP into `ModLoader/Mods`.
-Missing or incompatible sidecars are rejected before loading native code.
+contains only the `.bmodp` binary; projects with extra resources need their own
+CMake resource-package step. Script `pack` includes source/resources and excludes
+editor stubs and local settings. Copy that `.bmodp` or ZIP into `ModLoader/Mods`.
+Modules missing embedded ABI metadata or targeting an incompatible ABI are
+rejected before loading native code.
 
 The SDK is relocatable. Full guides live in `share/BML/docs`; editor declarations
 live in `docs/api`. See `examples/native-mod`, `examples/native-c-mod`, the

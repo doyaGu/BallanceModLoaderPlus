@@ -16,6 +16,7 @@ import argparse
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
+import importlib.util
 import json
 import locale
 import os
@@ -333,6 +334,39 @@ def is_macho_file(path: Path) -> bool:
     return magic in MACHO_MAGICS
 
 
+_BML_MODULE: Any = None
+
+
+def _load_bml_module() -> Any:
+    global _BML_MODULE
+    if _BML_MODULE is None:
+        bml_path = Path(__file__).resolve().with_name("bml.py")
+        spec = importlib.util.spec_from_file_location("bml", bml_path)
+        if spec is None or spec.loader is None:
+            raise InstallerError(f"Cannot load sibling helper module: {bml_path}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _BML_MODULE = module
+    return _BML_MODULE
+
+
+def extract_embedded_mod_abi(data: bytes, label: str, target_arch: str | None = None) -> dict[str, Any]:
+    bml_cli = _load_bml_module()
+    try:
+        raw = bml_cli.extract_embedded_mod_abi_bytes(data, label, target_arch=target_arch)
+    except bml_cli.BmlError as error:
+        raise InstallerError(str(error)) from error
+    if raw is None:
+        raise InstallerError(f"Native Mod '{label}' is missing its embedded ABI descriptor (.bmlabi)")
+    try:
+        abi = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise InstallerError(f"Invalid embedded native Mod ABI JSON in '{label}': {error}") from error
+    if not isinstance(abi, dict):
+        raise InstallerError(f"Invalid embedded native Mod ABI descriptor in '{label}'")
+    return abi
+
+
 def validate_abi_descriptor(abi: dict[str, Any], label: str) -> None:
     schema = abi.get("schema")
     runtime = abi.get("runtime")
@@ -364,6 +398,11 @@ def validate_abi_descriptor(abi: dict[str, Any], label: str) -> None:
 
 def check_mod_abi_compatible(runtime_abi: dict[str, Any], mod_abi: dict[str, Any], label: str) -> None:
     validate_abi_descriptor(mod_abi, label)
+    if mod_abi.get("schema") != runtime_abi.get("schema"):
+        raise InstallerError(
+            f"Mod '{label}' ABI mismatch for 'schema': "
+            f"runtime={runtime_abi.get('schema')!r}, mod={mod_abi.get('schema')!r}"
+        )
     fields = (
         ("runtime", "platform", "architecture", "host_linkage", "sdk_abi", "configuration")
         if runtime_abi.get("schema") == 1
@@ -376,9 +415,16 @@ def check_mod_abi_compatible(runtime_abi: dict[str, Any], mod_abi: dict[str, Any
                 f"runtime={runtime_abi.get(field_name)!r}, mod={mod_abi.get(field_name)!r}"
             )
     if runtime_abi.get("schema") == 2:
+        extensions = mod_abi.get("extensions")
+        if not isinstance(extensions, dict):
+            raise InstallerError(f"Mod '{label}' is missing a valid extensions object")
         available = runtime_abi.get("extension_abis", {})
-        for ext_name, required in mod_abi.get("extensions", {}).items():
-            if required and required != available.get(ext_name):
+        for ext_name, required in extensions.items():
+            if ext_name not in ("engine", "imgui") or not isinstance(required, str) or not required:
+                raise InstallerError(
+                    f"Mod '{label}' contains an invalid extension requirement: {ext_name!r}"
+                )
+            if required != available.get(ext_name):
                 raise InstallerError(
                     f"Mod '{label}' extension '{ext_name}' ABI mismatch: "
                     f"runtime={available.get(ext_name)!r}, mod={required!r}"
@@ -839,23 +885,21 @@ def collect_mods_files(
 
         if selected.is_file() and selected.suffix.lower() == ".zip":
             mod_bin_name = f"{selected.stem}.bmodp"
-            abi_name = f"{mod_bin_name}.abi.json"
             with zipfile.ZipFile(selected, "r") as zf:
                 names = set(zf.namelist())
                 if mod_bin_name in names:
-                    if abi_name not in names:
-                        raise InstallerError(f"Mod archive '{selected.name}' is missing {abi_name}")
-                    mod_abi = json.loads(zf.read(abi_name).decode("utf-8"))
+                    mod_abi = extract_embedded_mod_abi(
+                        zf.read(mod_bin_name), selected.name, target_arch=runtime_abi.get("architecture")
+                    )
                     check_mod_abi_compatible(runtime_abi, mod_abi, selected.name)
             files[f"ModLoader/Mods/{selected.name}"] = selected
             packages.append(selected.name)
         elif selected.is_file() and selected.suffix.lower() == ".bmodp":
-            sidecar = selected.with_name(f"{selected.name}.abi.json")
-            if not sidecar.is_file():
-                raise InstallerError(f"Native Mod '{selected.name}' is missing its ABI sidecar: {sidecar.name}")
-            check_mod_abi_compatible(runtime_abi, read_json(sidecar), selected.name)
+            mod_abi = extract_embedded_mod_abi(
+                selected.read_bytes(), selected.name, target_arch=runtime_abi.get("architecture")
+            )
+            check_mod_abi_compatible(runtime_abi, mod_abi, selected.name)
             files[f"ModLoader/Mods/{selected.name}"] = selected
-            files[f"ModLoader/Mods/{sidecar.name}"] = sidecar
             packages.append(selected.name)
         elif selected.is_dir():
             for subfile in sorted(selected.rglob("*")):
@@ -1054,9 +1098,9 @@ def compute_conflicting_mod_removals(game_root: Path, mod_files: dict[str, Path]
                     removals.append(stale)
         elif leaf.endswith(".bmodp"):
             stem = leaf[:-6]
-            stale = f"ModLoader/Mods/{stem}.zip"
-            if stale not in mod_files and (game_root / stale).is_file():
-                removals.append(stale)
+            for stale in (f"ModLoader/Mods/{stem}.zip", f"ModLoader/Mods/{stem}.bmodp.abi.json"):
+                if stale not in mod_files and (game_root / stale).is_file():
+                    removals.append(stale)
     return sorted(set(removals))
 
 

@@ -42,7 +42,7 @@ cmake -E copy_directory /path/to/sdk/Mods /path/to/disposable-game/ModLoader/Mod
 
 第一条建立开发安装树；`BMLRuntime` 只把运行时组件装进预先准备好的匹配 Player
 目录。启用 `BML_BUILD_MODS=ON` 后，开发安装树的 `Mods` 目录还包含仓库内 Mod 的
-产物；把这些包及 ABI 伴随文件复制到游戏的 `ModLoader/Mods`。
+产物；把这些 `.bmodp`/`.zip` 包复制到游戏的 `ModLoader/Mods`。
 当前没有独立的 `BMLMods` 安装组件。
 CK2、VxMath、SDL 由 Player 提供。macOS 的运行时 stage 需包含对应宿主 SDL，供
 加载路径规范化和签名使用；使用完整 Player 安装的临时副本，不用 SDK 库覆盖游戏。

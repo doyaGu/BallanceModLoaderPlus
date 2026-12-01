@@ -53,6 +53,11 @@ function(bml_add_mod TARGET_NAME)
         set(_bml_exports "${CMAKE_CURRENT_BINARY_DIR}/${TARGET_NAME}-entry.def")
         file(GENERATE OUTPUT "${_bml_exports}" CONTENT "EXPORTS\n  BML_GetModInterface\n")
         target_sources("${TARGET_NAME}" PRIVATE "${_bml_exports}")
+        if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+            target_link_options("${TARGET_NAME}" PRIVATE "LINKER:-u,_BML_ModAbiMetadata")
+        else()
+            target_link_options("${TARGET_NAME}" PRIVATE "LINKER:-u,BML_ModAbiMetadata")
+        endif()
     endif()
     set_target_properties("${TARGET_NAME}" PROPERTIES
             CXX_EXTENSIONS OFF
@@ -68,12 +73,74 @@ function(bml_add_mod TARGET_NAME)
     set(_bml_engine_requirement "$<TARGET_PROPERTY:${TARGET_NAME},BML_ENGINE_ABI>")
     set(_bml_imgui_requirement "$<TARGET_PROPERTY:${TARGET_NAME},BML_IMGUI_ABI>")
     string(APPEND _bml_mod_abi ",\"extensions\":{$<$<BOOL:${_bml_engine_requirement}>:\"engine\":\"${_bml_engine_requirement}-$<CONFIG>\">$<$<AND:$<BOOL:${_bml_engine_requirement}>,$<BOOL:${_bml_imgui_requirement}>>:,>$<$<BOOL:${_bml_imgui_requirement}>:\"imgui\":\"${_bml_imgui_requirement}-$<CONFIG>\">}}")
-    file(GENERATE OUTPUT "$<TARGET_FILE:${TARGET_NAME}>.abi.json" CONTENT "${_bml_mod_abi}\n")
+    string(REPLACE "\\" "\\\\" _bml_mod_abi_c "${_bml_mod_abi}")
+    string(REPLACE "\"" "\\\"" _bml_mod_abi_c "${_bml_mod_abi_c}")
+    set(_bml_abi_header_dir "${CMAKE_CURRENT_BINARY_DIR}/bml-abi/cfg-$<CONFIG>")
+    file(GENERATE OUTPUT "${_bml_abi_header_dir}/${TARGET_NAME}.bmlabi.h"
+            CONTENT "#define BML_ABI_JSON_LITERAL \"${_bml_mod_abi_c}\"\n")
+    if(CMAKE_C_COMPILER_LOADED)
+        set(_bml_abi_ext "c")
+    else()
+        set(_bml_abi_ext "cpp")
+    endif()
+    set(_bml_abi_source "${CMAKE_CURRENT_BINARY_DIR}/bml-abi/${TARGET_NAME}.bmlabi.${_bml_abi_ext}")
+    file(CONFIGURE OUTPUT "${_bml_abi_source}" CONTENT "#include <stdint.h>
+#include \"@TARGET_NAME@.bmlabi.h\"
+
+#if defined(_MSC_VER)
+#pragma section(\".bmlabi\", read)
+#define BML_ABI_SECTION __declspec(allocate(\".bmlabi\"))
+#if defined(_M_IX86)
+#pragma comment(linker, \"/INCLUDE:_BML_ModAbiMetadata\")
+#else
+#pragma comment(linker, \"/INCLUDE:BML_ModAbiMetadata\")
+#endif
+#elif defined(__APPLE__)
+#define BML_ABI_SECTION __attribute__((section(\"__TEXT,__bmlabi\"), used))
+#elif defined(__GNUC__) || defined(__clang__)
+#if defined(__ELF__) && defined(__has_attribute)
+#if __has_attribute(retain)
+#define BML_ABI_SECTION __attribute__((section(\".bmlabi\"), used, retain))
+#else
+#define BML_ABI_SECTION __attribute__((section(\".bmlabi\"), used))
+#endif
+#else
+#define BML_ABI_SECTION __attribute__((section(\".bmlabi\"), used))
+#endif
+#else
+#error \"Unsupported compiler for embedded BML ABI metadata\"
+#endif
+
+#ifdef __cplusplus
+extern \"C\" {
+#endif
+
+typedef struct BML_EmbeddedAbiRecord {
+    unsigned char magic[8];
+    uint32_t length;
+    uint32_t reserved;
+    char json[sizeof(BML_ABI_JSON_LITERAL)];
+} BML_EmbeddedAbiRecord;
+
+extern const BML_EmbeddedAbiRecord BML_ModAbiMetadata;
+BML_ABI_SECTION const BML_EmbeddedAbiRecord BML_ModAbiMetadata = {
+    {0x42u, 0x4Du, 0x4Cu, 0x41u, 0x42u, 0x49u, 0x00u, 0x01u},
+    (uint32_t)(sizeof(BML_ABI_JSON_LITERAL) - 1u),
+    0u,
+    BML_ABI_JSON_LITERAL
+};
+
+#ifdef __cplusplus
+}
+#endif
+" @ONLY)
+    target_include_directories("${TARGET_NAME}" PRIVATE "${_bml_abi_header_dir}")
+    target_sources("${TARGET_NAME}" PRIVATE "${_bml_abi_source}")
     # Modules run inside Player. Use its layout from the first link, so
     # repeated installs do not edit an already-relocated Mach-O in place.
     set_target_properties("${TARGET_NAME}" PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE)
     if(APPLE)
-        target_link_options("${TARGET_NAME}" PRIVATE "LINKER:-u,_BML_GetModInterface")
+        target_link_options("${TARGET_NAME}" PRIVATE "LINKER:-u,_BML_GetModInterface" "LINKER:-u,_BML_ModAbiMetadata")
         if(CMAKE_VERSION VERSION_LESS 3.19)
             message(FATAL_ERROR "Building macOS SDL Mods requires CMake 3.19 or newer")
         endif()
@@ -89,7 +156,7 @@ function(bml_add_mod TARGET_NAME)
             COMMENT "Binding ${TARGET_NAME} to Player's SDL"
             VERBATIM)
     elseif(UNIX)
-        target_link_options("${TARGET_NAME}" PRIVATE "LINKER:--undefined=BML_GetModInterface" "LINKER:--no-undefined")
+        target_link_options("${TARGET_NAME}" PRIVATE "LINKER:--undefined=BML_GetModInterface" "LINKER:--undefined=BML_ModAbiMetadata" "LINKER:--no-undefined")
         set_target_properties("${TARGET_NAME}" PROPERTIES INSTALL_RPATH "$ORIGIN/../../Managers;$ORIGIN/../../Bin;$ORIGIN/../../lib;$ORIGIN/../..")
     endif()
 
@@ -101,7 +168,6 @@ function(bml_install_mod TARGET_NAME)
     endif ()
 
     install(TARGETS "${TARGET_NAME}" RUNTIME DESTINATION Mods LIBRARY DESTINATION Mods)
-    install(FILES "$<TARGET_FILE:${TARGET_NAME}>.abi.json" DESTINATION Mods)
 endfunction()
 
 # Follow private interface libraries too; extensions selected after bml_add_mod

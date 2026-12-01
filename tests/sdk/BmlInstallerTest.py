@@ -29,41 +29,19 @@ installer = importlib.util.module_from_spec(spec)
 sys.modules["bml_installer"] = installer
 spec.loader.exec_module(installer)
 
-
-def fake_binary(plat: str, arch: str, executable: bool) -> bytes:
-    buf = bytearray(128)
-    if plat == "windows":
-        buf[0:2] = b"MZ"
-        struct.pack_into("<I", buf, 0x3C, 64)
-        buf[64:68] = b"PE\0\0"
-        machine = {"x86": 0x014C, "x64": 0x8664, "arm64": 0xAA64}[arch]
-        magic = 0x010B if arch == "x86" else 0x020B
-        struct.pack_into("<H", buf, 68, machine)
-        struct.pack_into("<HH", buf, 64 + 22, 0 if executable else 0x2000, magic)
-    elif plat == "linux":
-        buf[0:4] = b"\x7fELF"
-        buf[4] = 1 if arch == "x86" else 2
-        buf[5] = 1
-        e_type = 2 if executable else 3
-        e_machine = {"x86": 3, "x64": 62, "arm64": 183}[arch]
-        struct.pack_into("<HH", buf, 16, e_type, e_machine)
-    elif plat == "macos":
-        cputype = {"x64": 0x01000007, "arm64": 0x0100000C}[arch]
-        filetype = 2 if executable else 6
-        struct.pack_into("<IIII", buf, 0, 0xFEEDFACF, cputype, 0, filetype)
-    else:
-        raise ValueError(plat)
-    return bytes(buf)
+helper_spec = importlib.util.spec_from_file_location(
+    "ModAbiFixtureHelper", source_root / "tests/sdk/ModAbiFixtureHelper.py"
+)
+fixture_helper = importlib.util.module_from_spec(helper_spec)
+helper_spec.loader.exec_module(fixture_helper)
+fake_binary = fixture_helper.fake_binary
 
 
 def fake_universal_macho(executable: bool) -> bytes:
-    slice_arm64 = fake_binary("macos", "arm64", executable)
-    slice_x64 = fake_binary("macos", "x64", executable)
-    header = bytearray(64)
-    struct.pack_into(">II", header, 0, 0xCAFEBABE, 2)
-    struct.pack_into(">IIIII", header, 8, 0x0100000C, 0, 64, len(slice_arm64), 0)
-    struct.pack_into(">IIIII", header, 28, 0x01000007, 0, 64 + len(slice_arm64), len(slice_x64), 0)
-    return bytes(header) + slice_arm64 + slice_x64
+    return fixture_helper.make_fat_macho([
+        ("arm64", fake_binary("macos", "arm64", executable)),
+        ("x64", fake_binary("macos", "x64", executable)),
+    ])
 
 
 def make_abi(
@@ -189,17 +167,16 @@ class BmlInstallerTest(unittest.TestCase):
 
         mods_zip = None
         if include_mods:
-            mod_abi_bytes = (json.dumps(make_mod_abi(abi, ext_hash=mod_ext_hash), indent=2) + "\n").encode("utf-8")
+            mod_abi = make_mod_abi(abi, ext_hash=mod_ext_hash)
+            mod_bytes = fake_binary(plat, arch, False, abi=mod_abi)
             # Packaged zip mod (like BMLModuls.zip)
             nested_buf = io.BytesIO()
             with zipfile.ZipFile(nested_buf, "w", compression=zipfile.ZIP_DEFLATED) as nzf:
-                nzf.writestr("BMLModuls.bmodp", fake_binary(plat, arch, False))
-                nzf.writestr("BMLModuls.bmodp.abi.json", mod_abi_bytes)
+                nzf.writestr("BMLModuls.bmodp", mod_bytes)
                 nzf.writestr("assets/readme.txt", b"hello")
             mod_entries = {
                 "ModLoader/Mods/BMLModuls.zip": nested_buf.getvalue(),
-                "ModLoader/Mods/TASSupport.bmodp": fake_binary(plat, arch, False),
-                "ModLoader/Mods/TASSupport.bmodp.abi.json": mod_abi_bytes,
+                "ModLoader/Mods/TASSupport.bmodp": mod_bytes,
             }
             mods_zip = create_zip(folder / f"BMLPlus-Mods-{label}.zip", mod_entries)
         return runtime_zip, mods_zip
@@ -333,6 +310,28 @@ class BmlInstallerTest(unittest.TestCase):
                     ["install", str(app), "--runtime", str(bad_mod_rt), "--mods", str(bad_mod_zip)]
                 )
                 installer.prepare_payload(installer.inspect_target(app), args, Path(__file__), Path(tmp))
+
+        runtime_abi = make_abi("macos", "arm64")
+        valid_mod = make_mod_abi(runtime_abi)
+        for bad_mod in (
+            {k: v for k, v in valid_mod.items() if k != "extensions"},
+            {**valid_mod, "extensions": []},
+            {**valid_mod, "extensions": {"engine": ""}},
+            {**valid_mod, "extensions": {"unknown": ""}},
+            {**valid_mod, "schema": 1},
+        ):
+            with self.assertRaises(installer.InstallerError):
+                installer.check_mod_abi_compatible(runtime_abi, bad_mod, "BadMod.bmodp")
+
+        fat_mod = fixture_helper.make_fat_macho([
+            ("x64", fake_binary("macos", "x64", False, abi={**valid_mod, "architecture": "x64"})),
+            ("arm64", fake_binary("macos", "arm64", False, abi={**valid_mod, "architecture": "arm64"})),
+        ])
+        extracted_arm64 = installer.extract_embedded_mod_abi(fat_mod, "Universal.bmodp", target_arch="arm64")
+        installer.check_mod_abi_compatible(runtime_abi, extracted_arm64, "Universal.bmodp")
+        extracted_x64 = installer.extract_embedded_mod_abi(fat_mod, "Universal.bmodp", target_arch="x64")
+        with self.assertRaisesRegex(installer.InstallerError, "ABI mismatch for 'architecture'"):
+            installer.check_mod_abi_compatible(runtime_abi, extracted_x64, "Universal.bmodp")
 
     def test_rejects_zip_traversal_and_running_player_and_dry_run_is_noop(self):
         game = self.make_standard_game("SafeBallance", "linux", "x64")

@@ -3,6 +3,7 @@
 import argparse
 import configparser
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -34,7 +35,6 @@ def stage(source, probe, destination, mods_from=None, scripts=False, examples=Fa
             shutil.copy2(Path(__file__).with_name(name), mods / name)
     installed = mods / probe.name
     shutil.copy2(probe, installed)
-    shutil.copy2(Path(str(probe) + ".abi.json"), Path(str(installed) + ".abi.json"))
     if installed.read_bytes() != probe.read_bytes():
         raise RuntimeError("Staging changed the SDK-built probe")
     candidates = [runtime / "Bin" / "Player", runtime / "Bin" / "Player.exe",
@@ -62,7 +62,11 @@ def stage(source, probe, destination, mods_from=None, scripts=False, examples=Fa
 
 
 def run(args):
-    probe_abi = json.loads(Path(str(args.probe) + ".abi.json").read_text(encoding="utf-8"))
+    bml_path = Path(__file__).resolve().parents[3] / "scripts/bml.py"
+    bml_spec = importlib.util.spec_from_file_location("bml", bml_path)
+    bml_cli = importlib.util.module_from_spec(bml_spec)
+    bml_spec.loader.exec_module(bml_cli)
+    probe_abi = bml_cli.read_mod_abi(args.probe)
     host_abi = json.loads((args.runtime / "ModLoader/BML.abi.json").read_text(encoding="utf-8"))
     for key in ("schema", "runtime", "platform", "architecture", "host_linkage", "mod_api", "mod_api_major"):
         if probe_abi.get(key) != host_abi.get(key):

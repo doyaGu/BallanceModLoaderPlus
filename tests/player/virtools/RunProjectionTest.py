@@ -15,8 +15,7 @@ def check_projection(args, name, alter_image, expected):
     loader = game / "ModLoader"
     mods = loader / "Mods"
     mods.mkdir(parents=True, exist_ok=True)
-    for path in (args.probe, Path(str(args.probe) + ".abi.json")):
-        shutil.copy2(path, mods)
+    shutil.copy2(args.probe, mods)
     shutil.copy2(args.prototype, game / "BuildingBlocks")
     scripts = (game / "BuildingBlocks/AngelScript.dll").is_file()
     if scripts:

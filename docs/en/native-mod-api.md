@@ -298,10 +298,10 @@ Optional engine/ImGui modules require matching compiler, runtime, headers and
 public compile settings. The SDK resolves those dependencies only for targets
 that use them, including intermediate interface libraries.
 
-`bml_add_mod` creates a `.bmodp` plus `.bmodp.abi.json`. Schema 2 checks runtime,
+`bml_add_mod` creates a `.bmodp` with an embedded schema-2 ABI section. Schema 2 checks runtime,
 platform, architecture, host linkage, `bml.mod` major and required extension ABI
 ids. The SDK content hash is diagnostic. Older SDL C++-entry modules require
-recompilation and receive a migration error. Distribute both files or their ZIP;
+recompilation and receive a migration error. Distribute the `.bmodp` or its ZIP;
 never distribute user configuration. Static-host integration is still pending.
 macOS/ELF modules resolve the Player-supplied dependencies using SDK link rules;
 the test runner does not relocate consumer binaries.

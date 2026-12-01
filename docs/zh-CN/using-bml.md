@@ -38,15 +38,14 @@ POSIX 保留 Player 和工具的可执行权限。macOS SDK/运行时 CMake 完�
 
 ## 安装 Mod
 
-- 原生：把 `Name.bmodp` 与它自己的 `Name.bmodp.abi.json` 一起放进
-  `ModLoader/Mods`，或安装包含二者和资源的 ZIP。各平台统一使用 `.bmodp` 扩展名。
+- 原生：把 `Name.bmodp` 放进 `ModLoader/Mods`，或安装包含模块与资源的 ZIP。
+  ABI 元数据已内嵌在 `.bmodp` 内部，各平台统一使用 `.bmodp` 扩展名。
 - 脚本：安装单个 `Name.mod.as`、入口目录或 ZIP。目录/ZIP 须恰有一个
   `*.mod.as` 入口；辅助源码使用普通 `.as`。需要脚本版 BML 和配套 CKAngelScript。
 - 保留资源相对目录与精确大小写，不安装补全声明、编译缓存、整份 SDK 或重复 Mod ID。
 
-旧 SDL `BMLEntry`/`IMod` 产物需[迁移和重编译](native-mod-migration.md)。不要用别的
-Mod 的 JSON 绕过 ABI 校验。目标、协议、选择的扩展 ABI 是兼容门槛；SDK 内容哈希用于
-诊断，不表示可以混用引擎 ABI。
+旧 SDL `BMLEntry`/`IMod` 产物需[迁移和重编译](native-mod-migration.md)以嵌入当前 ABI 元数据。
+目标、协议、选择的扩展 ABI 是兼容门槛；SDK 内容哈希用于诊断，不表示可以混用引擎 ABI。
 
 ## 配置、字体与输入
 
@@ -97,7 +96,7 @@ Player 的 CK2、VxMath 或 SDL。
 | 现象 | 检查 |
 | --- | --- |
 | 没有 BML 启动日志 | 根目录、Managers 库、平台/架构、重复旧 Loader |
-| 原生模块被拒绝 | ABI 伴随文件、`bml.mod` 协议、provider 版本、扩展 ABI |
+| 原生模块被拒绝 | 内嵌 ABI 元数据、`bml.mod` 协议、provider 版本、扩展 ABI |
 | 缺库或镜像架构错误 | doctor、运行时包、可执行权限和宿主依赖 |
 | 脚本不可用 | 描述中的 `scripts`、BuildingBlocks 插件、`script status`/`diag` |
 | 找不到资源/include | 文件名大小写、相对路径、归档层级和实际打包资源 |

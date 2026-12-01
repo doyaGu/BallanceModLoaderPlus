@@ -46,7 +46,7 @@ cmake -E copy_directory /path/to/sdk/Mods /path/to/disposable-game/ModLoader/Mod
 The first command creates the development installation. `BMLRuntime` installs
 only the runtime component into an already prepared matching Player tree.
 With `BML_BUILD_MODS=ON`, the development installation also contains the in-tree
-Mod packages in `Mods`; copy those packages and ABI sidecars into the game's
+Mod packages in `Mods`; copy those `.bmodp`/`.zip` packages into the game's
 `ModLoader/Mods`. There is no separate `BMLMods` install component.
 Player supplies CK2, VxMath and SDL. On macOS the runtime
 stage must contain the matching host SDL for load-command normalization/signing;

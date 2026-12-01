@@ -8,8 +8,8 @@ extensions or a measured performance need.
 | Route | Entry | Build/deployment |
 | --- | --- | --- |
 | Script | `[bml.mod]` class and `BML::ModContext` callbacks | Matching CKAngelScript runtime; `.mod.as`, directory or ZIP |
-| Native C++20 | `BML::Mod::Instance` + `BML_DEFINE_MOD` | Versioned C entry; `.bmodp` + ABI sidecar |
-| Native C11 | `BML_GetModInterface` in `Mod.h` | Same C protocol and sidecar |
+| Native C++20 | `BML::Mod::Instance` + `BML_DEFINE_MOD` | Versioned C entry; self-contained `.bmodp` with embedded ABI |
+| Native C11 | `BML_GetModInterface` in `Mod.h` | Same C protocol and embedded ABI |
 | Native/script service | Generated IMC RPC and Topics | `.imc`, reviewed lock, generated language bindings |
 | Native provider C table | `Interface.hpp`, declared provider dependency | Process-local ABI and provider lifetime |
 
@@ -85,7 +85,7 @@ cmake --install build --config Release --prefix /path/to/game/ModLoader
 ```
 
 `bml_add_mod` links the core `BML::BML`, chooses a module for the target OS and
-emits the required ABI sidecar. Add `BML::Engine` and/or `BML::ImGui` explicitly
+embeds the required ABI descriptor inside the `.bmodp` binary. Add `BML::Engine` and/or `BML::ImGui` explicitly
 for direct CK/Vx/ImGui use. Engine/ImGui imports and their compiler, standard
 library, runtime, configuration and SDL must match Player. Reuse Player's SDL;
 SDK CMake performs any macOS load-command/signature fixup at build time.
@@ -114,11 +114,11 @@ that cannot be represented by the ordinary services.
 
 ## Package and verify
 
-Native CLI `pack` archives the module and sidecar only. Add a project-owned
+Native CLI `pack` archives the `.bmodp` module (which embeds its ABI descriptor). Add a project-owned
 resource packaging step for native assets (the in-tree BallSticky/BMLModuls
 packages demonstrate this). Script `pack` includes sources and resources.
 
-- Native: keep `Name.bmodp` and `Name.bmodp.abi.json` together, or ZIP both.
+- Native: distribute `Name.bmodp`, or package it in a ZIP with resources.
 - Script: `.mod.as`, a directory entry or ZIP. Do not include editor API stubs,
   `.bml`, compiler output, local paths or credentials.
 - Resources: exact case, relative portable paths and UTF-8 text. Prefer `/` in

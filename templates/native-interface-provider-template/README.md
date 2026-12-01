@@ -23,8 +23,8 @@ python bml.py pack
 ```
 
 For additional interface or engine development packages, pass
-`--package-root /path/to/prefix`. The native package contains `.bmodp` and its
-`.abi.json`; install both together. Player supplies CK2, VxMath and SDL. The SDK
+`--package-root /path/to/prefix`. The native `.bmodp` embeds its ABI metadata
+directly. Player supplies CK2, VxMath and SDL. The SDK
 finalizes macOS load commands and signatures during the build.
 
 For a manual build:

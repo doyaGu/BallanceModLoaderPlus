@@ -14,6 +14,6 @@ cmake --install build --config Release --prefix "/path/to/game/ModLoader"
 
 `BMLExampleValue::Interface` contains headers and the BML SDK dependency; it
 neither contains nor links `BMLExampleValueProvider.bmodp`. Install the provider’s
-module/sidecar in the same game. `Definition::Dependencies` declares the runtime
+`.bmodp` in the same game. `Definition::Dependencies` declares the runtime
 dependency; `Interfaces::Reference` queries in `OnLoad` and resets in `OnUnload`.
 The core C ABI is sufficient; no engine/ImGui extension is needed.

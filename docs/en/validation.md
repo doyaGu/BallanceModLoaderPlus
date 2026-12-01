@@ -10,7 +10,7 @@ arbitrary release archive or future commit.
 - Dynamic hosts are implemented. `BML_HOST_LINKAGE=static` is rejected at
   configure time; updater support for static-package metadata is not static
   Loader integration.
-- Native Mods use `bml.mod` major 1 and schema-2 ABI sidecars. Old SDL C++ entry
+- Native Mods use `bml.mod` major 1 and embedded schema-2 ABI metadata. Old SDL C++ entry
   binaries must be rebuilt. The original Windows backend is separate.
 - Script support is enabled by default; a script-free build is also tested.
 - IVP v1 is absent from this branch. IVP v2 is not being implemented.

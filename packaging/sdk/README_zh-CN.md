@@ -73,10 +73,10 @@ cmake --build build --config Release
 cmake --install build --config Release --prefix "/path/to/game/ModLoader"
 ```
 
-`.bmodp` 与 `.bmodp.abi.json` 必须一起携带。原生 `pack` 目前只将模块和 ABI 描述放入 ZIP，
+每个 `.bmodp` 都内嵌了 ABI 元数据。原生 `pack` 目前只将模块放入 ZIP，
 额外资源需要项目自己的 CMake 资源打包步骤。脚本 `pack` 包含源码与资源，排除
-编辑器声明和本地设置；覆盖须显式 `--force`。把 ZIP 放入 `ModLoader/Mods`。
-缺失或不兼容的 ABI 描述会在执行原生入口前被拒绝。
+编辑器声明和本地设置；覆盖须显式 `--force`。把 `.bmodp` 或 ZIP 放入 `ModLoader/Mods`。
+缺失或不兼容的内嵌 ABI 描述会在执行原生入口前被拒绝。
 
 SDK 可移动目录。完整指南位于 `share/BML/docs`，补全声明位于 `docs/api`。
 示例包括 `examples/native-mod`、`examples/native-c-mod`、接口提供方/使用方，以及

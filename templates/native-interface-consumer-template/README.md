@@ -16,12 +16,12 @@ python bml.py pack
 ```
 
 First install the provider’s independent development package and deploy its
-module/sidecar into the same game. Build this consumer with
+`.bmodp` into the same game. Build this consumer with
 `python bml.py build --package-root /path/to/provider-package`.
 
 For additional interface or engine development packages, pass
-`--package-root /path/to/prefix`. The native package contains `.bmodp` and its
-`.abi.json`; install both together. Player supplies CK2, VxMath and SDL. The SDK
+`--package-root /path/to/prefix`. The native `.bmodp` embeds its ABI metadata
+directly. Player supplies CK2, VxMath and SDL. The SDK
 finalizes macOS load commands and signatures during the build.
 
 For a manual build:

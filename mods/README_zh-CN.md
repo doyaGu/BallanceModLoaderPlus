@@ -9,7 +9,7 @@ cmake --build build-mods --config Release
 cmake --install build-mods --config Release --prefix build-mods-install
 ```
 
-将 `.bmodp` 与 `.abi.json` 一起安装，或将资源 ZIP 放入 `ModLoader/Mods`。
+将 `.bmodp` 或资源 ZIP 放入 `ModLoader/Mods`。
 `BallStickyPackage` 和 `BMLModulsPackage` 负责重新生成资源包；安装清单位于
 `share/BML/mods.txt`。
 

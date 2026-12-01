@@ -140,7 +140,7 @@ Keep helper files under the owning mod directory. Do not use a shared global
 and source root. For a single-file mod, resources live in the sibling directory
 named after the entry stem, such as `Mods/Foo/Resources` for `Foo.mod.as`.
 
-`.bmodp` is reserved for native shared modules and requires an ABI sidecar on SDL.
+`.bmodp` is reserved for native shared modules with embedded ABI metadata.
 
 ## AngelScript rules used by BML+
 

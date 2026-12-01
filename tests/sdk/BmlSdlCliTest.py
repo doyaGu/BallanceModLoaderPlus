@@ -25,6 +25,12 @@ spec = importlib.util.spec_from_file_location("bml", source_root / "scripts/bml.
 cli = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cli)
 
+helper_spec = importlib.util.spec_from_file_location(
+    "ModAbiFixtureHelper", source_root / "tests/sdk/ModAbiFixtureHelper.py"
+)
+fixture_helper = importlib.util.module_from_spec(helper_spec)
+helper_spec.loader.exec_module(fixture_helper)
+
 
 class WorkflowTest(unittest.TestCase):
     def setUp(self):
@@ -40,12 +46,18 @@ class WorkflowTest(unittest.TestCase):
         self.config.parent.mkdir(parents=True)
         self.config.write_text('set(BML_RUNTIME "sdl")\n', encoding="utf-8")
         self.abi = {
-            "schema": 1, "runtime": "sdl", "platform": "macos", "architecture": "arm64",
+            "schema": 2, "mod_api": "bml.mod", "mod_api_major": 1,
+            "runtime": "sdl", "platform": "macos", "architecture": "arm64",
             "host_linkage": "dynamic", "sdk_abi": "a" * 64, "configuration": "Debug",
+            "extension_abis": {"engine": f"{'b' * 64}-Debug", "imgui": f"{'c' * 64}-Debug"},
         }
         self.abi["platform"] = {"win32": "windows", "linux": "linux", "darwin": "macos"}[sys.platform]
         self.abi["architecture"] = {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64", "arm64": "arm64",
                                     "x86": "x86", "i386": "x86", "i686": "x86"}[cli.platform.machine().lower()]
+        self.mod_abi = {
+            key: value for key, value in self.abi.items() if key != "extension_abis"
+        }
+        self.mod_abi["extensions"] = {}
         cli.write_json(self.sdk / "share/BML/BML.abi.json", self.abi)
         self.manifest = {"format": 1, "kind": "native", "id": "test.cli", "target": "TestMod"}
         cli.write_json(self.root / "bml.mod.json", self.manifest)
@@ -62,8 +74,7 @@ class WorkflowTest(unittest.TestCase):
             if "--build" in command:
                 destination = self.root / ".bml/stage/Mods/TestMod.bmodp"
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_bytes(b"native module")
-                cli.write_json(destination.with_suffix(".bmodp.abi.json"), self.abi)
+                destination.write_bytes(fixture_helper.make_elf_binary("x64", False, self.mod_abi))
             return ""
 
         with patch.object(cli, "run_checked", side_effect=record), patch.object(cli, "check_host"), \
@@ -79,7 +90,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("-DCMAKE_BUILD_TYPE=Debug", configure)
         self.assertIn(f"sdl-{'a' * 64}-Debug", configure[configure.index("-B") + 1])
         self.assertEqual(build[build.index("--config") + 1], "Debug")
-        self.assertEqual(artifact.read_bytes(), b"native module")
+        self.assertEqual(artifact.read_bytes(), fixture_helper.make_elf_binary("x64", False, self.mod_abi))
 
     def test_cli_reports_unicode_paths_to_legacy_output_streams(self):
         destination = self.root / "script"
@@ -97,6 +108,7 @@ class WorkflowTest(unittest.TestCase):
 
     def test_windows_sdl_target_is_not_forced_to_win32(self):
         self.abi.update(platform="windows", architecture="arm64")
+        self.mod_abi.update(platform="windows", architecture="arm64")
         cli.write_json(self.sdk / "share/BML/BML.abi.json", self.abi)
         self.args.generator = "Visual Studio 18 2026"
         _, commands = self.build_with_recorder()
@@ -112,6 +124,7 @@ class WorkflowTest(unittest.TestCase):
         _, sdl_commands = self.build_with_recorder()
         sdl_configure = sdl_commands[0]
         self.abi.update(runtime="virtools", platform="windows", architecture="x86", host_linkage="dynamic")
+        self.mod_abi.update(runtime="virtools", platform="windows", architecture="x86", host_linkage="dynamic")
         path = self.sdk / "share/BML/BML.abi.json"
         cli.write_json(path, self.abi)
         self.args.generator = "Visual Studio 17 2022"
@@ -147,6 +160,10 @@ class WorkflowTest(unittest.TestCase):
             cli.find_sdk_config(self.sdk)
 
     def test_sdl_rejects_incompatible_configuration(self):
+        schema1 = {key: value for key, value in self.abi.items() if key in (
+            "runtime", "platform", "architecture", "host_linkage", "sdk_abi", "configuration")}
+        schema1["schema"] = 1
+        cli.write_json(self.sdk / "share/BML/BML.abi.json", schema1)
         self.args.configuration = "Release"
         with self.assertRaisesRegex(cli.BmlError, "requires configuration Debug"):
             cli.native_build_or_run(self.args, source_root / "scripts/bml.py", False, False)
@@ -189,21 +206,96 @@ class WorkflowTest(unittest.TestCase):
         with self.assertRaisesRegex(cli.BmlError, "not executable"):
             cli.find_player(self.root)
 
-    def test_sdl_pack_keeps_module_and_exact_descriptor_together(self):
+    def test_sdl_pack_packages_single_module_with_embedded_abi(self):
         artifact, _ = self.build_with_recorder()
-        descriptor = artifact.with_suffix(".bmodp.abi.json")
         _, args = cli.parse_command(["pack", "--project", str(self.root)])
         with patch.object(cli, "native_build_or_run", return_value=artifact):
             cli.native_pack(args, source_root / "scripts/bml.py")
             with zipfile.ZipFile(self.root / "dist/TestMod.zip") as archive:
-                self.assertEqual(set(archive.namelist()), {artifact.name, descriptor.name})
+                self.assertEqual(set(archive.namelist()), {artifact.name})
                 self.assertEqual(archive.read(artifact.name), artifact.read_bytes())
-                self.assertEqual(archive.read(descriptor.name), descriptor.read_bytes())
+                self.assertEqual(cli.read_mod_abi_bytes(archive.read(artifact.name), artifact.name), self.mod_abi)
             with self.assertRaisesRegex(cli.BmlError, "Pass --force"):
                 cli.native_pack(args, source_root / "scripts/bml.py")
 
+    def test_embedded_abi_extraction_across_binary_formats(self):
+        rec = fixture_helper.make_abi_record(self.mod_abi)
+        fat_x64 = {**self.mod_abi, "architecture": "x64"}
+        fat_arm64 = {**self.mod_abi, "architecture": "arm64"}
+        fat_distinct = fixture_helper.make_fat_macho([
+            ("x64", fixture_helper.make_thin_macho("x64", False, fat_x64)),
+            ("arm64", fixture_helper.make_thin_macho("arm64", False, fat_arm64)),
+        ])
+        fat64_distinct = fixture_helper.make_fat_macho([
+            ("x64", fixture_helper.make_thin_macho("x64", False, fat_x64)),
+            ("arm64", fixture_helper.make_thin_macho("arm64", False, fat_arm64)),
+        ], fat64=True)
+        for blob in (
+            fixture_helper.make_pe_binary("x86", False, self.mod_abi),
+            fixture_helper.make_pe_binary("x64", False, self.mod_abi),
+            fixture_helper.make_pe_binary("x64", False, self.mod_abi, virtual_size=len(rec)),
+            fixture_helper.make_elf_binary("x86", False, self.mod_abi),
+            fixture_helper.make_elf_binary("x64", False, self.mod_abi),
+            fixture_helper.make_elf_binary("x64", False, self.mod_abi, big_endian=True),
+            fixture_helper.make_elf_binary("x64", False, self.mod_abi, shn_xindex=True),
+            fixture_helper.make_thin_macho("x86", False, self.mod_abi, is32=True),
+            fixture_helper.make_thin_macho("arm64", False, self.mod_abi),
+            fat_distinct,
+            fat64_distinct,
+        ):
+            self.assertEqual(cli.read_mod_abi_bytes(blob, "fixture.bmodp"), self.mod_abi if blob not in (fat_distinct, fat64_distinct) else fat_x64)
+
+        self.assertEqual(cli.read_mod_abi_bytes(fat_distinct, "fat.bmodp", target_arch="x64")["architecture"], "x64")
+        self.assertEqual(cli.read_mod_abi_bytes(fat_distinct, "fat.bmodp", target_arch="arm64")["architecture"], "arm64")
+        self.assertEqual(cli.read_mod_abi_bytes(fat64_distinct, "fat64.bmodp", target_arch="arm64")["architecture"], "arm64")
+        self.assertIsNone(cli.extract_embedded_mod_abi_bytes(fat_distinct, "fat.bmodp", target_arch="x86"))
+
+        for missing in (
+            fixture_helper.make_pe_binary("x86", False, None),
+            fixture_helper.make_pe_binary("x64", False, None),
+            fixture_helper.make_elf_binary("x64", False, None),
+            fixture_helper.make_thin_macho("arm64", False, None),
+            fixture_helper.make_fat_macho([
+                ("x64", fixture_helper.make_thin_macho("x64", False, None)),
+                ("arm64", fixture_helper.make_thin_macho("arm64", False, None)),
+            ]),
+        ):
+            self.assertIsNone(cli.extract_embedded_mod_abi_bytes(missing, "missing.bmodp"))
+
+        # PE VirtualSize clamping rejects a truncated record
+        with self.assertRaises(cli.BmlError):
+            cli.read_mod_abi_bytes(
+                fixture_helper.make_pe_binary("x64", False, self.mod_abi, virtual_size=len(rec) - 5),
+                "clamped-pe.bmodp",
+            )
+        # Schema 1 native Mod ABI is rejected
+        with self.assertRaises(cli.BmlError):
+            cli.read_mod_abi_bytes(
+                fixture_helper.make_elf_binary("x64", False, {**self.mod_abi, "schema": 1}),
+                "schema1.bmodp",
+            )
+        for bad_len in (20, 40, 80, 120):
+            with self.assertRaises(cli.BmlError):
+                cli.read_mod_abi_bytes(fixture_helper.make_elf_binary("x64", False, self.mod_abi)[:bad_len], "truncated.bmodp")
+
+        # Strict check_abi_match validations
+        with self.assertRaisesRegex(cli.BmlError, "schema"):
+            cli.check_abi_match(self.abi, {**self.mod_abi, "schema": 1}, "Mod", require_mod_extensions=True)
+        with self.assertRaisesRegex(cli.BmlError, "missing an extensions object"):
+            cli.check_abi_match(self.abi, {k: v for k, v in self.mod_abi.items() if k != "extensions"}, "Mod", require_mod_extensions=True)
+        with self.assertRaisesRegex(cli.BmlError, "non-object extensions"):
+            cli.check_abi_match(self.abi, {**self.mod_abi, "extensions": []}, "Mod", require_mod_extensions=True)
+        with self.assertRaisesRegex(cli.BmlError, "invalid extension requirement"):
+            cli.check_abi_match(self.abi, {**self.mod_abi, "extensions": {"engine": ""}}, "Mod", require_mod_extensions=True)
+        with self.assertRaisesRegex(cli.BmlError, "invalid extension requirement"):
+            cli.check_abi_match(self.abi, {**self.mod_abi, "extensions": {"unknown": ""}}, "Mod", require_mod_extensions=True)
+
     def test_abi_mismatch_is_rejected_before_build_or_deployment(self):
-        cli.write_json(self.root / "ModLoader/BML.abi.json", {**self.abi, "sdk_abi": "b" * 64})
+        schema1 = {key: value for key, value in self.abi.items() if key in (
+            "runtime", "platform", "architecture", "host_linkage", "sdk_abi", "configuration")}
+        schema1["schema"] = 1
+        cli.write_json(self.sdk / "share/BML/BML.abi.json", schema1)
+        cli.write_json(self.root / "ModLoader/BML.abi.json", {**schema1, "sdk_abi": "b" * 64})
         self.args.ballance_root = str(self.root)
         with patch.object(cli.shutil, "which", return_value="cmake"), patch.object(cli, "run_checked") as run:
             with self.assertRaisesRegex(cli.BmlError, "ABI mismatch for sdk_abi"):

@@ -13,5 +13,5 @@ cmake --build build --config Release
 cmake --install build --config Release --prefix "/path/to/game/ModLoader"
 ```
 
-Use a matching SDL dynamic-host SDK. Keep the `.bmodp` and `.bmodp.abi.json`
-together. / 使用配套的 SDL 动态宿主 SDK，模块与 ABI 伴随文件一起安装。
+Use a matching SDL dynamic-host SDK. The `.bmodp` embeds its ABI metadata directly.
+/ 使用配套的 SDL 动态宿主 SDK，`.bmodp` 已内嵌 ABI 元数据。

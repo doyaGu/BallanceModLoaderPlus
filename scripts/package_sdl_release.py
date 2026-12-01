@@ -2,12 +2,14 @@
 """Archive a staged BML runtime, installed SDK, and in-tree Mods separately."""
 
 import argparse
+import io
 import json
 from pathlib import Path
 import re
 import tempfile
 import zipfile
 
+from bml import BmlError, check_abi_match, read_mod_abi_bytes
 from package_sdl_update import (allowed_path, installed_files, loader_path, package_source,
                                 valid_update_target, validate_pe)
 
@@ -73,6 +75,12 @@ def main() -> int:
         modules = packages_list.read_text(encoding="utf-8").splitlines() if packages_list.is_file() else []
         if not modules:
             raise ValueError("Build and install the in-tree Mods before archiving")
+        def validate_mod_binary(mod_bytes: bytes, mod_label: str) -> None:
+            mod_abi = read_mod_abi_bytes(mod_bytes, mod_label, target_arch=architecture)
+            check_abi_match(abi, mod_abi, mod_label, require_mod_extensions=True)
+            if platform == "windows":
+                validate_pe(io.BytesIO(mod_bytes), architecture, False, mod_label)
+
         for module in modules:
             path = f"ModLoader/Mods/{module}"
             if Path(module).name != module or path not in mods:
@@ -80,16 +88,13 @@ def main() -> int:
             if module.endswith(".zip"):
                 name = f"{Path(module).stem}.bmodp"
                 with zipfile.ZipFile(mods[path]) as package:
-                    if not {name, f"{name}.abi.json"}.issubset(package.namelist()):
-                        raise ValueError(f"Mod archive is missing its module or ABI sidecar: {module}")
-                    if platform == "windows":
-                        with package.open(name) as binary:
-                            validate_pe(binary, architecture, False, f"{module}/{name}")
-            elif not module.endswith(".bmodp") or f"{path}.abi.json" not in mods:
-                raise ValueError(f"Mod is missing its ABI sidecar: {module}")
-            elif platform == "windows":
-                with mods[path].open("rb") as binary:
-                    validate_pe(binary, architecture, False, module)
+                    if name not in package.namelist():
+                        raise ValueError(f"Mod archive is missing its module: {module}")
+                    validate_mod_binary(package.read(name), f"{module}/{name}")
+            elif not module.endswith(".bmodp"):
+                raise ValueError(f"Unsupported Mod package entry: {module}")
+            else:
+                validate_mod_binary(mods[path].read_bytes(), module)
 
         label = f"{version}-{abi['runtime']}-{platform}-{architecture}-dynamic"
         packages = {
@@ -106,7 +111,7 @@ def main() -> int:
             for name in packages:
                 (Path(temporary) / name).rename(output / name)
                 print(output / name)
-    except (OSError, KeyError, ValueError, TypeError, zipfile.BadZipFile) as error:
+    except (BmlError, OSError, KeyError, ValueError, TypeError, zipfile.BadZipFile) as error:
         parser.error(str(error))
     return 0
 

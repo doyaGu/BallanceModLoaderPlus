@@ -45,9 +45,9 @@ script support unavailable; adding a script file cannot enable it.
 
 ## Install Mods
 
-- Native: put `Name.bmodp` and **its** `Name.bmodp.abi.json` together in
-  `ModLoader/Mods`, or install a ZIP containing the pair and resources. The same
-  extension names native modules on all three OS families.
+- Native: put `Name.bmodp` in `ModLoader/Mods`, or install a ZIP containing
+  the module and resources. Each `.bmodp` carries its embedded ABI metadata, and
+  the same extension names native modules on all three OS families.
 - Script: install one `Name.mod.as`, an entry directory or a ZIP. A directory or ZIP
   must contain exactly one `*.mod.as` entry; helper files use plain `.as`.
   Script support and the matching CKAngelScript plugin must be present.
@@ -56,8 +56,8 @@ script support unavailable; adding a script file cannot enable it.
   the same Mod ID.
 
 Old SDL `BMLEntry`/`IMod` binaries require [migration](native-mod-migration.md)
-and rebuilding. Do not bypass a missing/mismatched sidecar by copying another
-Mod's JSON. The Loader checks target/protocol and opted-in extension identities;
+and rebuilding against the current SDK so the module embeds its ABI metadata.
+The Loader checks target/protocol and opted-in extension identities before loading;
 the SDK content hash is diagnostic, not a license to mix engine ABIs.
 
 ## Settings, fonts and input
@@ -150,7 +150,7 @@ CK2, VxMath or SDL.
 | Symptom | Check |
 | --- | --- |
 | No BML startup log | Correct game root and Managers library; wrong OS/architecture; duplicate old Loader |
-| Module rejected | Matching `.bmodp.abi.json`, `bml.mod` protocol, required provider/version and extensions |
+| Module rejected | Matching embedded `.bmlabi` metadata, `bml.mod` protocol, required provider/version and extensions |
 | Missing library / wrong image | Run doctor; inspect the matching runtime, executable permissions and host dependencies |
 | Script unavailable | Runtime descriptor `scripts`, matching BuildingBlocks plugin, `script status` / `script diag <id>` |
 | Resource or include not found | Exact case, relative path, packaged resource and ZIP entry layout |

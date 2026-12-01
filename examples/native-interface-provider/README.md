@@ -11,11 +11,11 @@ cmake --build build --config Release
 cmake --install build --config Release --prefix "/path/to/provider-package"
 ```
 
-The prefix contains `Mods/BMLExampleValueProvider.bmodp` and its
-`.bmodp.abi.json`, `include/BMLExample/ValueInterface.h`, and
+The prefix contains `Mods/BMLExampleValueProvider.bmodp`,
+`include/BMLExample/ValueInterface.h`, and
 `lib/cmake/BMLExampleValue/BMLExampleValueConfig.cmake` with its targets.
-Give developers the interface headers/CMake package. For players, copy the Mod
-and sidecar from `Mods` into the matching game’s `ModLoader/Mods`.
+Give developers the interface headers/CMake package. For players, copy the
+`.bmodp` from `Mods` into the matching game’s `ModLoader/Mods`.
 
 Consumers find the independent package and link `BMLExampleValue::Interface`,
 which never links the provider binary. `Definition::Dependencies` retains the

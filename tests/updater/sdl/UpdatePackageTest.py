@@ -26,6 +26,13 @@ spec = importlib.util.spec_from_file_location("packager", args.packager)
 packager = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packager)
 
+helper_spec = importlib.util.spec_from_file_location(
+    "ModAbiFixtureHelper",
+    Path(__file__).resolve().parents[2] / "sdk/ModAbiFixtureHelper.py",
+)
+fixture_helper = importlib.util.module_from_spec(helper_spec)
+helper_spec.loader.exec_module(fixture_helper)
+
 
 class PackageTest(unittest.TestCase):
     def setUp(self):
@@ -71,14 +78,8 @@ class PackageTest(unittest.TestCase):
                 self.assertEqual(packager.main(), 0)
 
     @staticmethod
-    def pe_dll(bits):
-        data = bytearray(90)
-        data[:2] = b"MZ"
-        struct.pack_into("<I", data, 0x3c, 64)
-        data[64:68] = b"PE\0\0"
-        struct.pack_into("<H", data, 68, 0x14c if bits == 32 else 0x8664)
-        struct.pack_into("<HH", data, 86, 0x2000, 0x10b if bits == 32 else 0x20b)
-        return data
+    def pe_dll(bits, abi=None):
+        return fixture_helper.make_pe_binary("x86" if bits == 32 else "x64", False, abi)
 
     def test_virtools_rejects_x64_script_runtime_before_packaging(self):
         self.abi.update(runtime="virtools", platform="windows", architecture="x86", scripts=True)
@@ -99,8 +100,8 @@ class PackageTest(unittest.TestCase):
         descriptor.with_name("mods.txt").write_text("Fixture.bmodp\n", encoding="utf-8")
         mods = sdk / "Mods"
         mods.mkdir()
-        (mods / "Fixture.bmodp").write_bytes(self.pe_dll(32))
-        (mods / "Fixture.bmodp.abi.json").write_text("{}", encoding="utf-8")
+        fixture_abi = {**self.abi, "configuration": "Release", "extensions": {}}
+        (mods / "Fixture.bmodp").write_bytes(self.pe_dll(32, fixture_abi))
 
         def release():
             return subprocess.run([sys.executable, str(args.packager.with_name("package_sdl_release.py")),

@@ -11,10 +11,10 @@ cmake --build build --config Release
 cmake --install build --config Release --prefix "/path/to/provider-package"
 ```
 
-产物包括 `Mods/BMLExampleValueProvider.bmodp` 与 `.bmodp.abi.json`，
+产物包括 `Mods/BMLExampleValueProvider.bmodp`，
 `include/BMLExample/ValueInterface.h`，以及
 `lib/cmake/BMLExampleValue/BMLExampleValueConfig.cmake` 和 targets。
-开发者拿头文件/CMake 包；玩家只需把 `Mods` 中模块及其描述复制进配套游戏的
+开发者拿头文件/CMake 包；玩家只需把 `Mods` 中的 `.bmodp` 复制进配套游戏的
 `ModLoader/Mods`。
 
 使用方链接 `BMLExampleValue::Interface`，不链接提供方二进制。

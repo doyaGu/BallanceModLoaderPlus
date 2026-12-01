@@ -241,8 +241,8 @@ bml_install_mod(MyMod)
 运行库、依赖头和公开编译设置。SDK 仅在最终链接图使用扩展时发现并检查相应依赖，
 通过中间 interface library 链接同样生效。
 
-bml_add_mod 生成 .bmodp 和 .bmodp.abi.json。schema 2 检查运行时、平台、架构、宿主链接方式、
+bml_add_mod 生成内嵌 schema 2 ABI 段的 .bmodp。schema 2 检查运行时、平台、架构、宿主链接方式、
 bml.mod major，以及实际要求的扩展 ABI。SDK 内容 hash 用于诊断。
-旧 SDL C++ 入口产物会收到迁移错误，需重新编译。分发时同时携带模块和伴随文件，或打成 ZIP；
+旧 SDL C++ 入口产物会收到迁移错误，需重新编译。分发时直接携带 `.bmodp` 或打成 ZIP；
 不要打包用户配置。静态宿主集成仍待完成。
 macOS/ELF 模块按 SDK 链接规则复用 Player 的依赖，测试 runner 不重定位消费者二进制。

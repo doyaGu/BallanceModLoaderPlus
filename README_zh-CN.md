@@ -31,7 +31,7 @@ SDK 是独立开发包，不要覆盖到游戏目录。
 
 原生 Mod 导出版本化 C 入口 `BML_GetModInterface`。C++ 作者使用模块内 wrapper 和
 `BML_DEFINE_MOD`；C++ 对象与 STL 所有权留在 Mod 内部。旧 SDL `BMLEntry`/`IMod`
-产物需要迁移和重编译。发布时将 `.bmodp` 与 `.bmodp.abi.json` 一起分发，或一起装入
+产物需要迁移和重编译。发布时可直接分发 `.bmodp` 或将其打入
 ZIP；Linux/macOS 的模块也使用 `.bmodp` 扩展名。
 
 普通 Mod 链接 `BML::BML`。直接使用 CK2/VxMath 或 ImGui 时显式添加

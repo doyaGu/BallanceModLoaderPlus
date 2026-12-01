@@ -2,6 +2,7 @@
 """Build all public workflow profiles against a relocated, installed SDL SDK."""
 
 import argparse
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -57,6 +58,9 @@ def main() -> int:
     sdk.rename(relocated)
     sdk = relocated
     tool = sdk / "scripts/bml.py"
+    bml_spec = importlib.util.spec_from_file_location("bml", tool)
+    bml_cli = importlib.util.module_from_spec(bml_spec)
+    bml_spec.loader.exec_module(bml_cli)
     abi = json.loads((sdk / "share/BML/BML.abi.json").read_text(encoding="utf-8"))
     assert abi["runtime"] == "sdl" and abi["host_linkage"] == "dynamic"
     if args.generator.startswith("Visual Studio") and not args.generator_platform:
@@ -147,7 +151,8 @@ endif()
         built = list(Path(settings["buildDirectory"]).rglob(module.name))
         assert len(built) == 1, built
         assert built[0].read_bytes() == module.read_bytes(), "Install changed the SDK-built Mod"
-        descriptor = json.loads(module.with_suffix(".bmodp.abi.json").read_text(encoding="utf-8"))
+        assert not Path(str(module) + ".abi.json").exists()
+        descriptor = bml_cli.read_mod_abi(module)
         assert all(descriptor.get(key) == value for key, value in abi.items())
         assert descriptor["extensions"] == {}
         if sys.platform == "darwin":
@@ -163,7 +168,7 @@ endif()
         assert module.read_bytes() == original == built[0].read_bytes()
         print(run(*workflow(destination / "bml.py", "pack", "--verbose")))
         with zipfile.ZipFile(destination / "dist" / f"{manifest['target']}.zip") as archive:
-            assert set(archive.namelist()) == {module.name, module.name + ".abi.json"}
+            assert set(archive.namelist()) == {module.name}
             assert archive.read(module.name) == module.read_bytes()
         # Querying C metadata must not require a Player or construct a Mod.
         load_module = host_mods / module.name
@@ -178,7 +183,8 @@ endif()
               f"-DCMAKE_PREFIX_PATH={sdk}", f"-DCMAKE_BUILD_TYPE={args.configuration}"))
     print(run(args.cmake, "--build", str(c_build), "--config", args.configuration))
     c_module = next(c_build.rglob("BMLCExample.bmodp"))
-    c_manifest = json.loads(Path(str(c_module) + ".abi.json").read_text())
+    assert not Path(str(c_module) + ".abi.json").exists()
+    c_manifest = bml_cli.read_mod_abi(c_module)
     assert c_manifest["extensions"] == {}
 
     friendly_build = work / "native-example-build"
@@ -186,7 +192,8 @@ endif()
               f"-DCMAKE_PREFIX_PATH={sdk}", f"-DCMAKE_BUILD_TYPE={args.configuration}"))
     print(run(args.cmake, "--build", str(friendly_build), "--config", args.configuration))
     friendly = next(friendly_build.rglob("BMLNativeExample.bmodp"))
-    assert json.loads(Path(str(friendly) + ".abi.json").read_text())["extensions"] == {}
+    assert not Path(str(friendly) + ".abi.json").exists()
+    assert bml_cli.read_mod_abi(friendly)["extensions"] == {}
 
     # Two DLLs deliberately use the same C++ names, template instantiations and
     # static state. A transitive extension dependency must enter the descriptor.
@@ -231,7 +238,8 @@ target_link_libraries(Extended PRIVATE Extensions)
     deployed_modules = []
     for target in ("Core", "Extended"):
         module = next(build.rglob(target + ".bmodp"))
-        descriptor = json.loads(Path(str(module) + ".abi.json").read_text())
+        assert not Path(str(module) + ".abi.json").exists()
+        descriptor = bml_cli.read_mod_abi(module)
         assert descriptor["extensions"] == ({} if target == "Core" else abi["extension_abis"])
         deployed = host_mods / module.name
         shutil.copy2(module, deployed)

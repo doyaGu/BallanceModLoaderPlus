@@ -42,8 +42,8 @@ are uploaded as workflow artifacts.
 
 ## Native C protocol release gate
 
-The native Mod entry is `BML_GetModInterface` (`bml.mod`, major 1). Sidecars use schema
-2. Old SDL `BMLEntry`/`IMod` binaries must be migrated and rebuilt; they are not an
+The native Mod entry is `BML_GetModInterface` (`bml.mod`, major 1). Embedded module ABI
+descriptors use schema 2. Old SDL `BMLEntry`/`IMod` binaries must be migrated and rebuilt; they are not an
 alternate accepted entry or retained private backend.
 
 Preserve released C table prefixes, calling conventions, record semantics and
@@ -55,7 +55,7 @@ match its dependency compiler/standard-library/runtime/configuration ABI.
 Build installed C11 and C++ convenience examples and Native/Interface/IMC/Script
 workflow profiles. Verify that modules reuse Player's SDL and staging preserves
 module bytes and signatures. Check unload failure, retained callbacks, invalid
-handles, world reset, duplicate IDs and incorrect/missing ABI sidecars.
+handles, world reset, duplicate IDs and missing/incompatible embedded ABI metadata.
 
 ## Stage runtime, SDK and Mods separately
 
@@ -75,7 +75,7 @@ python scripts/package_sdl_release.py --stage /path/to/disposable-game \
 ```
 
 The SDK installation's `Mods` directory contains the enabled in-tree Mod packages
-and their ABI sidecars. The archiver places them under `ModLoader/Mods` in the
+(each `.bmodp` embeds its ABI metadata). The archiver places them under `ModLoader/Mods` in the
 separate Mods ZIP. The runtime ZIP includes the Updater when it was built.
 
 The runtime prefix is an isolated copy of the **matching complete Player**, with

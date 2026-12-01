@@ -36,9 +36,9 @@ extract it over a game installation.
 Native Mods export the versioned `BML_GetModInterface` C entry. C++ authors use
 module-local wrappers and `BML_DEFINE_MOD`; C++ objects and STL ownership stay
 inside the Mod. Old SDL `BMLEntry`/`IMod` binaries require migration and rebuilding.
-A Native Mod package keeps its `.bmodp` and `.bmodp.abi.json` together, directly
-or in a ZIP. The module is an OS shared library even on Linux and macOS; the
-`.bmodp` extension is the same on all platforms.
+A Native Mod embeds its ABI metadata in the `.bmodp` module and may be
+distributed directly or in a ZIP. The module is an OS shared library even on
+Linux and macOS; the `.bmodp` extension is the same on all platforms.
 
 Core Mods use `BML::BML`. Direct CK2/VxMath and ImGui access opt into
 `BML::Engine` and `BML::ImGui` and must match those dependencies' compiler and

@@ -30,7 +30,7 @@ Set `BML_VIRTOOLS_PLAYER_ROOT` to the prepared runtime to enable
 checks the retail renderer and the fallback for an altered fingerprint.
 
 Enable `BML_TEST_VIRTOOLS_IME` for the Pinyin test. Install the resulting
-`VirtoolsImeProbe.bmodp` and its ABI sidecar in the disposable runtime and
+`VirtoolsImeProbe.bmodp` in the disposable runtime and
 keep Player in the foreground. The test requires an enabled Microsoft Pinyin
 profile. It uses the profile within the Player process, types and cancels
 a composition, then verifies that a second composition commits exactly one
@@ -85,8 +85,7 @@ python tests/player/sdl/RunPostProcessTest.py \
 
 `--expect-mod` is repeatable and requires each identity to reach the loaded state.
 Include `DebugUtilities` in a script-enabled run to exercise cheat notifications
-before its ball force parameters exist.
-Include native ABI sidecars. Script-enabled runs automatically stage the probe’s
+before its ball force parameters exist. Script-enabled runs automatically stage the probe’s
 script helpers; test native-only runtime/SDK builds separately. These helpers
 check strict ConfigValue reads and choices ownership, keyboard snapshot COW and
 retirement, zero-delay timers, full command notifications, successful reload and
