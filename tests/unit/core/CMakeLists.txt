@@ -55,6 +55,10 @@ add_bml_test(ModDefinitionTest
         SOURCES ModDefinitionTest.cpp
 )
 
+add_bml_test(ModRuntimeTest
+        SOURCES ModRuntimeTest.cpp
+)
+
 add_bml_test(NativeModTest
     SOURCES NativeModTest.cpp
         ${BML_SOURCE_DIR}/Loader/NativeMod.cpp
