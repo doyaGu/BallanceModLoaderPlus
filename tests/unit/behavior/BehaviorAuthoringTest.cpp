@@ -2136,14 +2136,14 @@ static_assert(!std::is_constructible_v<Value, std::uint64_t>);
 static_assert(!std::is_constructible_v<Value, double>);
 static_assert(std::is_same_v<Result<int>, BML::Result<int, Status>>);
 static_assert(CanReadMovedResult<Result<std::string>>);
-static_assert(!CanReadMovedResult<Result<std::unique_ptr<int>>>);
+static_assert(CanReadMovedResult<Result<std::unique_ptr<int>>>);
 
 TEST(BehaviorAuthoring, ResultRejectsValueAccessAfterFailure) {
     auto failed = Result<std::string>::Failure(BML_ERROR_FAIL);
     EXPECT_FALSE(failed.HasValue());
-    EXPECT_THROW((void) failed.Value(), std::bad_optional_access);
-    EXPECT_THROW((void) failed.Take(), std::bad_optional_access);
-    EXPECT_THROW((void) failed->size(), std::bad_optional_access);
+    EXPECT_THROW((void) failed.Value(), BML::ResultError);
+    EXPECT_THROW((void) failed.Take(), BML::ResultError);
+    EXPECT_THROW((void) failed->size(), BML::ResultError);
 }
 
 TEST(BehaviorAuthoring, ResultSeparatesBorrowingFromConsumption) {
@@ -2158,15 +2158,15 @@ TEST(BehaviorAuthoring, ResultSeparatesBorrowingFromConsumption) {
     ASSERT_NE(result.Value(), nullptr);
     EXPECT_EQ(*result.Value(), 42);
 
-    auto value = result.Take();
+    auto value = std::move(result).Value();
     ASSERT_NE(value, nullptr);
     EXPECT_EQ(*value, 42);
     EXPECT_FALSE(result);
     EXPECT_FALSE(result.HasValue());
     EXPECT_EQ(result.Code(), BML_OK);
     EXPECT_EQ(result.GetStatus().Message, "retained after consumption");
-    EXPECT_THROW((void) result.Value(), std::bad_optional_access);
-    EXPECT_THROW((void) result.Take(), std::bad_optional_access);
+    EXPECT_THROW((void) result.Value(), BML::ResultError);
+    EXPECT_THROW((void) result.Take(), BML::ResultError);
 }
 
 TEST(BehaviorAuthoring, OpensAgainstTheCompleteVersionOneInterface) {

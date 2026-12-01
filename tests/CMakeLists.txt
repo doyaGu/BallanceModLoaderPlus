@@ -15,6 +15,11 @@ set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
+add_library(BMLTestErrors OBJECT "${BML_SOURCE_DIR}/Api/Errors.cpp")
+target_include_directories(BMLTestErrors PRIVATE "${BML_INCLUDE_DIR}")
+target_compile_definitions(BMLTestErrors PRIVATE "BML_EXPORTS")
+set_target_properties(BMLTestErrors PROPERTIES FOLDER "Tests")
+
 function(add_bml_test test_name)
     cmake_parse_arguments(TEST "" "" "SOURCES;DEPENDENCIES" ${ARGN})
 
@@ -39,6 +44,10 @@ function(add_bml_test test_name)
             gmock
             ${TEST_DEPENDENCIES}
     )
+    if (NOT ("BML" IN_LIST TEST_DEPENDENCIES) AND
+        NOT ("${BML_SOURCE_DIR}/Api/Errors.cpp" IN_LIST TEST_SOURCES))
+        target_link_libraries(${test_name} PRIVATE BMLTestErrors)
+    endif ()
 
     target_compile_definitions(${test_name} PRIVATE
             "BML_EXPORTS"

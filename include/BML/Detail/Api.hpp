@@ -11,6 +11,14 @@
 #include <string_view>
 #include <vector>
 
+#if defined(_WIN32)
+#define BML_DETAIL_MODULE_LOCAL
+#elif defined(__GNUC__) || defined(__clang__)
+#define BML_DETAIL_MODULE_LOCAL __attribute__((visibility("hidden")))
+#else
+#define BML_DETAIL_MODULE_LOCAL
+#endif
+
 namespace BML::Detail {
 
 template <class Interface>
@@ -41,6 +49,8 @@ inline bool IsText(std::string_view text) noexcept {
 template <class Body> int Guard(Body &&body) noexcept {
     try {
         return body();
+    } catch (const BML::ResultError &error) {
+        return error.Code();
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
