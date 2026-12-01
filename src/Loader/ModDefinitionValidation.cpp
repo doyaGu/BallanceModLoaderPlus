@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <ranges>
+#include <vector>
 
 namespace BML {
 namespace {
@@ -91,6 +92,7 @@ std::optional<ModVersion> ModVersion::Parse(std::string_view text) noexcept {
         text = text.substr(0, plus);
     }
 
+    const std::string_view precedence = text;
     std::string_view prerelease;
     const auto dash = text.find('-');
     if (dash != std::string_view::npos) {
@@ -106,7 +108,7 @@ std::optional<ModVersion> ModVersion::Parse(std::string_view text) noexcept {
     std::array<std::string_view, 3> core;
     if (!ParseCore(text, core))
         return std::nullopt;
-    return ModVersion(core, prerelease);
+    return ModVersion(core, prerelease, precedence);
 }
 
 std::strong_ordering ModVersion::ComparePrecedence(const ModVersion &other) const noexcept {
@@ -129,5 +131,51 @@ bool MeetsModVersion(const ModVersion &provided, std::string_view minimum) noexc
         return true;
     const auto required = ModVersion::Parse(minimum);
     return required && provided.ComparePrecedence(*required) >= 0;
+}
+
+namespace {
+struct CanonicalDependencyKey {
+    std::string_view Id;
+    bool Optional = false;
+    bool HasFloor = false;
+    bool ValidFloor = true;
+    std::string_view Floor;
+
+    auto operator<=>(const CanonicalDependencyKey &) const noexcept = default;
+};
+
+CanonicalDependencyKey MakeCanonicalDependencyKey(const ModDependency &dependency) noexcept {
+    CanonicalDependencyKey key{dependency.Id, dependency.Optional, false, true, {}};
+    if (dependency.MinVersion.empty())
+        return key;
+    key.HasFloor = true;
+    if (const auto parsed = ModVersion::Parse(dependency.MinVersion)) {
+        key.ValidFloor = true;
+        key.Floor = parsed->Precedence();
+    } else {
+        key.ValidFloor = false;
+        key.Floor = dependency.MinVersion;
+    }
+    return key;
+}
+} // namespace
+
+bool SameModDependencySet(std::span<const ModDependency> left,
+                          std::span<const ModDependency> right) {
+    if (left.size() != right.size())
+        return false;
+
+    std::vector<CanonicalDependencyKey> leftKeys;
+    std::vector<CanonicalDependencyKey> rightKeys;
+    leftKeys.reserve(left.size());
+    rightKeys.reserve(right.size());
+    for (const auto &dependency : left)
+        leftKeys.push_back(MakeCanonicalDependencyKey(dependency));
+    for (const auto &dependency : right)
+        rightKeys.push_back(MakeCanonicalDependencyKey(dependency));
+
+    std::sort(leftKeys.begin(), leftKeys.end());
+    std::sort(rightKeys.begin(), rightKeys.end());
+    return leftKeys == rightKeys;
 }
 } // namespace BML

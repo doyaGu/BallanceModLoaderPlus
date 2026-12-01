@@ -3,6 +3,7 @@
 #include <iterator>
 #include <limits>
 #include <string_view>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -96,6 +97,113 @@ TEST(ModDefinitionValidationTest, AppliesDependencyFloorsUsingSemanticPrecedence
     ASSERT_TRUE(first);
     EXPECT_TRUE(BML::MeetsModVersion(*first, ""));
     EXPECT_FALSE(BML::MeetsModVersion(*first, "0.0.0"));
+}
+
+TEST(ModDefinitionValidationTest, PrecedenceStripsBuildMetadata) {
+    const auto prerelease = BML::ModVersion::Parse("2.0.0-beta.1+sha.001");
+    ASSERT_TRUE(prerelease);
+    EXPECT_EQ(prerelease->Precedence(), "2.0.0-beta.1");
+
+    const auto withBuild = BML::ModVersion::Parse("1.2.3+build");
+    ASSERT_TRUE(withBuild);
+    EXPECT_EQ(withBuild->Precedence(), "1.2.3");
+
+    const auto plain = BML::ModVersion::Parse("1.2.3");
+    ASSERT_TRUE(plain);
+    EXPECT_EQ(plain->Precedence(), "1.2.3");
+}
+
+TEST(ModDefinitionValidationTest, SameModDependencySetComparesSemanticFloorsAndOrder) {
+    const std::vector<ModDependency> baseline = {
+        {"dep.a", "1.2.0+build.1", false},
+        {"dep.b", "2.0.0-rc.1+meta.a", true},
+        {"dep.c", "", false},
+    };
+    const std::vector<ModDependency> reorderedAndDifferentBuild = {
+        {"dep.c", "", false},
+        {"dep.b", "2.0.0-rc.1+meta.b", true},
+        {"dep.a", "1.2.0", false},
+    };
+    EXPECT_TRUE(BML::SameModDependencySet(baseline, reorderedAndDifferentBuild));
+
+    const std::vector<ModDependency> singleBuildA = {{"dep.a", "1.2.0+a", false}};
+    const std::vector<ModDependency> singleBuildB = {{"dep.a", "1.2.0+b", false}};
+    EXPECT_TRUE(BML::SameModDependencySet(singleBuildA, singleBuildB));
+
+    const std::vector<ModDependency> emptyFloor = {{"dep.a", "", false}};
+    const std::vector<ModDependency> zeroFloor = {{"dep.a", "0.0.0", false}};
+    EXPECT_TRUE(BML::SameModDependencySet(emptyFloor, emptyFloor));
+    EXPECT_FALSE(BML::SameModDependencySet(emptyFloor, zeroFloor));
+    EXPECT_FALSE(BML::SameModDependencySet(zeroFloor, emptyFloor));
+
+    const std::vector<ModDependency> invalidA = {{"dep.a", "invalid", false}};
+    const std::vector<ModDependency> invalidSame = {{"dep.a", "invalid", false}};
+    const std::vector<ModDependency> validFloor = {{"dep.a", "1.0.0", false}};
+    const std::vector<ModDependency> malformedTrailingPlus = {{"dep.a", "1.0.0+", false}};
+    EXPECT_TRUE(BML::SameModDependencySet(invalidA, invalidSame));
+    EXPECT_FALSE(BML::SameModDependencySet(invalidA, validFloor));
+    EXPECT_FALSE(BML::SameModDependencySet(malformedTrailingPlus, validFloor));
+
+    const std::vector<ModDependency> emptyToZero = {
+        {"dep.a", "1.2.0+build.1", false},
+        {"dep.b", "2.0.0-rc.1+meta.a", true},
+        {"dep.c", "0.0.0", false},
+    };
+    EXPECT_FALSE(BML::SameModDependencySet(baseline, emptyToZero));
+
+    const std::vector<ModDependency> changedPrerelease = {
+        {"dep.a", "1.2.0+build.1", false},
+        {"dep.b", "2.0.0-rc.2+meta.a", true},
+        {"dep.c", "", false},
+    };
+    EXPECT_FALSE(BML::SameModDependencySet(baseline, changedPrerelease));
+
+    const std::vector<ModDependency> promotedToRelease = {
+        {"dep.a", "1.2.0+build.1", false},
+        {"dep.b", "2.0.0", true},
+        {"dep.c", "", false},
+    };
+    EXPECT_FALSE(BML::SameModDependencySet(baseline, promotedToRelease));
+
+    const std::vector<ModDependency> flippedOptional = {
+        {"dep.a", "1.2.0+build.1", true},
+        {"dep.b", "2.0.0-rc.1+meta.a", true},
+        {"dep.c", "", false},
+    };
+    EXPECT_FALSE(BML::SameModDependencySet(baseline, flippedOptional));
+
+    const std::vector<ModDependency> renamedDependency = {
+        {"dep.x", "1.2.0+build.1", false},
+        {"dep.b", "2.0.0-rc.1+meta.a", true},
+        {"dep.c", "", false},
+    };
+    EXPECT_FALSE(BML::SameModDependencySet(baseline, renamedDependency));
+
+    const std::vector<ModDependency> addedDependency = {
+        {"dep.a", "1.2.0+build.1", false},
+        {"dep.b", "2.0.0-rc.1+meta.a", true},
+        {"dep.c", "", false},
+        {"dep.d", "", true},
+    };
+    EXPECT_FALSE(BML::SameModDependencySet(baseline, addedDependency));
+
+    const std::vector<ModDependency> removedDependency = {
+        {"dep.a", "1.2.0+build.1", false},
+        {"dep.b", "2.0.0-rc.1+meta.a", true},
+    };
+    EXPECT_FALSE(BML::SameModDependencySet(baseline, removedDependency));
+
+    const std::vector<ModDependency> twoAOneB = {
+        {"dep.a", "1.0.0", false},
+        {"dep.a", "1.0.0", false},
+        {"dep.b", "1.0.0", false},
+    };
+    const std::vector<ModDependency> oneATwoB = {
+        {"dep.a", "1.0.0", false},
+        {"dep.b", "1.0.0", false},
+        {"dep.b", "1.0.0", false},
+    };
+    EXPECT_FALSE(BML::SameModDependencySet(twoAOneB, oneATwoB));
 }
 
 } // namespace

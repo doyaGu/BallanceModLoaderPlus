@@ -13,6 +13,7 @@
 
 #include "Config/Config.h"
 #include "Loader/ModContext.h"
+#include "Loader/ModDefinitionValidation.h"
 #include "ScriptDevToolsService.h"
 #include "ScriptModReloadCandidateInternal.h"
 #include "ScriptModReloadTransaction.h"
@@ -1087,22 +1088,8 @@ bool ScriptMod::ValidateReloadDefinition(const ScriptModDefinition &candidate,
         return false;
     }
 
-    auto dependencyKey = [](const ModDependency &dependency) {
-        return dependency.Id + "\n" +
-               dependency.MinVersion + "\n" +
-               (dependency.Optional ? "optional" : "required");
-    };
-    std::vector<std::string> oldDependencies;
-    std::vector<std::string> newDependencies;
-    oldDependencies.reserve(m_Definition.Dependencies.size());
-    newDependencies.reserve(candidate.Dependencies.size());
-    for (const auto &dependency : m_Definition.Dependencies)
-        oldDependencies.push_back(dependencyKey(dependency));
-    for (const auto &dependency : candidate.Dependencies)
-        newDependencies.push_back(dependencyKey(dependency));
-    std::sort(oldDependencies.begin(), oldDependencies.end());
-    std::sort(newDependencies.begin(), newDependencies.end());
-    if (!recoveringPlaceholder && oldDependencies != newDependencies) {
+    if (!recoveringPlaceholder &&
+        !SameModDependencySet(m_Definition.Dependencies, candidate.Dependencies)) {
         diagnostic = "Script mod dependency declarations changed; restart is required. "
                      + std::string(kReloadDependencyBoundary);
         AddReloadBoundary(fields, "dependency_graph", "restart_required");
