@@ -4,12 +4,12 @@ class BMLZipScriptSmoke {
     return value ? "true" : "false";
   }
 
-  void OnLoad(const BML::ModContext &in ctx) {
+  void OnLoad(const BML::Context &in ctx) {
     bool exists = false; array<uint8> bytes;
-    const bool resourceOk = ctx.ResourceExists("Resources/probe.txt", exists) == BML::ERROR_OK && exists &&
-                            ctx.ReadResource("Resources/probe.txt", bytes) == BML::ERROR_OK && bytes.length() > 0;
+    const bool resourceOk = ctx.Resources().Exists("Resources/probe.txt", exists) == BML::ERROR_OK && exists &&
+                            ctx.Resources().ReadBytes("Resources/probe.txt", bytes) == BML::ERROR_OK && bytes.length() > 0;
     if (ctx.IsValid()) {
-      ctx.LogInfo("BML zip script smoke loaded resource=" + BoolText(resourceOk));
+      ctx.Log().Info("BML zip script smoke loaded resource=" + BoolText(resourceOk));
     }
   }
 }

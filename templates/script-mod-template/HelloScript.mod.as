@@ -5,8 +5,8 @@
          description="Minimal BML+ script mod"
          bml="0.4.0"]
 class HelloScript {
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("Hello Script loaded");
-        BML::UI::AddMessage("Hello from your first script mod!");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Log().Info("Hello Script loaded");
+        ctx.HUD().ShowMessage("Hello from your first script mod!");
     }
 }

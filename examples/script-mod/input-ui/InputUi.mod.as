@@ -7,15 +7,13 @@
 class InputUiExample {
     private bool visible = true;
 
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("Input and UI example loaded");
-        BML::UI::AddMessage("Press F9 to toggle the example window.");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Log().Info("Input and UI example loaded");
+        ctx.HUD().ShowMessage("Press F9 to toggle the example window.");
     }
 
-    void OnProcess(const BML::ModContext &in ctx) {
-        BML::KeyboardState@ input;
-        int status = ctx.Input().ReadKeyboard(input);
-        if (status == BML::ERROR_OK && input.IsKeyPressed(uint(CKKEY_F9)))
+    void OnProcess(const BML::Context &in ctx) {
+        if (ctx.Input().IsKeyPressed(BML::Key::F9))
             visible = !visible;
 
         if (!visible)

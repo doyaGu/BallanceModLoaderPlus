@@ -1,8 +1,8 @@
 void TraceStateHookPhase(BML::ReloadPhase expected, const string &in label) {
-  BML::ModContext current;
+  BML::Context current;
   if (BML::BorrowCurrentContext(current)) {
     const bool phaseOk = current.IsReloading && current.ReloadPhase == expected;
-    current.LogInfo("BML state hook phase: " + label + "=" + (phaseOk ? "valid" : "unexpected"));
+    current.Log().Info("BML state hook phase: " + label + "=" + (phaseOk ? "valid" : "unexpected"));
   }
 }
 
@@ -10,11 +10,11 @@ void TraceStateHookPhase(BML::ReloadPhase expected, const string &in label) {
 class BMLStateReloadSmokeMod {
   void MigrateState(const string &in version, BML::StateBag@ state) {
     TraceStateHookPhase(BML::RELOAD_MIGRATE_STATE, "migrate-fail migrate");
-    BML::ModContext current;
+    BML::Context current;
     if (!BML::BorrowCurrentContext(current)) {
       throw("migrate-fail could not borrow current context");
     }
-    BML::UI::SkipNextRender(current);
+    current.HUD().SkipNextRender();
     throw("intentional state reload migrate failure smoke");
   }
 
@@ -24,16 +24,16 @@ class BMLStateReloadSmokeMod {
     }
   }
 
-  void OnLoad(const BML::ModContext &in ctx) {
+  void OnLoad(const BML::Context &in ctx) {
     if (ctx.IsValid()) {
-      ctx.LogInfo("BML state reload smoke migrate-fail candidate should not load");
+      ctx.Log().Info("BML state reload smoke migrate-fail candidate should not load");
     }
   }
 
-  void OnUnload(const BML::ModContext &in ctx) {
+  void OnUnload(const BML::Context &in ctx) {
     if (ctx.IsValid()) {
       const bool cleanupPhaseOk = ctx.IsReloading && ctx.ReloadPhase == BML::RELOAD_CLEANUP;
-      ctx.LogInfo("BML failed candidate cleanup phase: migrate=" + (cleanupPhaseOk ? "valid" : "unexpected"));
+      ctx.Log().Info("BML failed candidate cleanup phase: migrate=" + (cleanupPhaseOk ? "valid" : "unexpected"));
     }
   }
 }

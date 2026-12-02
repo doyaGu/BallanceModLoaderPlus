@@ -3,11 +3,12 @@ class ScriptCommandContractProbe {
     uint calls = 0;
     bool checked = false;
     bool cheatPre = false, cheatPost = false;
-    void OnLoad(const BML::ModContext &in ctx) {
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Events().OnCommand(BML::CommandEventCallback(this.HandleCommandEvent));
         BML::CommandDefinition definition;
         definition.Name = "bml_probe_text_contract";
-        BML::CommandRef@ command;
-        if (ctx.Commands().Register(definition, BML::CommandExecute(this.Text), command) != BML::ERROR_OK)
+        BML::CommandHandle@ command;
+        if (ctx.Commands().Register(definition, BML::CommandHandler(this.Text), command) != BML::ERROR_OK)
             throw("text command registration failed");
         array<string> invalid = {
             Bytes({255}), Bytes({195}), Bytes({192, 175}),
@@ -20,13 +21,13 @@ class ScriptCommandContractProbe {
                 if (field == 0) rejected.Description = invalid[i];
                 else if (field == 1) rejected.Usage = invalid[i];
                 else rejected.Category = invalid[i];
-                BML::CommandRef@ registration;
-                int code = ctx.Commands().Register(rejected, BML::CommandExecute(this.Marker), registration);
+                BML::CommandHandle@ registration;
+                int code = ctx.Commands().Register(rejected, BML::CommandHandler(this.Marker), registration);
                 if (code != BML::ERROR_INVALID_PARAMETER || registration !is null)
                     throw("invalid command metadata accepted: " + i + " field=" + field + " code=" + code);
                 rejected.Description = "中文"; rejected.Usage = "中文"; rejected.Category = "中文";
-                if (ctx.Commands().Register(rejected, BML::CommandExecute(this.Marker), registration) != BML::ERROR_OK ||
-                    registration.Unregister() != BML::ERROR_OK)
+                if (ctx.Commands().Register(rejected, BML::CommandHandler(this.Marker), registration) != BML::ERROR_OK ||
+                    registration.Cancel() != BML::ERROR_OK)
                     throw("rejected command metadata left a registration");
             }
         }
@@ -45,37 +46,37 @@ class ScriptCommandContractProbe {
             throw("valid command lookup changed");
         for (uint i = 0; i < invalid.length(); ++i) {
             int status = -1;
-            int code = ctx.Commands().ExecuteLine("bml_probe_text_contract " + invalid[i], status);
+            int code = ctx.Commands().Execute("bml_probe_text_contract " + invalid[i], status);
             if (code != BML::ERROR_INVALID_PARAMETER || calls != 0)
                 throw("invalid command text reached execution: " + i + " code=" + code);
         }
         int status = -1;
-        if (ctx.Commands().ExecuteLine("bml_probe_text_contract 中文", status) != BML::ERROR_OK ||
+        if (ctx.Commands().Execute("bml_probe_text_contract 中文", status) != BML::ERROR_OK ||
             status != 13 || calls != 1) throw("valid UTF-8 or business status changed");
         definition.Name = "bml_probe_cheat_contract";
         definition.Cheat = true;
-        if (ctx.Commands().Register(definition, BML::CommandExecute(this.Marker), command) != BML::ERROR_OK)
+        if (ctx.Commands().Register(definition, BML::CommandHandler(this.Marker), command) != BML::ERROR_OK)
             throw("cheat command registration failed");
     }
-    void OnProcess(const BML::ModContext &in ctx) {
+    void OnProcess(const BML::Context &in ctx) {
         if (checked) return;
         checked = true;
         bool previous = false;
-        if (BML::Gameplay::ReadCheatEnabled(previous) != BML::ERROR_OK) throw("read cheat state failed");
-        int enabled = BML::Gameplay::EnableCheat(ctx, true);
+        if (ctx.Gameplay().ReadCheatEnabled(previous) != BML::ERROR_OK) throw("read cheat state failed");
+        int enabled = ctx.Gameplay().EnableCheat(true);
         int status = -1;
-        int code = ctx.Commands().ExecuteLine("bml_probe_cheat_contract", status);
-        int restored = BML::Gameplay::EnableCheat(ctx, previous);
+        int code = ctx.Commands().Execute("bml_probe_cheat_contract", status);
+        int restored = ctx.Gameplay().EnableCheat(previous);
         if (enabled != BML::ERROR_OK || code != BML::ERROR_OK || status != 0 ||
             restored != BML::ERROR_OK || !cheatPre || !cheatPost)
             throw("cheat event payload or restoration failed");
         BML::CommandDefinition definition;
         definition.Name = "bml_probe_command_contracts";
-        BML::CommandRef@ marker;
-        if (ctx.Commands().Register(definition, BML::CommandExecute(this.Marker), marker) != BML::ERROR_OK)
+        BML::CommandHandle@ marker;
+        if (ctx.Commands().Register(definition, BML::CommandHandler(this.Marker), marker) != BML::ERROR_OK)
             throw("command contracts marker registration failed");
     }
-    void OnCommandEvent(const BML::ModContext &in ctx, const BML::CommandEvent &in event) {
+    private void HandleCommandEvent(const BML::Context &in ctx, const BML::CommandEvent &in event) {
         if (event.Name == "bml_probe_text_contract" && event.Cheat)
             throw("ordinary command was reported as cheat");
         if (event.Name != "bml_probe_cheat_contract") return;
@@ -83,12 +84,12 @@ class ScriptCommandContractProbe {
         if (event.IsPre) cheatPre = true;
         if (event.IsPost) cheatPost = true;
     }
-    int Text(const BML::ModContext &in ctx, const BML::CommandInvocation &in call) {
+    int Text(const BML::CommandCall &in call) {
         ++calls;
         string argument;
         return call.ReadArgument(0, argument) == BML::ERROR_OK && argument == "中文" ? 13 : 99;
     }
-    int Marker(const BML::ModContext &in ctx, const BML::CommandInvocation &in call) { return 0; }
+    int Marker(const BML::CommandCall &in call) { return 0; }
     string Bytes(const array<uint8> &in bytes) {
         string result;
         result.resize(bytes.length());

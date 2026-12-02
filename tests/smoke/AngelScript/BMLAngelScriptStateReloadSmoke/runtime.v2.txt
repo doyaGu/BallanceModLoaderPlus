@@ -1,8 +1,8 @@
 void TraceStateHookPhase(BML::ReloadPhase expected, const string &in label) {
-  BML::ModContext current;
+  BML::Context current;
   if (BML::BorrowCurrentContext(current)) {
     const bool phaseOk = current.IsReloading && current.ReloadPhase == expected;
-    current.LogInfo("BML state hook phase: " + label + "=" + (phaseOk ? "valid" : "unexpected"));
+    current.Log().Info("BML state hook phase: " + label + "=" + (phaseOk ? "valid" : "unexpected"));
   }
 }
 
@@ -16,10 +16,10 @@ class BMLStateReloadSmokeMod {
   bool requestedCommand = false;
   bool publishedDataShare = false;
   bool requestedExit = false;
-  BML::TimerRef@ reloadTimer;
-  BML::CommandRef@ reloadCommand;
-  BML::MenuPageRef@ reloadPage;
-  BML::DataShareRequestRef@ reloadDataShare;
+  BML::TimerHandle@ reloadTimer;
+  BML::CommandHandle@ reloadCommand;
+  BML::MenuPageHandle@ reloadPage;
+  BML::DataShareHandle@ reloadDataShare;
   BML::HookBlockRef@ reloadHook;
 
   void MigrateState(const string &in version, BML::StateBag@ state) {
@@ -46,11 +46,11 @@ class BMLStateReloadSmokeMod {
     fromVersion = state.GetString("fromVersion", "");
   }
 
-  void OnLoad(const BML::ModContext &in ctx) {
+  void OnLoad(const BML::Context &in ctx) {
     if (ctx.IsValid()) {
       const bool reloadPhaseOk = ctx.IsReloading && ctx.ReloadPhase == BML::RELOAD_LOAD;
-      ctx.LogInfo("BML state reload phase: v2 load=" + (reloadPhaseOk ? "reload" : "unexpected"));
-      ctx.LogInfo("BML state reload smoke v2 loaded migrated=" + (migrated ? "true" : "false") +
+      ctx.Log().Info("BML state reload phase: v2 load=" + (reloadPhaseOk ? "reload" : "unexpected"));
+      ctx.Log().Info("BML state reload smoke v2 loaded migrated=" + (migrated ? "true" : "false") +
                   " from=" + fromVersion +
                   " counter=" + counter +
                   " text=" + text);
@@ -60,20 +60,20 @@ class BMLStateReloadSmokeMod {
     InstallHook(ctx);
   }
 
-  void OnProcess(const BML::ModContext &in ctx) {
+  void OnProcess(const BML::Context &in ctx) {
     ++frames;
     if (reloadHook is null) {
       InstallHook(ctx);
     }
     if (!requestedCommand) {
       requestedCommand = true;
-      { int status; ctx.Commands().ExecuteLine("bml_state_reload_probe", status); }
+      { int status; ctx.Commands().Execute("bml_state_reload_probe", status); }
     }
     if (!publishedDataShare) {
       publishedDataShare = true;
-      const bool published = BML::DataShareSetString(
-          "bml.state.reload.pending", "from-v2", "BML");
-      ctx.LogInfo("BML state reload datashare publish: v2=" +
+      const bool published = ctx.DataShare("BML").SetString(
+          "bml.state.reload.pending", "from-v2") == BML::ERROR_OK;
+      ctx.Log().Info("BML state reload datashare publish: v2=" +
                   (published ? "valid" : "invalid"));
     }
     ImGui::SetNextWindowPos(ImVec2(64.0f, 64.0f), ImGuiCond_Once);
@@ -86,48 +86,48 @@ class BMLStateReloadSmokeMod {
     ImGui::End();
     if (frames >= 30 && !requestedExit) {
       requestedExit = true;
-      { int status; ctx.Commands().ExecuteLine("exit", status); }
+      { int status; ctx.Commands().Execute("exit", status); }
     }
   }
 
-  void OnUnload(const BML::ModContext &in ctx) {
+  void OnUnload(const BML::Context &in ctx) {
     if (ctx.IsValid()) {
       const bool shutdownPhaseOk = !ctx.IsReloading && ctx.ReloadPhase == BML::RELOAD_NONE;
-      ctx.LogInfo("BML state reload phase: v2 unload=" + (shutdownPhaseOk ? "shutdown" : "unexpected"));
+      ctx.Log().Info("BML state reload phase: v2 unload=" + (shutdownPhaseOk ? "shutdown" : "unexpected"));
     }
   }
 
-  private void InstallServices(const BML::ModContext &in ctx) {
+  private void InstallServices(const BML::Context &in ctx) {
     BML::TimerLoopCallback@ timerCallback = BML::TimerLoopCallback(this.OnReloadTimer);
-    ctx.Timers().SetIntervalTicks(1, timerCallback, reloadTimer, "state-reload-v2");
+    ctx.Timers().EveryTicks(1, timerCallback, reloadTimer, "state-reload-v2");
 
     BML::CommandDefinition commandDefinition;
     commandDefinition.Name = "bml_state_reload_probe";
     commandDefinition.Description = "Exercise script service ownership during hot reload";
     commandDefinition.Enabled = true;
-    BML::CommandExecute@ commandCallback = BML::CommandExecute(this.OnReloadCommand);
+    BML::CommandHandler@ commandCallback = BML::CommandHandler(this.OnReloadCommand);
     ctx.Commands().Register(commandDefinition, commandCallback, reloadCommand);
 
     BML::DataShareCallback@ dataShareCallback = BML::DataShareCallback(this.OnReloadDataShare);
-    @reloadDataShare = ctx.RequestDataShare(
-        "bml.state.reload.pending", BML::DATASHARE_STRING, dataShareCallback, "BML");
+    ctx.DataShare("BML").RequestOnce(
+        "bml.state.reload.pending", dataShareCallback, reloadDataShare);
 
     const bool timerValid = reloadTimer !is null && reloadTimer.IsValid();
     const bool commandValid = reloadCommand !is null && reloadCommand.IsValid();
-    const bool dataShareValid = reloadDataShare !is null && reloadDataShare.IsValid;
-    ctx.LogInfo("BML state reload services: v2 timer=" + (timerValid ? "valid" : "invalid") +
+    const bool dataShareValid = reloadDataShare !is null && reloadDataShare.IsValid();
+    ctx.Log().Info("BML state reload services: v2 timer=" + (timerValid ? "valid" : "invalid") +
                 " command=" + (commandValid ? "valid" : "invalid") +
                 " datashare=" + (dataShareValid ? "valid" : "invalid"));
   }
 
-  private void InstallMenuPage(const BML::ModContext &in ctx) {
+  private void InstallMenuPage(const BML::Context &in ctx) {
     BML::MenuPageDefinition definition;
     definition.Id = "reload-smoke";
     definition.Label = "Reload Smoke";
     definition.ShowInDetails = false;
     BML::MenuPageDraw@ draw = BML::MenuPageDraw(this.DrawMenuPage);
-    ctx.RegisterMenuPage(definition, draw, reloadPage);
-    ctx.LogInfo("BML state reload menu page: v2=" +
+    ctx.Menu().RegisterPage(definition, draw, reloadPage);
+    ctx.Log().Info("BML state reload menu page: v2=" +
                 (reloadPage !is null && reloadPage.IsValid() ? "valid" : "invalid"));
   }
 
@@ -135,30 +135,34 @@ class BMLStateReloadSmokeMod {
     ImGui::TextUnformatted("reload smoke v2");
   }
 
-  private bool OnReloadTimer(const BML::ModContext &in ctx,
+  private bool OnReloadTimer(const BML::Context &in ctx,
                              const BML::TimerEvent &in event) {
-    ctx.LogInfo("BML state reload timer callback: v2");
+    ctx.Log().Info("BML state reload timer callback: v2");
     return true;
   }
 
-  private int OnReloadCommand(const BML::ModContext &in ctx,
-                               const BML::CommandInvocation &in event) {
-    ctx.LogInfo("BML state reload command callback: v2");
+  private int OnReloadCommand(const BML::CommandCall &in call) {
+    BML::Context ctx;
+    if (call.BorrowContext(ctx)) {
+      ctx.Log().Info("BML state reload command callback: v2");
+    }
     return 0;
   }
 
-  private void OnReloadDataShare(const BML::ModContext &in ctx,
+  private void OnReloadDataShare(const BML::Context &in ctx,
                                  const BML::DataShareEvent &in event) {
-    const bool valid = event.Exists && event.StringValue == "from-v2";
-    ctx.LogInfo("BML state reload datashare callback: v2=" +
+    string value;
+    const bool valid = event.HasBytes && event.ReadString(value) == BML::ERROR_OK &&
+                       value == "from-v2";
+    ctx.Log().Info("BML state reload datashare callback: v2=" +
                 (valid ? "valid" : "invalid"));
   }
 
-  private bool InstallHook(const BML::ModContext &in ctx) {
+  private bool InstallHook(const BML::Context &in ctx) {
     BML::ObjectRef reference;
     CKObject@ object;
     CKBehavior@ owner;
-    if (BML::Scene::FindObject("Menu_Init", CKCID_BEHAVIOR, reference) == BML::ERROR_OK &&
+    if (ctx.Scene().FindObject("Menu_Init", CKCID_BEHAVIOR, reference) == BML::ERROR_OK &&
         BML::Engine::BorrowObject(ctx, reference, CKCID_BEHAVIOR, object) == BML::ERROR_OK)
       @owner = cast<CKBehavior>(object);
     if (owner is null) {
@@ -173,13 +177,13 @@ class BMLStateReloadSmokeMod {
 
     const bool valid = oldHookAbsent && reloadHook !is null && reloadHook.IsValid &&
                        !reloadHook.IsInstalled;
-    ctx.LogInfo("BML state reload hook: v2=" + (valid ? "valid" : "invalid"));
+    ctx.Log().Info("BML state reload hook: v2=" + (valid ? "valid" : "invalid"));
     return valid;
   }
 
-  private int OnReloadHook(const BML::ModContext &in ctx,
+  private int OnReloadHook(const BML::Context &in ctx,
                            const BML::HookBlockEvent &in event) {
-    ctx.LogInfo("BML state reload hook callback: v2");
+    ctx.Log().Info("BML state reload hook callback: v2");
     return CKBR_OK;
   }
 

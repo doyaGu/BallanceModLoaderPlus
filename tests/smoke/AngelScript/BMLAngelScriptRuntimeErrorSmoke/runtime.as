@@ -4,13 +4,13 @@ void BMLDetachedWorkShouldRun() {}
 class BMLRuntimeErrorSmokeMod {
   bool firstProcess = true;
 
-  void OnLoad(const BML::ModContext &in ctx) {
+  void OnLoad(const BML::Context &in ctx) {
     if (ctx.IsValid()) {
-      ctx.LogInfo("BML runtime error smoke loaded");
+      ctx.Log().Info("BML runtime error smoke loaded");
     }
   }
 
-  void OnProcess(const BML::ModContext &in ctx) {
+  void OnProcess(const BML::Context &in ctx) {
     if (!firstProcess) {
       return;
     }

@@ -13,8 +13,8 @@ spec.loader.exec_module(api)
 class ScriptApiCodegenTest(unittest.TestCase):
     def test_real_registration_annotations_include_wrapped_cpp_literals(self):
         declarations = api.annotations(ROOT)
-        signature = ("int Register(const CommandDefinition &in definition, CommandExecute@ execute, "
-                     "CommandRef@ &out command, CommandComplete@ complete = null) const")
+        signature = ("int Register(const CommandDefinition &in definition, CommandAction@ execute, "
+                     "CommandHandle@ &out command, CommandComplete@ complete = null) const")
         self.assertEqual(declarations[api.canonical(signature)], (0, 2))
         self.assertEqual(api.canonical("array<string>@"), api.canonical("string[]@"))
 
@@ -34,12 +34,16 @@ class ScriptApiCodegenTest(unittest.TestCase):
 
     def test_publisher_detects_stale_output_without_requiring_checked_in_docs(self):
         export = """namespace BML {
-class ModContext {
+class Context {
+    Log@ Log() const;
     Config@ Config() const;
     Input@ Input() const;
-    int ReadMods(? &out mods) const;
+    Events@ Events() const;
+    Commands@ Commands() const;
+    DataShare@ DataShare(const string &in scope = "") const;
 }
-class Commands { int ReadCommands(? &out commands) const; }
+class Mods { int List(ModList@ &out mods) const; }
+class Commands { int List(CommandList@ &out commands) const; }
 class ModRef { int CheckDependencies(bool &out satisfied) const; }
 }
 """

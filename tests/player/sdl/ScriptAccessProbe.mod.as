@@ -6,40 +6,43 @@ class ScriptAccessProbe {
     private BML::Timers@ timers;
     private BML::Commands@ commands;
     private BML::KeyboardState@ held;
-    private BML::TimerRef@ once;
+    private BML::TimerHandle@ once;
     private uint timerCalls = 0;
 
 
-    void OnLoad(const BML::ModContext &in ctx) {
+    void OnLoad(const BML::Context &in ctx) {
         @config = ctx.Config(); @input = ctx.Input(); @timers = ctx.Timers(); @commands = ctx.Commands();
-        if (!CheckAuthoring(ctx)) { ctx.LogError("Script authoring contract failed"); return; }
-        if (timers.SetTimeoutTicks(0, BML::TimerCallback(this.OnTimer), once, "zero") != BML::ERROR_OK || timerCalls != 0) {
-            ctx.LogError("Zero delay timer was rejected or ran synchronously"); return;
+        if (!CheckAuthoring(ctx)) { ctx.Log().Error("Script authoring contract failed"); return; }
+        ctx.Events().OnPostStartMenu(BML::EventCallback(this.HandlePostStartMenu));
+        ctx.Events().OnPreCommand(BML::CommandEventCallback(this.HandlePreCommand));
+        ctx.Events().OnPostCommand(BML::CommandEventCallback(this.HandlePostCommand));
+        if (timers.AfterTicks(0, BML::TimerCallback(this.OnTimer), once, "zero") != BML::ERROR_OK || timerCalls != 0) {
+            ctx.Log().Error("Zero delay timer was rejected or ran synchronously"); return;
         }
-        Mark(ctx, "bml_probe_script_access", BML::CommandExecute(this.OnCommand));
+        Mark(ctx, "bml_probe_script_access", BML::CommandHandler(this.OnCommand));
     }
 
     uint notices = 0;
-    void OnPostStartMenu(const BML::ModContext &in ctx) { Mark(ctx, "bml_probe_individual_event", BML::CommandExecute(this.OnMarker)); }
-    void OnPreCommandExecute(const BML::ModContext &in ctx, const BML::CommandEvent &in event) {
+    private void HandlePostStartMenu(const BML::Context &in ctx) { Mark(ctx, "bml_probe_individual_event", BML::CommandHandler(this.OnMarker)); }
+    private void HandlePreCommand(const BML::Context &in ctx, const BML::CommandEvent &in event) {
         if (event.Name != "bml_probe_command") return;
         string argument;
         if (!event.IsPre || event.InvokedAs != "bpcheck" || event.ArgumentCount != 2 ||
             event.ReadArgument(1, argument) != BML::ERROR_OK || argument != "two words") throw("pre command event changed");
         ++notices;
     }
-    void OnPostCommandExecute(const BML::ModContext &in ctx, const BML::CommandEvent &in event) {
+    private void HandlePostCommand(const BML::Context &in ctx, const BML::CommandEvent &in event) {
         if (event.Name != "bml_probe_command") return;
         if (!event.IsPost) throw("post command event changed");
-        if (++notices == 4) Mark(ctx, "bml_probe_individual_command", BML::CommandExecute(this.OnMarker));
+        if (++notices == 4) Mark(ctx, "bml_probe_individual_command", BML::CommandHandler(this.OnMarker));
     }
 
-    void OnTimer(const BML::ModContext &in ctx, const BML::TimerEvent &in event) {
+    void OnTimer(const BML::Context &in ctx, const BML::TimerEvent &in event) {
         BML::TimerInfo info;
         if (event.Read(info) == BML::ERROR_OK && info.Name == "zero" && info.Handle != 0) ++timerCalls;
     }
 
-    bool CheckAuthoring(const BML::ModContext &in ctx) {
+    bool CheckAuthoring(const BML::Context &in ctx) {
         BML::ConfigValue empty;
         string text; bool boolean = false; int integer = 0; float number = 0; CKKEYBOARD key = CKKEY_A;
         if (empty.Type != BML::CONFIG_PROPERTY_NONE || empty.ReadString(text) != BML::ERROR_TYPE_MISMATCH) return false;
@@ -65,46 +68,48 @@ class ScriptAccessProbe {
         if (info.Definition.Choices[0] != "a" || property.Set(BML::ConfigValue(false)) != BML::ERROR_OK ||
             property.GetBoolean(true)) return false;
         @definition.Choices = null;
-        array<BML::ModInfo> mods; array<BML::CommandInfo> list; array<int> wrong;
-        array<BML::ModInfo>@ handle = array<BML::ModInfo>();
-        return ctx.ReadMods(mods) == BML::ERROR_OK && mods.length() >= 3 &&
-               commands.ReadCommands(list) == BML::ERROR_OK && list.length() > 0 &&
-               ctx.ReadMods(wrong) == BML::ERROR_TYPE_MISMATCH &&
-               ctx.ReadMods(@handle) == BML::ERROR_TYPE_MISMATCH &&
-               commands.ReadCommands(wrong) == BML::ERROR_TYPE_MISMATCH;
+        BML::ModList@ mods; BML::CommandList@ list;
+        if (ctx.Mods().List(mods) != BML::ERROR_OK || mods is null || mods.Length < 3 ||
+            commands.List(list) != BML::ERROR_OK || list is null || list.IsEmpty)
+            return false;
+        BML::ModInfo modInfo;
+        BML::CommandInfo cmdInfo;
+        return mods.Get(0, modInfo) == BML::ERROR_OK && list.Get(0, cmdInfo) == BML::ERROR_OK;
     }
 
-    int OnCommand(const BML::ModContext &in ctx, const BML::CommandInvocation &in event) {
+    int OnCommand(const BML::CommandCall &in event) {
+        BML::Context ctx;
+        if (!event.BorrowContext(ctx)) return 1;
         if (!config.IsValid() || !input.IsValid() || !timers.IsValid() || !commands.IsValid() || timerCalls != 1 ||
-            once.Cancel() != BML::ERROR_OK || once.Cancel() != BML::ERROR_OK) { ctx.LogError("Cached service or completed ticket invalid"); return 1; }
+            once.Cancel() != BML::ERROR_OK || once.Cancel() != BML::ERROR_OK) { ctx.Log().Error("Cached service or completed ticket invalid"); return 1; }
         string argument;
         event.ReadArgument(0, argument);
         if (argument == "deleted") {
             if (borrowed !is null && !BML::CK::IsValid(borrowed)) {
                 @borrowed = null;
-                Mark(ctx, "bml_probe_script_access_deleted", BML::CommandExecute(this.OnMarker));
+                Mark(ctx, "bml_probe_script_access_deleted", BML::CommandHandler(this.OnMarker));
             }
             return 0;
         }
         if (!CheckObjects(ctx)) {
-            ctx.LogError("Script CK values or borrowing changed");
+            ctx.Log().Error("Script CK values or borrowing changed");
             return 0;
         }
         if (!CheckInput(ctx)) {
-            ctx.LogError("Script input values, bounds or block ownership changed");
+            ctx.Log().Error("Script input values, bounds or block ownership changed");
             return 0;
         }
         BML::Time::Clock clock;
-        if (BML::Time::ReadClock(clock) != BML::ERROR_OK || clock.MainTickCount == 0 ||
+        if (ctx.Time().ReadClock(clock) != BML::ERROR_OK || clock.MainTickCount == 0 ||
             clock.TimeMs < 0 || clock.AbsoluteMs < 0 || clock.DeltaMs < 0) {
-            ctx.LogError("Script time values changed");
+            ctx.Log().Error("Script time values changed");
             return 0;
         }
-        Mark(ctx, "bml_probe_script_access_live", BML::CommandExecute(this.OnMarker));
+        Mark(ctx, "bml_probe_script_access_live", BML::CommandHandler(this.OnMarker));
         return 0;
     }
 
-    bool CheckObjects(const BML::ModContext &in ctx) {
+    bool CheckObjects(const BML::Context &in ctx) {
         if (BML::CK::IsValid(null) || BML::CK::GetId(null) != 0 ||
             BML::CK::GetName(null) != "" || BML::CK::GetClassId(null) != 0 ||
             BML::CK::IsVisible(null) || BML::CK::IsDynamic(null) ||
@@ -119,7 +124,7 @@ class ScriptAccessProbe {
             return false;
         BML::ObjectRef reference;
         CKObject@ object;
-        if (BML::Scene::FindObject("BML_ScriptAccess_借用", reference) != BML::ERROR_OK ||
+        if (ctx.Scene().FindObject("BML_ScriptAccess_借用", reference) != BML::ERROR_OK ||
             BML::Engine::BorrowObject(ctx, reference, CKCID_3DENTITY, object) != BML::ERROR_OK) return false;
         CK3dEntity@ entity = cast<CK3dEntity>(object);
         @borrowed = entity;
@@ -136,42 +141,42 @@ class ScriptAccessProbe {
                scale.x == 2 && scale.y == 3 && scale.z == 4;
     }
 
-    bool CheckInput(const BML::ModContext &in ctx) {
+    bool CheckInput(const BML::Context &in ctx) {
         BML::Input@ input = ctx.Input();
         if (input is null || !input.IsValid()) return false;
-        string name; uint key = 0;
-        if (input.GetKeyName(uint(CKKEY_A), name) != BML::ERROR_OK ||
-            input.GetKeyFromName(name, key) != BML::ERROR_OK || key != uint(CKKEY_A)) return false;
+        string name; BML::Key key = BML::Key::None;
+        if (input.KeyName(BML::Key::A, name) != BML::ERROR_OK ||
+            input.KeyFromName(name, key) != BML::ERROR_OK || key != BML::Key::A) return false;
         BML::JoystickState joystick;
         if (input.ReadJoystick(4, joystick) != BML::ERROR_INVALID_PARAMETER) return false;
         uint keyboard = 0, mouse = 0, count = 0;
-        input.ReadBlockCount(BML::INPUT_DEVICE_KEYBOARD, keyboard);
-        input.ReadBlockCount(BML::INPUT_DEVICE_MOUSE, mouse);
-        BML::InputBlock@ first; BML::InputBlock@ second;
+        input.BlockCount(BML::INPUT_DEVICE_KEYBOARD, keyboard);
+        input.BlockCount(BML::INPUT_DEVICE_MOUSE, mouse);
+        BML::InputBlockHandle@ first; BML::InputBlockHandle@ second;
         if (input.AcquireBlock(uint(BML::INPUT_BLOCK_KEYBOARD) | uint(BML::INPUT_BLOCK_MOUSE), first) != BML::ERROR_OK ||
             input.AcquireBlock(uint(BML::INPUT_BLOCK_KEYBOARD), second) != BML::ERROR_OK) return false;
         BML::KeyboardState@ snapshot;
         if (input.ReadKeyboard(snapshot) != BML::ERROR_OK || snapshot.KeyCount != 256 || snapshot.EventCount != 0) return false;
         BML::KeyState state;
         if (snapshot.ReadKey(256, state) != BML::ERROR_INVALID_PARAMETER || !snapshot.IsKeyUp(256) || snapshot.IsKeyDown(256)) return false;
-        input.ReadBlockCount(BML::INPUT_DEVICE_KEYBOARD, count);
+        input.BlockCount(BML::INPUT_DEVICE_KEYBOARD, count);
         bool ok = count == keyboard + 2;
         if (first.Release() != BML::ERROR_OK || first.Release() != BML::ERROR_OK) return false;
-        input.ReadBlockCount(BML::INPUT_DEVICE_MOUSE, count); ok = ok && count == mouse;
+        input.BlockCount(BML::INPUT_DEVICE_MOUSE, count); ok = ok && count == mouse;
         if (second.Release() != BML::ERROR_OK) return false;
-        input.ReadBlockCount(BML::INPUT_DEVICE_KEYBOARD, count);
+        input.BlockCount(BML::INPUT_DEVICE_KEYBOARD, count);
         @held = snapshot;
         BML::KeyboardState@ current;
         input.ReadKeyboard(current, uint(BML::INPUT_RAW));
         return ok && count == keyboard && held.EventCount == 0;
     }
 
-    void Mark(const BML::ModContext &in ctx, const string &in name, BML::CommandExecute@ callback) {
+    void Mark(const BML::Context &in ctx, const string &in name, BML::CommandHandler@ callback) {
         BML::CommandDefinition definition;
         definition.Name = name;
-        BML::CommandRef@ registration;
+        BML::CommandHandle@ registration;
         ctx.Commands().Register(definition, callback, registration);
     }
 
-    int OnMarker(const BML::ModContext &in ctx, const BML::CommandInvocation &in event) { return 0; }
+    int OnMarker(const BML::CommandCall &in event) { return 0; }
 }

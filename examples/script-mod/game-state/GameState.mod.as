@@ -5,35 +5,33 @@
          description="Reads level state and the active ball"
          bml="0.4.0"]
 class GameStateExample {
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("Game state example loaded; enter a level");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Log().Info("Game state example loaded; enter a level");
+        ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
     }
 
-    void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-        if (event != BML::GAME_EVENT_START_LEVEL)
-            return;
-
-        BML::Gameplay::State state;
-        if (BML::Gameplay::ReadState(state) != BML::ERROR_OK || !(state.Playing || state.Paused)) {
-            ctx.LogWarn("Start-level event arrived without an active level");
+    private void HandleStartLevel(const BML::Context &in ctx) {
+        BML::GameplayService@ gameplay = ctx.Gameplay();
+        if (gameplay is null || !gameplay.IsInLevel()) {
+            ctx.Log().Warn("Start-level event arrived without an active level");
             return;
         }
 
         BML::Gameplay::LevelState level;
-        int status = BML::Gameplay::ReadLevel(level);
+        int status = gameplay.ReadLevel(level);
         if (status != BML::ERROR_OK) {
-            ctx.LogWarn("Could not read level state; status=" + status);
+            ctx.Log().Warn("Could not read level state; status=" + status);
             return;
         }
 
         CKObject@ ball = level.BorrowActiveBall();
         if (ball is null) {
-            ctx.LogWarn("Level " + level.Id + " has no active ball");
+            ctx.Log().Warn("Level " + level.Id + " has no active ball");
             return;
         }
 
         string name = BML::CK::GetName(ball);
-        ctx.LogInfo("Level " + level.Id + " active ball: " + name);
-        BML::UI::AddMessage("Active ball: " + name);
+        ctx.Log().Info("Level " + level.Id + " active ball: " + name);
+        ctx.HUD().ShowMessage("Active ball: " + name);
     }
 }

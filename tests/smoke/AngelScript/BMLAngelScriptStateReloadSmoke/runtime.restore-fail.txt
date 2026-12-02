@@ -1,8 +1,8 @@
 void TraceStateHookPhase(BML::ReloadPhase expected, const string &in label) {
-  BML::ModContext current;
+  BML::Context current;
   if (BML::BorrowCurrentContext(current)) {
     const bool phaseOk = current.IsReloading && current.ReloadPhase == expected;
-    current.LogInfo("BML state hook phase: " + label + "=" + (phaseOk ? "valid" : "unexpected"));
+    current.Log().Info("BML state hook phase: " + label + "=" + (phaseOk ? "valid" : "unexpected"));
   }
 }
 
@@ -20,16 +20,16 @@ class BMLStateReloadSmokeMod {
     throw("intentional state reload restore failure smoke");
   }
 
-  void OnLoad(const BML::ModContext &in ctx) {
+  void OnLoad(const BML::Context &in ctx) {
     if (ctx.IsValid()) {
-      ctx.LogInfo("BML state reload smoke restore-fail candidate should not load");
+      ctx.Log().Info("BML state reload smoke restore-fail candidate should not load");
     }
   }
 
-  void OnUnload(const BML::ModContext &in ctx) {
+  void OnUnload(const BML::Context &in ctx) {
     if (ctx.IsValid()) {
       const bool cleanupPhaseOk = ctx.IsReloading && ctx.ReloadPhase == BML::RELOAD_CLEANUP;
-      ctx.LogInfo("BML failed candidate cleanup phase: restore=" + (cleanupPhaseOk ? "valid" : "unexpected"));
+      ctx.Log().Info("BML failed candidate cleanup phase: restore=" + (cleanupPhaseOk ? "valid" : "unexpected"));
     }
   }
 }

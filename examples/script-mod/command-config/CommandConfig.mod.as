@@ -2,77 +2,47 @@
          name="Command and Config Example"
          version="1.0.0"
          author="BML+"
-         description="Registers a command backed by persistent configuration"
+         description="Config, command, timer, event, and input example"
          bml="0.4.0"]
 class CommandConfigExample {
-    private BML::ConfigProperty@ enabledProperty;
-    private bool enabled = true;
+    private BML::ConfigBool@ enabled;
+    private BML::ConfigString@ message;
 
-    void OnLoad(const BML::ModContext &in ctx) {
-        BML::Config@ config = ctx.Config();
-        if (config !is null) {
-            config.SetCategoryComment("Example", "Command and config example");
-            BML::ConfigPropertyDefinition property;
-            property.Category = "Example";
-            property.Key = "Enabled";
-            property.DefaultValue = BML::ConfigValue(true);
-            property.Comment = "Feature state changed by /examplefeature.";
-            if (config.DeclareProperty(property, enabledProperty) == BML::ERROR_OK)
-                enabled = enabledProperty.GetBoolean(true);
+    void OnLoad(const BML::Context &in ctx) {
+        @enabled = ctx.Config().Bool("Example", "Enabled", true, "Enable the example");
+        @message = ctx.Config().String("Example", "Message", "Hello from BML+");
+
+        if (ctx.Commands().Register("examplefeature", "Print or toggle the configured message",
+                BML::CommandAction(this.HandleCommand)) != BML::ERROR_OK) {
+            ctx.Log().Warn("Could not register /examplefeature");
         }
 
-        BML::CommandDefinition definition;
-        definition.Name = "examplefeature";
-        definition.Description = "Show or toggle the example feature";
-        definition.Usage = "examplefeature [status|toggle]";
-        definition.Category = "Examples";
-        definition.Enabled = true;
-
-        BML::CommandExecute@ execute = BML::CommandExecute(this.OnCommand);
-        BML::CommandComplete@ complete =
-            BML::CommandComplete(this.CompleteCommand);
-        BML::CommandRef@ command;
-        int status = ctx.Commands().Register(definition, execute, command, complete);
-        if (status != BML::ERROR_OK)
-            ctx.LogWarn("Could not register /examplefeature");
-    }
-
-    void OnModifyConfig(const BML::ModContext &in ctx,
-                        const BML::ConfigEvent &in event) {
-        if (event.Category != "Example" || event.Key != "Enabled")
-            return;
-
-        BML::ConfigProperty@ property = event.BorrowProperty();
-        if (property !is null)
-            enabled = property.GetBoolean(enabled);
-    }
-
-    private int OnCommand(const BML::ModContext &in ctx,
-                           const BML::CommandInvocation &in event) {
-        string action = "status";
-        if (event.ArgumentCount != 0) event.ReadArgument(0, action);
-        if (action == "toggle") {
-            enabled = !enabled;
-            if (enabledProperty !is null && enabledProperty.IsValid())
-                enabledProperty.Set(BML::ConfigValue(enabled));
-        } else if (action != "status") {
-            BML::UI::AddMessage("Usage: /examplefeature [status|toggle]");
-            return 1;
+        if (ctx.Timers().After(1000.0, BML::TimerAction(this.HandleStartup)) != BML::ERROR_OK) {
+            ctx.Log().Warn("Failed to schedule startup tip");
         }
 
-        BML::UI::AddMessage("Example feature: " + BoolText(enabled));
-        ctx.LogInfo("Example feature enabled=" + BoolText(enabled));
-        return 0;
+        if (ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel)) != BML::ERROR_OK) {
+            ctx.Log().Warn("Failed to subscribe OnStartLevel");
+        }
     }
 
-    private int CompleteCommand(const BML::ModContext &in ctx,
-                                 const BML::CommandCompletionRequest &in event,
-                                 const BML::CommandCompletion &in completions) {
-        completions.Add("status");
-        return completions.Add("toggle");
+    void OnProcess(const BML::Context &in ctx) {
+        if (enabled.Get() && ctx.Input().IsKeyPressed(BML::Key::F3))
+            ctx.Log().Info(message.Get());
     }
 
-    private string BoolText(bool value) {
-        return value ? "true" : "false";
+    private void HandleStartup(const BML::Context &in ctx) {
+        ctx.Log().Info("Press F3 or run /examplefeature in the console");
+    }
+
+    private void HandleStartLevel(const BML::Context &in ctx) {
+        ctx.HUD().ShowMessage("Loaded: " + message.Get());
+    }
+
+    private void HandleCommand(const BML::CommandCall &in call) {
+        if (call.ArgumentCount > 0 && call.GetArg(0) == "toggle") {
+            enabled.Set(!enabled.Get());
+        }
+        call.Reply(message.Get() + " (enabled=" + (enabled.Get() ? "true" : "false") + ")");
     }
 }

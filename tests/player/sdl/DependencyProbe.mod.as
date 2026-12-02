@@ -2,14 +2,14 @@
 [bml.require id="SdlScriptAccessProbe" version="1.0.0-rc.2+build.001"]
 [bml.optional id="test.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" version="1.2.3-rc.2+archive"]
 class DependencyProbe {
-    void OnLoad(const BML::ModContext &in ctx) {
+    void OnLoad(const BML::Context &in ctx) {
         BML::ModRef@ mod;
         BML::ModInfo info;
         BML::ModDependency dependency;
-        array<BML::ModInfo> mods;
+        BML::ModList@ mods;
         bool satisfied = false;
-        if (ctx.FindMod("SdlDependencyProbe", mod) != BML::ERROR_OK ||
-            ctx.ReadMods(mods) != BML::ERROR_OK || mods.length() < 3 ||
+        if (ctx.Mods().Find("SdlDependencyProbe", mod) != BML::ERROR_OK ||
+            ctx.Mods().List(mods) != BML::ERROR_OK || mods is null || mods.Length < 3 ||
             mod.Read(info) != BML::ERROR_OK || info.Definition.Version != "1.0.0-beta.1+test.001" ||
             info.Definition.DependencyCount != 2 ||
             mod.CheckDependencies(satisfied) != BML::ERROR_OK || !satisfied ||
@@ -19,7 +19,7 @@ class DependencyProbe {
             dependency.Id != "test.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ||
             dependency.MinimumVersion != "1.2.3-rc.2+archive" || !dependency.Optional ||
             info.Definition.ReadDependency(2, dependency) != BML::ERROR_NOT_FOUND) {
-            ctx.LogError("Dependency snapshot or status contract changed");
+            ctx.Log().Error("Dependency snapshot or status contract changed");
             return;
         }
         int order = 99;
@@ -33,14 +33,14 @@ class DependencyProbe {
             BML::MeetsModVersion("2.0.0-beta.1", "2.0.0") ||
             !BML::MeetsModVersion("0.0.0-alpha", "") ||
             BML::MeetsModVersion("0.0.0-alpha", "0.0.0")) {
-            ctx.LogError("AngelScript SemVer helpers contract changed");
+            ctx.Log().Error("AngelScript SemVer helpers contract changed");
             return;
         }
         BML::CommandDefinition definition;
         definition.Name = "bml_probe_dependencies";
         definition.Description = "Marks successful script dependency validation";
-        BML::CommandRef@ command;
-        ctx.Commands().Register(definition, BML::CommandExecute(this.OnCommand), command);
+        BML::CommandHandle@ command;
+        ctx.Commands().Register(definition, BML::CommandHandler(this.OnCommand), command);
     }
-    int OnCommand(const BML::ModContext &in ctx, const BML::CommandInvocation &in invocation) { return 0; }
+    int OnCommand(const BML::CommandCall &in invocation) { return 0; }
 }

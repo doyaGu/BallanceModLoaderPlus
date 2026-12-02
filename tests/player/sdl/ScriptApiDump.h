@@ -5,41 +5,16 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Reflect the loaded runtime, rather than teaching a source parser another
 // registration spelling. The plugin and borrowed engine remain host-owned.
-inline std::string DumpBmlScriptApi(const BML::Mod::Context &context) {
-    std::string file = context.Resources().Directory(BML::Directory::Game).Take() + "/BuildingBlocks/";
-#if defined(_WIN32)
-    file += "AngelScript.dll";
-#elif defined(__APPLE__)
-    file += "libAngelScript.dylib";
-#else
-    file += "libAngelScript.so";
-#endif
-    auto *module = SDL_LoadObject(file.c_str());
-    if (!module)
-        throw std::runtime_error(SDL_GetError());
-    struct ReleaseModule {
-        SDL_SharedObject *Module;
-        ~ReleaseModule() {
-            SDL_UnloadObject(Module);
-        }
-    } release{module};
-    const auto get =
-        reinterpret_cast<decltype(&CKGetAngelScript)>(SDL_LoadFunction(module, "CKGetAngelScript"));
-    const auto borrow = reinterpret_cast<decltype(&CKAngelScriptBorrowEngine)>(
-        SDL_LoadFunction(module, "CKAngelScriptBorrowEngine"));
-    if (!get || !borrow)
-        throw std::runtime_error("CKAngelScript reflection API unavailable");
-    asIScriptEngine *engine = nullptr;
-    CKAngelScriptResult result{};
-    result.Size = sizeof(result);
-    if (borrow(get(BML::Engine::BorrowContext(context).Take()), &engine, &result) != CKAS_OK ||
-        !engine)
-        throw std::runtime_error("Cannot borrow script engine");
+inline std::string DumpBmlScriptApiFromEngine(asIScriptEngine *engine) {
+    if (!engine)
+        throw std::runtime_error("Null script engine for API dump");
 
     std::map<std::string, std::vector<std::string>> namespaces;
     const auto owned = [](const char *ns) {
@@ -145,4 +120,39 @@ inline std::string DumpBmlScriptApi(const BML::Mod::Context &context) {
     }
     return output.str();
 }
+
+#ifndef BML_SCRIPT_API_DUMP_ENGINE_ONLY
+inline std::string DumpBmlScriptApi(const BML::Mod::Context &context) {
+    std::string file = context.Resources().Directory(BML::Directory::Game).Take() + "/BuildingBlocks/";
+#if defined(_WIN32)
+    file += "AngelScript.dll";
+#elif defined(__APPLE__)
+    file += "libAngelScript.dylib";
+#else
+    file += "libAngelScript.so";
+#endif
+    auto *module = SDL_LoadObject(file.c_str());
+    if (!module)
+        throw std::runtime_error(SDL_GetError());
+    struct ReleaseModule {
+        SDL_SharedObject *Module;
+        ~ReleaseModule() {
+            SDL_UnloadObject(Module);
+        }
+    } release{module};
+    const auto get =
+        reinterpret_cast<decltype(&CKGetAngelScript)>(SDL_LoadFunction(module, "CKGetAngelScript"));
+    const auto borrow = reinterpret_cast<decltype(&CKAngelScriptBorrowEngine)>(
+        SDL_LoadFunction(module, "CKAngelScriptBorrowEngine"));
+    if (!get || !borrow)
+        throw std::runtime_error("CKAngelScript reflection API unavailable");
+    asIScriptEngine *engine = nullptr;
+    CKAngelScriptResult result{};
+    result.Size = sizeof(result);
+    if (borrow(get(BML::Engine::BorrowContext(context).Take()), &engine, &result) != CKAS_OK ||
+        !engine)
+        throw std::runtime_error("Cannot borrow script engine");
+    return DumpBmlScriptApiFromEngine(engine);
+}
+#endif // BML_SCRIPT_API_DUMP_ENGINE_ONLY
 #endif

@@ -1,17 +1,17 @@
 [bml.mod id="bml.compile.error.smoke" name="BML AngelScript Compile Error Smoke" version="1.0.0" author="BML" bml="0.4.0" reload="auto" description="Recovered compile error smoke test."]
 class BMLCompileErrorSmokeMod {
-  void OnLoad(const BML::ModContext &in ctx) {
+  void OnLoad(const BML::Context &in ctx) {
     const bool recoveryPhaseOk = ctx.IsReloading && ctx.ReloadPhase == BML::RELOAD_RECOVERY;
     BML::ModRef@ owner; BML::ModInfo info;
-    if (ctx.Owner(owner) != BML::ERROR_OK || owner.Read(info) != BML::ERROR_OK) return;
-    ctx.LogInfo("BML failed placeholder recovery phase=" +
+    if (ctx.Mods().Self(owner) != BML::ERROR_OK || owner.Read(info) != BML::ERROR_OK) return;
+    ctx.Log().Info("BML failed placeholder recovery phase=" +
                 (recoveryPhaseOk ? "valid" : "unexpected") +
                 " id=" + info.Definition.Id);
   }
 
-  void OnUnload(const BML::ModContext &in ctx) {
+  void OnUnload(const BML::Context &in ctx) {
     const bool shutdownPhaseOk = !ctx.IsReloading && ctx.ReloadPhase == BML::RELOAD_NONE;
-    ctx.LogInfo("BML failed placeholder recovery shutdown=" +
+    ctx.Log().Info("BML failed placeholder recovery shutdown=" +
                 (shutdownPhaseOk ? "valid" : "unexpected"));
   }
 }

@@ -19,10 +19,10 @@ class BehaviorInstallationsProbe {
     BML::Behavior::EditNode@ controlledNode;
     BML::Behavior::EditPort@ controlledInput;
 
-    CKBehavior@ FindGraph(const BML::ModContext &in ctx) {
+    CKBehavior@ FindGraph(const BML::Context &in ctx) {
         BML::ObjectRef reference;
         CKObject@ object;
-        if (BML::Scene::FindObject("Event_handler", CKCID_BEHAVIOR, reference) != BML::ERROR_OK ||
+        if (ctx.Scene().FindObject("Event_handler", CKCID_BEHAVIOR, reference) != BML::ERROR_OK ||
             BML::Engine::BorrowObject(ctx, reference, CKCID_BEHAVIOR, object) != BML::ERROR_OK)
             return null;
         return cast<CKBehavior>(object);
@@ -42,7 +42,7 @@ class BehaviorInstallationsProbe {
             throw(message);
     }
 
-    bool OwnsOriginalNode(const BML::ModContext &in ctx, CKBehavior@ node) {
+    bool OwnsOriginalNode(const BML::Context &in ctx, CKBehavior@ node) {
         CKObject@ object;
         return node !is null &&
             BML::Engine::BorrowObject(ctx, original, CKCID_BEHAVIOR, object) == BML::ERROR_OK &&
@@ -57,7 +57,7 @@ class BehaviorInstallationsProbe {
         @trigger = graph.Apply(name, edit);
     }
 
-    void OnGraphChanged(const BML::ModContext &in ctx, const BML::Behavior::Change &in change) {
+    void OnGraphChanged(const BML::Context &in ctx, const BML::Behavior::Change &in change) {
         if (step == 2) {
             step = 3;
             BML::Behavior::Edit@ invalid = BML::Behavior::Edit();
@@ -82,7 +82,7 @@ class BehaviorInstallationsProbe {
         }
     }
 
-    void OnProcess(const BML::ModContext &in ctx) {
+    void OnProcess(const BML::Context &in ctx) {
         if (step == 13)
             return;
         CKBehavior@ source = FindGraph(ctx);
@@ -102,19 +102,19 @@ class BehaviorInstallationsProbe {
             Require(plan.State == BML::Behavior::PlanState::Active && marker !is null,
                     "A failed Plan replacement lost the previous definition");
             Require(plan.Error.findFirst("matched no Node") >= 0, "Unexpected Plan replacement error");
-            ctx.LogInfo("Behavior installations PASS failed Plan replacement recovery");
+            ctx.Log().Info("Behavior installations PASS failed Plan replacement recovery");
             watch.Close();
             trigger.Close();
             step = 4;
         } else if (step == 4) {
-            Require(BML::Scene::FindObject("__BML_Installations_Plan", CKCID_BEHAVIOR, original) ==
+            Require(ctx.Scene().FindObject("__BML_Installations_Plan", CKCID_BEHAVIOR, original) ==
                     BML::ERROR_OK, "Could not record the installed Plan node identity");
             Require(plan.Replace("Event_handler", planBody), "Identical Plan replacement request failed");
             step = 5;
         } else if (step == 5 && plan.State == BML::Behavior::PlanState::Active) {
             Require(OwnsOriginalNode(ctx, marker) && plan.Error.isEmpty(),
                     "Identical Plan replacement rebuilt the installed node");
-            ctx.LogInfo("Behavior installations PASS unchanged Plan installation");
+            ctx.Log().Info("Behavior installations PASS unchanged Plan installation");
             Require(int(source.GetCKContext().DestroyObject(marker)) == 0, "CK rejected marker deletion");
             if (FindMarker(source) is null)
                 Require(plan.State != BML::Behavior::PlanState::Active,
@@ -123,7 +123,7 @@ class BehaviorInstallationsProbe {
         } else if (step == 6 && plan.State == BML::Behavior::PlanState::Active) {
             Require(marker !is null && !OwnsOriginalNode(ctx, marker),
                     "Plan did not reinstall after its node was deleted");
-            ctx.LogInfo("Behavior installations PASS deleted Plan installation");
+            ctx.Log().Info("Behavior installations PASS deleted Plan installation");
             // The Watch trigger edits source. Keep the replacement's exact
             // snapshot on a separate graph so its fingerprint stays valid.
             @patchBase = BML::Behavior::Inspect(marker);
@@ -138,7 +138,7 @@ class BehaviorInstallationsProbe {
         } else if (step == 10 && ++frames >= 2) {
             Require(patch.State == BML::Behavior::PatchState::Active && patch.Resolve(patchNode) !is null,
                     "Queued Patch replacement did not publish the new binding");
-            ctx.LogInfo("Behavior installations PASS deferred Patch binding");
+            ctx.Log().Info("Behavior installations PASS deferred Patch binding");
             watch.Close();
             trigger.Close();
             step = 14;
@@ -148,7 +148,7 @@ class BehaviorInstallationsProbe {
                     "Old Patch was not restored, state=" + int(patch.State) + " " + patch.Error);
             Require(patch.Error.findFirst("matched no Node") >= 0, patch.Error);
             Require(patch.Resolve(patchNode) !is null, "Failed replacement lost the old Node binding");
-            ctx.LogInfo("Behavior installations PASS rejected replacement Node");
+            ctx.Log().Info("Behavior installations PASS rejected replacement Node");
             watch.Close();
             trigger.Close();
             BML::Behavior::Edit@ edit = BML::Behavior::Edit();
@@ -200,8 +200,8 @@ class BehaviorInstallationsProbe {
             Require(!installation.IsValid, "A closed submission retained a live receipt");
             Require(FindMarker(source, "__BML_Receipt_A") is null &&
                     FindMarker(source, "__BML_Receipt_B") is null, "Close stranded an installation member");
-            ctx.LogInfo("Behavior installations PASS member loss and receipt invalidation");
-            ctx.LogInfo("Behavior installations PASS unified script Apply and inputs");
+            ctx.Log().Info("Behavior installations PASS member loss and receipt invalidation");
+            ctx.Log().Info("Behavior installations PASS unified script Apply and inputs");
             @controlledBody = BML::Behavior::Edit();
             @controlledNode = controlledBody.Root().AddGraph("__BML_Controlled");
             @controlledInput = controlledBody.Root().AppendLocal("__BML_Controlled_Input", BML::Behavior::Value(1).Type);
@@ -217,7 +217,7 @@ class BehaviorInstallationsProbe {
             step = 19;
         } else if (step == 19 && controlled.State == BML::Behavior::SubmissionState::Applied) {
             Require(controlled.SetInput(controlledInput, BML::Behavior::Value(8)) &&
-                    BML::Scene::FindObject("__BML_Controlled", CKCID_BEHAVIOR, original) == BML::ERROR_OK,
+                    ctx.Scene().FindObject("__BML_Controlled", CKCID_BEHAVIOR, original) == BML::ERROR_OK,
                     "Could not capture the original installation");
             Require(controlled.Replace("Event_handler", controlledBody), "Identical replacement was refused");
             step = 18;
@@ -263,7 +263,7 @@ class BehaviorInstallationsProbe {
             Require(FindMarker(source, "__BML_Controlled") !is null && controlled.Find().IsValid &&
                     controlled.Find().Read(controlledInput).Read(value) && value == 9,
                     "Re-enable did not reinstall the same definition and input values");
-            ctx.LogInfo("Behavior installations PASS submission enable disable and rapid toggle");
+            ctx.Log().Info("Behavior installations PASS submission enable disable and rapid toggle");
             step = 24;
             TriggerWatch(source, "__BML_Installations_Submission_Replace");
         } else if (step == 25 && !controlled.ApplyError.isEmpty()) {
@@ -271,7 +271,7 @@ class BehaviorInstallationsProbe {
                     controlled.Find().Resolve(controlledNode) !is null &&
                     FindMarker(source, "__BML_Controlled") !is null,
                     "Failed replacement lost the previous Submission definition");
-            ctx.LogInfo("Behavior installations PASS submission replacement recovery");
+            ctx.Log().Info("Behavior installations PASS submission replacement recovery");
             watch.Close();
             trigger.Close();
             step = 26;
@@ -282,12 +282,12 @@ class BehaviorInstallationsProbe {
                     "Close stranded the controlled installation");
             BML::CommandDefinition definition;
             definition.Name = "bml_probe_behavior_installations";
-            BML::CommandRef@ command;
-            Require(ctx.Commands().Register(definition, BML::CommandExecute(this.Marker), command) ==
+            BML::CommandHandle@ command;
+            Require(ctx.Commands().Register(definition, BML::CommandHandler(this.Marker), command) ==
                     BML::ERROR_OK, "Behavior regression marker registration failed");
             step = 13;
         }
     }
 
-    int Marker(const BML::ModContext &in ctx, const BML::CommandInvocation &in call) { return 0; }
+    int Marker(const BML::CommandCall &in call) { return 0; }
 }

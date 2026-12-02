@@ -2,14 +2,14 @@
 class BMLShutdownSmokeMod {
   bool requestedExit = false;
 
-  void OnProcess(const BML::ModContext &in ctx) {
+  void OnProcess(const BML::Context &in ctx) {
     if (requestedExit) {
       return;
     }
     requestedExit = true;
     if (ctx.IsValid()) {
-      ctx.LogInfo("BML shutdown smoke requesting exit");
+      ctx.Log().Info("BML shutdown smoke requesting exit");
     }
-    { int status; ctx.Commands().ExecuteLine("exit", status); }
+    { int status; ctx.Commands().Execute("exit", status); }
   }
 }
