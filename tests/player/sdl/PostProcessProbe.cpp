@@ -532,10 +532,13 @@ private:
                 .Take();
         retained.reset();
         int status = 0;
+        const int expectedStatus = removeBeforeExecute ? BML_COMMAND_STATUS_FAILURE : 7;
+        const std::vector<int> expectedEvents =
+            removeBeforeExecute ? std::vector<int>({1, 3}) : std::vector<int>({1, 2, 3});
         Require(ExecuteCommand("bpcheck one 'two words'", status) == BML_OK &&
-                    status == 7,
+                    status == expectedStatus,
                 "command invocation status");
-        Require(m_CommandEvents == std::vector<int>({1, 2, 3}), "pre execute post ordering");
+        Require(m_CommandEvents == expectedEvents, "pre execute post ordering");
         Require(m_CommandLease.expired(), "command state released after post callback");
         BML::Command::Info info;
         Require(m_Context.Commands().Find("bpcheck").Code() == BML_ERROR_NOT_FOUND,
@@ -568,7 +571,7 @@ private:
         const auto directory = MeasureApi(
             [&] { return m_Context.Resources().Directory(BML::Directory::ModRoot).Value().size(); });
         const auto keyName = MeasureApi([&] { return input.KeyName(BML::Key::A).Value().size(); });
-        auto block = input.AcquireBlock(BML::InputMask::Keyboard).Take();
+        auto block = input.BlockScoped(BML::InputMask::Keyboard).Take();
         const auto filtered = MeasureApi([&] {
             const auto keyboard = input.Keyboard().Value();
             Require(!keyboard.IsKeyDown(BML::Key::A) && keyboard.Events.empty(),

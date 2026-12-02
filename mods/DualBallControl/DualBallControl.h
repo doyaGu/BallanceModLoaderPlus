@@ -13,6 +13,8 @@ public:
     void OnProcess(const BML::Context &ctx) override;
 
 private:
+    friend struct DualBallControlTestAccess;
+
     void OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBehavior *script);
     void HandlePostLoadLevel(const BML::Context &ctx);
 

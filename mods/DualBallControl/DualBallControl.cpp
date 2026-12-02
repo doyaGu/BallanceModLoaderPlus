@@ -225,6 +225,7 @@ void DualBallControl::OnLoad(const BML::Context &ctx) {
     (void)events.OnBallNavInactive([this] { m_BallNavActive = false; });
 
     (void)events.OnPostResetLevel([this](const BML::Context &c) {
+        m_SwitchProgress = 0.0f;
         if (m_DualActive) {
             ReleaseDualBall(c);
             m_DualBallType = 2;
@@ -285,24 +286,14 @@ void DualBallControl::OnProcess(const BML::Context &ctx) {
     if (nearestTrafo && dynamicPos && ctx.Input().IsKeyPressed(m_SwitchKey.Get()) &&
         m_SwitchProgress <= 0 && m_BallNavActive &&
         ScriptHelper::GetParamValue<float>(nearestTrafo) > 4.3) {
-        CKMessageManager *mm = engine->GetMessageManager();
-        CKMessageType ballDeact = mm->AddMessageType("BallNav deactivate");
-
-        mm->SendMessageSingle(ballDeact, BML::Engine::TryFind<CKGroup>(ctx, "All_Gameplay"));
-        mm->SendMessageSingle(ballDeact, BML::Engine::TryFind<CKGroup>(ctx, "All_Sound"));
-
-        (void)ctx.Timers().AfterTicks(2, [this](const BML::Context &c2) {
+        auto t1 = ctx.Timers().AfterTicks(2, [this](const BML::Context &c2) {
             auto *curLevel = BML::Engine::Borrow(c2, m_CurLevel).ValueOr(nullptr);
             auto *dynPos = BML::Engine::Borrow(c2, m_DynamicPos).ValueOr(nullptr);
             if (!curLevel || !dynPos)
                 return;
             auto *curBall = static_cast<CK3dEntity *>(curLevel->GetElementObject(0, 1));
-            Unphysicalize(m_Behaviors, c2, curBall);
 
-            dynPos->ActivateInput(1);
-            dynPos->Activate();
-
-            (void)c2.Timers().AfterTicks(
+            auto t2 = c2.Timers().AfterTicks(
                 1, [this, curBallRef = ToRef(c2, curBall)](const BML::Context &c3) {
                     ReleaseDualBall(c3);
 
@@ -311,8 +302,14 @@ void DualBallControl::OnProcess(const BML::Context &ctx) {
                     auto *camPos = BML::Engine::Borrow(c3, m_CamPos).ValueOr(nullptr);
                     auto *curTrafo = BML::Engine::Borrow(c3, m_CurTrafo).ValueOr(nullptr);
                     auto *setNewBall = BML::Engine::Borrow(c3, m_SetNewBall).ValueOr(nullptr);
-                    if (!ballPtr || !inGameCam || !camPos || !curTrafo || !setNewBall)
+                    if (!ballPtr || !inGameCam || !camPos || !curTrafo || !setNewBall) {
+                        if (auto *dyn = BML::Engine::Borrow(c3, m_DynamicPos).ValueOr(nullptr)) {
+                            dyn->ActivateInput(0);
+                            dyn->Activate();
+                        }
+                        m_SwitchProgress = 0.0f;
                         return;
+                    }
 
                     CK3dEntity *dualBall = m_DualBalls[m_DualBallType];
                     VxMatrix dualMatrix = ballPtr->GetWorldMatrix();
@@ -334,17 +331,24 @@ void DualBallControl::OnProcess(const BML::Context &ctx) {
                     PhysicalizeDualBall(c3);
                     m_SwitchProgress = 1.0f;
 
-                    (void)c3.Timers().EveryTicks(
+                    auto t3 = c3.Timers().EveryTicks(
                         1, [this, position, dualPosition, camPosition](const BML::Context &c4) {
                             auto *camTarget = BML::Engine::Borrow(c4, m_CamTarget).ValueOr(nullptr);
                             auto *cam = BML::Engine::Borrow(c4, m_InGameCam).ValueOr(nullptr);
                             auto *cPos = BML::Engine::Borrow(c4, m_CamPos).ValueOr(nullptr);
                             auto *dyn = BML::Engine::Borrow(c4, m_DynamicPos).ValueOr(nullptr);
-                            auto *eng = BML::Engine::BorrowContext(c4).Value();
-                            if (!camTarget || !cam || !cPos || !dyn)
+                            auto *eng = BML::Engine::BorrowContext(c4).ValueOr(nullptr);
+                            if (!camTarget || !cam || !cPos || !dyn || !eng) {
+                                if (dyn) {
+                                    dyn->ActivateInput(0);
+                                    dyn->Activate();
+                                }
+                                m_SwitchProgress = 0.0f;
                                 return false;
+                            }
 
                             if (m_SwitchProgress < 0) {
+                                m_SwitchProgress = 0.0f;
                                 camTarget->SetPosition(&position);
                                 cam->SetPosition(&camPosition, cPos);
 
@@ -360,8 +364,36 @@ void DualBallControl::OnProcess(const BML::Context &ctx) {
                             m_SwitchProgress -= eng->GetTimeManager()->GetLastDeltaTime() / 200;
                             return true;
                         });
+                    if (!t3) {
+                        m_SwitchProgress = 0.0f;
+                        if (auto *dyn = BML::Engine::Borrow(c3, m_DynamicPos).ValueOr(nullptr)) {
+                            dyn->ActivateInput(0);
+                            dyn->Activate();
+                        }
+                        c3.Log().Warn(
+                            std::string("Failed to schedule ball switch camera interpolation: ") +
+                            std::string(t3.Error().Text()));
+                    }
                 });
+            if (!t2) {
+                c2.Log().Warn(std::string("Failed to schedule ball switch transform step: ") +
+                              std::string(t2.Error().Text()));
+                return;
+            }
+            Unphysicalize(m_Behaviors, c2, curBall);
+            dynPos->ActivateInput(1);
+            dynPos->Activate();
         });
+        if (!t1) {
+            ctx.Log().Warn(std::string("Failed to schedule ball switch timer: ") +
+                           std::string(t1.Error().Text()));
+        } else {
+            CKMessageManager *mm = engine->GetMessageManager();
+            CKMessageType ballDeact = mm->AddMessageType("BallNav deactivate");
+
+            mm->SendMessageSingle(ballDeact, BML::Engine::TryFind<CKGroup>(ctx, "All_Gameplay"));
+            mm->SendMessageSingle(ballDeact, BML::Engine::TryFind<CKGroup>(ctx, "All_Sound"));
+        }
     }
 
     if (deactivateBall && depthTestCubes && !deactivateBall->IsActive()) {
@@ -416,6 +448,7 @@ void DualBallControl::ResetDualBallMatrix(const BML::Context &ctx) {
 }
 
 void DualBallControl::ReleaseLevel() {
+    m_SwitchProgress = 0.0f;
     m_DualResets.clear();
     m_DualFlames.clear();
 }
