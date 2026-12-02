@@ -2413,6 +2413,18 @@ int RegisterScriptAuthorTypes(asIScriptEngine *engine, const CKAngelScriptAdapte
     REQUIRE(engine->RegisterObjectType("View", 0, asOBJ_REF), "BML::Gameplay::View");
     if (ValueType<Gameplay::State>(engine, "State", errorMessage) < 0)
         return asERROR;
+    if (ValueType<Gameplay::BallTypeDefinition>(engine, "BallTypeDefinition", errorMessage) < 0)
+        return asERROR;
+    if (ValueType<Gameplay::FloorTypeDefinition>(engine, "FloorTypeDefinition", errorMessage) < 0)
+        return asERROR;
+    if (ValueType<Gameplay::ModulBallDefinition>(engine, "ModulBallDefinition", errorMessage) < 0)
+        return asERROR;
+    if (ValueType<Gameplay::ModulConvexDefinition>(engine, "ModulConvexDefinition", errorMessage) < 0)
+        return asERROR;
+    if (ValueType<Gameplay::TrafoDefinition>(engine, "TrafoDefinition", errorMessage) < 0)
+        return asERROR;
+    if (ValueType<Gameplay::ModulDefinition>(engine, "ModulDefinition", errorMessage) < 0)
+        return asERROR;
     REQUIRE(engine->SetDefaultNamespace("BML::Scene"), "BML::Scene");
     REQUIRE(engine->RegisterObjectType("View", 0, asOBJ_REF), "BML::Scene::View");
     if (ValueType<Scene::ObjectInfo>(engine, "ObjectInfo", errorMessage) < 0)
@@ -4138,27 +4150,27 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                                          asCALL_GENERIC),
             "Gameplay::View::int ExitGame");
     REQUIRE(engine->RegisterObjectMethod(
-                "View", "int RegisterBallType(const BML::BallTypeDefinition &in definition) const",
+                "View", "int RegisterBallType(const BML::Gameplay::BallTypeDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterBallType), asCALL_GENERIC),
             "Gameplay::View::int RegisterBallType");
     REQUIRE(engine->RegisterObjectMethod(
-                "View", "int RegisterFloorType(const BML::FloorTypeDefinition &in definition) const",
+                "View", "int RegisterFloorType(const BML::Gameplay::FloorTypeDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterFloorType), asCALL_GENERIC),
             "Gameplay::View::int RegisterFloorType");
     REQUIRE(engine->RegisterObjectMethod(
-                "View", "int RegisterModulBall(const BML::ModulBallDefinition &in definition) const",
+                "View", "int RegisterModulBall(const BML::Gameplay::ModulBallDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModulBall), asCALL_GENERIC),
             "Gameplay::View::int RegisterModulBall");
     REQUIRE(engine->RegisterObjectMethod(
-                "View", "int RegisterModulConvex(const BML::ModulConvexDefinition &in definition) const",
+                "View", "int RegisterModulConvex(const BML::Gameplay::ModulConvexDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModulConvex), asCALL_GENERIC),
             "Gameplay::View::int RegisterModulConvex");
     REQUIRE(engine->RegisterObjectMethod(
-                "View", "int RegisterTrafo(const BML::TrafoDefinition &in definition) const",
+                "View", "int RegisterTrafo(const BML::Gameplay::TrafoDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterTrafo), asCALL_GENERIC),
             "Gameplay::View::int RegisterTrafo");
     REQUIRE(engine->RegisterObjectMethod(
-                "View", "int RegisterModul(const BML::ModulDefinition &in definition) const",
+                "View", "int RegisterModul(const BML::Gameplay::ModulDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModul), asCALL_GENERIC),
             "Gameplay::View::int RegisterModul");
     REQUIRE(engine->SetDefaultNamespace("BML::Scene"), "BML::Scene");
@@ -4502,6 +4514,72 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
     REQUIRE(engine->SetDefaultNamespace("BML::Gameplay"), "BML::Gameplay");
     if (ValueMethods<Gameplay::State>(engine, "State", errorMessage) < 0)
         return asERROR;
+    if (ValueMethods<Gameplay::BallTypeDefinition>(engine, "BallTypeDefinition", errorMessage) < 0 ||
+        ValueMethods<Gameplay::FloorTypeDefinition>(engine, "FloorTypeDefinition", errorMessage) < 0 ||
+        ValueMethods<Gameplay::ModulBallDefinition>(engine, "ModulBallDefinition", errorMessage) < 0 ||
+        ValueMethods<Gameplay::ModulConvexDefinition>(engine, "ModulConvexDefinition", errorMessage) < 0 ||
+        ValueMethods<Gameplay::TrafoDefinition>(engine, "TrafoDefinition", errorMessage) < 0 ||
+        ValueMethods<Gameplay::ModulDefinition>(engine, "ModulDefinition", errorMessage) < 0)
+        return asERROR;
+
+#define BML_AS_GP_PROP(TypeName, CppType, Decl, Field)                                             \
+    REQUIRE(engine->RegisterObjectProperty(TypeName, Decl, asOFFSET(CppType, Field)),              \
+            TypeName "::" Decl)
+    BML_AS_GP_PROP("BallTypeDefinition", Gameplay::BallTypeDefinition, "float Friction", Friction);
+    BML_AS_GP_PROP("BallTypeDefinition", Gameplay::BallTypeDefinition, "float Elasticity", Elasticity);
+    BML_AS_GP_PROP("BallTypeDefinition", Gameplay::BallTypeDefinition, "float Mass", Mass);
+    BML_AS_GP_PROP("BallTypeDefinition", Gameplay::BallTypeDefinition, "float LinearDamp", LinearDamp);
+    BML_AS_GP_PROP("BallTypeDefinition", Gameplay::BallTypeDefinition, "float RotDamp", RotDamp);
+    BML_AS_GP_PROP("BallTypeDefinition", Gameplay::BallTypeDefinition, "float Force", Force);
+    BML_AS_GP_PROP("BallTypeDefinition", Gameplay::BallTypeDefinition, "float Radius", Radius);
+    BML_AS_GP_PROP("FloorTypeDefinition", Gameplay::FloorTypeDefinition, "float Friction", Friction);
+    BML_AS_GP_PROP("FloorTypeDefinition", Gameplay::FloorTypeDefinition, "float Elasticity", Elasticity);
+    BML_AS_GP_PROP("FloorTypeDefinition", Gameplay::FloorTypeDefinition, "float Mass", Mass);
+    BML_AS_GP_PROP("FloorTypeDefinition", Gameplay::FloorTypeDefinition, "bool EnableCollision", EnableCollision);
+    BML_AS_GP_PROP("ModulBallDefinition", Gameplay::ModulBallDefinition, "bool Fixed", Fixed);
+    BML_AS_GP_PROP("ModulBallDefinition", Gameplay::ModulBallDefinition, "float Friction", Friction);
+    BML_AS_GP_PROP("ModulBallDefinition", Gameplay::ModulBallDefinition, "float Elasticity", Elasticity);
+    BML_AS_GP_PROP("ModulBallDefinition", Gameplay::ModulBallDefinition, "float Mass", Mass);
+    BML_AS_GP_PROP("ModulBallDefinition", Gameplay::ModulBallDefinition, "bool StartFrozen", StartFrozen);
+    BML_AS_GP_PROP("ModulBallDefinition", Gameplay::ModulBallDefinition, "bool EnableCollision", EnableCollision);
+    BML_AS_GP_PROP("ModulBallDefinition", Gameplay::ModulBallDefinition, "bool CalcMassCenter", CalcMassCenter);
+    BML_AS_GP_PROP("ModulBallDefinition", Gameplay::ModulBallDefinition, "float LinearDamp", LinearDamp);
+    BML_AS_GP_PROP("ModulBallDefinition", Gameplay::ModulBallDefinition, "float RotDamp", RotDamp);
+    BML_AS_GP_PROP("ModulBallDefinition", Gameplay::ModulBallDefinition, "float Radius", Radius);
+    BML_AS_GP_PROP("ModulConvexDefinition", Gameplay::ModulConvexDefinition, "bool Fixed", Fixed);
+    BML_AS_GP_PROP("ModulConvexDefinition", Gameplay::ModulConvexDefinition, "float Friction", Friction);
+    BML_AS_GP_PROP("ModulConvexDefinition", Gameplay::ModulConvexDefinition, "float Elasticity", Elasticity);
+    BML_AS_GP_PROP("ModulConvexDefinition", Gameplay::ModulConvexDefinition, "float Mass", Mass);
+    BML_AS_GP_PROP("ModulConvexDefinition", Gameplay::ModulConvexDefinition, "bool StartFrozen", StartFrozen);
+    BML_AS_GP_PROP("ModulConvexDefinition", Gameplay::ModulConvexDefinition, "bool EnableCollision", EnableCollision);
+    BML_AS_GP_PROP("ModulConvexDefinition", Gameplay::ModulConvexDefinition, "bool CalcMassCenter", CalcMassCenter);
+    BML_AS_GP_PROP("ModulConvexDefinition", Gameplay::ModulConvexDefinition, "float LinearDamp", LinearDamp);
+    BML_AS_GP_PROP("ModulConvexDefinition", Gameplay::ModulConvexDefinition, "float RotDamp", RotDamp);
+#undef BML_AS_GP_PROP
+
+#define BML_AS_GP_STR(TypeName, CppType, Field)                                                    \
+    REQUIRE(engine->RegisterObjectMethod(                                                          \
+                TypeName, "string get_" #Field "() const",                                         \
+                BML_AS_STRING_FIELD_GETTER(CppType, Field), asCALL_GENERIC),                       \
+            TypeName "::get_" #Field);                                                             \
+    REQUIRE(engine->RegisterObjectMethod(                                                          \
+                TypeName, "void set_" #Field "(const string &in value)",                           \
+                BML_AS_STRING_FIELD_SETTER(CppType, Field), asCALL_GENERIC),                       \
+            TypeName "::set_" #Field)
+    BML_AS_GP_STR("BallTypeDefinition", Gameplay::BallTypeDefinition, BallFile);
+    BML_AS_GP_STR("BallTypeDefinition", Gameplay::BallTypeDefinition, BallId);
+    BML_AS_GP_STR("BallTypeDefinition", Gameplay::BallTypeDefinition, BallName);
+    BML_AS_GP_STR("BallTypeDefinition", Gameplay::BallTypeDefinition, ObjectName);
+    BML_AS_GP_STR("BallTypeDefinition", Gameplay::BallTypeDefinition, CollisionGroup);
+    BML_AS_GP_STR("FloorTypeDefinition", Gameplay::FloorTypeDefinition, Name);
+    BML_AS_GP_STR("FloorTypeDefinition", Gameplay::FloorTypeDefinition, CollisionGroup);
+    BML_AS_GP_STR("ModulBallDefinition", Gameplay::ModulBallDefinition, Name);
+    BML_AS_GP_STR("ModulBallDefinition", Gameplay::ModulBallDefinition, CollisionGroup);
+    BML_AS_GP_STR("ModulConvexDefinition", Gameplay::ModulConvexDefinition, Name);
+    BML_AS_GP_STR("ModulConvexDefinition", Gameplay::ModulConvexDefinition, CollisionGroup);
+    BML_AS_GP_STR("TrafoDefinition", Gameplay::TrafoDefinition, Name);
+    BML_AS_GP_STR("ModulDefinition", Gameplay::ModulDefinition, Name);
+#undef BML_AS_GP_STR
     REQUIRE(engine->SetDefaultNamespace("BML::Scene"), "BML::Scene");
     if (ValueMethods<Scene::ObjectInfo>(engine, "ObjectInfo", errorMessage) < 0)
         return asERROR;

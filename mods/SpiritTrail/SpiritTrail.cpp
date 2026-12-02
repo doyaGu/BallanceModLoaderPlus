@@ -1,7 +1,5 @@
 #include "SpiritTrail.h"
 
-#include <BML/BML.h>
-
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -50,17 +48,17 @@ const char *StringCell(CKDataArray &array, int row, int column) {
 }
 
 std::pair<char *, int> ReadDataFromFile(const char *filename) {
-    uint8_t *bytes = nullptr;
-    size_t size = 0;
-    if (!filename || !BML_ReadBinaryFileUtf8(filename, &bytes, &size))
+    if (!filename)
         return {nullptr, 0};
-    std::unique_ptr<uint8_t, decltype(&BML_Free)> owned(bytes, BML_Free);
-    if (size > INT_MAX)
+    auto res = BML::File::ReadBytes(filename);
+    if (!res || res.Value().empty())
         return {nullptr, 0};
-    auto copy = std::make_unique<char[]>(size);
-    if (size)
-        std::memcpy(copy.get(), bytes, size);
-    return {copy.release(), static_cast<int>(size)};
+    const auto &bytes = res.Value();
+    if (bytes.size() > INT_MAX)
+        return {nullptr, 0};
+    auto copy = std::make_unique<char[]>(bytes.size());
+    std::memcpy(copy.get(), bytes.data(), bytes.size());
+    return {copy.release(), static_cast<int>(bytes.size())};
 }
 
 uint32_t ReadWord(const char *p) {
@@ -117,7 +115,7 @@ bool CompressDataToFile(const char *data, int size, const char *filename) {
     std::vector<uint8_t> bytes(static_cast<size_t>(packedSize) + 4);
     WriteWord(reinterpret_cast<char *>(bytes.data()), static_cast<uint32_t>(size));
     std::memcpy(bytes.data() + 4, packed, packedSize);
-    return BML_WriteBinaryFileUtf8(filename, bytes.data(), bytes.size()) != 0;
+    return static_cast<bool>(BML::File::WriteBytes(filename, bytes));
 }
 } // namespace
 
@@ -130,7 +128,7 @@ void SpiritTrail::OnUnload(const BML::Context &ctx) {
 
 void SpiritTrail::OnLoad(const BML::Context &ctx) {
     m_TrailsRoot = ctx.Resources().Directory(BML::Directory::Loader).Value() + "/Trails/";
-    if (!BML_CreateFileTreeUtf8(m_TrailsRoot.c_str()))
+    if (!BML::File::CreateDirectories(m_TrailsRoot))
         throw std::runtime_error("Cannot create Spirit Trail directory");
 
     auto cfg = ctx.Config();
@@ -149,7 +147,7 @@ void SpiritTrail::OnLoad(const BML::Context &ctx) {
                     filepath, DATA_PATH_IDX);
                 StopPlaying(c);
                 m_RecordDir = m_TrailsRoot + GetFileHash(filepath.CStr()) + "/";
-                if (!BML_CreateFileTreeUtf8(m_RecordDir.c_str()))
+                if (!BML::File::CreateDirectories(m_RecordDir))
                     throw std::runtime_error("Cannot create map record directory");
             }
 
@@ -561,7 +559,7 @@ void SpiritTrail::EndRecording(const BML::Context &ctx) {
                             if (CompressDataToFile(buffer.data(), static_cast<int>(buffer.size()),
                                                    hspath.c_str()) &&
                                 savesr)
-                                BML_CopyFileUtf8(hspath.c_str(), srpath.c_str());
+                                (void)BML::File::Copy(hspath, srpath);
                         } else
                             CompressDataToFile(buffer.data(), static_cast<int>(buffer.size()),
                                                srpath.c_str());

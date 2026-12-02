@@ -154,12 +154,12 @@ span 和命令 sink 保留各自较短的借用寿命。诊断 Generation 属性
 | `HookBlockRef@ InsertHookBlockAfter(CKBehavior@ ownerScript, CKBehavior@ source, HookBlockCallback@+ callback, const string &in name = "", int sourceOutput = 0, int targetInput = -1) const` | 保留 | HookBlockRef@ InsertHookBlockAfter(CKBehavior@ ownerScript, CKBehavior@ source, HookBlockCallback@+ callback, const string &in name = "", int sourceOutput = 0, int targetInput = -1) const，现有专用能力 | 2831 |
 | `HookBlockRef@ InsertHookBlockBefore(CKBehavior@ ownerScript, CKBehavior@ target, HookBlockCallback@+ callback, const string &in name = "", int sourceOutput = -1, int targetInput = 0) const` | 保留 | HookBlockRef@ InsertHookBlockBefore(CKBehavior@ ownerScript, CKBehavior@ target, HookBlockCallback@+ callback, const string &in name = "", int sourceOutput = -1, int targetInput = 0) const，现有专用能力 | 2832 |
 | `HookBlockRef@ InsertHookBlockBetween(CKBehavior@ ownerScript, CKBehavior@ source, CKBehavior@ target, HookBlockCallback@+ callback, const string &in name = "", int sourceOutput = 0, int targetInput = 0) const` | 保留 | HookBlockRef@ InsertHookBlockBetween(CKBehavior@ ownerScript, CKBehavior@ source, CKBehavior@ target, HookBlockCallback@+ callback, const string &in name = "", int sourceOutput = 0, int targetInput = 0) const，现有专用能力 | 2833 |
-| `bool RegisterBallType(const BallTypeDefinition &in definition) const` | 迁移 | `ctx.Gameplay().RegisterBallType(definition)` | 2834 |
-| `bool RegisterFloorType(const FloorTypeDefinition &in definition) const` | 迁移 | `ctx.Gameplay().RegisterFloorType(definition)` | 2835 |
-| `bool RegisterModule(const ModuleBallDefinition &in definition) const` | 迁移 | `ctx.Gameplay().RegisterModulBall(definition)`（使用 `ModulBallDefinition`） | 2836 |
-| `bool RegisterModule(const ModuleConvexDefinition &in definition) const` | 迁移 | `ctx.Gameplay().RegisterModulConvex(definition)`（使用 `ModulConvexDefinition`） | 2837 |
-| `bool RegisterModule(const TrafoDefinition &in definition) const` | 迁移 | `ctx.Gameplay().RegisterTrafo(definition)` | 2838 |
-| `bool RegisterModule(const ModuleDefinition &in definition) const` | 迁移 | `ctx.Gameplay().RegisterModul(definition)`（使用 `ModulDefinition`） | 2839 |
+| `bool RegisterBallType(const BallTypeDefinition &in definition) const` | 迁移 | `ctx.Gameplay().RegisterBallType(definition)`（使用 `BML::Gameplay::BallTypeDefinition`） | 2834 |
+| `bool RegisterFloorType(const FloorTypeDefinition &in definition) const` | 迁移 | `ctx.Gameplay().RegisterFloorType(definition)`（使用 `BML::Gameplay::FloorTypeDefinition`） | 2835 |
+| `bool RegisterModule(const ModuleBallDefinition &in definition) const` | 迁移 | `ctx.Gameplay().RegisterModulBall(definition)`（使用 `BML::Gameplay::ModulBallDefinition`） | 2836 |
+| `bool RegisterModule(const ModuleConvexDefinition &in definition) const` | 迁移 | `ctx.Gameplay().RegisterModulConvex(definition)`（使用 `BML::Gameplay::ModulConvexDefinition`） | 2837 |
+| `bool RegisterModule(const TrafoDefinition &in definition) const` | 迁移 | `ctx.Gameplay().RegisterTrafo(definition)`（使用 `BML::Gameplay::TrafoDefinition`） | 2838 |
+| `bool RegisterModule(const ModuleDefinition &in definition) const` | 迁移 | `ctx.Gameplay().RegisterModul(definition)`（使用 `BML::Gameplay::ModulDefinition`） | 2839 |
 | `string GetModRootUtf8() const` | 迁移 | `ctx.Resources().GetDirectory(DIR_MOD_ROOT, out)`，与原入口根等价 | 2840 |
 | `string ResolveModPathUtf8(const string &in relativePath) const` | 迁移 | `ctx.Resources().GetPath(relative, out)`，新入口要求文件存在 | 2841 |
 | `bool ModFileExistsUtf8(const string &in relativePath) const` | 迁移 | `ctx.Resources().Exists(relative, out)` | 2842 |

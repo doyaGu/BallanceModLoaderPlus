@@ -103,7 +103,8 @@ Windows 请显示文件扩展名，避免误保存为 `.mod.as.txt`。
 ## 编辑器补全
 
 VS Code 可使用 [AngelScript Language Server](https://github.com/sashi0034/angel-lsp)。
-把源项目目录作为工作区，将**配套 SDK** 的 `docs/api/as.predefined` 复制到工作区根目录：
+把源项目目录作为工作区；使用 SDK CLI 执行 `bml new script` 或 `bml init` 时会自动把**配套 SDK** 的
+`docs/api/as.predefined` 复制到工作区根目录并写入 `.gitignore`（手工创建项目时可自行复制）：
 
 ```text
 MyMod/

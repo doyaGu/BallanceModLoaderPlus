@@ -401,6 +401,15 @@ def read_script_metadata(entry: Path) -> dict[str, str]:
     }
 
 
+def install_script_editor_support(sdk_root: Path, destination: Path) -> bool:
+    source = sdk_root / "docs/api/as.predefined"
+    target = destination / "as.predefined"
+    if not source.is_file() or target.exists():
+        return False
+    shutil.copy2(source, target)
+    return True
+
+
 def create_script_mod(args: argparse.Namespace, script_path: Path) -> None:
     mod_id = args.mod_id or input("Mod id (example: yourname.my-mod): ").strip()
     name = args.name or default_name(mod_id)
@@ -424,6 +433,7 @@ def create_script_mod(args: argparse.Namespace, script_path: Path) -> None:
 
     shutil.copytree(template, destination)
     copy_workflow_files(script_path, destination)
+    editor_predefined = install_script_editor_support(sdk_root, destination)
     source_path = destination / "HelloScript.mod.as"
     entry_path = destination / f"{target}.mod.as"
     readme_path = destination / "README.md"
@@ -456,7 +466,7 @@ def create_script_mod(args: argparse.Namespace, script_path: Path) -> None:
             "deployName": target,
         },
     )
-    (destination / ".gitignore").write_text(".bml/\ndist/\n", encoding="utf-8")
+    (destination / ".gitignore").write_text(".bml/\ndist/\nas.predefined\n", encoding="utf-8")
     local_sdk = str(sdk_root.resolve()) if (sdk_root / "scripts/bml.py").is_file() else ""
     write_json(
         destination / ".bml/settings.json",
@@ -465,6 +475,8 @@ def create_script_mod(args: argparse.Namespace, script_path: Path) -> None:
 
     print(f"Created {name}")
     print(f"  {destination}")
+    if editor_predefined:
+        print("  Copied as.predefined for editor completion.")
     print("\nEdit:")
     print(f"  {entry_path.name}")
     print("Run:")
@@ -567,6 +579,7 @@ def init_existing_mod(args: argparse.Namespace, script_path: Path) -> None:
         validate_identity(mod_id, version, name, "Existing author")
         sdk = find_local_sdk(script_path, args.bml_sdk)
         install_workflow_files(project, script_path)
+        editor_predefined = install_script_editor_support(sdk, project)
         manifest = {
             "format": 1,
             "kind": "script",
@@ -574,7 +587,7 @@ def init_existing_mod(args: argparse.Namespace, script_path: Path) -> None:
             "deployName": class_name(mod_id),
         }
         write_json(manifest_path, manifest)
-        append_local_ignore(project, (".bml/", "dist/"))
+        append_local_ignore(project, (".bml/", "dist/", "as.predefined"))
         settings_path = project / ".bml/settings.json"
         settings = read_json(settings_path) if settings_path.is_file() else {}
         settings.update({"format": 1, "bmlSdk": str(sdk)})
@@ -582,6 +595,8 @@ def init_existing_mod(args: argparse.Namespace, script_path: Path) -> None:
         write_json(settings_path, settings)
         print(f"Initialized {name}")
         print(f"  Script entry: {entry.name}")
+        if editor_predefined:
+            print("  Copied as.predefined for editor completion.")
         print("  Existing script files were not changed.")
         print("\nRun:")
         print(f"  cd \"{project}\"")

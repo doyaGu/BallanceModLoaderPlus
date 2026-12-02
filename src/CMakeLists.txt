@@ -85,6 +85,7 @@ set(BML_PUBLIC_HEADERS
         ${BML_INCLUDE_DIR}/BML/Events.hpp
         ${BML_INCLUDE_DIR}/BML/Mods.hpp
         ${BML_INCLUDE_DIR}/BML/Resources.hpp
+        ${BML_INCLUDE_DIR}/BML/File.hpp
         ${BML_INCLUDE_DIR}/BML/Mod.hpp
         ${BML_INCLUDE_DIR}/BML/Config.h
         ${BML_INCLUDE_DIR}/BML/Config.hpp

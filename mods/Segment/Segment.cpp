@@ -2,8 +2,6 @@
 
 #include "CommandSeg.h"
 
-#include <BML/BML.h>
-
 #include <cassert>
 
 BML_DEFINE_MOD(Segment, {
@@ -179,18 +177,16 @@ picojson::value Segment::serialize_sessions_to_pico(serialize_from_t serialize_f
 }
 
 void Segment::save_pico_to_file(const BML::Context &ctx, const picojson::value &v) {
-    if (!BML_WriteTextFileUtf8(m_RecordSavePath.c_str(), v.serialize().c_str()))
+    if (!BML::File::WriteText(m_RecordSavePath, v.serialize()))
         ctx.Log().Error("Failed to save Segment records");
 }
 
 bool Segment::load_sessions_from_file(const BML::Context &ctx) {
     picojson::value v;
-    char *text = BML_ReadTextFileUtf8(m_RecordSavePath.c_str());
-    if (!text)
+    auto res = BML::File::ReadText(m_RecordSavePath);
+    if (!res)
         return false;
-    std::string data(text);
-    BML_FreeString(text);
-    std::istringstream fs(data);
+    std::istringstream fs(res.Value());
     fs >> v;
     std::string err = picojson::get_last_error();
     if (!err.empty()) {

@@ -120,7 +120,8 @@ and native registration RAII contracts remain unchanged. See the
 | `DataShare.h/.hpp` | Named bytes with the existing request/cleanup contract |
 | `Imc.h/.hpp`, `ImcWire.hpp` | Generated inter-Mod RPC, futures and Topics |
 | `Interface.h/.hpp` | Required-provider process-local C tables |
-| `BML.h` | Existing allocation, encoding, path, file and ZIP utilities |
+| `File.hpp` | `BML::File` and `BML::Path` UTF-8 file, directory and path utilities (included by `Mod.hpp`) |
+| `BML.h` | Existing C allocation, encoding, path, file and ZIP utilities |
 | `Engine.h/.hpp`, `ImGui.h/.hpp` | Explicit optional CK2/VxMath and host ImGui interoperability |
 
 `.h` service tables compile as pure C11 (without C++ wrapper namespaces). `.hpp`

@@ -325,18 +325,6 @@ struct BMLAS_Text2DDefinition {
     int Flags = 1;
 };
 
-using BMLAS_BallTypeDefinition = BML::Gameplay::BallTypeDefinition;
-
-using BMLAS_FloorTypeDefinition = BML::Gameplay::FloorTypeDefinition;
-
-using BMLAS_ModulBallDefinition = BML::Gameplay::ModulBallDefinition;
-
-using BMLAS_ModulConvexDefinition = BML::Gameplay::ModulConvexDefinition;
-
-using BMLAS_TrafoDefinition = BML::Gameplay::TrafoDefinition;
-
-using BMLAS_ModulDefinition = BML::Gameplay::ModulDefinition;
-
 static void BMLAS_ConstructPhysicalizeDefinition(BMLAS_PhysicalizeDefinition *self) {
     new (self) BMLAS_PhysicalizeDefinition();
 }
@@ -388,12 +376,6 @@ BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_Vec3, Vec3)
 BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_Mat4, Mat4)
 BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_ObjectLoadOptions, ObjectLoadOptions)
 BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_Text2DDefinition, Text2DDefinition)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_BallTypeDefinition, BallTypeDefinition)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_FloorTypeDefinition, FloorTypeDefinition)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_ModulBallDefinition, ModulBallDefinition)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_ModulConvexDefinition, ModulConvexDefinition)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_TrafoDefinition, TrafoDefinition)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_ModulDefinition, ModulDefinition)
 BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_HookBlockEvent, HookBlockEvent)
 BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_TimerEvent, TimerEvent)
 BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_RenderEvent, RenderEvent)
@@ -1428,12 +1410,6 @@ static const ScriptObjectTypeRegistration kObjectTypeRegistrations[] = {
     {"ObjectLoadOptions", "class ObjectLoadOptions", sizeof(BMLAS_ObjectLoadOptions), asOBJ_VALUE | asGetTypeTraits<BMLAS_ObjectLoadOptions>()},
     {"ObjectLoadResult", "class ObjectLoadResult", 0, asOBJ_REF},
     {"Text2DDefinition", "class Text2DDefinition", sizeof(BMLAS_Text2DDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_Text2DDefinition>()},
-    {"BallTypeDefinition", "class BallTypeDefinition", sizeof(BMLAS_BallTypeDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_BallTypeDefinition>()},
-    {"FloorTypeDefinition", "class FloorTypeDefinition", sizeof(BMLAS_FloorTypeDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_FloorTypeDefinition>()},
-    {"ModulBallDefinition", "class ModulBallDefinition", sizeof(BMLAS_ModulBallDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_ModulBallDefinition>()},
-    {"ModulConvexDefinition", "class ModulConvexDefinition", sizeof(BMLAS_ModulConvexDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_ModulConvexDefinition>()},
-    {"TrafoDefinition", "class TrafoDefinition", sizeof(BMLAS_TrafoDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_TrafoDefinition>()},
-    {"ModulDefinition", "class ModulDefinition", sizeof(BMLAS_ModulDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_ModulDefinition>()},
     {"EventHandle", "class EventHandle", 0, asOBJ_REF},
     {"TimerHandle", "class TimerHandle", 0, asOBJ_REF},
     {"TimerEvent", "class TimerEvent", sizeof(BML::ScriptTimerEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptTimerEventView>()},
@@ -1532,36 +1508,6 @@ static const ScriptObjectPropertyRegistration kObjectPropertyRegistrations[] = {
     {"Text2DDefinition", "Vx2DVector ParagraphIndent", "Vx2DVector Text2DDefinition::ParagraphIndent", asOFFSET(BMLAS_Text2DDefinition, ParagraphIndent)},
     {"Text2DDefinition", "float CaretSize", "float Text2DDefinition::CaretSize", asOFFSET(BMLAS_Text2DDefinition, CaretSize)},
     {"Text2DDefinition", "int Flags", "int Text2DDefinition::Flags", asOFFSET(BMLAS_Text2DDefinition, Flags)},
-    {"BallTypeDefinition", "float Friction", "float BallTypeDefinition::Friction", asOFFSET(BMLAS_BallTypeDefinition, Friction)},
-    {"BallTypeDefinition", "float Elasticity", "float BallTypeDefinition::Elasticity", asOFFSET(BMLAS_BallTypeDefinition, Elasticity)},
-    {"BallTypeDefinition", "float Mass", "float BallTypeDefinition::Mass", asOFFSET(BMLAS_BallTypeDefinition, Mass)},
-    {"BallTypeDefinition", "float LinearDamp", "float BallTypeDefinition::LinearDamp", asOFFSET(BMLAS_BallTypeDefinition, LinearDamp)},
-    {"BallTypeDefinition", "float RotDamp", "float BallTypeDefinition::RotDamp", asOFFSET(BMLAS_BallTypeDefinition, RotDamp)},
-    {"BallTypeDefinition", "float Force", "float BallTypeDefinition::Force", asOFFSET(BMLAS_BallTypeDefinition, Force)},
-    {"BallTypeDefinition", "float Radius", "float BallTypeDefinition::Radius", asOFFSET(BMLAS_BallTypeDefinition, Radius)},
-    {"FloorTypeDefinition", "float Friction", "float FloorTypeDefinition::Friction", asOFFSET(BMLAS_FloorTypeDefinition, Friction)},
-    {"FloorTypeDefinition", "float Elasticity", "float FloorTypeDefinition::Elasticity", asOFFSET(BMLAS_FloorTypeDefinition, Elasticity)},
-    {"FloorTypeDefinition", "float Mass", "float FloorTypeDefinition::Mass", asOFFSET(BMLAS_FloorTypeDefinition, Mass)},
-    {"FloorTypeDefinition", "bool EnableCollision", "bool FloorTypeDefinition::EnableCollision", asOFFSET(BMLAS_FloorTypeDefinition, EnableCollision)},
-    {"ModulBallDefinition", "bool Fixed", "bool ModulBallDefinition::Fixed", asOFFSET(BMLAS_ModulBallDefinition, Fixed)},
-    {"ModulBallDefinition", "float Friction", "float ModulBallDefinition::Friction", asOFFSET(BMLAS_ModulBallDefinition, Friction)},
-    {"ModulBallDefinition", "float Elasticity", "float ModulBallDefinition::Elasticity", asOFFSET(BMLAS_ModulBallDefinition, Elasticity)},
-    {"ModulBallDefinition", "float Mass", "float ModulBallDefinition::Mass", asOFFSET(BMLAS_ModulBallDefinition, Mass)},
-    {"ModulBallDefinition", "bool StartFrozen", "bool ModulBallDefinition::StartFrozen", asOFFSET(BMLAS_ModulBallDefinition, StartFrozen)},
-    {"ModulBallDefinition", "bool EnableCollision", "bool ModulBallDefinition::EnableCollision", asOFFSET(BMLAS_ModulBallDefinition, EnableCollision)},
-    {"ModulBallDefinition", "bool CalcMassCenter", "bool ModulBallDefinition::CalcMassCenter", asOFFSET(BMLAS_ModulBallDefinition, CalcMassCenter)},
-    {"ModulBallDefinition", "float LinearDamp", "float ModulBallDefinition::LinearDamp", asOFFSET(BMLAS_ModulBallDefinition, LinearDamp)},
-    {"ModulBallDefinition", "float RotDamp", "float ModulBallDefinition::RotDamp", asOFFSET(BMLAS_ModulBallDefinition, RotDamp)},
-    {"ModulBallDefinition", "float Radius", "float ModulBallDefinition::Radius", asOFFSET(BMLAS_ModulBallDefinition, Radius)},
-    {"ModulConvexDefinition", "bool Fixed", "bool ModulConvexDefinition::Fixed", asOFFSET(BMLAS_ModulConvexDefinition, Fixed)},
-    {"ModulConvexDefinition", "float Friction", "float ModulConvexDefinition::Friction", asOFFSET(BMLAS_ModulConvexDefinition, Friction)},
-    {"ModulConvexDefinition", "float Elasticity", "float ModulConvexDefinition::Elasticity", asOFFSET(BMLAS_ModulConvexDefinition, Elasticity)},
-    {"ModulConvexDefinition", "float Mass", "float ModulConvexDefinition::Mass", asOFFSET(BMLAS_ModulConvexDefinition, Mass)},
-    {"ModulConvexDefinition", "bool StartFrozen", "bool ModulConvexDefinition::StartFrozen", asOFFSET(BMLAS_ModulConvexDefinition, StartFrozen)},
-    {"ModulConvexDefinition", "bool EnableCollision", "bool ModulConvexDefinition::EnableCollision", asOFFSET(BMLAS_ModulConvexDefinition, EnableCollision)},
-    {"ModulConvexDefinition", "bool CalcMassCenter", "bool ModulConvexDefinition::CalcMassCenter", asOFFSET(BMLAS_ModulConvexDefinition, CalcMassCenter)},
-    {"ModulConvexDefinition", "float LinearDamp", "float ModulConvexDefinition::LinearDamp", asOFFSET(BMLAS_ModulConvexDefinition, LinearDamp)},
-    {"ModulConvexDefinition", "float RotDamp", "float ModulConvexDefinition::RotDamp", asOFFSET(BMLAS_ModulConvexDefinition, RotDamp)},
     {"CommandDefinition", "bool Cheat", "bool CommandDefinition::Cheat", asOFFSET(BMLAS_CommandDefinition, Cheat)},
     {"CommandDefinition", "bool Hidden", "bool CommandDefinition::Hidden", asOFFSET(BMLAS_CommandDefinition, Hidden)},
     {"CommandDefinition", "bool Enabled", "bool CommandDefinition::Enabled", asOFFSET(BMLAS_CommandDefinition, Enabled)},
@@ -1594,24 +1540,6 @@ static const ScriptObjectBehaviourRegistration kObjectBehaviourRegistrations[] =
     {"Text2DDefinition", asBEHAVE_CONSTRUCT, "void f()", "void Text2DDefinition default construct", asFUNCTION(BMLAS_ConstructText2DDefinition), asCALL_CDECL_OBJLAST},
     {"Text2DDefinition", asBEHAVE_CONSTRUCT, "void f(const Text2DDefinition &in)", "void Text2DDefinition copy construct", asFUNCTION(BMLAS_CopyConstructText2DDefinition), asCALL_CDECL_OBJLAST},
     {"Text2DDefinition", asBEHAVE_DESTRUCT, "void f()", "void Text2DDefinition destruct", asFUNCTION(BMLAS_DestructText2DDefinition), asCALL_CDECL_OBJLAST},
-    {"BallTypeDefinition", asBEHAVE_CONSTRUCT, "void f()", "void BallTypeDefinition default construct", asFUNCTION(BMLAS_ConstructBallTypeDefinition), asCALL_CDECL_OBJLAST},
-    {"BallTypeDefinition", asBEHAVE_CONSTRUCT, "void f(const BallTypeDefinition &in)", "void BallTypeDefinition copy construct", asFUNCTION(BMLAS_CopyConstructBallTypeDefinition), asCALL_CDECL_OBJLAST},
-    {"BallTypeDefinition", asBEHAVE_DESTRUCT, "void f()", "void BallTypeDefinition destruct", asFUNCTION(BMLAS_DestructBallTypeDefinition), asCALL_CDECL_OBJLAST},
-    {"FloorTypeDefinition", asBEHAVE_CONSTRUCT, "void f()", "void FloorTypeDefinition default construct", asFUNCTION(BMLAS_ConstructFloorTypeDefinition), asCALL_CDECL_OBJLAST},
-    {"FloorTypeDefinition", asBEHAVE_CONSTRUCT, "void f(const FloorTypeDefinition &in)", "void FloorTypeDefinition copy construct", asFUNCTION(BMLAS_CopyConstructFloorTypeDefinition), asCALL_CDECL_OBJLAST},
-    {"FloorTypeDefinition", asBEHAVE_DESTRUCT, "void f()", "void FloorTypeDefinition destruct", asFUNCTION(BMLAS_DestructFloorTypeDefinition), asCALL_CDECL_OBJLAST},
-    {"ModulBallDefinition", asBEHAVE_CONSTRUCT, "void f()", "void ModulBallDefinition default construct", asFUNCTION(BMLAS_ConstructModulBallDefinition), asCALL_CDECL_OBJLAST},
-    {"ModulBallDefinition", asBEHAVE_CONSTRUCT, "void f(const ModulBallDefinition &in)", "void ModulBallDefinition copy construct", asFUNCTION(BMLAS_CopyConstructModulBallDefinition), asCALL_CDECL_OBJLAST},
-    {"ModulBallDefinition", asBEHAVE_DESTRUCT, "void f()", "void ModulBallDefinition destruct", asFUNCTION(BMLAS_DestructModulBallDefinition), asCALL_CDECL_OBJLAST},
-    {"ModulConvexDefinition", asBEHAVE_CONSTRUCT, "void f()", "void ModulConvexDefinition default construct", asFUNCTION(BMLAS_ConstructModulConvexDefinition), asCALL_CDECL_OBJLAST},
-    {"ModulConvexDefinition", asBEHAVE_CONSTRUCT, "void f(const ModulConvexDefinition &in)", "void ModulConvexDefinition copy construct", asFUNCTION(BMLAS_CopyConstructModulConvexDefinition), asCALL_CDECL_OBJLAST},
-    {"ModulConvexDefinition", asBEHAVE_DESTRUCT, "void f()", "void ModulConvexDefinition destruct", asFUNCTION(BMLAS_DestructModulConvexDefinition), asCALL_CDECL_OBJLAST},
-    {"TrafoDefinition", asBEHAVE_CONSTRUCT, "void f()", "void TrafoDefinition default construct", asFUNCTION(BMLAS_ConstructTrafoDefinition), asCALL_CDECL_OBJLAST},
-    {"TrafoDefinition", asBEHAVE_CONSTRUCT, "void f(const TrafoDefinition &in)", "void TrafoDefinition copy construct", asFUNCTION(BMLAS_CopyConstructTrafoDefinition), asCALL_CDECL_OBJLAST},
-    {"TrafoDefinition", asBEHAVE_DESTRUCT, "void f()", "void TrafoDefinition destruct", asFUNCTION(BMLAS_DestructTrafoDefinition), asCALL_CDECL_OBJLAST},
-    {"ModulDefinition", asBEHAVE_CONSTRUCT, "void f()", "void ModulDefinition default construct", asFUNCTION(BMLAS_ConstructModulDefinition), asCALL_CDECL_OBJLAST},
-    {"ModulDefinition", asBEHAVE_CONSTRUCT, "void f(const ModulDefinition &in)", "void ModulDefinition copy construct", asFUNCTION(BMLAS_CopyConstructModulDefinition), asCALL_CDECL_OBJLAST},
-    {"ModulDefinition", asBEHAVE_DESTRUCT, "void f()", "void ModulDefinition destruct", asFUNCTION(BMLAS_DestructModulDefinition), asCALL_CDECL_OBJLAST},
     {"CommandDefinition", asBEHAVE_CONSTRUCT, "void f()", "void CommandDefinition default construct", asFUNCTION(BMLAS_ConstructCommandDefinition), asCALL_CDECL_OBJLAST},
     {"CommandDefinition", asBEHAVE_CONSTRUCT, "void f(const CommandDefinition &in)", "void CommandDefinition copy construct", asFUNCTION(BMLAS_CopyConstructCommandDefinition), asCALL_CDECL_OBJLAST},
     {"CommandDefinition", asBEHAVE_DESTRUCT, "void f()", "void CommandDefinition destruct", asFUNCTION(BMLAS_DestructCommandDefinition), asCALL_CDECL_OBJLAST},
@@ -1685,19 +1613,6 @@ static const ScriptObjectMethodRegistration kObjectMethodRegistrations[] = {
     BML_AS_STRING_FIELD_PROPERTY("ObjectLoadOptions", BMLAS_ObjectLoadOptions, File),
     BML_AS_STRING_FIELD_PROPERTY("ObjectLoadOptions", BMLAS_ObjectLoadOptions, MasterName),
     BML_AS_STRING_FIELD_PROPERTY("Text2DDefinition", BMLAS_Text2DDefinition, Text),
-    BML_AS_STRING_FIELD_PROPERTY("BallTypeDefinition", BMLAS_BallTypeDefinition, BallFile),
-    BML_AS_STRING_FIELD_PROPERTY("BallTypeDefinition", BMLAS_BallTypeDefinition, BallId),
-    BML_AS_STRING_FIELD_PROPERTY("BallTypeDefinition", BMLAS_BallTypeDefinition, BallName),
-    BML_AS_STRING_FIELD_PROPERTY("BallTypeDefinition", BMLAS_BallTypeDefinition, ObjectName),
-    BML_AS_STRING_FIELD_PROPERTY("BallTypeDefinition", BMLAS_BallTypeDefinition, CollisionGroup),
-    BML_AS_STRING_FIELD_PROPERTY("FloorTypeDefinition", BMLAS_FloorTypeDefinition, Name),
-    BML_AS_STRING_FIELD_PROPERTY("FloorTypeDefinition", BMLAS_FloorTypeDefinition, CollisionGroup),
-    BML_AS_STRING_FIELD_PROPERTY("ModulBallDefinition", BMLAS_ModulBallDefinition, Name),
-    BML_AS_STRING_FIELD_PROPERTY("ModulBallDefinition", BMLAS_ModulBallDefinition, CollisionGroup),
-    BML_AS_STRING_FIELD_PROPERTY("ModulConvexDefinition", BMLAS_ModulConvexDefinition, Name),
-    BML_AS_STRING_FIELD_PROPERTY("ModulConvexDefinition", BMLAS_ModulConvexDefinition, CollisionGroup),
-    BML_AS_STRING_FIELD_PROPERTY("TrafoDefinition", BMLAS_TrafoDefinition, Name),
-    BML_AS_STRING_FIELD_PROPERTY("ModulDefinition", BMLAS_ModulDefinition, Name),
     BML_AS_STRING_FIELD_PROPERTY("CommandDefinition", BMLAS_CommandDefinition, Name),
     BML_AS_STRING_FIELD_PROPERTY("CommandDefinition", BMLAS_CommandDefinition, Alias),
     BML_AS_STRING_FIELD_PROPERTY("CommandDefinition", BMLAS_CommandDefinition, Description),
@@ -1728,12 +1643,6 @@ static const ScriptObjectMethodRegistration kObjectMethodRegistrations[] = {
     {"ObjectLoadResult", "CKObject@ BorrowMainObject() const", "CKObject@ ObjectLoadResult::BorrowMainObject() const", asMETHOD(BMLAS_ObjectLoadResult, BorrowMainObject), asCALL_THISCALL},
     {"ObjectLoadResult", "CKObject@ BorrowObject(int index) const", "CKObject@ ObjectLoadResult::BorrowObject(int index) const", asMETHOD(BMLAS_ObjectLoadResult, BorrowObject), asCALL_THISCALL},
     {"Text2DDefinition", "Text2DDefinition &opAssign(const Text2DDefinition &in)", "Text2DDefinition &Text2DDefinition::opAssign(const Text2DDefinition &in)", asFUNCTION(BMLAS_AssignText2DDefinition), asCALL_CDECL_OBJLAST},
-    {"BallTypeDefinition", "BallTypeDefinition &opAssign(const BallTypeDefinition &in)", "BallTypeDefinition &BallTypeDefinition::opAssign(const BallTypeDefinition &in)", asFUNCTION(BMLAS_AssignBallTypeDefinition), asCALL_CDECL_OBJLAST},
-    {"FloorTypeDefinition", "FloorTypeDefinition &opAssign(const FloorTypeDefinition &in)", "FloorTypeDefinition &FloorTypeDefinition::opAssign(const FloorTypeDefinition &in)", asFUNCTION(BMLAS_AssignFloorTypeDefinition), asCALL_CDECL_OBJLAST},
-    {"ModulBallDefinition", "ModulBallDefinition &opAssign(const ModulBallDefinition &in)", "ModulBallDefinition &ModulBallDefinition::opAssign(const ModulBallDefinition &in)", asFUNCTION(BMLAS_AssignModulBallDefinition), asCALL_CDECL_OBJLAST},
-    {"ModulConvexDefinition", "ModulConvexDefinition &opAssign(const ModulConvexDefinition &in)", "ModulConvexDefinition &ModulConvexDefinition::opAssign(const ModulConvexDefinition &in)", asFUNCTION(BMLAS_AssignModulConvexDefinition), asCALL_CDECL_OBJLAST},
-    {"TrafoDefinition", "TrafoDefinition &opAssign(const TrafoDefinition &in)", "TrafoDefinition &TrafoDefinition::opAssign(const TrafoDefinition &in)", asFUNCTION(BMLAS_AssignTrafoDefinition), asCALL_CDECL_OBJLAST},
-    {"ModulDefinition", "ModulDefinition &opAssign(const ModulDefinition &in)", "ModulDefinition &ModulDefinition::opAssign(const ModulDefinition &in)", asFUNCTION(BMLAS_AssignModulDefinition), asCALL_CDECL_OBJLAST},
     {"CommandDefinition", "CommandDefinition &opAssign(const CommandDefinition &in)", "CommandDefinition &CommandDefinition::opAssign(const CommandDefinition &in)", asFUNCTION(BMLAS_AssignCommandDefinition), asCALL_CDECL_OBJLAST},
     {"MenuPageDefinition", "MenuPageDefinition &opAssign(const MenuPageDefinition &in)", "MenuPageDefinition &MenuPageDefinition::opAssign(const MenuPageDefinition &in)", asFUNCTION(BMLAS_AssignMenuPageDefinition), asCALL_CDECL_OBJLAST},
     {"MenuPageDefinition", "string get_Title() const", "string MenuPageDefinition::get_Title() const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BMLAS_MenuPageDefGetTitle), asCALL_GENERIC},

@@ -54,6 +54,11 @@ def main() -> int:
             source_root / "templates/script-mod-template",
             sdk / "templates/script-mod-template",
         )
+        (sdk / "docs/api").mkdir(parents=True)
+        shutil.copy2(
+            source_root / "docs/api/as.predefined",
+            sdk / "docs/api/as.predefined",
+        )
         config = sdk / "lib/cmake/BML/BMLConfig.cmake"
         config.parent.mkdir(parents=True)
         config.write_text("# Test SDK marker.\n", encoding="utf-8")
@@ -156,6 +161,8 @@ bml_install_mod(ExistingTarget)
         script_entry = script_project / "ScriptMod.mod.as"
         assert script_entry.is_file()
         assert f'bml="{loader_version}"' in script_entry.read_text(encoding="utf-8")
+        assert (script_project / "as.predefined").is_file()
+        assert "as.predefined" in (script_project / ".gitignore").read_text(encoding="utf-8")
         script_manifest = json.loads(
             (script_project / "bml.mod.json").read_text(encoding="utf-8")
         )
@@ -170,6 +177,7 @@ bml_install_mod(ExistingTarget)
         staged_entry = staged_root / "ScriptMod.mod.as"
         assert staged_entry.is_file()
         assert (staged_root / "helper.as").is_file()
+        assert not (staged_root / "as.predefined").exists()
         unmanaged = staged_root / "runtime-created.txt"
         unmanaged.write_text("keep\n", encoding="utf-8")
         script_helper.write_text("void Helper(int value) {}\n", encoding="utf-8")
@@ -184,7 +192,6 @@ bml_install_mod(ExistingTarget)
 
         (script_project / ".vscode").mkdir()
         (script_project / ".vscode/settings.json").write_text("{}\n", encoding="utf-8")
-        (script_project / "as.predefined").write_text("editor only\n", encoding="utf-8")
         run(sys.executable, str(script_project / "bml.py"), "pack")
         script_package = script_project / "dist/ScriptMod.zip"
         with zipfile.ZipFile(script_package) as archive:
@@ -225,6 +232,8 @@ bml_install_mod(ExistingTarget)
             str(existing_script),
         )
         assert before_script == (digest(existing_entry), digest(helper))
+        assert (existing_script / "as.predefined").is_file()
+        assert "as.predefined" in (existing_script / ".gitignore").read_text(encoding="utf-8")
         adopted_manifest = json.loads(
             (existing_script / "bml.mod.json").read_text(encoding="utf-8")
         )

@@ -26,9 +26,10 @@ BML+ discovers a new Mod only during Player startup. After the Mod has loaded,
 saving a source file is synchronized to the managed copy and triggers automatic
 hot reload. Changing the Mod id or dependencies still requires a restart.
 
-For editor completion, open this project directory as the workspace and copy the
-SDK's `docs/api/as.predefined` into the project root. The Developer Workflow
-keeps that editor-only file out of both the managed copy and the release zip.
+For editor completion, open this project directory as the workspace. `bml new script`
+(and `bml init` on a script project) copies the SDK's `docs/api/as.predefined` into the
+project root automatically when present; the Developer Workflow keeps that editor-only file
+out of both the managed copy and the release zip.
 
 If the Mod does not load, use the BML+ command bar:
 

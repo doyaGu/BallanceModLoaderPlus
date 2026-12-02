@@ -516,98 +516,6 @@ class Text2DDefinition {
     BML::Text2DDefinition& opAssign(const BML::Text2DDefinition&in);
 }
 
-class BallTypeDefinition {
-    BallTypeDefinition();
-    BallTypeDefinition(const BML::BallTypeDefinition&in);
-    float Friction;
-    float Elasticity;
-    float Mass;
-    float LinearDamp;
-    float RotDamp;
-    float Force;
-    float Radius;
-    string get_BallFile() const;
-    void set_BallFile(const string&in value);
-    string get_BallId() const;
-    void set_BallId(const string&in value);
-    string get_BallName() const;
-    void set_BallName(const string&in value);
-    string get_ObjectName() const;
-    void set_ObjectName(const string&in value);
-    string get_CollisionGroup() const;
-    void set_CollisionGroup(const string&in value);
-    BML::BallTypeDefinition& opAssign(const BML::BallTypeDefinition&in);
-}
-
-class FloorTypeDefinition {
-    FloorTypeDefinition();
-    FloorTypeDefinition(const BML::FloorTypeDefinition&in);
-    float Friction;
-    float Elasticity;
-    float Mass;
-    bool EnableCollision;
-    string get_Name() const;
-    void set_Name(const string&in value);
-    string get_CollisionGroup() const;
-    void set_CollisionGroup(const string&in value);
-    BML::FloorTypeDefinition& opAssign(const BML::FloorTypeDefinition&in);
-}
-
-class ModulBallDefinition {
-    ModulBallDefinition();
-    ModulBallDefinition(const BML::ModulBallDefinition&in);
-    bool Fixed;
-    float Friction;
-    float Elasticity;
-    float Mass;
-    bool StartFrozen;
-    bool EnableCollision;
-    bool CalcMassCenter;
-    float LinearDamp;
-    float RotDamp;
-    float Radius;
-    string get_Name() const;
-    void set_Name(const string&in value);
-    string get_CollisionGroup() const;
-    void set_CollisionGroup(const string&in value);
-    BML::ModulBallDefinition& opAssign(const BML::ModulBallDefinition&in);
-}
-
-class ModulConvexDefinition {
-    ModulConvexDefinition();
-    ModulConvexDefinition(const BML::ModulConvexDefinition&in);
-    bool Fixed;
-    float Friction;
-    float Elasticity;
-    float Mass;
-    bool StartFrozen;
-    bool EnableCollision;
-    bool CalcMassCenter;
-    float LinearDamp;
-    float RotDamp;
-    string get_Name() const;
-    void set_Name(const string&in value);
-    string get_CollisionGroup() const;
-    void set_CollisionGroup(const string&in value);
-    BML::ModulConvexDefinition& opAssign(const BML::ModulConvexDefinition&in);
-}
-
-class TrafoDefinition {
-    TrafoDefinition();
-    TrafoDefinition(const BML::TrafoDefinition&in);
-    string get_Name() const;
-    void set_Name(const string&in value);
-    BML::TrafoDefinition& opAssign(const BML::TrafoDefinition&in);
-}
-
-class ModulDefinition {
-    ModulDefinition();
-    ModulDefinition(const BML::ModulDefinition&in);
-    string get_Name() const;
-    void set_Name(const string&in value);
-    BML::ModulDefinition& opAssign(const BML::ModulDefinition&in);
-}
-
 class EventHandle {
     bool IsValid() const;
     int Cancel();
@@ -2831,12 +2739,12 @@ class View {
     int ReadCheatEnabled(bool&out enabled) const;
     int EnableCheat(bool enabled) const;
     int ExitGame() const;
-    int RegisterBallType(const BML::BallTypeDefinition&in definition) const;
-    int RegisterFloorType(const BML::FloorTypeDefinition&in definition) const;
-    int RegisterModulBall(const BML::ModulBallDefinition&in definition) const;
-    int RegisterModulConvex(const BML::ModulConvexDefinition&in definition) const;
-    int RegisterTrafo(const BML::TrafoDefinition&in definition) const;
-    int RegisterModul(const BML::ModulDefinition&in definition) const;
+    int RegisterBallType(const BML::Gameplay::BallTypeDefinition&in definition) const;
+    int RegisterFloorType(const BML::Gameplay::FloorTypeDefinition&in definition) const;
+    int RegisterModulBall(const BML::Gameplay::ModulBallDefinition&in definition) const;
+    int RegisterModulConvex(const BML::Gameplay::ModulConvexDefinition&in definition) const;
+    int RegisterTrafo(const BML::Gameplay::TrafoDefinition&in definition) const;
+    int RegisterModul(const BML::Gameplay::ModulDefinition&in definition) const;
     int ReadLevel(BML::Gameplay::LevelState&out state) const;
     int ReadEnergy(BML::Gameplay::EnergyState&out state) const;
     int ReadHighScore(int&out score) const;
@@ -2852,6 +2760,98 @@ class State {
     bool get_Ingame() const;
     bool get_Paused() const;
     bool get_Playing() const;
+}
+
+class BallTypeDefinition {
+    BallTypeDefinition();
+    BallTypeDefinition(const BML::Gameplay::BallTypeDefinition&in);
+    float Friction;
+    float Elasticity;
+    float Mass;
+    float LinearDamp;
+    float RotDamp;
+    float Force;
+    float Radius;
+    BML::Gameplay::BallTypeDefinition& opAssign(const BML::Gameplay::BallTypeDefinition&in);
+    string get_BallFile() const;
+    void set_BallFile(const string&in value);
+    string get_BallId() const;
+    void set_BallId(const string&in value);
+    string get_BallName() const;
+    void set_BallName(const string&in value);
+    string get_ObjectName() const;
+    void set_ObjectName(const string&in value);
+    string get_CollisionGroup() const;
+    void set_CollisionGroup(const string&in value);
+}
+
+class FloorTypeDefinition {
+    FloorTypeDefinition();
+    FloorTypeDefinition(const BML::Gameplay::FloorTypeDefinition&in);
+    float Friction;
+    float Elasticity;
+    float Mass;
+    bool EnableCollision;
+    BML::Gameplay::FloorTypeDefinition& opAssign(const BML::Gameplay::FloorTypeDefinition&in);
+    string get_Name() const;
+    void set_Name(const string&in value);
+    string get_CollisionGroup() const;
+    void set_CollisionGroup(const string&in value);
+}
+
+class ModulBallDefinition {
+    ModulBallDefinition();
+    ModulBallDefinition(const BML::Gameplay::ModulBallDefinition&in);
+    bool Fixed;
+    float Friction;
+    float Elasticity;
+    float Mass;
+    bool StartFrozen;
+    bool EnableCollision;
+    bool CalcMassCenter;
+    float LinearDamp;
+    float RotDamp;
+    float Radius;
+    BML::Gameplay::ModulBallDefinition& opAssign(const BML::Gameplay::ModulBallDefinition&in);
+    string get_Name() const;
+    void set_Name(const string&in value);
+    string get_CollisionGroup() const;
+    void set_CollisionGroup(const string&in value);
+}
+
+class ModulConvexDefinition {
+    ModulConvexDefinition();
+    ModulConvexDefinition(const BML::Gameplay::ModulConvexDefinition&in);
+    bool Fixed;
+    float Friction;
+    float Elasticity;
+    float Mass;
+    bool StartFrozen;
+    bool EnableCollision;
+    bool CalcMassCenter;
+    float LinearDamp;
+    float RotDamp;
+    BML::Gameplay::ModulConvexDefinition& opAssign(const BML::Gameplay::ModulConvexDefinition&in);
+    string get_Name() const;
+    void set_Name(const string&in value);
+    string get_CollisionGroup() const;
+    void set_CollisionGroup(const string&in value);
+}
+
+class TrafoDefinition {
+    TrafoDefinition();
+    TrafoDefinition(const BML::Gameplay::TrafoDefinition&in);
+    BML::Gameplay::TrafoDefinition& opAssign(const BML::Gameplay::TrafoDefinition&in);
+    string get_Name() const;
+    void set_Name(const string&in value);
+}
+
+class ModulDefinition {
+    ModulDefinition();
+    ModulDefinition(const BML::Gameplay::ModulDefinition&in);
+    BML::Gameplay::ModulDefinition& opAssign(const BML::Gameplay::ModulDefinition&in);
+    string get_Name() const;
+    void set_Name(const string&in value);
 }
 
 class LevelState {

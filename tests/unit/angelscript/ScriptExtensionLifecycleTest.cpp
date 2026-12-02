@@ -310,13 +310,38 @@ class VNextCoverageMod {
             uint rlen = resetpoints.Length;
             bool rempty = resetpoints.IsEmpty;
         }
-        BML::ModulBallDefinition mbDef;
+        BML::Gameplay::BallTypeDefinition ballDef;
+        ballDef.BallFile = "Ball_Test.nmo";
+        ballDef.BallId = "test_ball";
+        ballDef.BallName = "Test Ball";
+        ballDef.ObjectName = "Ball_Test";
+        ballDef.Friction = 0.5f;
+        ballDef.Radius = 2.0f;
+        string ballFileCopy = ballDef.BallFile;
+        gameplay.RegisterBallType(ballDef);
+
+        BML::Gameplay::FloorTypeDefinition floorDef;
+        floorDef.Name = "Floor_Test";
+        floorDef.Friction = 0.3f;
+        floorDef.EnableCollision = true;
+        gameplay.RegisterFloorType(floorDef);
+
+        BML::Gameplay::ModulBallDefinition mbDef;
         mbDef.Name = "P_Test_Ball";
+        mbDef.CollisionGroup = "Ball";
+        mbDef.Radius = 2.0f;
         gameplay.RegisterModulBall(mbDef);
-        BML::ModulConvexDefinition mcDef;
+
+        BML::Gameplay::ModulConvexDefinition mcDef;
         mcDef.Name = "P_Test_Convex";
+        mcDef.Fixed = true;
         gameplay.RegisterModulConvex(mcDef);
-        BML::ModulDefinition mDef;
+
+        BML::Gameplay::TrafoDefinition trafoDef;
+        trafoDef.Name = "P_Trafo_Test";
+        gameplay.RegisterTrafo(trafoDef);
+
+        BML::Gameplay::ModulDefinition mDef;
         mDef.Name = "P_Test_Modul";
         gameplay.RegisterModul(mDef);
         BML::Scene::View@ scene = ctx.Scene();
@@ -375,6 +400,8 @@ class VNextCoverageMod {
         ExpectNegativeScriptFails(ckContext1, "legacy_hud_flag", "void f() { int x = BML::HudFlag::HUD_SR; }");
         ExpectNegativeScriptFails(ckContext1, "legacy_read_catalog_count", "void f(const BML::Context &in ctx) { int n = 0; ctx.Gameplay().ReadCatalogCount(n); }");
         ExpectNegativeScriptFails(ckContext1, "legacy_module_definition", "void f(const BML::ModuleDefinition &in d) {}");
+        ExpectNegativeScriptFails(ckContext1, "unscoped_ball_type_def", "void f(const BML::BallTypeDefinition &in d) {}");
+        ExpectNegativeScriptFails(ckContext1, "unscoped_modul_def", "void f(const BML::ModulDefinition &in d) {}");
 
         // Verify DiagnoseLegacyEventMethods distinguishes exact legacy signature from overloaded methods.
         {

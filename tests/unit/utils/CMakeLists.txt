@@ -42,3 +42,15 @@ add_bml_test(TypeConvertTest
 )
 
 add_bml_test(TimerRegistryTest SOURCES TimerRegistryTest.cpp)
+
+add_bml_test(FileApiTest
+        SOURCES
+        FileApiTest.cpp
+        "${BML_SOURCE_DIR}/Api/BmlApi.cpp"
+        DEPENDENCIES
+        BMLUtils
+)
+if(BML_RUNTIME_SDL)
+    target_compile_definitions(FileApiTest PRIVATE BML_RUNTIME_SDL=1)
+    target_link_libraries(FileApiTest PRIVATE SDL3::SDL3)
+endif()

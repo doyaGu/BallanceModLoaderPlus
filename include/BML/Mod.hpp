@@ -400,5 +400,6 @@ BML_DETAIL_MODULE_LOCAL int GetInterface(uint16_t major, const BML_ModInterface 
 #include "BML/Command.hpp"
 #include "BML/Menu.hpp"
 #include "BML/DataShare.hpp"
+#include "BML/File.hpp"
 #include "BML/Bui.hpp"
 #endif // BML_MOD_HPP
