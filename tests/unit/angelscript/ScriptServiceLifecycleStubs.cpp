@@ -75,6 +75,8 @@ const char *ScriptMod::GetID() {
 
 void ScriptMod::SetLoadFailure(const ScriptDiagnostic &) {}
 
+void ScriptMod::ReportCallbackFailure(const ScriptDiagnostic &) {}
+
 void ScriptMod::RecordScriptDiagnostic(const ScriptDiagnostic &) {}
 
 bool ScriptMod::EnterScriptCall() const {
@@ -93,7 +95,9 @@ void ScriptMod::LeaveScriptCall() const {}
 // live owner/thread and runtime retirement checks run in the Player probe.
 ModContextLease::ModContextLease() = default;
 ModContextLease::~ModContextLease() = default;
-BML::ScriptRuntimeAccess::ScriptRuntimeAccess(const BML::ScriptControlTicket &, bool) {}
+BML::ScriptRuntimeAccess::ScriptRuntimeAccess(const BML::ScriptControlTicket &ticket, bool ending) {
+    m_Code = (!ending && ticket.Terminal) ? BML_ERROR_INVALID_HANDLE : BML_OK;
+}
 NativeMod *ModLoader::FindNativeMod(const ModRecord *) const { return nullptr; }
 bool ModLoader::CanDispatchOwner(const ModRecord *) const { return false; }
 ModRecord *ModLoader::FindMod(const char *) const { return nullptr; }

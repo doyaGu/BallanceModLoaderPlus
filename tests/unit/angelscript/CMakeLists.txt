@@ -101,6 +101,77 @@ if (BML_WITH_ANGELSCRIPT)
             BML_PathUtils
             BML_StringUtils
     )
+
+    add_bml_test(ScriptEventServiceTest
+            SOURCES
+            ScriptEventServiceTest.cpp
+            ScriptServiceLifecycleStubs.cpp
+            ${BML_SOURCE_DIR}/AngelScript/ScriptEventService.cpp
+            ${BML_SOURCE_DIR}/AngelScript/ScriptCallbackEvents.cpp
+            ${BML_SOURCE_DIR}/AngelScript/ScriptDiagnostic.cpp
+            ${BML_SOURCE_DIR}/AngelScript/ScriptFunctionSupport.cpp
+            ${BML_SOURCE_DIR}/AngelScript/ScriptStringInterop.cpp
+            ${BML_SOURCE_DIR}/Loader/ModInvocationGate.cpp
+            DEPENDENCIES
+            BML_StringUtils
+            CK2 VxMath
+    )
+
+    foreach(_script_object_test IN ITEMS ScriptReloadTransactionTest ScriptExtensionLifecycleTest)
+        add_executable(${_script_object_test}
+                ${_script_object_test}.cpp
+                $<TARGET_OBJECTS:BML_Objects>
+        )
+        target_include_directories(${_script_object_test} PRIVATE
+                "${BML_INCLUDE_DIR}"
+                "${BML_ABI_INCLUDE_DIR}"
+                "${BML_SOURCE_DIR}"
+                "${BML_SOURCE_DIR}/Utils"
+                "${BML_SOURCE_DIR}/AngelScript"
+                "${IMGUI_SOURCE_DIR}"
+                "${CKANGELSCRIPT_INCLUDE_DIR}"
+                "${CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR}"
+        )
+        target_link_libraries(${_script_object_test} PRIVATE
+                gtest_main
+                gmock
+                BML::CK2 BML::VxMath
+                BMLUtils
+                onig
+                $<$<BOOL:${BML_RUNTIME_SDL}>:SDL3::SDL3>
+        )
+        if(WIN32)
+            target_link_libraries(${_script_object_test} PRIVATE imm32 comctl32 ole32 oleaut32 uuid)
+        endif()
+        target_compile_definitions(${_script_object_test} PRIVATE
+                "BML_EXPORTS"
+                "IMGUI_EXPORT"
+                "BML_TEST"
+                "BML_RUNTIME_SDL=${BML_RUNTIME_SDL}"
+                "IMGUI_USER_CONFIG=\"BMLImGuiConfig.h\""
+                "BML_ENABLE_ANGELSCRIPT=$<BOOL:${BML_WITH_ANGELSCRIPT}>"
+                "BML_ENABLE_UI_AUTOMATION=$<BOOL:${BML_BUILD_UI_AUTOMATION}>"
+        )
+        set_target_properties(${_script_object_test} PROPERTIES FOLDER "Tests")
+        add_test(NAME ${_script_object_test} COMMAND $<TARGET_FILE:${_script_object_test}>)
+    endforeach()
+
+    target_include_directories(ScriptExtensionLifecycleTest PRIVATE
+            "${PROJECT_SOURCE_DIR}/tests/player/sdl"
+    )
+    target_compile_definitions(ScriptExtensionLifecycleTest PRIVATE
+            "BML_TEST_REPO_ROOT=\"${PROJECT_SOURCE_DIR}\""
+    )
+    if(TARGET CKAngelScript)
+        add_dependencies(ScriptExtensionLifecycleTest CKAngelScript)
+        target_compile_definitions(ScriptExtensionLifecycleTest PRIVATE
+                "BML_TEST_ANGELSCRIPT_PLUGIN_PATH=\"$<TARGET_FILE:CKAngelScript>\""
+        )
+    else()
+        target_compile_definitions(ScriptExtensionLifecycleTest PRIVATE
+                "BML_TEST_ANGELSCRIPT_PLUGIN_PATH=\"${CKANGELSCRIPT_RUNTIME_DLL}\""
+        )
+    endif()
 endif ()
 
 add_bml_test(ScriptDevEventsTest

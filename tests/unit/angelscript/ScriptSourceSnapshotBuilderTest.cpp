@@ -396,7 +396,7 @@ TEST_F(ScriptSourceSnapshotBuilderTest, ScriptLibraryScenarioCanBeConsumedThroug
           "#include \"/bml/libs/example.score.helpers@1.2.0/api.as\"\n"
           "[bml.mod id=\"example.score.user\" name=\"Score User\" version=\"1.0.0\"]\n"
           "class ScoreUser {\n"
-          "  void OnLoad(const BML::ModContext &in ctx) {\n"
+          "  void OnLoad(const BML::Context &in ctx) {\n"
           "    ScoreHelpers::ScoreAccumulator scores;\n"
           "    scores.Add(2);\n"
           "    scores.Add(40);\n"

@@ -211,8 +211,7 @@ TEST_F(ScriptServiceLifecycleTest, CommandFrameCopiesRetireTogetherWithoutKeepin
 
 TEST_F(ScriptServiceLifecycleTest, DataShareReleaseInvalidatesOldRefAndSuppressesPendingRequest) {
     ScriptDataShareService service;
-    ScriptDataShareRequestRef *ref = service.AddTestRequestForRelease("script-service-old-datashare",
-                                                                      ScriptDataShareRequestType::String);
+    ScriptDataShareHandle *ref = service.AddTestRequestForRelease("script-service-old-datashare");
     ASSERT_NE(nullptr, ref);
     ASSERT_TRUE(ref->IsValid());
     EXPECT_EQ(1u, service.GetActiveCount());
@@ -238,9 +237,8 @@ TEST_F(ScriptServiceLifecycleTest, DataShareReleaseSuppressesOldCallbackAndRunsN
     const char value[] = "late";
 
     ScriptDataShareService service;
-    ScriptDataShareRequestRef *ref = service.AddTestRequestForRelease(
+    ScriptDataShareHandle *ref = service.AddTestRequestForRelease(
         "script-service-reload-datashare",
-        ScriptDataShareRequestType::String,
         [&oldCalls](const ScriptDataShareEventView &) {
             ++oldCalls;
         });
@@ -250,12 +248,13 @@ TEST_F(ScriptServiceLifecycleTest, DataShareReleaseSuppressesOldCallbackAndRunsN
     service.Release();
 
     ScriptDataShareService newService;
-    ScriptDataShareRequestRef *newRef = newService.AddTestRequestForRelease(
+    ScriptDataShareHandle *newRef = newService.AddTestRequestForRelease(
         "script-service-reload-datashare",
-        ScriptDataShareRequestType::String,
         [&newCalls](const ScriptDataShareEventView &event) {
-            EXPECT_TRUE(event.Exists());
-            EXPECT_EQ(std::string("late"), event.GetString());
+            std::string text;
+            EXPECT_TRUE(event.HasBytes());
+            EXPECT_EQ(BML_OK, event.ReadString(text));
+            EXPECT_EQ(std::string("late"), text);
             ++newCalls;
         });
     ASSERT_NE(nullptr, newRef);
@@ -283,12 +282,13 @@ TEST_F(ScriptServiceLifecycleTest, DataShareCallbackQueuesUntilServiceDrain) {
     const char value[] = "queued";
 
     ScriptDataShareService service;
-    ScriptDataShareRequestRef *ref = service.AddTestRequestForRelease(
+    ScriptDataShareHandle *ref = service.AddTestRequestForRelease(
         "script-service-queued-datashare",
-        ScriptDataShareRequestType::String,
         [&calls](const ScriptDataShareEventView &event) {
-            EXPECT_TRUE(event.Exists());
-            EXPECT_EQ(std::string("queued"), event.GetString());
+            std::string text;
+            EXPECT_TRUE(event.HasBytes());
+            EXPECT_EQ(BML_OK, event.ReadString(text));
+            EXPECT_EQ(std::string("queued"), text);
             ++calls;
         });
     ASSERT_NE(nullptr, ref);
@@ -313,9 +313,8 @@ TEST_F(ScriptServiceLifecycleTest, DataShareQueuedCallbackCountClearsAfterDrain)
     const char value[] = "queued";
 
     ScriptDataShareService service;
-    ScriptDataShareRequestRef *ref = service.AddTestRequestForRelease(
+    ScriptDataShareHandle *ref = service.AddTestRequestForRelease(
         "script-service-counted-datashare",
-        ScriptDataShareRequestType::String,
         [&calls](const ScriptDataShareEventView &) {
             ++calls;
         });
@@ -343,9 +342,8 @@ TEST_F(ScriptServiceLifecycleTest, DataShareReleaseDropsQueuedCallback) {
     const char value[] = "dropped";
 
     ScriptDataShareService service;
-    ScriptDataShareRequestRef *ref = service.AddTestRequestForRelease(
+    ScriptDataShareHandle *ref = service.AddTestRequestForRelease(
         "script-service-drop-queued-datashare",
-        ScriptDataShareRequestType::String,
         [&calls](const ScriptDataShareEventView &) {
             ++calls;
         });
@@ -369,9 +367,8 @@ TEST_F(ScriptServiceLifecycleTest, DataShareCancelDropsQueuedCallback) {
     const char value[] = "cancelled";
 
     ScriptDataShareService service;
-    ScriptDataShareRequestRef *ref = service.AddTestRequestForRelease(
+    ScriptDataShareHandle *ref = service.AddTestRequestForRelease(
         "script-service-cancel-queued-datashare",
-        ScriptDataShareRequestType::String,
         [&calls](const ScriptDataShareEventView &) {
             ++calls;
         });
@@ -384,9 +381,9 @@ TEST_F(ScriptServiceLifecycleTest, DataShareCancelDropsQueuedCallback) {
 
     EXPECT_EQ(1u, service.GetQueuedCallbackCount());
     EXPECT_TRUE(ref->IsValid());
-    EXPECT_TRUE(ref->Cancel());
+    EXPECT_EQ(BML_OK, ref->Cancel());
     EXPECT_FALSE(ref->IsValid());
-    EXPECT_EQ(1u, service.GetQueuedCallbackCount());
+    EXPECT_EQ(0u, service.GetQueuedCallbackCount());
 
     service.ProcessQueuedCallbacks();
 
@@ -404,12 +401,13 @@ TEST_F(ScriptServiceLifecycleTest, DataShareWorkerThreadTriggerRunsOnServiceDrai
     const char value[] = "worker";
 
     ScriptDataShareService service;
-    ScriptDataShareRequestRef *ref = service.AddTestRequestForRelease(
+    ScriptDataShareHandle *ref = service.AddTestRequestForRelease(
         "script-service-worker-datashare",
-        ScriptDataShareRequestType::String,
         [&](const ScriptDataShareEventView &event) {
-            EXPECT_TRUE(event.Exists());
-            EXPECT_EQ(std::string("worker"), event.GetString());
+            std::string text;
+            EXPECT_TRUE(event.HasBytes());
+            EXPECT_EQ(BML_OK, event.ReadString(text));
+            EXPECT_EQ(std::string("worker"), text);
             callbackThread = std::this_thread::get_id();
             ++calls;
         });
@@ -432,6 +430,193 @@ TEST_F(ScriptServiceLifecycleTest, DataShareWorkerThreadTriggerRunsOnServiceDrai
     EXPECT_EQ(drainThread, callbackThread);
     EXPECT_NE(triggerThread, callbackThread);
     EXPECT_FALSE(ref->IsValid());
+    ref->Release();
+}
+
+TEST_F(ScriptServiceLifecycleTest, DataShareRequestOncePreseededKeyReportsAlreadyCompletedAndDrains) {
+    BML_DataShare *share = BML_GetDataShare(nullptr);
+    ASSERT_NE(nullptr, share);
+    const char value[] = "preseeded";
+    EXPECT_EQ(1, BML_DataShare_Set(share, "script-service-preseeded-datashare", value, sizeof(value)));
+    BML_DataShare_Release(share);
+
+    int calls = 0;
+    ScriptDataShareOutcome outcome = ScriptDataShareOutcome::Queued;
+    int code = BML_ERROR_FAIL;
+    ScriptDataShareService service;
+    ScriptDataShareHandle *ref = service.AddTestRequestForRelease(
+        "script-service-preseeded-datashare",
+        [&calls](const ScriptDataShareEventView &event) {
+            std::string text;
+            EXPECT_TRUE(event.HasBytes());
+            EXPECT_EQ(BML_OK, event.ReadString(text));
+            EXPECT_EQ(std::string("preseeded"), text);
+            ++calls;
+        },
+        {}, &outcome, &code);
+    ASSERT_NE(nullptr, ref);
+    EXPECT_EQ(BML_OK, code);
+    EXPECT_EQ(ScriptDataShareOutcome::AlreadyCompleted, outcome);
+    EXPECT_EQ(0, calls);
+    EXPECT_EQ(1u, service.GetQueuedCallbackCount());
+
+    service.ProcessQueuedCallbacks();
+
+    EXPECT_EQ(1, calls);
+    EXPECT_EQ(0u, service.GetQueuedCallbackCount());
+    EXPECT_FALSE(ref->IsValid());
+    ref->Release();
+}
+
+TEST_F(ScriptServiceLifecycleTest, DataShareCancelDuringCallbackAndDoubleCancelReturnInvalidHandle) {
+    ScriptDataShareService service;
+    ScriptDataShareHandle *ref = nullptr;
+    int inCallbackCancelCode = BML_OK;
+    int calls = 0;
+
+    ref = service.AddTestRequestForRelease(
+        "script-service-inflight-cancel-datashare",
+        [&](const ScriptDataShareEventView &) {
+            ++calls;
+            inCallbackCancelCode = ref->Cancel();
+        });
+    ASSERT_NE(nullptr, ref);
+
+    BML_DataShare *share = BML_GetDataShare(nullptr);
+    ASSERT_NE(nullptr, share);
+    const char value[] = "inflight";
+    EXPECT_EQ(1, BML_DataShare_Set(share, "script-service-inflight-cancel-datashare", value, sizeof(value)));
+    BML_DataShare_Release(share);
+
+    service.ProcessQueuedCallbacks();
+    EXPECT_EQ(1, calls);
+    EXPECT_EQ(BML_ERROR_INVALID_HANDLE, inCallbackCancelCode);
+    EXPECT_EQ(BML_ERROR_INVALID_HANDLE, ref->Cancel());
+    ref->Release();
+
+    ScriptDataShareHandle *queued = service.AddTestRequestForRelease("script-service-double-cancel");
+    ASSERT_NE(nullptr, queued);
+    EXPECT_EQ(BML_OK, queued->Cancel());
+    EXPECT_EQ(BML_ERROR_INVALID_HANDLE, queued->Cancel());
+    queued->Release();
+}
+
+TEST_F(ScriptServiceLifecycleTest, DataShareZeroByteAndTypedReadContracts) {
+    bool zeroCallbackSeen = false;
+    bool boolCallbackSeen = false;
+
+    ScriptDataShareService service;
+    ScriptDataShareHandle *zeroRef = service.AddTestRequestForRelease(
+        "script-service-zero-byte",
+        [&](const ScriptDataShareEventView &event) {
+            zeroCallbackSeen = true;
+            EXPECT_FALSE(event.HasBytes());
+            EXPECT_EQ(0u, event.Size());
+            std::string str = "nonempty";
+            EXPECT_EQ(BML_OK, event.ReadString(str));
+            EXPECT_TRUE(str.empty());
+            int32_t intValue = 7;
+            EXPECT_EQ(BML_ERROR_TYPE_MISMATCH, event.ReadInt(intValue));
+            EXPECT_EQ(7, intValue);
+        });
+    ASSERT_NE(nullptr, zeroRef);
+
+    BML_DataShare *share = BML_GetDataShare(nullptr);
+    ASSERT_NE(nullptr, share);
+    const char emptyByte = 0;
+    EXPECT_EQ(1, BML_DataShare_Set(share, "script-service-zero-byte", &emptyByte, 0));
+
+    service.ProcessQueuedCallbacks();
+    EXPECT_TRUE(zeroCallbackSeen);
+    zeroRef->Release();
+
+    ScriptDataShareHandle *badBoolRef = service.AddTestRequestForRelease(
+        "script-service-invalid-bool-byte",
+        [&](const ScriptDataShareEventView &event) {
+            boolCallbackSeen = true;
+            EXPECT_TRUE(event.HasBytes());
+            EXPECT_EQ(1u, event.Size());
+            bool flag = true;
+            EXPECT_EQ(BML_ERROR_TYPE_MISMATCH, event.ReadBool(flag));
+            std::string nulStr;
+            const ScriptDataShareEventView nulView(nullptr, "a\0b", 3);
+            EXPECT_EQ(BML_ERROR_TYPE_MISMATCH, nulView.ReadString(nulStr));
+        });
+    ASSERT_NE(nullptr, badBoolRef);
+
+    const uint8_t badBool = 2u;
+    EXPECT_EQ(1, BML_DataShare_Set(share, "script-service-invalid-bool-byte", &badBool, sizeof(badBool)));
+    BML_DataShare_Release(share);
+
+    service.ProcessQueuedCallbacks();
+    EXPECT_TRUE(boolCallbackSeen);
+    badBoolRef->Release();
+}
+
+TEST_F(ScriptServiceLifecycleTest, DataShareOwnerServicesAreIsolated) {
+    int callsA = 0;
+    int callsB = 0;
+
+    ScriptDataShareService serviceA;
+    ScriptDataShareService serviceB;
+
+    ScriptDataShareHandle *refA = serviceA.AddTestRequestForRelease(
+        "script-service-owner-shared-key",
+        [&](const ScriptDataShareEventView &) { ++callsA; },
+        {}, nullptr, nullptr, "mod.a");
+    ScriptDataShareHandle *refB = serviceB.AddTestRequestForRelease(
+        "script-service-owner-shared-key",
+        [&](const ScriptDataShareEventView &event) {
+            int32_t value = 0;
+            EXPECT_EQ(BML_OK, event.ReadInt(value));
+            EXPECT_EQ(42, value);
+            ++callsB;
+        },
+        {}, nullptr, nullptr, "mod.b");
+    ASSERT_NE(nullptr, refA);
+    ASSERT_NE(nullptr, refB);
+
+    serviceA.Release();
+    EXPECT_FALSE(refA->IsValid());
+    EXPECT_TRUE(refB->IsValid());
+
+    BML_DataShare *share = BML_GetDataShare(nullptr);
+    ASSERT_NE(nullptr, share);
+    const int32_t payload = 42;
+    EXPECT_EQ(1, BML_DataShare_Set(share, "script-service-owner-shared-key", &payload, sizeof(payload)));
+    BML_DataShare_Release(share);
+
+    serviceA.ProcessQueuedCallbacks();
+    serviceB.ProcessQueuedCallbacks();
+    EXPECT_EQ(0, callsA);
+    EXPECT_EQ(1, callsB);
+
+    refA->Release();
+    refB->Release();
+}
+
+TEST_F(ScriptServiceLifecycleTest, DataShareFreezeDropsQueuedAndBlocksNewCallbacks) {
+    int calls = 0;
+    const char value[] = "frozen";
+
+    ScriptDataShareService service;
+    ScriptDataShareHandle *ref = service.AddTestRequestForRelease(
+        "script-service-freeze-datashare",
+        [&](const ScriptDataShareEventView &) { ++calls; });
+    ASSERT_NE(nullptr, ref);
+
+    BML_DataShare *share = BML_GetDataShare(nullptr);
+    ASSERT_NE(nullptr, share);
+    EXPECT_EQ(1, BML_DataShare_Set(share, "script-service-freeze-datashare", value, sizeof(value)));
+    BML_DataShare_Release(share);
+
+    EXPECT_EQ(1u, service.GetQueuedCallbackCount());
+    service.Freeze();
+    EXPECT_EQ(0u, service.GetQueuedCallbackCount());
+    EXPECT_FALSE(ref->IsValid());
+
+    service.ProcessQueuedCallbacks();
+    EXPECT_EQ(0, calls);
     ref->Release();
 }
 
