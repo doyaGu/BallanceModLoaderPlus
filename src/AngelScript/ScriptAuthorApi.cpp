@@ -11,6 +11,8 @@
 #include "BML/Config.hpp"
 #include "BML/Input.hpp"
 #include "BML/Command.hpp"
+#include "BML/Mods.hpp"
+#include "BML/Resources.hpp"
 #include "BML/Engine.hpp"
 #include "BML/Gameplay.h"
 #include "BML/Scene.h"
@@ -578,8 +580,10 @@ public:
     }
     int ReadMouse(BML_InputMouseState &out, uint32_t flags) const try {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK ? Publish(Native(access).Input().ReadMouse(flags), out)
-                                       : access.Code();
+        return access.Code() == BML_OK
+                   ? Publish(Native(access).Input().Mouse(static_cast<Input::ReadFlags>(flags)),
+                             out)
+                   : access.Code();
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -588,7 +592,9 @@ public:
     int ReadJoystick(uint32_t index, BML_InputJoystickState &out, uint32_t flags) const try {
         ScriptRuntimeAccess access(Ticket);
         return access.Code() == BML_OK
-                   ? Publish(Native(access).Input().ReadJoystick(index, flags), out)
+                   ? Publish(Native(access).Input().Joystick(index,
+                                                             static_cast<Input::ReadFlags>(flags)),
+                             out)
                    : access.Code();
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
@@ -597,8 +603,9 @@ public:
     }
     int GetKeyName(uint32_t key, std::string &out) const try {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK ? Publish(Native(access).Input().GetKeyName(key), out)
-                                       : access.Code();
+        return access.Code() == BML_OK
+                   ? Publish(Native(access).Input().KeyName(static_cast<Key>(key)), out)
+                   : access.Code();
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -606,8 +613,13 @@ public:
     }
     int GetKeyFromName(const std::string &name, uint32_t &out) const try {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK ? Publish(Native(access).Input().GetKeyFromName(name), out)
-                                       : access.Code();
+        if (access.Code() != BML_OK)
+            return access.Code();
+        auto result = Native(access).Input().KeyFromName(name);
+        if (!result)
+            return result.Code();
+        out = static_cast<uint32_t>(result.Value());
+        return BML_OK;
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -647,8 +659,10 @@ public:
     }
     int ReadBlockCount(uint32_t device, uint32_t &out) const try {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK ? Publish(Native(access).Input().ReadBlockCount(device), out)
-                                       : access.Code();
+        return access.Code() == BML_OK
+                   ? Publish(Native(access).Input().BlockCount(static_cast<InputDevice>(device)),
+                             out)
+                   : access.Code();
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -656,7 +670,7 @@ public:
     }
     int Pause(bool enabled) const try {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK ? Native(access).Input().Pause(enabled).Code()
+        return access.Code() == BML_OK ? Native(access).Input().SetPaused(enabled).Code()
                                        : access.Code();
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
@@ -665,7 +679,7 @@ public:
     }
     int ReadCursor(BML_InputCursorState &out) const try {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK ? Publish(Native(access).Input().ReadCursor(), out)
+        return access.Code() == BML_OK ? Publish(Native(access).Input().Cursor(), out)
                                        : access.Code();
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
@@ -683,8 +697,9 @@ public:
     }
     int SetSystemCursor(uint32_t shape) const try {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK ? Native(access).Input().SetSystemCursor(shape).Code()
-                                       : access.Code();
+        return access.Code() == BML_OK
+                   ? Native(access).Input().SetSystemCursor(static_cast<CursorShape>(shape)).Code()
+                   : access.Code();
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -806,7 +821,7 @@ public:
         ScriptRuntimeAccess access(Ticket);
         if (access.Code() != BML_OK)
             return access.Code();
-        return Publish(Native(access).Commands().ExecuteLine(line), out);
+        return Publish(Native(access).Commands().Execute(line), out);
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -867,7 +882,7 @@ int ContextOwner(const ScriptModContextView *view, ModRef *&out) try {
     if (access.Code() != BML_OK)
         return access.Code();
     auto ref = std::make_unique<ModRef>(access.Scope());
-    auto result = Native(access).Owner();
+    auto result = Native(access).Mods().Owner();
     if (!result)
         return result.Code();
     ref->Mod = result.Value();
@@ -884,7 +899,7 @@ int ContextFindMod(const ScriptModContextView *view, const std::string &id, ModR
     if (access.Code() != BML_OK)
         return access.Code();
     auto ref = std::make_unique<ModRef>(access.Scope());
-    auto result = Native(access).FindMod(id);
+    auto result = Native(access).Mods().Find(id);
     if (!result)
         return result.Code();
     ref->Mod = result.Value();
@@ -930,8 +945,10 @@ int ContextLogError(const ScriptModContextView *view, const std::string &s) try 
 }
 int ContextDirectory(const ScriptModContextView *view, uint32_t directory, std::string &out) try {
     ScriptRuntimeAccess access(*view);
-    return access.Code() == BML_OK ? Publish(Native(access).GetDirectory(directory), out)
-                                   : access.Code();
+    return access.Code() == BML_OK
+               ? Publish(Native(access).Resources().Directory(static_cast<Directory>(directory)),
+                         out)
+               : access.Code();
 } catch (const std::bad_alloc &) {
     return BML_ERROR_OUT_OF_MEMORY;
 } catch (...) {
@@ -940,7 +957,7 @@ int ContextDirectory(const ScriptModContextView *view, uint32_t directory, std::
 int ContextResourcePath(const ScriptModContextView *view, const std::string &path,
                         std::string &out) try {
     ScriptRuntimeAccess access(*view);
-    return access.Code() == BML_OK ? Publish(Native(access).GetResourcePath(path), out)
+    return access.Code() == BML_OK ? Publish(Native(access).Resources().Path(path), out)
                                    : access.Code();
 } catch (const std::bad_alloc &) {
     return BML_ERROR_OUT_OF_MEMORY;
@@ -950,7 +967,7 @@ int ContextResourcePath(const ScriptModContextView *view, const std::string &pat
 int ContextResourceExists(const ScriptModContextView *view, const std::string &path,
                           bool &out) try {
     ScriptRuntimeAccess access(*view);
-    return access.Code() == BML_OK ? Publish(Native(access).ResourceExists(path), out)
+    return access.Code() == BML_OK ? Publish(Native(access).Resources().Exists(path), out)
                                    : access.Code();
 } catch (const std::bad_alloc &) {
     return BML_ERROR_OUT_OF_MEMORY;
@@ -1006,7 +1023,7 @@ void ReadMods(asIScriptGeneric *gen) {
         ScriptRuntimeAccess access(*view);
         if (access.Code() != BML_OK)
             return access.Code();
-        auto result = Native(access).ReadMods();
+        auto result = Native(access).Mods().List();
         return result ? StoreArray(array, result.Value()) : result.Code();
     });
     if (code != BML_OK && array)
@@ -1035,7 +1052,7 @@ int ReadResource(const ScriptModContextView *view, const std::string &path, void
     ScriptRuntimeAccess access(*view);
     if (access.Code() != BML_OK)
         return access.Code();
-    auto bytes = Native(access).ReadResource(path);
+    auto bytes = Native(access).Resources().ReadBytes(path);
     if (!bytes)
         return bytes.Code();
     if (!array || !g_Api || !g_Api->ArrayResize || !g_Api->ArrayGetElementAddress)

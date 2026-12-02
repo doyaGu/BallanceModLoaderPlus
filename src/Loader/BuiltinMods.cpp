@@ -69,6 +69,8 @@ public:
 
     void SetWidescreen(bool enabled) override { m_Context.SetWidescreenFix(enabled); }
 
+    bool IsIngame() override { return m_Context.IsIngame(); }
+
     void RenderDevTools() override {
 #if BML_ENABLE_ANGELSCRIPT
         if (auto *tools = m_Context.GetModLoader().GetScriptDevTools())

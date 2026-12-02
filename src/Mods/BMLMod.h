@@ -44,6 +44,7 @@ public:
         virtual void LoadOptionsEntry(ModsMenuEntry &, BML::Behavior::Session &, CKBehavior *) = 0;
         virtual void ScheduleFontAcquisition(std::function<void()> callback) = 0;
         virtual void SetWidescreen(bool enabled) = 0;
+        virtual bool IsIngame() = 0;
         virtual void RenderDevTools() = 0;
 #if BML_ENABLE_UI_AUTOMATION
         virtual void StartUiAutomation(BMLMod &) = 0;

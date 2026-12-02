@@ -3,7 +3,8 @@
 #include "BML/Engine.hpp"
 #include "BML/Guids/Logics.h"
 #include "BML/Guids/Narratives.h"
-#include "BML/Scene.h"
+#include "BML/Log.hpp"
+#include "BML/Scene.hpp"
 
 #include "BML/Behavior/Blocks/ObjectLoad.hpp"
 #include "BML/Behavior/Blocks/Physicalize.hpp"
@@ -286,7 +287,7 @@ Behavior::Result<void> BuildGameplayEdit(
 void NewBallTypeMod::OnLoad() {
     auto opened = Behavior::Session::Open(GetID());
     if (!opened) {
-        (void)m_Context.LogError(std::string("Behavior authoring is unavailable for new ball types: ") +
+        m_Context.Log().Error(std::string("Behavior authoring is unavailable for new ball types: ") +
             (opened.GetStatus().Message.empty() ? "could not open the owner session"
                 : opened.GetStatus().Message.c_str()));
         return;
@@ -328,7 +329,7 @@ void NewBallTypeMod::OnLoadScript(const char *filename, CKBehavior *script) {
 
     auto reference = m_Behavior.Reference(script);
     if (!reference) {
-        (void)m_Context.LogError(std::string("Cannot identify ") + script->GetName() + " for Behavior authoring: " +
+        m_Context.Log().Error(std::string("Cannot identify ") + script->GetName() + " for Behavior authoring: " +
             (reference.GetStatus().Message.empty() ? "object reference creation failed"
                 : reference.GetStatus().Message.c_str()));
         return;
@@ -377,7 +378,7 @@ void NewBallTypeMod::RegisterBallType(const std::string &owner, const char *ball
     info.m_Force = force;
 
     m_BallTypes.push_back(std::move(info));
-    (void)m_Context.LogInfo(std::string("Registered New Ball Type: ") + ballName);
+    m_Context.Log().Info(std::string("Registered New Ball Type: ") + ballName);
 }
 
 void NewBallTypeMod::RegisterFloorType(const std::string &owner, const char *floorName, float friction, float elasticity, float mass,
@@ -394,7 +395,7 @@ void NewBallTypeMod::RegisterFloorType(const std::string &owner, const char *flo
     info.m_EnableColl = enableColl;
 
     m_FloorTypes.push_back(std::move(info));
-    (void)m_Context.LogInfo(std::string("Registered New Floor Type: ") + floorName);
+    m_Context.Log().Info(std::string("Registered New Floor Type: ") + floorName);
 }
 
 void NewBallTypeMod::RegisterModulBall(const std::string &owner, const char *modulName, bool fixed, float friction, float elasticity, float mass,
@@ -418,7 +419,7 @@ void NewBallTypeMod::RegisterModulBall(const std::string &owner, const char *mod
     info.m_Radius = radius;
 
     m_ModulBalls.push_back(std::move(info));
-    (void)m_Context.LogInfo(std::string("Registered New Modul Ball Type: ") + modulName);
+    m_Context.Log().Info(std::string("Registered New Modul Ball Type: ") + modulName);
 }
 
 void NewBallTypeMod::RegisterModulConvex(const std::string &owner, const char *modulName, bool fixed, float friction, float elasticity,
@@ -441,7 +442,7 @@ void NewBallTypeMod::RegisterModulConvex(const std::string &owner, const char *m
     info.m_RotDamp = rotDamp;
 
     m_ModulConvexes.push_back(std::move(info));
-    (void)m_Context.LogInfo(std::string("Registered New Modul Convex Type: ") + modulName);
+    m_Context.Log().Info(std::string("Registered New Modul Convex Type: ") + modulName);
 }
 
 void NewBallTypeMod::RegisterTrafo(const std::string &owner, const char *modulName) {
@@ -452,7 +453,7 @@ void NewBallTypeMod::RegisterTrafo(const std::string &owner, const char *modulNa
     info.m_Type = 0;
 
     m_Moduls.push_back(std::move(info));
-    (void)m_Context.LogInfo(std::string("Registered New Ball Transformer Type: ") + modulName);
+    m_Context.Log().Info(std::string("Registered New Ball Transformer Type: ") + modulName);
 }
 
 void NewBallTypeMod::RegisterModul(const std::string &owner, const char *modulName) {
@@ -463,7 +464,7 @@ void NewBallTypeMod::RegisterModul(const std::string &owner, const char *modulNa
     info.m_Type = 1;
 
     m_Moduls.push_back(std::move(info));
-    (void)m_Context.LogInfo(std::string("Registered New Modul Type: ") + modulName);
+    m_Context.Log().Info(std::string("Registered New Modul Type: ") + modulName);
 }
 
 void NewBallTypeMod::OnLoadBalls(XObjectArray *objArray) {
@@ -475,7 +476,7 @@ void NewBallTypeMod::OnLoadBalls(XObjectArray *objArray) {
     m_AllBalls = Engine::FindObjectByName<CKGroup>(*context, "All_Balls");
     CK3dEntity *ballMF = Engine::FindObjectByName<CK3dEntity>(*context, "Balls_MF");
     if (!m_Behavior || !m_PhysicsBall || !m_AllBalls || !ballMF) {
-        (void)m_Context.LogError("Cannot load registered ball types: the Behavior session or "
+        m_Context.Log().Error("Cannot load registered ball types: the Behavior session or "
                                     "base ball objects are unavailable");
         return;
     }
@@ -486,14 +487,14 @@ void NewBallTypeMod::OnLoadBalls(XObjectArray *objArray) {
         options.File = "3D Entities\\" + info.m_File;
         auto block = Behavior::Blocks::ObjectLoad::Make(m_Behavior, options);
         if (!block) {
-            (void)m_Context.LogError(std::string("Cannot configure Object Load for ball type ") + info.m_Name + ": " +
+            m_Context.Log().Error(std::string("Cannot configure Object Load for ball type ") + info.m_Name + ": " +
                 (block.GetStatus().Message.empty() ? "the Block was rejected"
                     : block.GetStatus().Message.c_str()));
             return;
         }
         auto called = block->Call("Load", Behavior::Signals(1).Pouts());
         if (!called) {
-            (void)m_Context.LogError(std::string("Cannot load ball type ") + info.m_Name + ": " +
+            m_Context.Log().Error(std::string("Cannot load ball type ") + info.m_Name + ": " +
                 (called.GetStatus().Message.empty() ? "Object Load could not execute"
                     : called.GetStatus().Message.c_str()));
             return;
@@ -501,19 +502,19 @@ void NewBallTypeMod::OnLoadBalls(XObjectArray *objArray) {
         Behavior::Call call = called.Take();
         auto captured = call.TakeFrames();
         if (!captured || captured->Empty()) {
-            (void)m_Context.LogError(std::string("Cannot load ball type ") + info.m_Name + ": Object Load produced no Frame");
+            m_Context.Log().Error(std::string("Cannot load ball type ") + info.m_Name + ": Object Load produced no Frame");
             return;
         }
         Behavior::Frames frames = captured.Take();
         const Behavior::Frame frame = frames[frames.Size() - 1];
         if (!frame.HasOut("Loaded") || frame.HasOut("Failed")) {
-            (void)m_Context.LogError(std::string("Cannot load ball type ") + info.m_Name +
+            m_Context.Log().Error(std::string("Cannot load ball type ") + info.m_Name +
                 ": Object Load did not activate Loaded");
             return;
         }
         auto loaded = frame.Pout<Behavior::ObjectList>("Loaded Objects");
         if (!loaded) {
-            (void)m_Context.LogError(std::string("Cannot read the objects loaded for ball type ") + info.m_Name + ": " +
+            m_Context.Log().Error(std::string("Cannot read the objects loaded for ball type ") + info.m_Name + ": " +
                 (loaded.GetStatus().Message.empty() ? "Loaded Objects is unavailable"
                     : loaded.GetStatus().Message.c_str()));
             return;
@@ -533,9 +534,10 @@ void NewBallTypeMod::OnLoadBalls(XObjectArray *objArray) {
         std::string reset = "Ball_ResetPieces_" + info.m_Name;
 
         for (Behavior::ObjectRef reference : loaded.Value()) {
-            BML::Scene::ObjectInfo observed;
-            if (BML::Scene::ReadObject(reference, observed) != BML_OK)
+            auto observedResult = m_Context.Scene().ReadObject(reference);
+            if (!observedResult)
                 continue;
+            const auto &observed = observedResult.Value();
             CKObject *obj = context->GetObject(observed.Id);
             if (!obj || !obj->GetName())
                 continue;
@@ -562,7 +564,7 @@ void NewBallTypeMod::OnLoadBalls(XObjectArray *objArray) {
             !info.m_PiecesFrame ||
             !info.m_Explosion ||
             !info.m_Reset) {
-            (void)m_Context.LogError(std::string("Cannot register ball type ") + info.m_Name +
+            m_Context.Log().Error(std::string("Cannot register ball type ") + info.m_Name +
                 ": its loaded object set is incomplete");
             return;
         }
@@ -587,7 +589,7 @@ void NewBallTypeMod::OnLoadBalls(XObjectArray *objArray) {
     }
 
     m_BallPatchPending = true;
-    (void)m_Context.LogInfo("New Ball Types Registered");
+    m_Context.Log().Info("New Ball Types Registered");
 }
 
 void NewBallTypeMod::OnLoadLevelinit(XObjectArray *objArray) {
@@ -600,7 +602,7 @@ void NewBallTypeMod::OnLoadLevelinit(XObjectArray *objArray) {
     CKDataArray *physConvexs = Engine::FindObjectByName<CKDataArray>(context, "Physicalize_Convex");
     CKDataArray *physFloors = Engine::FindObjectByName<CKDataArray>(context, "Physicalize_Floors");
     if (!phGroups || !physBalls || !physConvexs || !physFloors) {
-        (void)m_Context.LogError("Cannot register modules and floors: physics arrays are missing");
+        m_Context.Log().Error("Cannot register modules and floors: physics arrays are missing");
         return;
     }
 
@@ -676,12 +678,12 @@ void NewBallTypeMod::OnLoadLevelinit(XObjectArray *objArray) {
     }
 
     auto groups = Engine::ReferenceObject(m_Context, phGroups);
-    if (!groups || BML::Scene::SetIC(m_Context, groups.Value()) != BML_OK) {
-        (void)m_Context.LogError("Cannot save initial values for PH_Groups");
+    if (!groups || !m_Context.Scene().SetIC(groups.Value())) {
+        m_Context.Log().Error("Cannot save initial values for PH_Groups");
         return;
     }
 
-    (void)m_Context.LogInfo("New Modul & Floor Types Registered");
+    m_Context.Log().Info("New Modul & Floor Types Registered");
 }
 
 void NewBallTypeMod::OnLoadSounds(XObjectArray *objArray) {
@@ -690,7 +692,7 @@ void NewBallTypeMod::OnLoadSounds(XObjectArray *objArray) {
         return;
     CKDataArray *ballSound = Engine::FindObjectByName<CKDataArray>(*engine.Value(), "BallSound");
     if (!ballSound) {
-        (void)m_Context.LogError("Cannot register ball sounds: BallSound is missing");
+        m_Context.Log().Error("Cannot register ball sounds: BallSound is missing");
         return;
     }
 
@@ -711,7 +713,7 @@ void NewBallTypeMod::OnLoadSounds(XObjectArray *objArray) {
         ballSound->SetElementStringValue(row, 7, (CKSTRING) ((hit + "_Dome").c_str()));
     }
 
-    (void)m_Context.LogInfo("New Ball Sounds Registered");
+    m_Context.Log().Info("New Ball Sounds Registered");
 }
 
 void NewBallTypeMod::InstallBallBehaviorPatch() {
@@ -722,7 +724,7 @@ void NewBallTypeMod::InstallBallBehaviorPatch() {
     if (m_BallPatch) {
         auto closed = m_BallPatch.Close();
         if (!closed) {
-            (void)m_Context.LogError(std::string("Cannot replace the new-ball Behavior Patch: ") +
+            m_Context.Log().Error(std::string("Cannot replace the new-ball Behavior Patch: ") +
                 (closed.GetStatus().Message.empty() ? "the previous Patch could not be restored"
                     : closed.GetStatus().Message.c_str()));
             m_BallPatchPending = false;
@@ -741,7 +743,7 @@ void NewBallTypeMod::InstallBallBehaviorPatch() {
     balls.reserve(m_BallTypes.size());
     for (const BallTypeInfo &info : m_BallTypes) {
         if (!info.m_BallObj || !info.m_Reset) {
-            (void)m_Context.LogError(std::string("Cannot author the new-ball graphs before ball type ") + info.m_Name +
+            m_Context.Log().Error(std::string("Cannot author the new-ball graphs before ball type ") + info.m_Name +
                 " is loaded");
             m_BallPatchPending = false;
             return;
@@ -751,7 +753,7 @@ void NewBallTypeMod::InstallBallBehaviorPatch() {
         if (!ball || !reset) {
             const Behavior::Status &status = !ball
                 ? ball.GetStatus() : reset.GetStatus();
-            (void)m_Context.LogError(std::string("Cannot identify the objects for ball type ") + info.m_Name + ": " +
+            m_Context.Log().Error(std::string("Cannot identify the objects for ball type ") + info.m_Name + ": " +
                 (status.Message.empty() ? "object reference creation failed"
                     : status.Message.c_str()));
             m_BallPatchPending = false;
@@ -767,7 +769,7 @@ void NewBallTypeMod::InstallBallBehaviorPatch() {
     if (!eventGraph || !gameplayGraph) {
         const Behavior::Status &status = !eventGraph
             ? eventGraph.GetStatus() : gameplayGraph.GetStatus();
-        (void)m_Context.LogError(std::string("Cannot inspect the ball gameplay graphs: ") +
+        m_Context.Log().Error(std::string("Cannot inspect the ball gameplay graphs: ") +
             (status.Message.empty() ? "graph inspection failed"
                 : status.Message.c_str()));
         m_BallPatchPending = false;
@@ -779,7 +781,7 @@ void NewBallTypeMod::InstallBallBehaviorPatch() {
     const CKAttributeType trafoType = attributes
         ? attributes->GetAttributeTypeByName("TrafoType") : -1;
     if (trafoType < 0) {
-        (void)m_Context.LogError("Cannot author the new-ball graphs: TrafoType is unavailable");
+        m_Context.Log().Error("Cannot author the new-ball graphs: TrafoType is unavailable");
         m_BallPatchPending = false;
         return;
     }
@@ -790,7 +792,7 @@ void NewBallTypeMod::InstallBallBehaviorPatch() {
     auto gameplayBuilt = BuildGameplayEdit(
         m_Behavior, trafoType, balls, gameplayEdit);
     if (!gameplayBuilt) {
-        (void)m_Context.LogError(std::string("Cannot describe the new-ball graph changes: ") +
+        m_Context.Log().Error(std::string("Cannot describe the new-ball graph changes: ") +
             (gameplayBuilt.GetStatus().Message.empty() ? "Behavior block construction failed"
                 : gameplayBuilt.GetStatus().Message.c_str()));
         m_BallPatchPending = false;
@@ -802,7 +804,7 @@ void NewBallTypeMod::InstallBallBehaviorPatch() {
         Behavior::On(eventGraph.Value(), eventEdit),
         Behavior::On(gameplayGraph.Value(), gameplayEdit));
     if (!applied) {
-        (void)m_Context.LogError(std::string("Cannot apply the new-ball graph changes: ") +
+        m_Context.Log().Error(std::string("Cannot apply the new-ball graph changes: ") +
             (applied.GetStatus().Message.empty() ? "the Patch was rejected"
                 : applied.GetStatus().Message.c_str()));
         m_BallPatchPending = false;
@@ -811,7 +813,7 @@ void NewBallTypeMod::InstallBallBehaviorPatch() {
 
     m_BallPatch = applied.Take();
     m_BallPatchPending = false;
-    (void)m_Context.LogInfo("Applied the new-ball Behavior Patch");
+    m_Context.Log().Info("Applied the new-ball Behavior Patch");
 }
 
 void NewBallTypeMod::CloseBallBehaviorPatch(const char *operation) {
@@ -820,7 +822,7 @@ void NewBallTypeMod::CloseBallBehaviorPatch(const char *operation) {
 
     auto closed = m_BallPatch.Close();
     if (!closed) {
-        (void)m_Context.LogError(std::string("Cannot restore the new-ball Behavior Patch during ") + operation + ": " +
+        m_Context.Log().Error(std::string("Cannot restore the new-ball Behavior Patch during ") + operation + ": " +
             (closed.GetStatus().Message.empty() ? "the Patch could not be closed"
                 : closed.GetStatus().Message.c_str()));
     }

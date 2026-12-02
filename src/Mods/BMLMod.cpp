@@ -11,7 +11,6 @@
 
 #include "Config/Config.h"
 #include "BML/Engine.hpp"
-#include "BML/Gameplay.h"
 #include "Logging/Logger.h"
 #include "Mods/BMLConfigMigration.h"
 #include "UI/AnsiPalette.h"
@@ -129,11 +128,8 @@ void BMLMod::BindSettings() {
 void BMLMod::ApplySetting(const Setting &setting, Property *property) {
     if (!setting.apply || !property)
         return;
-    if (setting.requiresIngame) {
-        BML::Gameplay::State state{};
-        if (BML::Gameplay::ReadState(state) != BML_OK || !state.Ingame)
-            return;
-    }
+    if (setting.requiresIngame && !m_Host->IsIngame())
+        return;
 
     setting.apply(*this, property);
 }
