@@ -20,6 +20,22 @@ def cpp_strings(source: str):
     literal = r'"(?:\\.|[^"\\])*"'
     for group in re.finditer(rf'(?:{literal}\s*)+', source):
         yield "".join(ast.literal_eval(token[0]) for token in re.finditer(literal, group[0]))
+    for match in re.finditer(
+        r'^\s*BML_AS_REGISTER_EVENT_PAIR\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,',
+        source,
+        re.MULTILINE,
+    ):
+        method_name, funcdef_type = match.groups()
+        yield f"int {method_name}({funcdef_type}@+ callback) const"
+        yield f"int {method_name}({funcdef_type}@+ callback, EventHandle@ &out handle) const"
+    for match in re.finditer(
+        r'^\s*BML_AS_REGISTER_GAME_EVENT_SHORTCUT\(\s*([A-Za-z0-9_]+)\s*\)',
+        source,
+        re.MULTILINE,
+    ):
+        suffix = match.group(1)
+        yield f"int On{suffix}(EventCallback@+ callback) const"
+        yield f"int On{suffix}(EventCallback@+ callback, EventHandle@ &out handle) const"
 
 
 def canonical(declaration: str) -> str:

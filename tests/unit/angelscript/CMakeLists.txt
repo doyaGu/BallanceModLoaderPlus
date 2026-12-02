@@ -143,6 +143,9 @@ if (BML_WITH_ANGELSCRIPT)
         if(WIN32)
             target_link_libraries(${_script_object_test} PRIVATE imm32 comctl32 ole32 oleaut32 uuid)
         endif()
+        if(NOT BML_RUNTIME_SDL)
+            target_link_libraries(${_script_object_test} PRIVATE minhook)
+        endif()
         target_compile_definitions(${_script_object_test} PRIVATE
                 "BML_EXPORTS"
                 "IMGUI_EXPORT"
@@ -163,14 +166,18 @@ if (BML_WITH_ANGELSCRIPT)
             "BML_TEST_REPO_ROOT=\"${PROJECT_SOURCE_DIR}\""
     )
     if(TARGET CKAngelScript)
-        add_dependencies(ScriptExtensionLifecycleTest CKAngelScript)
-        target_compile_definitions(ScriptExtensionLifecycleTest PRIVATE
-                "BML_TEST_ANGELSCRIPT_PLUGIN_PATH=\"$<TARGET_FILE:CKAngelScript>\""
-        )
+        foreach(_script_object_test IN ITEMS ScriptReloadTransactionTest ScriptExtensionLifecycleTest)
+            add_dependencies(${_script_object_test} CKAngelScript)
+            target_compile_definitions(${_script_object_test} PRIVATE
+                    "BML_TEST_ANGELSCRIPT_PLUGIN_PATH=\"$<TARGET_FILE:CKAngelScript>\""
+            )
+        endforeach()
     else()
-        target_compile_definitions(ScriptExtensionLifecycleTest PRIVATE
-                "BML_TEST_ANGELSCRIPT_PLUGIN_PATH=\"${CKANGELSCRIPT_RUNTIME_DLL}\""
-        )
+        foreach(_script_object_test IN ITEMS ScriptReloadTransactionTest ScriptExtensionLifecycleTest)
+            target_compile_definitions(${_script_object_test} PRIVATE
+                    "BML_TEST_ANGELSCRIPT_PLUGIN_PATH=\"${CKANGELSCRIPT_RUNTIME_DLL}\""
+            )
+        endforeach()
     endif()
 endif ()
 

@@ -86,6 +86,7 @@ private:
     friend class ScriptReloadCandidateBuilder;
     friend class ScriptReloadStateValidator;
     friend class ScriptModReloadTransaction;
+    friend struct ScriptModTestAccess;
 
     struct State;
     std::unique_ptr<State> m_State;
@@ -360,6 +361,7 @@ private:
     friend class ScriptModReloadPhaseScope;
     friend class ScriptModReloadTransaction;
     friend struct ScriptModTestAccess;
+    friend struct ScriptModTestAccess;
 
     bool CompileAndCreate();
     bool LoadCurrentRuntime(bool validateHostRegistrations,
@@ -376,6 +378,8 @@ private:
     void Fail(const ScriptDiagnostic &diagnostic);
     void ScheduleFailureCleanup();
     void EnterPartiallyReleased(const std::string &reason, bool retryable);
+    void RetainPendingReleaseRuntime(ScriptModRuntime &&runtime);
+    ScriptModReloadResult MakePartiallyReleasedResult(unsigned int attemptId) const;
     bool ReleaseScriptServices(bool *outRetryable = nullptr, std::string *outDiagnostic = nullptr);
     void FreezeScriptServices();
     bool ReleaseScriptMethodHandles(bool *outRetryable = nullptr,
@@ -409,6 +413,7 @@ private:
     ScriptModContextView m_ContextView;
     std::shared_ptr<ScriptRuntimeScope> m_AuthorRuntime;
     ScriptModRuntime m_Runtime;
+    std::vector<ScriptModRuntime> m_PendingReleaseRuntimes;
     ScriptCallbackDispatcher m_Callbacks;
     ScriptEventService m_Events;
     ScriptTimerService m_Timers;

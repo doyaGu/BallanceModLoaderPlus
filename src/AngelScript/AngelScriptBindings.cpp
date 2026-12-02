@@ -43,6 +43,7 @@
 #include "ScriptFunctionSupport.h"
 #include "ScriptHookBlockService.h"
 #include "ScriptImcRecord.h"
+#include "ScriptRuntimeScope.h"
 #include "ScriptImcService.h"
 #include "ScriptMenuPageService.h"
 #include "ScriptMod.h"
@@ -777,21 +778,7 @@ static int BMLAS_DataShareEventReadBytes(const BML::ScriptDataShareEventView *se
         return BML_ERROR_INVALID_HANDLE;
     if (!array)
         return BML_ERROR_INVALID_PARAMETER;
-    const auto &api = g_AngelScriptHost.GetApi();
-    if (!api.ArrayResize || !api.ArrayGetElementAddress || !api.ArrayClear)
-        return BML_ERROR_UNAVAILABLE;
-    const std::vector<uint8_t> &raw = self->RawBytes();
-    if (raw.size() > UINT32_MAX || api.ArrayResize(array, static_cast<CKDWORD>(raw.size())) != CKAS_OK)
-        return BML_ERROR_OUT_OF_MEMORY;
-    for (CKDWORD i = 0; i < raw.size(); ++i) {
-        void *out = nullptr;
-        if (api.ArrayGetElementAddress(array, i, &out) != CKAS_OK || !out) {
-            api.ArrayClear(array);
-            return BML_ERROR_FAIL;
-        }
-        *static_cast<uint8_t *>(out) = raw[i];
-    }
-    return BML_OK;
+    return BML::CopyBytesToScriptArray(g_AngelScriptHost.GetApi(), array, self->RawBytes());
 }
 
 static std::string BMLAS_MenuPageDefGetTitle(const BMLAS_MenuPageDefinition *self) {

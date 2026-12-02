@@ -17,6 +17,16 @@ class ScriptApiCodegenTest(unittest.TestCase):
                      "CommandHandle@ &out command, CommandComplete@ complete = null) const")
         self.assertEqual(declarations[api.canonical(signature)], (0, 2))
         self.assertEqual(api.canonical("array<string>@"), api.canonical("string[]@"))
+        for macro_sig in (
+            "int OnStartLevel(EventCallback@ callback) const",
+            "int OnStartLevel(EventCallback@ callback, EventHandle@ &out handle) const",
+            "int OnConfigChanged(ConfigEventCallback@ callback) const",
+            "int Register(const TimerDefinition &in definition, TimerAction@ callback) const",
+            "int Register(const TimerDefinition &in definition, TimerCallback@ callback, TimerHandle@ &out timer) const",
+            "int Register(const TimerDefinition &in definition, TimerLoopAction@ callback) const",
+            "int Register(const TimerDefinition &in definition, TimerLoopCallback@ callback, TimerHandle@ &out timer) const",
+        ):
+            self.assertEqual(declarations[api.canonical(macro_sig)], (0,), macro_sig)
 
     def test_publishing_replaces_only_the_owned_editor_section_and_is_idempotent(self):
         source = "engine before\nnamespace BML {\nold\n} // namespace BML\nengine after\n"

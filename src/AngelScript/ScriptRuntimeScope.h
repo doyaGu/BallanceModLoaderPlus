@@ -93,7 +93,9 @@ bool BindScriptRuntime(ScriptMod &owner, std::shared_ptr<ScriptRuntimeScope> &sc
 bool RetireScriptRuntime(std::shared_ptr<ScriptRuntimeScope> &scope,
                          bool *outRetryable = nullptr,
                          std::string *outDiagnostic = nullptr);
-int ValidateScriptGameplayView(const void *view, ModContext *&outContext);
+int ValidateScriptGameplayView(const ScriptGameplayView *view, ModContext *&outContext);
+int CopyBytesToScriptArray(const CKAngelScriptAdapter::Api &api, void *array,
+                           const std::vector<uint8_t> &bytes);
 void ResetScriptAuthorRegistration();
 int RegisterScriptAuthorTypes(asIScriptEngine *engine, const CKAngelScriptAdapter::Api &api,
                               const char **errorMessage);

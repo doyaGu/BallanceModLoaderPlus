@@ -174,13 +174,13 @@ ModContext *GetCurrentModContext() {
     return mod ? mod->GetModContext() : nullptr;
 }
 
-int ReadHighScore(const void *view, int &out) {
+int ReadHighScore(const BML::ScriptGameplayView *view, int &out) {
     ModContext *context = nullptr;
     const int status = BML::ValidateScriptGameplayView(view, context);
     return status == BML_OK ? ReadBuiltinGameplayHighScore(*context, out) : status;
 }
 
-int ReadLevel(const void *view, LevelState &out) {
+int ReadLevel(const BML::ScriptGameplayView *view, LevelState &out) {
     ModContext *context = nullptr;
     int status = BML::ValidateScriptGameplayView(view, context);
     BML_GameplayLevelState value = {};
@@ -190,7 +190,7 @@ int ReadLevel(const void *view, LevelState &out) {
     return status;
 }
 
-int ReadEnergy(const void *view, EnergyState &out) {
+int ReadEnergy(const BML::ScriptGameplayView *view, EnergyState &out) {
     ModContext *context = nullptr;
     int status = BML::ValidateScriptGameplayView(view, context);
     BML_GameplayEnergyState value = {};
@@ -223,7 +223,7 @@ CKObject *BorrowResetpointObject(const Resetpoint *value) {
 
 using GameplayCountReader = int (*)(ModContext &, std::size_t &);
 
-int ReadGameplayCount(const void *view, GameplayCountReader read, int &out) {
+int ReadGameplayCount(const BML::ScriptGameplayView *view, GameplayCountReader read, int &out) {
     ModContext *context = nullptr;
     int status = BML::ValidateScriptGameplayView(view, context);
     std::size_t count = 0;
@@ -237,25 +237,25 @@ int ReadGameplayCount(const void *view, GameplayCountReader read, int &out) {
     return status;
 }
 
-int ReadCatalogCount(const void *view, int &out) {
+int ReadCatalogCount(const BML::ScriptGameplayView *view, int &out) {
     return ReadGameplayCount(view, &ReadBuiltinGameplayCatalogCount, out);
 }
 
-int ReadCheckpointCount(const void *view, int &out) {
+int ReadCheckpointCount(const BML::ScriptGameplayView *view, int &out) {
     return ReadGameplayCount(view, &ReadBuiltinGameplayCheckpointCount, out);
 }
 
-int ReadResetpointCount(const void *view, int &out) {
+int ReadResetpointCount(const BML::ScriptGameplayView *view, int &out) {
     return ReadGameplayCount(view, &ReadBuiltinGameplayResetpointCount, out);
 }
 
-int GetGameplayEntryContext(const void *view, int index, ModContext *&outContext) {
+int GetGameplayEntryContext(const BML::ScriptGameplayView *view, int index, ModContext *&outContext) {
     if (index < 0)
         return BML_ERROR_INVALID_PARAMETER;
     return BML::ValidateScriptGameplayView(view, outContext);
 }
 
-int ReadCatalogEntry(const void *view, int index, CatalogEntry &out) {
+int ReadCatalogEntry(const BML::ScriptGameplayView *view, int index, CatalogEntry &out) {
     ModContext *context = nullptr;
     int status = GetGameplayEntryContext(view, index, context);
     BML_GameplayCatalogEntry row = {};
@@ -277,7 +277,7 @@ int ReadCatalogEntry(const void *view, int index, CatalogEntry &out) {
     return status;
 }
 
-int ReadCheckpoint(const void *view, int index, Checkpoint &out) {
+int ReadCheckpoint(const BML::ScriptGameplayView *view, int index, Checkpoint &out) {
     ModContext *context = nullptr;
     int status = GetGameplayEntryContext(view, index, context);
     BML_GameplayCheckpoint row = {};
@@ -289,7 +289,7 @@ int ReadCheckpoint(const void *view, int index, Checkpoint &out) {
     return status;
 }
 
-int ReadResetpoint(const void *view, int index, Resetpoint &out) {
+int ReadResetpoint(const BML::ScriptGameplayView *view, int index, Resetpoint &out) {
     ModContext *context = nullptr;
     int status = GetGameplayEntryContext(view, index, context);
     BML_GameplayResetpoint row = {};
@@ -299,42 +299,6 @@ int ReadResetpoint(const void *view, int index, Resetpoint &out) {
     if (status == BML_OK)
         out = {row.Object};
     return status;
-}
-
-int GameplayReadLevel(const void *view, LevelState &out) {
-    return ReadLevel(view, out);
-}
-
-int GameplayReadEnergy(const void *view, EnergyState &out) {
-    return ReadEnergy(view, out);
-}
-
-int GameplayReadHighScore(const void *view, int &out) {
-    return ReadHighScore(view, out);
-}
-
-int GameplayReadCatalogCount(const void *view, int &out) {
-    return ReadCatalogCount(view, out);
-}
-
-int GameplayReadCatalogEntry(const void *view, int index, CatalogEntry &out) {
-    return ReadCatalogEntry(view, index, out);
-}
-
-int GameplayReadCheckpointCount(const void *view, int &out) {
-    return ReadCheckpointCount(view, out);
-}
-
-int GameplayReadCheckpoint(const void *view, int index, Checkpoint &out) {
-    return ReadCheckpoint(view, index, out);
-}
-
-int GameplayReadResetpointCount(const void *view, int &out) {
-    return ReadResetpointCount(view, out);
-}
-
-int GameplayReadResetpoint(const void *view, int index, Resetpoint &out) {
-    return ReadResetpoint(view, index, out);
 }
 
 bool RegisterGameplay(asIScriptEngine *engine, const char **errorMessage) {
@@ -376,15 +340,15 @@ bool RegisterGameplay(asIScriptEngine *engine, const char **errorMessage) {
            Register(engine, engine->RegisterObjectMethod("Checkpoint", "CKObject@ BorrowObject() const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BorrowCheckpointObject), asCALL_GENERIC), "Checkpoint::BorrowObject", errorMessage) &&
            Register(engine, engine->RegisterObjectMethod("Resetpoint", "CKObject@ BorrowObject() const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BorrowResetpointObject), asCALL_GENERIC), "Resetpoint::BorrowObject", errorMessage) &&
            Register(engine, engine->SetDefaultNamespace("BML"), "namespace BML", errorMessage) &&
-           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadLevel(BML::Gameplay::LevelState &out state) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&GameplayReadLevel), asCALL_GENERIC), "GameplayService::ReadLevel", errorMessage) &&
-           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadEnergy(BML::Gameplay::EnergyState &out state) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&GameplayReadEnergy), asCALL_GENERIC), "GameplayService::ReadEnergy", errorMessage) &&
-           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadHighScore(int &out score) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&GameplayReadHighScore), asCALL_GENERIC), "GameplayService::ReadHighScore", errorMessage) &&
-           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadCatalogCount(int &out count) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&GameplayReadCatalogCount), asCALL_GENERIC), "GameplayService::ReadCatalogCount", errorMessage) &&
-           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadCatalogEntry(int index, BML::Gameplay::CatalogEntry &out entry) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&GameplayReadCatalogEntry), asCALL_GENERIC), "GameplayService::ReadCatalogEntry", errorMessage) &&
-           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadCheckpointCount(int &out count) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&GameplayReadCheckpointCount), asCALL_GENERIC), "GameplayService::ReadCheckpointCount", errorMessage) &&
-           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadCheckpoint(int index, BML::Gameplay::Checkpoint &out checkpoint) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&GameplayReadCheckpoint), asCALL_GENERIC), "GameplayService::ReadCheckpoint", errorMessage) &&
-           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadResetpointCount(int &out count) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&GameplayReadResetpointCount), asCALL_GENERIC), "GameplayService::ReadResetpointCount", errorMessage) &&
-           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadResetpoint(int index, BML::Gameplay::Resetpoint &out resetpoint) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&GameplayReadResetpoint), asCALL_GENERIC), "GameplayService::ReadResetpoint", errorMessage) &&
+           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadLevel(BML::Gameplay::LevelState &out state) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ReadLevel), asCALL_GENERIC), "GameplayService::ReadLevel", errorMessage) &&
+           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadEnergy(BML::Gameplay::EnergyState &out state) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ReadEnergy), asCALL_GENERIC), "GameplayService::ReadEnergy", errorMessage) &&
+           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadHighScore(int &out score) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ReadHighScore), asCALL_GENERIC), "GameplayService::ReadHighScore", errorMessage) &&
+           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadCatalogCount(int &out count) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ReadCatalogCount), asCALL_GENERIC), "GameplayService::ReadCatalogCount", errorMessage) &&
+           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadCatalogEntry(int index, BML::Gameplay::CatalogEntry &out entry) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ReadCatalogEntry), asCALL_GENERIC), "GameplayService::ReadCatalogEntry", errorMessage) &&
+           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadCheckpointCount(int &out count) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ReadCheckpointCount), asCALL_GENERIC), "GameplayService::ReadCheckpointCount", errorMessage) &&
+           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadCheckpoint(int index, BML::Gameplay::Checkpoint &out checkpoint) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ReadCheckpoint), asCALL_GENERIC), "GameplayService::ReadCheckpoint", errorMessage) &&
+           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadResetpointCount(int &out count) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ReadResetpointCount), asCALL_GENERIC), "GameplayService::ReadResetpointCount", errorMessage) &&
+           Register(engine, engine->RegisterObjectMethod("GameplayService", "int ReadResetpoint(int index, BML::Gameplay::Resetpoint &out resetpoint) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ReadResetpoint), asCALL_GENERIC), "GameplayService::ReadResetpoint", errorMessage) &&
            Register(engine, engine->SetDefaultNamespace(""), "namespace reset", errorMessage);
 }
 

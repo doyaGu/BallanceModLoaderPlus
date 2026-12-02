@@ -274,16 +274,10 @@ void ScriptEventService::Freeze() {
                         node->Ticket->Terminal = true;
                 }
             }
-            if (channel.DispatchDepth == 0 && !channel.Compacting) {
-                auto moved = std::move(channel.Nodes);
-                channel.Nodes.clear();
-                for (auto &node : moved) {
-                    if (node && node->InFlight == 0)
-                        released.push_back(std::move(node));
-                    else if (node)
-                        channel.Nodes.push_back(std::move(node));
-                }
-            }
+            auto compacted = CompactChannelLocked(channel);
+            released.insert(released.end(),
+                            std::make_move_iterator(compacted.begin()),
+                            std::make_move_iterator(compacted.end()));
         }
     }
     released.clear();

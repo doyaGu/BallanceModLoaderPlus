@@ -82,7 +82,7 @@ public:
                     break;
                 }
             }
-            if (!matched || matched->State != BML_MOD_STATE_LOADED ||
+            if (!matched || matched->State != ModState::Loaded ||
                 !SemVer::Meets(matched->Definition.Version, dep.MinimumVersion)) {
                 return Result<bool>::Success(false);
             }

@@ -741,7 +741,13 @@ TEST(ModRuntime, LogModsAndResourcesContracts) {
     EXPECT_EQ(ctx.Mods().Id(), "test.runtime");
     auto list = ctx.Mods().List();
     ASSERT_TRUE(list);
-    EXPECT_EQ(list.Value().size(), 2u);
+    ASSERT_EQ(list.Value().size(), 2u);
+    static_assert(std::is_same_v<decltype(list.Value()[0].Kind), BML::ModKind>);
+    static_assert(std::is_same_v<decltype(list.Value()[0].State), BML::ModState>);
+    EXPECT_EQ(list.Value()[0].Kind, BML::ModKind::Native);
+    EXPECT_EQ(list.Value()[0].State, BML::ModState::Loaded);
+    EXPECT_EQ(list.Value()[1].Kind, BML::ModKind::Script);
+    EXPECT_EQ(list.Value()[1].State, BML::ModState::Loaded);
     EXPECT_TRUE(ctx.Mods().IsValidVersion("1.2.3-beta.1+build.9"));
     EXPECT_FALSE(ctx.Mods().IsValidVersion("01.2.3"));
     EXPECT_TRUE(ctx.Mods().MeetsVersion("1.3.0+build.1", "1.3.0"));

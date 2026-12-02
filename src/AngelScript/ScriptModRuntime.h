@@ -149,6 +149,10 @@ public:
                     ScriptDiagnostic &diagnostic);
     bool Release(CKContext *context, ScriptDiagnostic *diagnostic = nullptr,
                  bool *outRetryable = nullptr);
+    void SetSuppressDestructorRelease(bool suppress) noexcept {
+        m_SuppressDestructorRelease = suppress;
+    }
+    bool IsDestructorReleaseSuppressed() const noexcept { return m_SuppressDestructorRelease; }
     asIScriptEngine *BorrowEngine(CKContext *context, ScriptDiagnostic *diagnostic = nullptr);
 
 #ifdef BML_SCRIPT_RUNTIME_TEST_ACCESS
@@ -171,6 +175,7 @@ private:
     const ::CKAngelScriptAdapter::Api *m_Api = nullptr;
     CKAngelScriptObject *m_Object = nullptr;
     bool m_ModuleLoaded = false;
+    bool m_SuppressDestructorRelease = false;
     ScriptMod *m_Owner = nullptr;
 };
 

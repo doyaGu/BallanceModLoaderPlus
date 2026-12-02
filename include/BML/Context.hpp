@@ -95,8 +95,8 @@ struct Definition {
 
 struct Info {
     BML_ModHandle Handle = 0;
-    uint32_t Kind = 0;
-    uint32_t State = 0;
+    BML::ModKind Kind = BML::ModKind::Unknown;
+    BML::ModState State = BML::ModState::NotFound;
     BML::Mod::Definition Definition;
     std::string Diagnostic;
 };
@@ -229,7 +229,8 @@ inline Definition CopyDefinition(const BML_ModDefinition &value) {
 }
 
 inline Info CopyInfo(const BML_ModInfo &value) {
-    return {value.Handle, value.Kind, value.State, CopyDefinition(*value.Definition),
+    return {value.Handle, static_cast<BML::ModKind>(value.Kind),
+            static_cast<BML::ModState>(value.State), CopyDefinition(*value.Definition),
             std::string(Text(value.Diagnostic))};
 }
 

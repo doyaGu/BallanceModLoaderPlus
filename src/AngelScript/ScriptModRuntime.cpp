@@ -131,6 +131,8 @@ ScriptModRuntime::ScriptModRuntime(std::string moduleName)
 }
 
 ScriptModRuntime::~ScriptModRuntime() {
+    if (m_SuppressDestructorRelease)
+        return;
     try {
         Release(nullptr, nullptr);
     } catch (...) {
@@ -144,6 +146,7 @@ ScriptModRuntime::ScriptModRuntime(ScriptModRuntime &&other) noexcept
       m_Api(nullptr),
       m_Object(other.m_Object),
       m_ModuleLoaded(other.m_ModuleLoaded),
+      m_SuppressDestructorRelease(other.m_SuppressDestructorRelease),
       m_Owner(other.m_Owner) {
     RebindCachedPointersAfterMove();
     other.ResetMovedFrom();
@@ -153,7 +156,8 @@ ScriptModRuntime &ScriptModRuntime::operator=(ScriptModRuntime &&other) noexcept
     if (this == &other)
         return *this;
 
-    if (m_Object || (m_ModuleLoaded && !m_ModuleName.empty()))
+    if (!m_SuppressDestructorRelease &&
+        (m_Object || (m_ModuleLoaded && !m_ModuleName.empty())))
         Release(nullptr, nullptr);
 
     m_ModuleName = std::move(other.m_ModuleName);
@@ -162,6 +166,7 @@ ScriptModRuntime &ScriptModRuntime::operator=(ScriptModRuntime &&other) noexcept
     m_Api = nullptr;
     m_Object = other.m_Object;
     m_ModuleLoaded = other.m_ModuleLoaded;
+    m_SuppressDestructorRelease = other.m_SuppressDestructorRelease;
     m_Owner = other.m_Owner;
 
     RebindCachedPointersAfterMove();
@@ -178,6 +183,7 @@ void ScriptModRuntime::ResetMovedFrom() noexcept {
     m_Api = nullptr;
     m_Object = nullptr;
     m_ModuleLoaded = false;
+    m_SuppressDestructorRelease = false;
     m_Owner = nullptr;
 }
 
@@ -707,6 +713,7 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic,
         *outRetryable = retryable;
     if (ok) {
         m_ModuleLoaded = false;
+        m_SuppressDestructorRelease = false;
         m_AngelScript = nullptr;
         m_Api = nullptr;
     }

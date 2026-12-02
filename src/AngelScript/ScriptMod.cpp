@@ -139,13 +139,23 @@ ScriptModReloadCandidate::~ScriptModReloadCandidate() {
 
         ScriptMod *owner = m_State->Owner;
         if (m_State->Prepared && !m_State->Committed) {
-            owner->ReleaseRuntimeOnly(m_State->CandidateRuntime);
+            bool retryable = false;
+            if (!owner->ReleaseRuntimeOnly(m_State->CandidateRuntime, &retryable)) {
+                m_State->Prepared = false;
+                owner->RetainPendingReleaseRuntime(std::move(m_State->CandidateRuntime));
+                const std::string reason = owner->m_State.GetLastDiagnosticText().empty()
+                                               ? "Failed to release prepared AngelScript candidate runtime."
+                                               : owner->m_State.GetLastDiagnosticText();
+                owner->EnterPartiallyReleased(reason, retryable);
+            }
             return;
         }
 
         if (m_State->Committed && m_State->OldRuntimeRetained) {
             bool retryable = false;
             if (!owner->ReleaseRuntimeOnly(m_State->OldRuntime, &retryable)) {
+                m_State->OldRuntimeRetained = false;
+                owner->RetainPendingReleaseRuntime(std::move(m_State->OldRuntime));
                 const std::string reason = owner->m_State.GetLastDiagnosticText().empty()
                                                ? "Failed to release previous AngelScript runtime after reload."
                                                : owner->m_State.GetLastDiagnosticText();
@@ -1463,8 +1473,32 @@ void ScriptMod::ProcessFailureCleanup() {
     clearGate();
 }
 
+void ScriptMod::RetainPendingReleaseRuntime(ScriptModRuntime &&runtime) {
+    runtime.SetSuppressDestructorRelease(true);
+    m_PendingReleaseRuntimes.push_back(std::move(runtime));
+}
+
+ScriptModReloadResult ScriptMod::MakePartiallyReleasedResult(unsigned int attemptId) const {
+    ScriptModReloadResult result;
+    result.Success = false;
+    result.RetryLater = false;
+    result.ReloadAttemptId = attemptId;
+    result.Diagnostic = !m_State.GetPartialReleaseReason().empty()
+                            ? m_State.GetPartialReleaseReason()
+                            : "Script mod is partially released; reload disabled.";
+    result.Fields = {
+        {"state", "partially_released"},
+        {"action", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
+        {"recovery", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
+    };
+    return result;
+}
+
 void ScriptMod::EnterPartiallyReleased(const std::string &reason, bool retryable) {
     FreezeScriptServices();
+    m_Runtime.SetSuppressDestructorRelease(true);
+    for (ScriptModRuntime &pending : m_PendingReleaseRuntimes)
+        pending.SetSuppressDestructorRelease(true);
     const ScriptRecoveryAction action =
         retryable ? ScriptRecoveryAction::RetryCleanup : ScriptRecoveryAction::RestartRequired;
     const bool wasPartiallyReleased = m_State.IsPartiallyReleased();
@@ -1549,6 +1583,24 @@ bool ScriptMod::ReleaseRuntime() {
     }
 
     ScriptDiagnostic diagnostic;
+    for (auto it = m_PendingReleaseRuntimes.begin(); it != m_PendingReleaseRuntimes.end();) {
+        bool pendingRetryable = false;
+        if (it->Release(ckContext, &diagnostic, &pendingRetryable)) {
+            it = m_PendingReleaseRuntimes.erase(it);
+        } else {
+            if (!diagnostic.Message.empty())
+                Record(diagnostic);
+            const std::string reason =
+                !diagnostic.Message.empty()
+                    ? diagnostic.Message
+                    : (m_State.GetLastDiagnosticText().empty()
+                           ? std::string("Previous AngelScript runtime release failed.")
+                           : m_State.GetLastDiagnosticText());
+            EnterPartiallyReleased(reason, pendingRetryable);
+            return false;
+        }
+    }
+
     bool runtimeRetryable = false;
     const bool runtimeOk = m_Runtime.Release(ckContext, &diagnostic, &runtimeRetryable);
     if (!runtimeOk) {
@@ -1745,15 +1797,8 @@ std::unique_ptr<ScriptModReloadCandidate> ScriptMod::PrepareReloadCandidate(cons
     };
 
     if (m_State.IsPartiallyReleased() || m_State.IsDispatchDisabled()) {
-        std::vector<ScriptModReloadDiagnosticField> fields = {
-            {"state", "partially_released"},
-            {"action", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
-            {"recovery", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
-        };
-        const std::string reason = !m_State.GetPartialReleaseReason().empty()
-                                       ? m_State.GetPartialReleaseReason()
-                                       : "Script mod is partially released; reload disabled.";
-        return finishFailure(reason, &m_State.GetLastDiagnostic(), &fields);
+        const ScriptModReloadResult partial = MakePartiallyReleasedResult(GetReloadAttemptId());
+        return finishFailure(partial.Diagnostic, &m_State.GetLastDiagnostic(), &partial.Fields);
     }
     auto finishWithDiagnosticFields = [&](const ScriptDiagnostic &diagnostic,
                                           const std::vector<ScriptModReloadDiagnosticField> &fields) {
@@ -1845,6 +1890,9 @@ ScriptModReloadResult ScriptMod::CommitReloadCandidate(ScriptModReloadCandidate 
                                                        const ScriptModReloadOptions &) {
     ScriptModReloadResult result;
     result.ReloadAttemptId = GetReloadAttemptId();
+    if (m_State.IsPartiallyReleased() || m_State.IsDispatchDisabled()) {
+        return MakePartiallyReleasedResult(GetReloadAttemptId());
+    }
     if (!candidate.m_State || candidate.m_State->Owner != this || !candidate.m_State->Prepared ||
         candidate.m_State->Committed) {
         const ScriptDiagnostic failure = MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
@@ -2088,17 +2136,7 @@ ScriptModReloadResult ScriptMod::RollbackCommittedCandidate(ScriptModReloadCandi
 ScriptModReloadResult ScriptMod::TryHotReloadDryRun(const ScriptModReloadOptions &options) {
     ScriptModReloadResult result;
     if (m_State.IsPartiallyReleased() || m_State.IsDispatchDisabled()) {
-        result.Success = false;
-        result.RetryLater = false;
-        result.Diagnostic = !m_State.GetPartialReleaseReason().empty()
-                                ? m_State.GetPartialReleaseReason()
-                                : "Script mod is partially released; reload disabled.";
-        result.Fields = {
-            {"state", "partially_released"},
-            {"action", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
-            {"recovery", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
-        };
-        return result;
+        return MakePartiallyReleasedResult(GetReloadAttemptId());
     }
     ScriptModReloadLeaseGuard lease(*this);
     if (!lease.Acquired()) {
@@ -2118,17 +2156,7 @@ ScriptModReloadResult ScriptMod::TryHotReloadDryRun(const ScriptModReloadOptions
 ScriptModReloadResult ScriptMod::TryHotReload(const ScriptModReloadOptions &options) {
     ScriptModReloadResult result;
     if (m_State.IsPartiallyReleased() || m_State.IsDispatchDisabled()) {
-        result.Success = false;
-        result.RetryLater = false;
-        result.Diagnostic = !m_State.GetPartialReleaseReason().empty()
-                                ? m_State.GetPartialReleaseReason()
-                                : "Script mod is partially released; reload disabled.";
-        result.Fields = {
-            {"state", "partially_released"},
-            {"action", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
-            {"recovery", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
-        };
-        return result;
+        return MakePartiallyReleasedResult(GetReloadAttemptId());
     }
     ScriptModReloadLeaseGuard lease(*this);
     if (!lease.Acquired()) {

@@ -123,6 +123,7 @@ set(BML_PUBLIC_HEADERS
         ${BML_INCLUDE_DIR}/BML/UI.h
         ${BML_INCLUDE_DIR}/BML/HUD.hpp
         ${BML_INCLUDE_DIR}/BML/ModMenu.h
+        ${BML_INCLUDE_DIR}/BML/ModMenu.hpp
         ${BML_INCLUDE_DIR}/BML/Menu.hpp
         ${BML_INCLUDE_DIR}/BML/Speedrun.h
         ${BML_INCLUDE_DIR}/BML/Speedrun.hpp

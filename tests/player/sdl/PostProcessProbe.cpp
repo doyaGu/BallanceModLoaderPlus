@@ -592,7 +592,7 @@ private:
     void CheckScriptAccess(CKContext *engine) {
         auto helper = m_Context.Mods().Find("SdlScriptAccessProbe");
         BML::Command::Info info;
-        Require(helper && helper.Value().Read().Value().State == BML_MOD_STATE_LOADED &&
+        Require(helper && helper.Value().Read().Value().State == BML::ModState::Loaded &&
                     m_Context.Commands().Find("bml_probe_script_access").Code() == BML_OK,
                 "script access probe registration");
         auto *entity = static_cast<CK3dEntity *>(
@@ -655,14 +655,14 @@ private:
             for (std::string id; std::getline(ids, id, ',');) {
                 if (id.empty()) continue;
                 auto found = m_Context.Mods().Find(id);
-                Require(found && found.Value().Read().Value().State == BML_MOD_STATE_LOADED,
+                Require(found && found.Value().Read().Value().State == BML::ModState::Loaded,
                         ("Mod did not load: " + id).c_str());
             }
         }
         if (const char *scripts = std::getenv("BML_EXPECT_SCRIPTS"); scripts && *scripts == '1') {
             auto helper = m_Context.Mods().Find("SdlDependencyProbe");
             BML::Command::Info info;
-            Require(helper && helper.Value().Read().Value().State == BML_MOD_STATE_LOADED &&
+            Require(helper && helper.Value().Read().Value().State == BML::ModState::Loaded &&
                         m_Context.Commands().Find("bml_probe_dependencies").Code() == BML_OK,
                     "script dependency values and invalid indices");
             CheckScriptAccess(engine);

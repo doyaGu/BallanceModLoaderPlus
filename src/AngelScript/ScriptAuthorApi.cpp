@@ -383,9 +383,10 @@ public:
     }
 };
 
-class ScriptModList final {
+template <class T, const char *OutOfBoundsMessage>
+class ScriptSnapshotList final {
 public:
-    explicit ScriptModList(std::vector<Mod::Info> items) : m_Items(std::move(items)) {}
+    explicit ScriptSnapshotList(std::vector<T> items) : m_Items(std::move(items)) {}
     void AddRef() { ++m_References; }
     void Release() {
         if (!--m_References)
@@ -393,7 +394,7 @@ public:
     }
     uint32_t Length() const { return static_cast<uint32_t>(m_Items.size()); }
     bool IsEmpty() const { return m_Items.empty(); }
-    int Get(uint32_t index, Mod::Info &out) const try {
+    int Get(uint32_t index, T &out) const try {
         if (index >= m_Items.size())
             return BML_ERROR_NOT_FOUND;
         out = m_Items[index];
@@ -403,9 +404,9 @@ public:
     } catch (...) {
         return BML_ERROR_FAIL;
     }
-    Mod::Info OpIndex(uint32_t index) const {
+    T OpIndex(uint32_t index) const {
         if (index >= m_Items.size()) {
-            ScriptStringInterop::RaiseActiveException("ModList index out of bounds.");
+            ScriptStringInterop::RaiseActiveException(OutOfBoundsMessage);
             return {};
         }
         return m_Items[index];
@@ -413,41 +414,13 @@ public:
 
 private:
     unsigned m_References = 1;
-    std::vector<Mod::Info> m_Items;
+    std::vector<T> m_Items;
 };
 
-class ScriptCommandList final {
-public:
-    explicit ScriptCommandList(std::vector<CommandInfo> items) : m_Items(std::move(items)) {}
-    void AddRef() { ++m_References; }
-    void Release() {
-        if (!--m_References)
-            delete this;
-    }
-    uint32_t Length() const { return static_cast<uint32_t>(m_Items.size()); }
-    bool IsEmpty() const { return m_Items.empty(); }
-    int Get(uint32_t index, CommandInfo &out) const try {
-        if (index >= m_Items.size())
-            return BML_ERROR_NOT_FOUND;
-        out = m_Items[index];
-        return BML_OK;
-    } catch (const std::bad_alloc &) {
-        return BML_ERROR_OUT_OF_MEMORY;
-    } catch (...) {
-        return BML_ERROR_FAIL;
-    }
-    CommandInfo OpIndex(uint32_t index) const {
-        if (index >= m_Items.size()) {
-            ScriptStringInterop::RaiseActiveException("CommandList index out of bounds.");
-            return {};
-        }
-        return m_Items[index];
-    }
-
-private:
-    unsigned m_References = 1;
-    std::vector<CommandInfo> m_Items;
-};
+inline constexpr char kModListOutOfBoundsMessage[] = "ModList index out of bounds.";
+inline constexpr char kCommandListOutOfBoundsMessage[] = "CommandList index out of bounds.";
+using ScriptModList = ScriptSnapshotList<Mod::Info, kModListOutOfBoundsMessage>;
+using ScriptCommandList = ScriptSnapshotList<CommandInfo, kCommandListOutOfBoundsMessage>;
 
 template <class NativeHandle, class ValueT>
 class TypedConfigView : public ScriptView {
@@ -1022,22 +995,38 @@ public:
 class ScriptTimersView final : public ScriptView {
 public:
     using ScriptView::ScriptView;
-    int Register(const ScriptTimerDefinition &definition, asIScriptFunction *callback,
-                 ScriptTimerRef *&out) const try {
+    int RegisterWithSignature(const ScriptTimerDefinition &definition, asIScriptFunction *callback,
+                              bool returnsBool, ScriptTimerRef *&out) const try {
         out = nullptr;
         ScriptRuntimeAccess access(Ticket);
         if (access.Code() != BML_OK)
             return access.Code();
-        const bool returnsBool = definition.Type != BML_TIMER_ONCE;
         return access.Owner().TimersForAuthoring().Register(definition, callback, returnsBool, out);
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
         return BML_ERROR_FAIL;
     }
-    int RegisterNoHandle(const ScriptTimerDefinition &definition, asIScriptFunction *callback) const {
+    int RegisterOnce(const ScriptTimerDefinition &definition, asIScriptFunction *callback,
+                     ScriptTimerRef *&out) const {
+        return RegisterWithSignature(definition, callback, false, out);
+    }
+    int RegisterOnceNoHandle(const ScriptTimerDefinition &definition,
+                             asIScriptFunction *callback) const {
         ScriptTimerRef *out = nullptr;
-        const int code = Register(definition, callback, out);
+        const int code = RegisterOnce(definition, callback, out);
+        if (out)
+            out->Release();
+        return code;
+    }
+    int RegisterLoop(const ScriptTimerDefinition &definition, asIScriptFunction *callback,
+                     ScriptTimerRef *&out) const {
+        return RegisterWithSignature(definition, callback, true, out);
+    }
+    int RegisterLoopNoHandle(const ScriptTimerDefinition &definition,
+                             asIScriptFunction *callback) const {
+        ScriptTimerRef *out = nullptr;
+        const int code = RegisterLoop(definition, callback, out);
         if (out)
             out->Release();
         return code;
@@ -1824,20 +1813,9 @@ public:
         auto bytes = Native(access).Resources().ReadBytes(path);
         if (!bytes)
             return bytes.Code();
-        if (!array || !g_Api || !g_Api->ArrayResize || !g_Api->ArrayGetElementAddress)
-            return BML_ERROR_UNAVAILABLE;
-        if (bytes.Value().size() > UINT32_MAX ||
-            g_Api->ArrayResize(array, CKDWORD(bytes.Value().size())) != CKAS_OK)
-            return BML_ERROR_OUT_OF_MEMORY;
-        for (CKDWORD i = 0; i < bytes.Value().size(); ++i) {
-            void *out = nullptr;
-            if (g_Api->ArrayGetElementAddress(array, i, &out) != CKAS_OK || !out) {
-                g_Api->ArrayClear(array);
-                return BML_ERROR_FAIL;
-            }
-            *static_cast<uint8_t *>(out) = bytes.Value()[i];
-        }
-        return BML_OK;
+        if (!array)
+            return BML_ERROR_INVALID_PARAMETER;
+        return g_Api ? CopyBytesToScriptArray(*g_Api, array, bytes.Value()) : BML_ERROR_UNAVAILABLE;
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -1936,23 +1914,12 @@ public:
             return access.Code();
         if (!BML::Detail::IsText(m_Scope))
             return BML_ERROR_INVALID_PARAMETER;
-        if (!array || !g_Api || !g_Api->ArrayResize || !g_Api->ArrayGetElementAddress)
-            return array ? BML_ERROR_UNAVAILABLE : BML_ERROR_INVALID_PARAMETER;
+        if (!array)
+            return BML_ERROR_INVALID_PARAMETER;
         auto bytes = Native(access).DataShare(m_Scope).GetBytes(key);
         if (!bytes)
             return bytes.Code();
-        if (bytes.Value().size() > UINT32_MAX ||
-            g_Api->ArrayResize(array, CKDWORD(bytes.Value().size())) != CKAS_OK)
-            return BML_ERROR_OUT_OF_MEMORY;
-        for (CKDWORD i = 0; i < bytes.Value().size(); ++i) {
-            void *out = nullptr;
-            if (g_Api->ArrayGetElementAddress(array, i, &out) != CKAS_OK || !out) {
-                g_Api->ArrayClear(array);
-                return BML_ERROR_FAIL;
-            }
-            *static_cast<uint8_t *>(out) = bytes.Value()[i];
-        }
-        return BML_OK;
+        return g_Api ? CopyBytesToScriptArray(*g_Api, array, bytes.Value()) : BML_ERROR_UNAVAILABLE;
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -2061,15 +2028,33 @@ ScriptRuntimeScope::~ScriptRuntimeScope() {
     releaseView(Resources);
 }
 
-int ValidateScriptGameplayView(const void *view, ModContext *&outContext) {
+int ValidateScriptGameplayView(const ScriptGameplayView *view, ModContext *&outContext) {
     outContext = nullptr;
     if (!view)
         return BML_ERROR_INVALID_HANDLE;
-    const auto *gameplay = static_cast<const ScriptGameplayView *>(view);
-    ScriptRuntimeAccess access(gameplay->Ticket);
+    ScriptRuntimeAccess access(view->Ticket);
     if (access.Code() != BML_OK)
         return access.Code();
     outContext = &access.Context();
+    return BML_OK;
+}
+
+int CopyBytesToScriptArray(const CKAngelScriptAdapter::Api &api, void *array,
+                           const std::vector<uint8_t> &bytes) {
+    if (!array)
+        return BML_ERROR_INVALID_PARAMETER;
+    if (!api.ArrayResize || !api.ArrayGetElementAddress || !api.ArrayClear)
+        return BML_ERROR_UNAVAILABLE;
+    if (bytes.size() > UINT32_MAX || api.ArrayResize(array, CKDWORD(bytes.size())) != CKAS_OK)
+        return BML_ERROR_OUT_OF_MEMORY;
+    for (CKDWORD i = 0; i < bytes.size(); ++i) {
+        void *out = nullptr;
+        if (api.ArrayGetElementAddress(array, i, &out) != CKAS_OK || !out) {
+            api.ArrayClear(array);
+            return BML_ERROR_FAIL;
+        }
+        *static_cast<uint8_t *>(out) = bytes[i];
+    }
     return BML_OK;
 }
 
@@ -2218,125 +2203,50 @@ int BorrowObject(const ScriptModContextView &view, const BML_ObjectRef &object, 
 } catch (...) {
     return BML_ERROR_FAIL;
 }
-int BorrowAttributeManager(const ScriptModContextView &view, CKAttributeManager *&out) try {
+template <class T, class Getter>
+int BorrowManagerImpl(const ScriptModContextView &view, T *&out, Getter &&getter) try {
     out = nullptr;
     ScriptRuntimeAccess a(view);
     if (a.Code() != BML_OK)
         return a.Code();
     auto *context = a.Context().GetCKContext();
-    out = context ? context->GetAttributeManager() : nullptr;
+    out = context ? getter(*context) : nullptr;
     return out ? BML_OK : BML_ERROR_UNAVAILABLE;
 } catch (const std::bad_alloc &) {
     return BML_ERROR_OUT_OF_MEMORY;
 } catch (...) {
     return BML_ERROR_FAIL;
 }
-int BorrowBehaviorManager(const ScriptModContextView &view, CKBehaviorManager *&out) try {
-    out = nullptr;
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    auto *context = a.Context().GetCKContext();
-    out = context ? context->GetBehaviorManager() : nullptr;
-    return out ? BML_OK : BML_ERROR_UNAVAILABLE;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
+int BorrowAttributeManager(const ScriptModContextView &view, CKAttributeManager *&out) {
+    return BorrowManagerImpl(view, out, [](CKContext &c) { return c.GetAttributeManager(); });
 }
-int BorrowCollisionManager(const ScriptModContextView &view, CKCollisionManager *&out) try {
-    out = nullptr;
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    auto *context = a.Context().GetCKContext();
-    out = context
-              ? static_cast<CKCollisionManager *>(context->GetManagerByGuid(COLLISION_MANAGER_GUID))
-              : nullptr;
-    return out ? BML_OK : BML_ERROR_UNAVAILABLE;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
+int BorrowBehaviorManager(const ScriptModContextView &view, CKBehaviorManager *&out) {
+    return BorrowManagerImpl(view, out, [](CKContext &c) { return c.GetBehaviorManager(); });
 }
-int BorrowMessageManager(const ScriptModContextView &view, CKMessageManager *&out) try {
-    out = nullptr;
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    auto *context = a.Context().GetCKContext();
-    out = context ? context->GetMessageManager() : nullptr;
-    return out ? BML_OK : BML_ERROR_UNAVAILABLE;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
+int BorrowCollisionManager(const ScriptModContextView &view, CKCollisionManager *&out) {
+    return BorrowManagerImpl(view, out, [](CKContext &c) {
+        return static_cast<CKCollisionManager *>(c.GetManagerByGuid(COLLISION_MANAGER_GUID));
+    });
 }
-int BorrowPathManager(const ScriptModContextView &view, CKPathManager *&out) try {
-    out = nullptr;
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    auto *context = a.Context().GetCKContext();
-    out = context ? context->GetPathManager() : nullptr;
-    return out ? BML_OK : BML_ERROR_UNAVAILABLE;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
+int BorrowMessageManager(const ScriptModContextView &view, CKMessageManager *&out) {
+    return BorrowManagerImpl(view, out, [](CKContext &c) { return c.GetMessageManager(); });
 }
-int BorrowParameterManager(const ScriptModContextView &view, CKParameterManager *&out) try {
-    out = nullptr;
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    auto *context = a.Context().GetCKContext();
-    out = context ? context->GetParameterManager() : nullptr;
-    return out ? BML_OK : BML_ERROR_UNAVAILABLE;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
+int BorrowPathManager(const ScriptModContextView &view, CKPathManager *&out) {
+    return BorrowManagerImpl(view, out, [](CKContext &c) { return c.GetPathManager(); });
 }
-int BorrowRenderManager(const ScriptModContextView &view, CKRenderManager *&out) try {
-    out = nullptr;
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    auto *context = a.Context().GetCKContext();
-    out = context ? context->GetRenderManager() : nullptr;
-    return out ? BML_OK : BML_ERROR_UNAVAILABLE;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
+int BorrowParameterManager(const ScriptModContextView &view, CKParameterManager *&out) {
+    return BorrowManagerImpl(view, out, [](CKContext &c) { return c.GetParameterManager(); });
 }
-int BorrowSoundManager(const ScriptModContextView &view, CKSoundManager *&out) try {
-    out = nullptr;
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    auto *context = a.Context().GetCKContext();
-    out = context ? static_cast<CKSoundManager *>(context->GetManagerByGuid(SOUND_MANAGER_GUID))
-                  : nullptr;
-    return out ? BML_OK : BML_ERROR_UNAVAILABLE;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
+int BorrowRenderManager(const ScriptModContextView &view, CKRenderManager *&out) {
+    return BorrowManagerImpl(view, out, [](CKContext &c) { return c.GetRenderManager(); });
 }
-int BorrowTimeManager(const ScriptModContextView &view, CKTimeManager *&out) try {
-    out = nullptr;
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    auto *context = a.Context().GetCKContext();
-    out = context ? context->GetTimeManager() : nullptr;
-    return out ? BML_OK : BML_ERROR_UNAVAILABLE;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
+int BorrowSoundManager(const ScriptModContextView &view, CKSoundManager *&out) {
+    return BorrowManagerImpl(view, out, [](CKContext &c) {
+        return static_cast<CKSoundManager *>(c.GetManagerByGuid(SOUND_MANAGER_GUID));
+    });
+}
+int BorrowTimeManager(const ScriptModContextView &view, CKTimeManager *&out) {
+    return BorrowManagerImpl(view, out, [](CKContext &c) { return c.GetTimeManager(); });
 }
 template <class T> void Construct(asIScriptGeneric *gen) {
     ScriptStringInterop::InvokeGenericBinding("value constructor",
@@ -2359,6 +2269,9 @@ template <class T> void Assign(asIScriptGeneric *gen) {
 }
 template <class T, class V, V T::*Member> V GetField(const T *self) {
     return self->*Member;
+}
+template <class T, class V, V T::*Member> uint32_t GetEnumField(const T *self) {
+    return static_cast<uint32_t>(self->*Member);
 }
 template <class T, class V, V T::*Member> void SetField(T *self, const V &value) {
     self->*Member = value;
@@ -2668,12 +2581,12 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
             "ModInfo::Handle");
     REQUIRE(engine->RegisterObjectMethod("ModInfo", "ModKind get_Kind() const",
                                          ScriptStringInterop::GenericObjectFirstFunctionPtr<
-                                             &GetField<Mod::Info, uint32_t, &Mod::Info::Kind>>(),
+                                             &GetEnumField<Mod::Info, ModKind, &Mod::Info::Kind>>(),
                                          asCALL_GENERIC),
             "ModInfo::Kind");
     REQUIRE(engine->RegisterObjectMethod("ModInfo", "ModState get_State() const",
                                          ScriptStringInterop::GenericObjectFirstFunctionPtr<
-                                             &GetField<Mod::Info, uint32_t, &Mod::Info::State>>(),
+                                             &GetEnumField<Mod::Info, ModState, &Mod::Info::State>>(),
                                          asCALL_GENERIC),
             "ModInfo::State");
     REQUIRE(engine->RegisterObjectMethod(
@@ -3349,16 +3262,51 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
             "Timers::bool IsValid");
     REQUIRE(engine->RegisterObjectMethod(
                 "Timers",
+                "int Register(const TimerDefinition &in definition, TimerAction@+ callback) const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::RegisterOnceNoHandle), asCALL_GENERIC),
+            "Timers::int Register(action)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int Register(const TimerDefinition &in definition, TimerAction@+ callback, "
+                "TimerHandle@ &out timer) const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::RegisterOnce), asCALL_GENERIC),
+            "Timers::int Register(action, handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int Register(const TimerDefinition &in definition, TimerCallback@+ callback) "
+                "const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::RegisterOnceNoHandle), asCALL_GENERIC),
+            "Timers::int Register(callback)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int Register(const TimerDefinition &in definition, TimerCallback@+ callback, "
+                "TimerHandle@ &out timer) const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::RegisterOnce), asCALL_GENERIC),
+            "Timers::int Register(callback, handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int Register(const TimerDefinition &in definition, TimerLoopAction@+ callback) "
+                "const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::RegisterLoopNoHandle), asCALL_GENERIC),
+            "Timers::int Register(loop action)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int Register(const TimerDefinition &in definition, TimerLoopAction@+ callback, "
+                "TimerHandle@ &out timer) const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::RegisterLoop), asCALL_GENERIC),
+            "Timers::int Register(loop action, handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
                 "int Register(const TimerDefinition &in definition, TimerLoopCallback@+ callback) "
                 "const",
-                BML_AS_GENERIC_METHOD(&ScriptTimersView::RegisterNoHandle), asCALL_GENERIC),
-            "Timers::int Register");
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::RegisterLoopNoHandle), asCALL_GENERIC),
+            "Timers::int Register(loop callback)");
     REQUIRE(engine->RegisterObjectMethod(
                 "Timers",
                 "int Register(const TimerDefinition &in definition, TimerLoopCallback@+ callback, "
                 "TimerHandle@ &out timer) const",
-                BML_AS_GENERIC_METHOD(&ScriptTimersView::Register), asCALL_GENERIC),
-            "Timers::int Register(handle)");
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::RegisterLoop), asCALL_GENERIC),
+            "Timers::int Register(loop callback, handle)");
     REQUIRE(engine->RegisterObjectMethod(
                 "Timers",
                 "int After(double delayMs, TimerAction@+ callback, const string &in name = \"\") "

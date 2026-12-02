@@ -140,7 +140,7 @@ static int ReadTimerFunctionResult(asIScriptContext *context, void *userdata) {
     auto *args = static_cast<TimerFunctionCallArgs *>(userdata);
     if (!context || !args)
         return asERROR;
-    args->Result = args->ReturnsBool ? context->GetReturnByte() != 0 : false;
+    args->Result = args->ReturnsBool ? context->GetReturnByte() != 0 : true;
     return asSUCCESS;
 }
 
