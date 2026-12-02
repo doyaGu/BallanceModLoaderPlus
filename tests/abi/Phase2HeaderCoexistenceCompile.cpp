@@ -1,5 +1,5 @@
 #include <BML/Mod.hpp>
-#include <BML/Gui.hpp>
+#include <BML/Gui.h>
 #include <BML/Bui/ImGui.hpp>
 #include <BML/Behavior.hpp>
 #include <BML/Engine.hpp>
@@ -23,14 +23,6 @@ public:
     void OnDraw() override {}
 };
 
-class LegacyAliasedWindow final : public Bui::Window {
-public:
-    explicit LegacyAliasedWindow(const BML::Context &ctx)
-        : Bui::Window(ctx, "phase2.coexistence.alias") {}
-
-    void OnDraw() override {}
-};
-
 class Phase2CoexistenceMod final : public BML::Mod::Instance {
 public:
     void OnLoad(const BML::Context &ctx) override {
@@ -42,12 +34,10 @@ public:
         (void)objRef;
         ProbeImcClient imcClient;
         (void)imcClient;
-        BML::Gui::Element legacyElement(ctx, "phase2.legacy.gui");
-        (void)legacyElement;
+        BML_GuiElementInfo guiInfo = BML_GUI_ELEMENT_INFO_INIT;
+        (void)guiInfo;
         CoexistenceWindow w1(ctx);
-        LegacyAliasedWindow w2(ctx);
         (void)w1;
-        (void)w2;
     }
 };
 

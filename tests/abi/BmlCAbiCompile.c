@@ -3,6 +3,7 @@
 #include "BML/Command.h"
 #include "BML/DataShare.h"
 #include "BML/Gameplay.h"
+#include "BML/Gui.h"
 #include "BML/Mod.h"
 #include "BML/ModMenu.h"
 #include "BML/Time.h"
@@ -500,4 +501,17 @@ int BML_TestCAbiBehaviorInterface(BML_BehaviorRun run) {
     return behavior->TakeFrames(run, NULL, 0, sizeof(BML_BehaviorRunFrame),
                                 NULL, 0, &frameCount, &payloadSize,
                                 &status) == BML_ERROR_BUFFER_TOO_SMALL;
+}
+
+int BML_TestCAbiGuiInterface(void) {
+    const void *found = NULL;
+    const BML_GuiInterface *gui = NULL;
+    BML_GuiElementInfo info = BML_GUI_ELEMENT_INFO_INIT;
+
+    if (info.StructSize != sizeof(BML_GuiElementInfo))
+        return 0;
+    if (BML_GetInterface(BML_GUI_INTERFACE_ID, BML_GUI_INTERFACE_MAJOR, &found) != BML_OK)
+        return 0;
+    gui = (const BML_GuiInterface *) found;
+    return BML_IFACE_HAS(gui, BML_GuiInterface, ProcessElement);
 }

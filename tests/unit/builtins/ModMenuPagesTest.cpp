@@ -1,6 +1,6 @@
 #include "ModMenu/ModMenuPages.h"
 
-#include "BML/ModMenu.hpp"
+#include "BML/Menu.hpp"
 
 #include <cstddef>
 #include <cstring>
@@ -130,45 +130,6 @@ namespace {
                          BML_MOD_MENU_INTERFACE_MAJOR, BML_MOD_MENU_INTERFACE_MINOR),
         &RegisterFacadePage,
         &UnregisterFacadePage,
-    };
-
-    class FacadePage final : public BML::ModMenu::Page {
-    public:
-        explicit FacadePage(BML::ModMenu::PageVisibility visibility =
-                                BML::ModMenu::PageVisibility::Visible)
-            : Page("facade", "Facade", "C++ wrapper", visibility) {}
-
-        BML::ModMenu::PageAction action = BML::ModMenu::PageAction::None();
-        int draws = 0;
-        int enters = 0;
-        int leaves = 0;
-        bool throwOnDraw = false;
-        bool throwOnEnter = false;
-        bool throwOnLeave = false;
-        bool unregisterOnDraw = false;
-        int unregisterStatus = BML_ERROR_FAIL;
-
-    protected:
-        BML::ModMenu::PageAction OnFrame() override {
-            ++draws;
-            if (throwOnDraw)
-                throw std::runtime_error("draw failed");
-            if (unregisterOnDraw)
-                unregisterStatus = Unregister();
-            return action;
-        }
-
-        void OnEnter(BML::ModMenu::PageEnterReason) override {
-            ++enters;
-            if (throwOnEnter)
-                throw std::runtime_error("enter failed");
-        }
-
-        void OnLeave(BML::ModMenu::PageLeaveReason) override {
-            ++leaves;
-            if (throwOnLeave)
-                throw std::runtime_error("leave failed");
-        }
     };
 }
 
@@ -419,7 +380,7 @@ TEST(ModMenuPagesTest, ContextMenuViewRoutesSelfUnregistersAndRetiresOnUnload) {
         },
     });
     ASSERT_TRUE(reg);
-    handle = reg.Take();
+    handle = std::move(reg).Value();
     EXPECT_TRUE(handle.IsValid());
 
     const ModMenuPageCatalog catalog = pages.Snapshot("sample.mod");
@@ -529,85 +490,113 @@ TEST(ModMenuPagesTest, KeepsAnEmptyCatalogRevisionUntilOwnerCleanup) {
     EXPECT_EQ(pages.Revision("sample.mod"), 0U);
 }
 
-TEST(ModMenuPagesTest, CppFacadeOwnsRegistrationAndContainsExceptions) {
+TEST(ModMenuPagesTest, MenuViewContainsExceptionsAndValidatesNavigationTargets) {
     ModMenuPages pages;
     FacadeRegistryScope registryScope(pages);
 
-    FacadePage page;
-    EXPECT_EQ(page.Register("sample.mod"), BML_OK);
-    EXPECT_TRUE(page.IsRegistered());
-    ASSERT_EQ(pages.Snapshot("sample.mod").pages.size(), 1U);
-    const ModMenuPageKey key = KeyOf(pages, "sample.mod", "facade");
+    auto slot = std::make_unique<BML::Mod::Detail::ModSlotBase>();
+    slot->OwnerId = "sample.mod";
+    uint64_t slotGen = 0;
+    ASSERT_EQ(BML::Mod::Detail::ModSlotMap::Instance().Insert(102, slot.get(), slotGen), BML_OK);
+    const BML::Context ctx = BML::Mod::Detail::ContextAccess::Make(102, slotGen);
+
+    int draws = 0;
+    int enters = 0;
+    int leaves = 0;
+    bool throwOnDraw = false;
+    bool throwOnEnter = false;
+    bool throwOnLeave = false;
+    std::string mode = "push";
+    std::string target = "child";
+
+    auto reg = ctx.Menu().Register(BML::Menu::Definition{
+        .Id = "menu.page",
+        .Title = "Menu Page",
+        .Description = "C++ Menu facade",
+        .Hidden = true,
+        .OnDraw =
+            [&](BML::Menu::PageContext &page) {
+                ++draws;
+                if (throwOnDraw)
+                    throw std::runtime_error("draw failed");
+                if (mode == "push")
+                    page.Push(target);
+                else if (mode == "replace")
+                    page.Replace(target);
+                else if (mode == "back")
+                    page.Back();
+                else if (mode == "close")
+                    page.Close();
+            },
+        .OnEnter =
+            [&](const BML::Context &, BML::Menu::EnterReason) {
+                ++enters;
+                if (throwOnEnter)
+                    throw std::runtime_error("enter failed");
+            },
+        .OnLeave =
+            [&](const BML::Context &, BML::Menu::LeaveReason) {
+                ++leaves;
+                if (throwOnLeave)
+                    throw std::runtime_error("leave failed");
+            },
+    });
+    ASSERT_TRUE(reg);
+    auto handle = std::move(reg).Value();
+    ASSERT_TRUE(handle.IsValid());
+
+    const ModMenuPageCatalog catalog = pages.Snapshot("sample.mod");
+    ASSERT_EQ(catalog.pages.size(), 1U);
+    EXPECT_FALSE(catalog.pages.front().showInDetails);
+    const ModMenuPageKey key = catalog.pages.front().key;
 
     ModMenuPageNavigation navigation;
     EXPECT_EQ(pages.Enter(key, BML_MOD_MENU_PAGE_ENTER_PUSH), BML_OK);
     EXPECT_EQ(pages.Draw(key, navigation), BML_OK);
-    EXPECT_EQ(pages.Leave(key, BML_MOD_MENU_PAGE_LEAVE_BACK), BML_OK);
-    EXPECT_EQ(page.draws, 1);
-    EXPECT_EQ(page.enters, 1);
-    EXPECT_EQ(page.leaves, 1);
-
-    page.throwOnDraw = true;
-    EXPECT_EQ(pages.Draw(key, navigation), BML_ERROR_FAIL);
-
-    page.throwOnEnter = true;
-    EXPECT_EQ(pages.Enter(key, BML_MOD_MENU_PAGE_ENTER_BACK), BML_ERROR_FAIL);
-    page.throwOnLeave = true;
-    EXPECT_EQ(pages.Leave(key, BML_MOD_MENU_PAGE_LEAVE_BACK), BML_ERROR_FAIL);
-
-    EXPECT_EQ(page.Unregister(), BML_OK);
-    EXPECT_FALSE(page.IsRegistered());
-    EXPECT_TRUE(pages.Snapshot("sample.mod").pages.empty());
-}
-
-TEST(ModMenuPagesTest, CppFacadePublishesHiddenPagesAndOwnedNavigationTargets) {
-    ModMenuPages pages;
-    FacadeRegistryScope registryScope(pages);
-    FacadePage page(BML::ModMenu::PageVisibility::Hidden);
-    ASSERT_EQ(page.Register("sample.mod"), BML_OK);
-    const ModMenuPageCatalog catalog = pages.Snapshot("sample.mod");
-    ASSERT_EQ(catalog.pages.size(), 1U);
-    EXPECT_FALSE(catalog.pages.front().showInDetails);
-
-    const ModMenuPageKey key = catalog.pages.front().key;
-    ModMenuPageNavigation navigation;
-    page.action = BML::ModMenu::PageAction::Push("child");
-    ASSERT_EQ(pages.Draw(key, navigation), BML_OK);
     EXPECT_EQ(navigation.action, BML_MOD_MENU_PAGE_PUSH);
     EXPECT_EQ(navigation.targetPageId, "child");
 
-    page.action = BML::ModMenu::PageAction::Replace("replacement");
-    ASSERT_EQ(pages.Draw(key, navigation), BML_OK);
+    mode = "replace";
+    target = "replacement";
+    EXPECT_EQ(pages.Draw(key, navigation), BML_OK);
     EXPECT_EQ(navigation.action, BML_MOD_MENU_PAGE_REPLACE);
     EXPECT_EQ(navigation.targetPageId, "replacement");
 
-    constexpr char invalidTarget[] = "child\0other";
-    page.action = BML::ModMenu::PageAction::Push(
-        std::string(invalidTarget, sizeof(invalidTarget) - 1));
-    EXPECT_EQ(pages.Draw(key, navigation), BML_ERROR_INVALID_PARAMETER);
-
-    page.action = BML::ModMenu::PageAction::Replace(
-        std::string(BML_MOD_MENU_PAGE_ID_CAPACITY, 'x'));
-    EXPECT_EQ(pages.Draw(key, navigation), BML_ERROR_INVALID_PARAMETER);
-
-    ASSERT_EQ(page.Unregister(), BML_OK);
-    EXPECT_EQ(pages.Draw(key, navigation), BML_ERROR_NOT_FOUND);
-}
-
-TEST(ModMenuPagesTest, CppFacadeCanUnregisterDuringItsOwnDraw) {
-    ModMenuPages pages;
-    FacadeRegistryScope registryScope(pages);
-    FacadePage page;
-    ASSERT_EQ(page.Register("sample.mod"), BML_OK);
-
-    const ModMenuPageKey key = KeyOf(pages, "sample.mod", "facade");
-    page.unregisterOnDraw = true;
-    page.action = BML::ModMenu::PageAction::Back();
-
-    ModMenuPageNavigation navigation;
+    mode = "back";
     EXPECT_EQ(pages.Draw(key, navigation), BML_OK);
-    EXPECT_EQ(page.unregisterStatus, BML_OK);
-    EXPECT_FALSE(page.IsRegistered());
     EXPECT_EQ(navigation.action, BML_MOD_MENU_PAGE_BACK);
+
+    mode = "close";
+    EXPECT_EQ(pages.Draw(key, navigation), BML_OK);
+    EXPECT_EQ(navigation.action, BML_MOD_MENU_PAGE_CLOSE);
+
+    constexpr char invalidTarget[] = "child\0other";
+    mode = "push";
+    target = std::string(invalidTarget, sizeof(invalidTarget) - 1);
+    EXPECT_EQ(pages.Draw(key, navigation), BML_ERROR_INVALID_PARAMETER);
+
+    mode = "replace";
+    target = std::string(BML_MOD_MENU_PAGE_ID_CAPACITY, 'x');
+    EXPECT_EQ(pages.Draw(key, navigation), BML_ERROR_INVALID_PARAMETER);
+
+    throwOnDraw = true;
+    EXPECT_EQ(pages.Draw(key, navigation), BML_ERROR_FAIL);
+    throwOnDraw = false;
+
+    throwOnEnter = true;
+    EXPECT_EQ(pages.Enter(key, BML_MOD_MENU_PAGE_ENTER_BACK), BML_ERROR_FAIL);
+    throwOnEnter = false;
+
+    throwOnLeave = true;
+    EXPECT_EQ(pages.Leave(key, BML_MOD_MENU_PAGE_LEAVE_BACK), BML_ERROR_FAIL);
+    EXPECT_GT(draws, 0);
+    EXPECT_EQ(enters, 2);
+    EXPECT_EQ(leaves, 1);
+
+    EXPECT_EQ(handle.Unregister().Code(), BML_OK);
+    EXPECT_FALSE(handle.IsValid());
     EXPECT_EQ(pages.Draw(key, navigation), BML_ERROR_NOT_FOUND);
+    EXPECT_EQ(slot->RetireAll(), BML_OK);
+    EXPECT_TRUE(slot->CanDestroy());
+    BML::Mod::Detail::ModSlotMap::Instance().Remove(102, slot.get(), slotGen);
 }

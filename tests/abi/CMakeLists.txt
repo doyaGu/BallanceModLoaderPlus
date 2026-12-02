@@ -42,12 +42,6 @@ add_library(ImGuiAbiConsumerCompile OBJECT ImGuiAbiConsumerCompile.cpp)
 target_link_libraries(ImGuiAbiConsumerCompile PRIVATE BML::ImGui BML::Engine)
 set_target_properties(ImGuiAbiConsumerCompile PROPERTIES FOLDER "Tests")
 
-add_library(LegacyGuiAbiCompile OBJECT LegacyGuiAbiCompile.cpp)
-target_include_directories(LegacyGuiAbiCompile PRIVATE "${BML_INCLUDE_DIR}")
-target_link_libraries(LegacyGuiAbiCompile PRIVATE
-        CK2 VxMath)
-set_target_properties(LegacyGuiAbiCompile PROPERTIES FOLDER "Tests")
-
 add_library(ExampleNativeModNoFormatCompile OBJECT
         "${PROJECT_SOURCE_DIR}/examples/native-mod/Mod.cpp")
 target_link_libraries(ExampleNativeModNoFormatCompile PRIVATE BML::BML)

@@ -91,8 +91,11 @@ def main() -> int:
     package_version = next(sdk.rglob("BMLConfigVersion.cmake")).read_text(encoding="utf-8")
     assert f'set(PACKAGE_VERSION "{release}")' in package_version
     for name in ("IMod.h", "IBML.h", "IConfig.h", "ICommand.h", "ILogger.h",
-                 "IMessageReceiver.h", "InputHook.h", "ExecuteBB.h", "ModInterface.hpp", "RefCount.h"):
+                 "IMessageReceiver.h", "InputHook.h", "ExecuteBB.h", "ModInterface.hpp", "RefCount.h",
+                 "Gui.hpp", "Gui/Engine.hpp", "Gui/Gui.h", "ModMenu.hpp"):
         assert not (sdk / "include/BML" / name).exists(), name
+    assert (sdk / "include/BML/Gui.h").exists()
+    assert (sdk / "include/BML/Menu.hpp").exists()
 
     # The inspection process is compiled for the SDK target. The orchestration
     # interpreter can have a different Windows architecture.
@@ -204,7 +207,6 @@ endif()
 #ifdef USE_EXTENSIONS
 #include <BML/Engine.hpp>
 #include <BML/Bui/ImGui.hpp>
-#include <BML/Gui/Engine.hpp>
 #endif
 static int instances = 0;
 class HelloMod final : public BML::Mod::Instance {

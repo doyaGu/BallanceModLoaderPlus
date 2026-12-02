@@ -45,6 +45,10 @@ BML_RECORD(BML_BuiInterface, 100, 200);
 _Static_assert(BML_TIMER_EVENT_1_0_SIZE == BML_ABI_SIZE(52, 60), "timer prefix excludes padding");
 _Static_assert(BML_GUI_ELEMENT_INFO_1_0_SIZE == BML_ABI_SIZE(96, 100),
                "GUI prefix excludes padding");
+_Static_assert(offsetof(BML_GuiInterface, CreateElement) == sizeof(BML_InterfaceHeader),
+               "GUI interface header offset");
+_Static_assert(BML_GUI_INTERFACE_1_0_SIZE <= sizeof(BML_GuiInterface),
+               "GUI interface size");
 static int BML_CDECL Notify(void *data, BML_ModContextHandle context) {
     (void)data;
     (void)context;

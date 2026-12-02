@@ -7,6 +7,7 @@
 #include "BML/Gameplay.h"
 #include "BML/Behavior.h"
 #include "BML/Command.h"
+#include "BML/Gui.h"
 #include "BML/Interface.h"
 #include "BML/ModMenu.h"
 #include "BML/Time.h"
@@ -366,6 +367,17 @@ TEST(InterfaceStructOffsets, SpeedrunInterface) {
     EXPECT_GOLDEN_OFFSET(BML_SpeedrunInterface, PauseTimer, 24, 48);
     EXPECT_GOLDEN_OFFSET(BML_SpeedrunInterface, ResetTimer, 28, 56);
     ExpectGrowthRules<BML_SpeedrunInterface>("bml.speedrun", 32, 64, 0, BML_SPEEDRUN_INTERFACE_MINOR);
+}
+
+TEST(InterfaceStructOffsets, GuiInterface) {
+    EXPECT_TRUE(std::is_standard_layout_v<BML_GuiElementInfo>);
+    EXPECT_TRUE(std::is_trivially_copyable_v<BML_GuiElementInfo>);
+    EXPECT_EQ(sizeof(BML_GuiElementInfo), AbiSize(96, 104));
+
+    EXPECT_GOLDEN_OFFSET(BML_GuiInterface, CreateElement, 12, 24);
+    EXPECT_GOLDEN_OFFSET(BML_GuiInterface, ProcessElement, 96, 192);
+    EXPECT_EQ(sizeof(BML_GuiInterface), AbiSize(100, 200));
+    ExpectGrowthRules<BML_GuiInterface>("bml.gui", 100, 200, 0, BML_GUI_INTERFACE_MINOR);
 }
 
 } // namespace
