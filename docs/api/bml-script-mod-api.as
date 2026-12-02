@@ -88,10 +88,12 @@ enum MenuPageLeaveReason {
     MENU_PAGE_LEAVE_REPLACE = 3,
 }
 
-enum HudFlag {
+enum HudFlags {
+    HUD_NONE = 0,
     HUD_TITLE = 1,
     HUD_FPS = 2,
-    HUD_SR = 4,
+    HUD_SPEEDRUN = 4,
+    HUD_ALL = 7,
 }
 
 enum InputDevice {
@@ -398,10 +400,10 @@ class Context {
     BML::Commands@ Commands() const;
     BML::HUD@ HUD() const;
     BML::Menu@ Menu() const;
-    BML::GameplayService@ Gameplay() const;
-    BML::SceneService@ Scene() const;
-    BML::SpeedrunService@ Speedrun() const;
-    BML::TimeService@ Time() const;
+    BML::Gameplay::View@ Gameplay() const;
+    BML::Scene::View@ Scene() const;
+    BML::Speedrun::View@ Speedrun() const;
+    BML::Time::View@ Time() const;
     BML::Mods@ Mods() const;
     BML::Resources@ Resources() const;
     BML::DataShare@ DataShare(const string&in scope = "") const;
@@ -1398,6 +1400,7 @@ class HUD {
     void ShowMessage(const string&in message) const;
     int ClearMessages() const;
     int ReadState(BML::HUDState&out state) const;
+    int Mode(int&out mode) const;
     int SetMode(int mode) const;
     int ShowTitle(bool visible) const;
     int ShowFPS(bool visible) const;
@@ -1415,63 +1418,12 @@ class Menu {
     int RegisterPage(const BML::MenuPageDefinition&in definition, BML::MenuPageDraw@+ draw, BML::MenuPageHandle@&out page, BML::MenuPageEnter@+ enter = null, BML::MenuPageLeave@+ leave = null) const;
 }
 
-class GameplayService {
-    bool IsValid() const;
-    bool IsIngame() const;
-    bool IsInLevel() const;
-    bool IsPlaying() const;
-    bool IsPaused() const;
-    int ReadState(BML::Gameplay::State&out state) const;
-    int ReadCheatEnabled(bool&out enabled) const;
-    int EnableCheat(bool enabled) const;
-    int ExitGame() const;
-    int RegisterBallType(const BML::BallTypeDefinition&in definition) const;
-    int RegisterFloorType(const BML::FloorTypeDefinition&in definition) const;
-    int RegisterModuleBall(const BML::ModuleBallDefinition&in definition) const;
-    int RegisterModuleConvex(const BML::ModuleConvexDefinition&in definition) const;
-    int RegisterTrafo(const BML::TrafoDefinition&in definition) const;
-    int RegisterModule(const BML::ModuleDefinition&in definition) const;
-    int ReadLevel(BML::Gameplay::LevelState&out state) const;
-    int ReadEnergy(BML::Gameplay::EnergyState&out state) const;
-    int ReadHighScore(int&out score) const;
-    int ReadCatalogCount(int&out count) const;
-    int ReadCatalogEntry(int index, BML::Gameplay::CatalogEntry&out entry) const;
-    int ReadCheckpointCount(int&out count) const;
-    int ReadCheckpoint(int index, BML::Gameplay::Checkpoint&out checkpoint) const;
-    int ReadResetpointCount(int&out count) const;
-    int ReadResetpoint(int index, BML::Gameplay::Resetpoint&out resetpoint) const;
-}
-
-class SceneService {
-    bool IsValid() const;
-    int FindObject(const string&in name, BML::ObjectRef&out object) const;
-    int FindObject(const string&in name, int classId, BML::ObjectRef&out object) const;
-    int ReadObject(const BML::ObjectRef&in object, BML::Scene::ObjectInfo&out info) const;
-    int ReadEntityTransform(const BML::ObjectRef&in object, BML::Scene::EntityTransform&out transform) const;
-    int SetIC(const BML::ObjectRef&in object, bool hierarchy = false) const;
-    int RestoreIC(const BML::ObjectRef&in object, bool hierarchy = false) const;
-    int Show(const BML::ObjectRef&in object, BML::ShowOption option, bool hierarchy = false) const;
-}
-
-class SpeedrunService {
-    bool IsValid() const;
-    int ReadTimerState(BML::Speedrun::TimerState&out state) const;
-    int Elapsed(float&out elapsedMs) const;
-    int SetVisible(bool visible) const;
-    int Start() const;
-    int Pause() const;
-    int Reset() const;
-}
-
-class TimeService {
-    bool IsValid() const;
-    int ReadClock(BML::Time::Clock&out clock) const;
-}
-
 class Mods {
     bool IsValid() const;
     string Id() const;
-    int Self(BML::ModRef@&out mod) const;
+    int Owner(BML::ModRef@&out mod) const;
+    int Self(BML::ModInfo&out info) const;
+    int CheckDependencies(bool&out satisfied) const;
     int Find(const string&in id, BML::ModRef@&out mod) const;
     int List(BML::ModList@&out mods) const;
 }
@@ -2869,6 +2821,30 @@ int BorrowTimeManager(const BML::Context&in ctx, CKTimeManager@&out manager);
 
 namespace BML {
 namespace Gameplay {
+class View {
+    bool IsValid() const;
+    bool IsIngame() const;
+    bool IsInLevel() const;
+    bool IsPlaying() const;
+    bool IsPaused() const;
+    int ReadState(BML::Gameplay::State&out state) const;
+    int ReadCheatEnabled(bool&out enabled) const;
+    int EnableCheat(bool enabled) const;
+    int ExitGame() const;
+    int RegisterBallType(const BML::BallTypeDefinition&in definition) const;
+    int RegisterFloorType(const BML::FloorTypeDefinition&in definition) const;
+    int RegisterModuleBall(const BML::ModuleBallDefinition&in definition) const;
+    int RegisterModuleConvex(const BML::ModuleConvexDefinition&in definition) const;
+    int RegisterTrafo(const BML::TrafoDefinition&in definition) const;
+    int RegisterModule(const BML::ModuleDefinition&in definition) const;
+    int ReadLevel(BML::Gameplay::LevelState&out state) const;
+    int ReadEnergy(BML::Gameplay::EnergyState&out state) const;
+    int ReadHighScore(int&out score) const;
+    int Catalog(BML::Gameplay::CatalogList@&out entries) const;
+    int Checkpoints(BML::Gameplay::CheckpointList@&out entries) const;
+    int Resetpoints(BML::Gameplay::ResetpointList@&out entries) const;
+}
+
 class State {
     State();
     State(const BML::Gameplay::State&in);
@@ -2927,6 +2903,27 @@ class Resetpoint {
     Resetpoint(const BML::Gameplay::Resetpoint&in);
     BML::Gameplay::Resetpoint& opAssign(const BML::Gameplay::Resetpoint&in);
     CKObject@ BorrowObject() const;
+}
+
+class CatalogList {
+    uint get_Length() const;
+    bool get_IsEmpty() const;
+    int Get(uint index, BML::Gameplay::CatalogEntry&out entry) const;
+    BML::Gameplay::CatalogEntry opIndex(uint index) const;
+}
+
+class CheckpointList {
+    uint get_Length() const;
+    bool get_IsEmpty() const;
+    int Get(uint index, BML::Gameplay::Checkpoint&out entry) const;
+    BML::Gameplay::Checkpoint opIndex(uint index) const;
+}
+
+class ResetpointList {
+    uint get_Length() const;
+    bool get_IsEmpty() const;
+    int Get(uint index, BML::Gameplay::Resetpoint&out entry) const;
+    BML::Gameplay::Resetpoint opIndex(uint index) const;
 }
 
 }
@@ -2995,6 +2992,17 @@ bool WakeUp(CK3dEntity@ target);
 
 namespace BML {
 namespace Scene {
+class View {
+    bool IsValid() const;
+    int FindObject(const string&in name, BML::ObjectRef&out object) const;
+    int FindObject(const string&in name, int classId, BML::ObjectRef&out object) const;
+    int ReadObject(const BML::ObjectRef&in object, BML::Scene::ObjectInfo&out info) const;
+    int ReadEntityTransform(const BML::ObjectRef&in object, BML::Scene::EntityTransform&out transform) const;
+    int SetIC(const BML::ObjectRef&in object, bool hierarchy = false) const;
+    int RestoreIC(const BML::ObjectRef&in object, bool hierarchy = false) const;
+    int Show(const BML::ObjectRef&in object, BML::ShowOption option, bool hierarchy = false) const;
+}
+
 class ObjectInfo {
     ObjectInfo();
     ObjectInfo(const BML::Scene::ObjectInfo&in);
@@ -3022,6 +3030,16 @@ class EntityTransform {
 
 namespace BML {
 namespace Speedrun {
+class View {
+    bool IsValid() const;
+    int ReadTimerState(BML::Speedrun::TimerState&out state) const;
+    int Elapsed(float&out elapsedMs) const;
+    int SetVisible(bool visible) const;
+    int Start() const;
+    int Pause() const;
+    int Reset() const;
+}
+
 class TimerState {
     TimerState();
     TimerState(const BML::Speedrun::TimerState&in);
@@ -3043,6 +3061,11 @@ CKBehavior@ Create2DText(CKBehavior@ ownerScript, CK2dEntity@ target, const BML:
 
 namespace BML {
 namespace Time {
+class View {
+    bool IsValid() const;
+    int ReadClock(BML::Time::Clock&out clock) const;
+}
+
 class Clock {
     Clock();
     Clock(const BML::Time::Clock&in);

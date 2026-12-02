@@ -13,6 +13,10 @@
 
 namespace BML::HUD {
 
+struct State {
+    BML::HudFlags Mode = BML::HudFlags::None;
+};
+
 namespace Detail {
 
 inline const BML_UIInterface *Api() noexcept {
@@ -73,14 +77,20 @@ public:
                 : BML_ERROR_UNAVAILABLE);
     }
 
-    [[nodiscard]] Result<BML::HudFlags> Mode() const noexcept {
+    [[nodiscard]] Result<State> ReadState() const noexcept {
         if (!m_Api || !BML_IFACE_HAS(m_Api, BML_UIInterface, ReadHUDState))
-            return Result<BML::HudFlags>::Failure(BML_ERROR_UNAVAILABLE);
+            return Result<State>::Failure(BML_ERROR_UNAVAILABLE);
         BML_UIHUDState state{};
         const int code = m_Api->ReadHUDState(&state);
         return code == BML_OK
-                   ? Result<BML::HudFlags>::Success(static_cast<BML::HudFlags>(state.Mode))
-                   : Result<BML::HudFlags>::Failure(code);
+                   ? Result<State>::Success(State{static_cast<BML::HudFlags>(state.Mode)})
+                   : Result<State>::Failure(code);
+    }
+
+    [[nodiscard]] Result<BML::HudFlags> Mode() const noexcept {
+        auto state = ReadState();
+        return state ? Result<BML::HudFlags>::Success(state.Value().Mode)
+                     : Result<BML::HudFlags>::Failure(state.Code());
     }
 
     // Persistent HUD visibility bitmask (writes ShowTitle/ShowFPS/ShowSR config).

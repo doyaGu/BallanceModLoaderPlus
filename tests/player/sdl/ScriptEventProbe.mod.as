@@ -21,8 +21,10 @@ class ScriptEventProbe {
         if (ctx.Mods().Find("SdlRuntimeProbe", provider) != BML::ERROR_OK ||
             provider.Read(providerInfo) != BML::ERROR_OK || providerInfo.State != BML::MOD_STATE_FAILED) return;
         bool satisfied = true;
-        if (ctx.Mods().Self(owner) != BML::ERROR_OK || owner.Read(ownerInfo) != BML::ERROR_OK ||
-            ownerInfo.State != BML::MOD_STATE_LOADED || owner.CheckDependencies(satisfied) != BML::ERROR_OK || satisfied)
+        if (ctx.Mods().Owner(owner) != BML::ERROR_OK || owner.Read(ownerInfo) != BML::ERROR_OK ||
+            ctx.Mods().Self(ownerInfo) != BML::ERROR_OK ||
+            ownerInfo.State != BML::MOD_STATE_LOADED || owner.CheckDependencies(satisfied) != BML::ERROR_OK ||
+            satisfied || ctx.Mods().CheckDependencies(satisfied) != BML::ERROR_OK || satisfied)
             throw("instant dependency query was replaced by consumer state");
         reported = true;
         Mark(ctx, "bml_probe_dependency_failed");

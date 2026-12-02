@@ -1518,6 +1518,12 @@ TEST_F(Phase2ServicesTest, RemainingServicesAndImcOwnerGuard) {
         {.Id = "p2.page", .Title = "Page", .OnDraw = [](BML::Menu::PageContext &) {}}));
     Ctx().HUD().ShowMessage("hello");
     EXPECT_EQ(g_Host.HudMessages.size(), 1u);
+    auto hudState = Ctx().HUD().ReadState();
+    auto hudMode = Ctx().HUD().Mode();
+    ASSERT_TRUE(hudState && hudMode);
+    EXPECT_EQ(hudState.Value().Mode, hudMode.Value());
+    EXPECT_EQ(hudState.Value().Mode,
+              BML::HudFlags::Title | BML::HudFlags::FPS | BML::HudFlags::Speedrun);
     EXPECT_TRUE(Ctx().Gameplay().IsIngame());
     EXPECT_TRUE(Ctx().Gameplay().IsInLevel());
     EXPECT_TRUE(Ctx().Gameplay().IsPlaying());

@@ -64,7 +64,7 @@ string CheckDataArrayText(CKContext@ host) {
 class BMLBindingsSmokeMod {
   bool loggedGameplay = false;
   bool loggedImGuiDraw = false;
-  array<BML::Gameplay::CatalogEntry> catalogCache;
+  BML::Gameplay::CatalogList@ catalogCache;
   BML::MenuPageHandle@ menuPage;
   BML::MenuPageHandle@ menuChild;
 
@@ -140,35 +140,25 @@ class BMLBindingsSmokeMod {
     }
 
     if (!loggedGameplay) {
-      int count = 0;
-      int status = ctx.Gameplay().ReadCatalogCount(count);
+      BML::Gameplay::CatalogList@ catalog;
+      int status = ctx.Gameplay().Catalog(catalog);
       if (status == BML::ERROR_OK) {
-        BML::Gameplay::CatalogEntry first;
-        BML::Gameplay::CatalogEntry missing;
-        int checkpointCount = 0;
-        int resetpointCount = 0;
-        BML::Gameplay::Checkpoint checkpoint;
-        BML::Gameplay::Resetpoint resetpoint;
+        BML::Gameplay::CheckpointList@ checkpoints;
+        BML::Gameplay::ResetpointList@ resetpoints;
         bool valuesOk =
-            count > 0 &&
-            ctx.Gameplay().ReadCatalogEntry(0, first) == BML::ERROR_OK &&
-            first.File.length() > 0 &&
-            ctx.Gameplay().ReadCatalogEntry(-1, missing) == BML::ERROR_INVALID_PARAMETER &&
-            ctx.Gameplay().ReadCatalogEntry(count, missing) == BML::ERROR_NOT_FOUND &&
-            ctx.Gameplay().ReadCheckpointCount(checkpointCount) == BML::ERROR_OK &&
-            (checkpointCount == 0 ||
-             ctx.Gameplay().ReadCheckpoint(0, checkpoint) == BML::ERROR_OK) &&
-            ctx.Gameplay().ReadCheckpoint(checkpointCount, checkpoint) == BML::ERROR_NOT_FOUND &&
-            ctx.Gameplay().ReadResetpointCount(resetpointCount) == BML::ERROR_OK &&
-            (resetpointCount == 0 ||
-             ctx.Gameplay().ReadResetpoint(0, resetpoint) == BML::ERROR_OK) &&
-            ctx.Gameplay().ReadResetpoint(resetpointCount, resetpoint) == BML::ERROR_NOT_FOUND;
+            catalog !is null &&
+            catalog.Length > 0 &&
+            catalog[0].File.length() > 0 &&
+            ctx.Gameplay().Checkpoints(checkpoints) == BML::ERROR_OK &&
+            checkpoints !is null &&
+            ctx.Gameplay().Resetpoints(resetpoints) == BML::ERROR_OK &&
+            resetpoints !is null;
         if (valuesOk) {
-          catalogCache.insertLast(first);
-          valuesOk = catalogCache.length() == 1 && catalogCache[0].File == first.File;
+          @catalogCache = catalog;
+          valuesOk = catalogCache.Length == catalog.Length && catalogCache[0].File == catalog[0].File;
         }
         ctx.Log().Info("BML gameplay snapshot: status=" + status +
-                    " count=" + count +
+                    " count=" + int(catalog.Length) +
                     " values=" + (valuesOk ? "true" : "false"));
         loggedGameplay = true;
       } else if (status != BML::ERROR_UNAVAILABLE) {

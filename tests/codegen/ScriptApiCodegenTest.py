@@ -77,9 +77,20 @@ class ModRef { int CheckDependencies(bool &out satisfied) const; }
         predefined_text = (ROOT / "docs/api/as.predefined").read_text(encoding="utf-8")
         for text in (script_api_text, predefined_text):
             self.assertIn("namespace Bui {", text)
+            self.assertIn("enum HudFlags {", text)
+            self.assertIn("HUD_SPEEDRUN = 4,", text)
             self.assertIn("int ReadState(BML::HUDState&out state) const;", text)
+            self.assertIn("int Mode(int&out mode) const;", text)
+            self.assertIn("BML::Gameplay::View@ Gameplay() const;", text)
+            self.assertIn("int Self(BML::ModInfo&out info) const;", text)
+            self.assertIn("int Catalog(BML::Gameplay::CatalogList@&out entries) const;", text)
+            self.assertIn("class CatalogList {", text)
+            self.assertIn("class CheckpointList {", text)
+            self.assertIn("class ResetpointList {", text)
             self.assertNotIn("namespace UI {", text)
             self.assertNotIn("BML::UI::HUDState", text)
+            self.assertNotIn("class GameplayService {", text)
+            self.assertNotIn("enum HudFlag {", text)
 
 
 if __name__ == "__main__":

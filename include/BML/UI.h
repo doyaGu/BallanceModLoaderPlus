@@ -31,7 +31,7 @@ BML_BEGIN_CDECLS
 #define BML_UI_INTERFACE_MINOR 1
 
 // Bits accepted by SetHUDMode and reported by ReadHUDState. These match the
-// HUD_TITLE, HUD_FPS, and HUD_SR values the script API exposes.
+// HUD_TITLE, HUD_FPS, and HUD_SPEEDRUN values the script API exposes.
 typedef enum BML_UIHUDElement {
     BML_UI_HUD_TITLE = 1,
     BML_UI_HUD_FPS = 2,

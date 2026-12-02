@@ -11,7 +11,7 @@ class GameStateExample {
     }
 
     private void HandleStartLevel(const BML::Context &in ctx) {
-        BML::GameplayService@ gameplay = ctx.Gameplay();
+        BML::Gameplay::View@ gameplay = ctx.Gameplay();
         if (gameplay is null || !gameplay.IsInLevel()) {
             ctx.Log().Warn("Start-level event arrived without an active level");
             return;

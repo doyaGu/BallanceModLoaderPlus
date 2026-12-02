@@ -87,6 +87,11 @@ def prepare(export: str, root: Path) -> str:
         "class CommandInvocation",
         "class InputBlock ",
         "interface DataShareRequest",
+        "class GameplayService",
+        "class SceneService",
+        "class SpeedrunService",
+        "class TimeService",
+        "enum HudFlag ",
     ):
         if obsolete in body:
             raise ValueError(f"Obsolete authoring declaration in runtime export: {obsolete}")

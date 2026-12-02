@@ -139,10 +139,12 @@ static const ScriptEnumValueDescriptor kMenuPageLeaveReasonValues[] = {
     {"MENU_PAGE_LEAVE_REPLACE", BML_MOD_MENU_PAGE_LEAVE_REPLACE, "MenuPageLeaveReason::MENU_PAGE_LEAVE_REPLACE"},
 };
 
-static const ScriptEnumValueDescriptor kHudFlagValues[] = {
-    {"HUD_TITLE", 1, "HudFlag::HUD_TITLE"},
-    {"HUD_FPS", 2, "HudFlag::HUD_FPS"},
-    {"HUD_SR", 4, "HudFlag::HUD_SR"},
+static const ScriptEnumValueDescriptor kHudFlagsValues[] = {
+    {"HUD_NONE", 0, "HudFlags::HUD_NONE"},
+    {"HUD_TITLE", 1, "HudFlags::HUD_TITLE"},
+    {"HUD_FPS", 2, "HudFlags::HUD_FPS"},
+    {"HUD_SPEEDRUN", 4, "HudFlags::HUD_SPEEDRUN"},
+    {"HUD_ALL", 7, "HudFlags::HUD_ALL"},
 };
 
 static const ScriptEnumValueDescriptor kInputDeviceValues[] = {
@@ -400,7 +402,7 @@ static const ScriptEnumDescriptor kEnums[] = {
     {"ReloadPhase", "enum ReloadPhase", kReloadPhaseValues, sizeof(kReloadPhaseValues) / sizeof(kReloadPhaseValues[0])},
     {"MenuPageEnterReason", "enum MenuPageEnterReason", kMenuPageEnterReasonValues, sizeof(kMenuPageEnterReasonValues) / sizeof(kMenuPageEnterReasonValues[0])},
     {"MenuPageLeaveReason", "enum MenuPageLeaveReason", kMenuPageLeaveReasonValues, sizeof(kMenuPageLeaveReasonValues) / sizeof(kMenuPageLeaveReasonValues[0])},
-    {"HudFlag", "enum HudFlag", kHudFlagValues, sizeof(kHudFlagValues) / sizeof(kHudFlagValues[0])},
+    {"HudFlags", "enum HudFlags", kHudFlagsValues, sizeof(kHudFlagsValues) / sizeof(kHudFlagsValues[0])},
     {"InputDevice", "enum InputDevice", kInputDeviceValues, sizeof(kInputDeviceValues) / sizeof(kInputDeviceValues[0])},
     {"InputBlockMask", "enum InputBlockMask", kInputBlockMaskValues, sizeof(kInputBlockMaskValues) / sizeof(kInputBlockMaskValues[0])},
     {"InputKeyEvent", "enum InputKeyEvent", kInputKeyEventValues, sizeof(kInputKeyEventValues) / sizeof(kInputKeyEventValues[0])},

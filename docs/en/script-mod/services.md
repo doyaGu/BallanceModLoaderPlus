@@ -153,11 +153,13 @@ request and completion copies expire together on callback return. Later sink
 operations return `ERROR_INVALID_HANDLE`; copy text to retain it.
 
 `Find` reads one `CommandInfo`. For collections pass a `BML::CommandList@` handle to
-`ctx.Commands().List(list)` (or `BML::ModList@` to `ctx.Mods().List(mods)`).
+`ctx.Commands().List(list)`, `BML::ModList@` to `ctx.Mods().List(mods)`, or
+`BML::Gameplay::CatalogList@` / `CheckpointList@` / `ResetpointList@` to
+`ctx.Gameplay().Catalog(...)` / `Checkpoints(...)` / `Resetpoints(...)`.
 
 ## Resources, objects and cleanup
 
-`ctx.Mods().Id()`, `ctx.Mods().Self`, `Find`, `ctx.Resources().GetDirectory`,
+`ctx.Mods().Id()`, `ctx.Mods().Self`, `Owner`, `CheckDependencies`, `Find`, `ctx.Resources().GetDirectory`,
 `GetPath`, `Exists`, `ReadBytes`, and `ReadText` use status plus outputs. `DIR_MOD_ROOT` is the entry/package
 root, including for scripts. `GetPath` resolves existing files only;
 use the existing Path helpers to construct a path for a future file.

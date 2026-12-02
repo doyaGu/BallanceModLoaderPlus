@@ -1303,19 +1303,22 @@ public:
         return access.Code() == BML_OK ? Native(access).HUD().ClearMessages().Code()
                                        : access.Code();
     }
-    int ReadState(BML_UIHUDState &out) const try {
+    int Mode(int &out) const try {
         ScriptRuntimeAccess access(Ticket);
         if (access.Code() != BML_OK)
             return access.Code();
         auto mode = Native(access).HUD().Mode();
         if (!mode)
             return mode.Code();
-        out.Mode = static_cast<int>(mode.Value());
+        out = static_cast<int>(mode.Value());
         return BML_OK;
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
         return BML_ERROR_FAIL;
+    }
+    int ReadState(BML_UIHUDState &out) const {
+        return Mode(out.Mode);
     }
     int SetMode(int mode) const {
         ScriptRuntimeAccess access(Ticket);
@@ -1723,7 +1726,7 @@ public:
     } catch (...) {
         return {};
     }
-    int Self(ModRef *&out) const try {
+    int Owner(ModRef *&out) const try {
         out = nullptr;
         ScriptRuntimeAccess access(Ticket);
         if (access.Code() != BML_OK)
@@ -1735,6 +1738,24 @@ public:
         ref->Mod = result.Value();
         out = ref.release();
         return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int Self(Mod::Info &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Publish(Native(access).Mods().Self(), out) : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int CheckDependencies(bool &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK
+                   ? Publish(Native(access).Mods().CheckDependencies(), out)
+                   : access.Code();
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -2379,10 +2400,6 @@ int RegisterScriptAuthorTypes(asIScriptEngine *engine, const CKAngelScriptAdapte
     REQUIRE(engine->RegisterObjectType("Commands", 0, asOBJ_REF), "Commands");
     REQUIRE(engine->RegisterObjectType("HUD", 0, asOBJ_REF), "HUD");
     REQUIRE(engine->RegisterObjectType("Menu", 0, asOBJ_REF), "Menu");
-    REQUIRE(engine->RegisterObjectType("GameplayService", 0, asOBJ_REF), "GameplayService");
-    REQUIRE(engine->RegisterObjectType("SceneService", 0, asOBJ_REF), "SceneService");
-    REQUIRE(engine->RegisterObjectType("SpeedrunService", 0, asOBJ_REF), "SpeedrunService");
-    REQUIRE(engine->RegisterObjectType("TimeService", 0, asOBJ_REF), "TimeService");
     REQUIRE(engine->RegisterObjectType("Mods", 0, asOBJ_REF), "Mods");
     REQUIRE(engine->RegisterObjectType("Resources", 0, asOBJ_REF), "Resources");
     REQUIRE(engine->RegisterObjectType("DataShare", 0, asOBJ_REF), "DataShare");
@@ -2393,18 +2410,22 @@ int RegisterScriptAuthorTypes(asIScriptEngine *engine, const CKAngelScriptAdapte
     if (ValueType<BML_ObjectRef>(engine, "ObjectRef", errorMessage) < 0)
         return asERROR;
     REQUIRE(engine->SetDefaultNamespace("BML::Gameplay"), "BML::Gameplay");
+    REQUIRE(engine->RegisterObjectType("View", 0, asOBJ_REF), "BML::Gameplay::View");
     if (ValueType<Gameplay::State>(engine, "State", errorMessage) < 0)
         return asERROR;
     REQUIRE(engine->SetDefaultNamespace("BML::Scene"), "BML::Scene");
+    REQUIRE(engine->RegisterObjectType("View", 0, asOBJ_REF), "BML::Scene::View");
     if (ValueType<Scene::ObjectInfo>(engine, "ObjectInfo", errorMessage) < 0)
         return asERROR;
     REQUIRE(engine->SetDefaultNamespace("BML::Scene"), "BML::Scene");
     if (ValueType<BML_SceneEntityTransform>(engine, "EntityTransform", errorMessage) < 0)
         return asERROR;
     REQUIRE(engine->SetDefaultNamespace("BML::Time"), "BML::Time");
+    REQUIRE(engine->RegisterObjectType("View", 0, asOBJ_REF), "BML::Time::View");
     if (ValueType<BML_TimeClock>(engine, "Clock", errorMessage) < 0)
         return asERROR;
     REQUIRE(engine->SetDefaultNamespace("BML::Speedrun"), "BML::Speedrun");
+    REQUIRE(engine->RegisterObjectType("View", 0, asOBJ_REF), "BML::Speedrun::View");
     if (ValueType<BML_SpeedrunTimerState>(engine, "TimerState", errorMessage) < 0)
         return asERROR;
     REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
@@ -2489,14 +2510,19 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
         return asERROR;
     if (RefMethods<ScriptMenuView>(engine, "Menu", errorMessage) < 0)
         return asERROR;
-    if (RefMethods<ScriptGameplayView>(engine, "GameplayService", errorMessage) < 0)
+    REQUIRE(engine->SetDefaultNamespace("BML::Gameplay"), "BML::Gameplay");
+    if (RefMethods<ScriptGameplayView>(engine, "View", errorMessage) < 0)
         return asERROR;
-    if (RefMethods<ScriptSceneView>(engine, "SceneService", errorMessage) < 0)
+    REQUIRE(engine->SetDefaultNamespace("BML::Scene"), "BML::Scene");
+    if (RefMethods<ScriptSceneView>(engine, "View", errorMessage) < 0)
         return asERROR;
-    if (RefMethods<ScriptSpeedrunView>(engine, "SpeedrunService", errorMessage) < 0)
+    REQUIRE(engine->SetDefaultNamespace("BML::Speedrun"), "BML::Speedrun");
+    if (RefMethods<ScriptSpeedrunView>(engine, "View", errorMessage) < 0)
         return asERROR;
-    if (RefMethods<ScriptTimeView>(engine, "TimeService", errorMessage) < 0)
+    REQUIRE(engine->SetDefaultNamespace("BML::Time"), "BML::Time");
+    if (RefMethods<ScriptTimeView>(engine, "View", errorMessage) < 0)
         return asERROR;
+    REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     if (RefMethods<ScriptModsView>(engine, "Mods", errorMessage) < 0)
         return asERROR;
     if (RefMethods<ScriptResourcesView>(engine, "Resources", errorMessage) < 0)
@@ -4017,6 +4043,10 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                                          BML_AS_GENERIC_METHOD(&ScriptHudView::ReadState),
                                          asCALL_GENERIC),
             "HUD::int ReadState");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int Mode(int &out mode) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::Mode),
+                                         asCALL_GENERIC),
+            "HUD::int Mode");
     REQUIRE(engine->RegisterObjectMethod("HUD", "int SetMode(int mode) const",
                                          BML_AS_GENERIC_METHOD(&ScriptHudView::SetMode),
                                          asCALL_GENERIC),
@@ -4070,140 +4100,145 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                 "null) const",
                 BML_AS_GENERIC_METHOD(&ScriptMenuView::RegisterPageWithHandle), asCALL_GENERIC),
             "Menu::int RegisterPage(handle)");
-    REQUIRE(engine->RegisterObjectMethod("GameplayService", "bool IsValid() const",
+    REQUIRE(engine->SetDefaultNamespace("BML::Gameplay"), "BML::Gameplay");
+    REQUIRE(engine->RegisterObjectMethod("View", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptGameplayView::IsValid),
                                          asCALL_GENERIC),
-            "GameplayService::bool IsValid");
-    REQUIRE(engine->RegisterObjectMethod("GameplayService", "bool IsIngame() const",
+            "Gameplay::View::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod("View", "bool IsIngame() const",
                                          BML_AS_GENERIC_METHOD(&ScriptGameplayView::IsIngame),
                                          asCALL_GENERIC),
-            "GameplayService::bool IsIngame");
-    REQUIRE(engine->RegisterObjectMethod("GameplayService", "bool IsInLevel() const",
+            "Gameplay::View::bool IsIngame");
+    REQUIRE(engine->RegisterObjectMethod("View", "bool IsInLevel() const",
                                          BML_AS_GENERIC_METHOD(&ScriptGameplayView::IsInLevel),
                                          asCALL_GENERIC),
-            "GameplayService::bool IsInLevel");
-    REQUIRE(engine->RegisterObjectMethod("GameplayService", "bool IsPlaying() const",
+            "Gameplay::View::bool IsInLevel");
+    REQUIRE(engine->RegisterObjectMethod("View", "bool IsPlaying() const",
                                          BML_AS_GENERIC_METHOD(&ScriptGameplayView::IsPlaying),
                                          asCALL_GENERIC),
-            "GameplayService::bool IsPlaying");
-    REQUIRE(engine->RegisterObjectMethod("GameplayService", "bool IsPaused() const",
+            "Gameplay::View::bool IsPlaying");
+    REQUIRE(engine->RegisterObjectMethod("View", "bool IsPaused() const",
                                          BML_AS_GENERIC_METHOD(&ScriptGameplayView::IsPaused),
                                          asCALL_GENERIC),
-            "GameplayService::bool IsPaused");
+            "Gameplay::View::bool IsPaused");
     REQUIRE(engine->RegisterObjectMethod(
-                "GameplayService", "int ReadState(BML::Gameplay::State &out state) const",
+                "View", "int ReadState(BML::Gameplay::State &out state) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::ReadState), asCALL_GENERIC),
-            "GameplayService::int ReadState");
+            "Gameplay::View::int ReadState");
     REQUIRE(engine->RegisterObjectMethod(
-                "GameplayService", "int ReadCheatEnabled(bool &out enabled) const",
+                "View", "int ReadCheatEnabled(bool &out enabled) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::ReadCheatEnabled), asCALL_GENERIC),
-            "GameplayService::int ReadCheatEnabled");
+            "Gameplay::View::int ReadCheatEnabled");
     REQUIRE(engine->RegisterObjectMethod(
-                "GameplayService", "int EnableCheat(bool enabled) const",
+                "View", "int EnableCheat(bool enabled) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::EnableCheat), asCALL_GENERIC),
-            "GameplayService::int EnableCheat");
-    REQUIRE(engine->RegisterObjectMethod("GameplayService", "int ExitGame() const",
+            "Gameplay::View::int EnableCheat");
+    REQUIRE(engine->RegisterObjectMethod("View", "int ExitGame() const",
                                          BML_AS_GENERIC_METHOD(&ScriptGameplayView::ExitGame),
                                          asCALL_GENERIC),
-            "GameplayService::int ExitGame");
+            "Gameplay::View::int ExitGame");
     REQUIRE(engine->RegisterObjectMethod(
-                "GameplayService", "int RegisterBallType(const BallTypeDefinition &in definition) const",
+                "View", "int RegisterBallType(const BML::BallTypeDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterBallType), asCALL_GENERIC),
-            "GameplayService::int RegisterBallType");
+            "Gameplay::View::int RegisterBallType");
     REQUIRE(engine->RegisterObjectMethod(
-                "GameplayService", "int RegisterFloorType(const FloorTypeDefinition &in definition) const",
+                "View", "int RegisterFloorType(const BML::FloorTypeDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterFloorType), asCALL_GENERIC),
-            "GameplayService::int RegisterFloorType");
+            "Gameplay::View::int RegisterFloorType");
     REQUIRE(engine->RegisterObjectMethod(
-                "GameplayService", "int RegisterModuleBall(const ModuleBallDefinition &in definition) const",
+                "View", "int RegisterModuleBall(const BML::ModuleBallDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModuleBall), asCALL_GENERIC),
-            "GameplayService::int RegisterModuleBall");
+            "Gameplay::View::int RegisterModuleBall");
     REQUIRE(engine->RegisterObjectMethod(
-                "GameplayService", "int RegisterModuleConvex(const ModuleConvexDefinition &in definition) const",
+                "View", "int RegisterModuleConvex(const BML::ModuleConvexDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModuleConvex), asCALL_GENERIC),
-            "GameplayService::int RegisterModuleConvex");
+            "Gameplay::View::int RegisterModuleConvex");
     REQUIRE(engine->RegisterObjectMethod(
-                "GameplayService", "int RegisterTrafo(const TrafoDefinition &in definition) const",
+                "View", "int RegisterTrafo(const BML::TrafoDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterTrafo), asCALL_GENERIC),
-            "GameplayService::int RegisterTrafo");
+            "Gameplay::View::int RegisterTrafo");
     REQUIRE(engine->RegisterObjectMethod(
-                "GameplayService", "int RegisterModule(const ModuleDefinition &in definition) const",
+                "View", "int RegisterModule(const BML::ModuleDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModule), asCALL_GENERIC),
-            "GameplayService::int RegisterModule");
-    REQUIRE(engine->RegisterObjectMethod("SceneService", "bool IsValid() const",
+            "Gameplay::View::int RegisterModule");
+    REQUIRE(engine->SetDefaultNamespace("BML::Scene"), "BML::Scene");
+    REQUIRE(engine->RegisterObjectMethod("View", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptSceneView::IsValid),
                                          asCALL_GENERIC),
-            "SceneService::bool IsValid");
+            "Scene::View::bool IsValid");
     REQUIRE(engine->RegisterObjectMethod(
-                "SceneService", "int FindObject(const string &in name, ObjectRef &out object) const",
+                "View", "int FindObject(const string &in name, BML::ObjectRef &out object) const",
                 BML_AS_GENERIC_METHOD(&ScriptSceneView::FindObject), asCALL_GENERIC),
-            "SceneService::int FindObject");
+            "Scene::View::int FindObject");
     REQUIRE(engine->RegisterObjectMethod(
-                "SceneService",
-                "int FindObject(const string &in name, int classId, ObjectRef &out object) const",
+                "View",
+                "int FindObject(const string &in name, int classId, BML::ObjectRef &out object) const",
                 BML_AS_GENERIC_METHOD(&ScriptSceneView::FindObjectOfClass), asCALL_GENERIC),
-            "SceneService::int FindObject(classId)");
+            "Scene::View::int FindObject(classId)");
     REQUIRE(engine->RegisterObjectMethod(
-                "SceneService",
-                "int ReadObject(const ObjectRef &in object, BML::Scene::ObjectInfo &out info) const",
+                "View",
+                "int ReadObject(const BML::ObjectRef &in object, BML::Scene::ObjectInfo &out info) const",
                 BML_AS_GENERIC_METHOD(&ScriptSceneView::ReadObject), asCALL_GENERIC),
-            "SceneService::int ReadObject");
+            "Scene::View::int ReadObject");
     REQUIRE(engine->RegisterObjectMethod(
-                "SceneService",
-                "int ReadEntityTransform(const ObjectRef &in object, BML::Scene::EntityTransform "
+                "View",
+                "int ReadEntityTransform(const BML::ObjectRef &in object, BML::Scene::EntityTransform "
                 "&out transform) const",
                 BML_AS_GENERIC_METHOD(&ScriptSceneView::ReadEntityTransform), asCALL_GENERIC),
-            "SceneService::int ReadEntityTransform");
+            "Scene::View::int ReadEntityTransform");
     REQUIRE(engine->RegisterObjectMethod(
-                "SceneService", "int SetIC(const ObjectRef &in object, bool hierarchy = false) const",
+                "View", "int SetIC(const BML::ObjectRef &in object, bool hierarchy = false) const",
                 BML_AS_GENERIC_METHOD(&ScriptSceneView::SetIC), asCALL_GENERIC),
-            "SceneService::int SetIC");
+            "Scene::View::int SetIC");
     REQUIRE(engine->RegisterObjectMethod(
-                "SceneService", "int RestoreIC(const ObjectRef &in object, bool hierarchy = false) const",
+                "View", "int RestoreIC(const BML::ObjectRef &in object, bool hierarchy = false) const",
                 BML_AS_GENERIC_METHOD(&ScriptSceneView::RestoreIC), asCALL_GENERIC),
-            "SceneService::int RestoreIC");
+            "Scene::View::int RestoreIC");
     REQUIRE(engine->RegisterObjectMethod(
-                "SceneService",
-                "int Show(const ObjectRef &in object, ShowOption option, bool hierarchy = false) const",
+                "View",
+                "int Show(const BML::ObjectRef &in object, BML::ShowOption option, bool hierarchy = false) const",
                 BML_AS_GENERIC_METHOD(&ScriptSceneView::Show), asCALL_GENERIC),
-            "SceneService::int Show");
-    REQUIRE(engine->RegisterObjectMethod("SpeedrunService", "bool IsValid() const",
+            "Scene::View::int Show");
+    REQUIRE(engine->SetDefaultNamespace("BML::Speedrun"), "BML::Speedrun");
+    REQUIRE(engine->RegisterObjectMethod("View", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::IsValid),
                                          asCALL_GENERIC),
-            "SpeedrunService::bool IsValid");
+            "Speedrun::View::bool IsValid");
     REQUIRE(engine->RegisterObjectMethod(
-                "SpeedrunService",
+                "View",
                 "int ReadTimerState(BML::Speedrun::TimerState &out state) const",
                 BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::ReadTimerState), asCALL_GENERIC),
-            "SpeedrunService::int ReadTimerState");
-    REQUIRE(engine->RegisterObjectMethod("SpeedrunService", "int Elapsed(float &out elapsedMs) const",
+            "Speedrun::View::int ReadTimerState");
+    REQUIRE(engine->RegisterObjectMethod("View", "int Elapsed(float &out elapsedMs) const",
                                          BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::Elapsed),
                                          asCALL_GENERIC),
-            "SpeedrunService::int Elapsed");
-    REQUIRE(engine->RegisterObjectMethod("SpeedrunService", "int SetVisible(bool visible) const",
+            "Speedrun::View::int Elapsed");
+    REQUIRE(engine->RegisterObjectMethod("View", "int SetVisible(bool visible) const",
                                          BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::SetVisible),
                                          asCALL_GENERIC),
-            "SpeedrunService::int SetVisible");
-    REQUIRE(engine->RegisterObjectMethod("SpeedrunService", "int Start() const",
+            "Speedrun::View::int SetVisible");
+    REQUIRE(engine->RegisterObjectMethod("View", "int Start() const",
                                          BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::Start),
                                          asCALL_GENERIC),
-            "SpeedrunService::int Start");
-    REQUIRE(engine->RegisterObjectMethod("SpeedrunService", "int Pause() const",
+            "Speedrun::View::int Start");
+    REQUIRE(engine->RegisterObjectMethod("View", "int Pause() const",
                                          BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::Pause),
                                          asCALL_GENERIC),
-            "SpeedrunService::int Pause");
-    REQUIRE(engine->RegisterObjectMethod("SpeedrunService", "int Reset() const",
+            "Speedrun::View::int Pause");
+    REQUIRE(engine->RegisterObjectMethod("View", "int Reset() const",
                                          BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::Reset),
                                          asCALL_GENERIC),
-            "SpeedrunService::int Reset");
-    REQUIRE(engine->RegisterObjectMethod("TimeService", "bool IsValid() const",
+            "Speedrun::View::int Reset");
+    REQUIRE(engine->SetDefaultNamespace("BML::Time"), "BML::Time");
+    REQUIRE(engine->RegisterObjectMethod("View", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptTimeView::IsValid),
                                          asCALL_GENERIC),
-            "TimeService::bool IsValid");
+            "Time::View::bool IsValid");
     REQUIRE(engine->RegisterObjectMethod(
-                "TimeService", "int ReadClock(BML::Time::Clock &out clock) const",
+                "View", "int ReadClock(BML::Time::Clock &out clock) const",
                 BML_AS_GENERIC_METHOD(&ScriptTimeView::ReadClock), asCALL_GENERIC),
-            "TimeService::int ReadClock");
+            "Time::View::int ReadClock");
+    REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     REQUIRE(engine->RegisterObjectMethod("Mods", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptModsView::IsValid),
                                          asCALL_GENERIC),
@@ -4212,10 +4247,18 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                                          BML_AS_GENERIC_METHOD(&ScriptModsView::Id),
                                          asCALL_GENERIC),
             "Mods::string Id");
-    REQUIRE(engine->RegisterObjectMethod("Mods", "int Self(ModRef@ &out mod) const",
+    REQUIRE(engine->RegisterObjectMethod("Mods", "int Owner(ModRef@ &out mod) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptModsView::Owner),
+                                         asCALL_GENERIC),
+            "Mods::int Owner");
+    REQUIRE(engine->RegisterObjectMethod("Mods", "int Self(ModInfo &out info) const",
                                          BML_AS_GENERIC_METHOD(&ScriptModsView::Self),
                                          asCALL_GENERIC),
             "Mods::int Self");
+    REQUIRE(engine->RegisterObjectMethod("Mods", "int CheckDependencies(bool &out satisfied) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptModsView::CheckDependencies),
+                                         asCALL_GENERIC),
+            "Mods::int CheckDependencies");
     REQUIRE(engine->RegisterObjectMethod(
                 "Mods", "int Find(const string &in id, ModRef@ &out mod) const",
                 BML_AS_GENERIC_METHOD(&ScriptModsView::Find), asCALL_GENERIC),
@@ -4410,29 +4453,29 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                 asCALL_GENERIC),
             "Context::Menu@ Menu");
     REQUIRE(engine->RegisterObjectMethod(
-                "Context", "GameplayService@ Gameplay() const",
+                "Context", "BML::Gameplay::View@ Gameplay() const",
                 ScriptStringInterop::GenericObjectFirstFunctionPtr<
                     &ContextService<ScriptGameplayView, &ScriptRuntimeScope::Gameplay>>(),
                 asCALL_GENERIC),
-            "Context::GameplayService@ Gameplay");
+            "Context::Gameplay::View@ Gameplay");
     REQUIRE(engine->RegisterObjectMethod(
-                "Context", "SceneService@ Scene() const",
+                "Context", "BML::Scene::View@ Scene() const",
                 ScriptStringInterop::GenericObjectFirstFunctionPtr<
                     &ContextService<ScriptSceneView, &ScriptRuntimeScope::Scene>>(),
                 asCALL_GENERIC),
-            "Context::SceneService@ Scene");
+            "Context::Scene::View@ Scene");
     REQUIRE(engine->RegisterObjectMethod(
-                "Context", "SpeedrunService@ Speedrun() const",
+                "Context", "BML::Speedrun::View@ Speedrun() const",
                 ScriptStringInterop::GenericObjectFirstFunctionPtr<
                     &ContextService<ScriptSpeedrunView, &ScriptRuntimeScope::Speedrun>>(),
                 asCALL_GENERIC),
-            "Context::SpeedrunService@ Speedrun");
+            "Context::Speedrun::View@ Speedrun");
     REQUIRE(engine->RegisterObjectMethod(
-                "Context", "TimeService@ Time() const",
+                "Context", "BML::Time::View@ Time() const",
                 ScriptStringInterop::GenericObjectFirstFunctionPtr<
                     &ContextService<ScriptTimeView, &ScriptRuntimeScope::Time>>(),
                 asCALL_GENERIC),
-            "Context::TimeService@ Time");
+            "Context::Time::View@ Time");
     REQUIRE(engine->RegisterObjectMethod(
                 "Context", "Mods@ Mods() const",
                 ScriptStringInterop::GenericObjectFirstFunctionPtr<

@@ -16,7 +16,7 @@
 | Timer 接口、AddTimer、扁平定时器入口 | `ctx.Timers()`，`Definition` 加回调委托 |
 | Command 接口、CommandCallback/CommandCompletionCallback | `CommandDefinition` 加 `CommandAction`/`CommandHandler`（`BML::CommandCall`）与 `CommandComplete` |
 | 按名称注销命令/页面 | 对注册返回的 `CommandHandle`/`MenuPageHandle` 调用 `Cancel()` |
-| Mod 信息逐字段 getter | `ctx.Mods().Id/Self/Find/List(ModList@ &out)`，以及 `ModRef.Read(ModInfo &out)` |
+| Mod 信息逐字段 getter | `ctx.Mods().Id/Owner/Self/CheckDependencies/Find/List(ModList@ &out)`，以及 `ModRef.Read(ModInfo &out)` |
 | CheckDependencies() 的 0/1 返回 | `CheckDependencies(bool &out satisfied)`，返回错误码 |
 | CommandEvent.CommandName/ArgCount/GetArg | `Name/ArgumentCount/ReadArgument`；`InvokedAs` 保留实际输入别名 |
 | LoadObjectEvent.IsDynamic | `Dynamic` |
@@ -30,8 +30,9 @@ C++ 常用接口返回 `Result`；检查结果或调用 `.Value()` / `std::move(
 `Execute` 的 API 状态分开。Handle 输出失败为 null，其他输出只在成功后使用。UI 控件的
 交互 bool、回退 getter 和 Behavior/IMC/DataShare 的既有专用契约不作强行改造。
 
-集合查询的真实入口是 `ctx.Mods().List(ModList@ &out)` 与 `ctx.Commands().List(CommandList@ &out)`，
-分别返回非模板列表视图（`BML::ModList@` / `BML::CommandList@`）。
+集合查询的真实入口是 `ctx.Mods().List(ModList@ &out)`、`ctx.Commands().List(CommandList@ &out)`
+以及 `ctx.Gameplay().Catalog/Checkpoints/Resetpoints`，分别返回非模板列表视图
+（`BML::ModList@`、`BML::CommandList@`、`BML::Gameplay::CatalogList@` / `CheckpointList@` / `ResetpointList@`）。
 类型检查严格；失败时不输出列表、成功返回完整视图。依赖使用 `ModDefinition.DependencyCount`
 和 `ReadDependency`，文本和记录都是拥有数据的快照。
 
@@ -69,10 +70,10 @@ span 和命令 sink 保留各自较短的借用寿命。诊断 Generation 属性
 | `ModContext &opAssign(const ModContext &in)` | 迁移 | 入口参数与上下文改为 `BML::Context` | 2747 |
 | `bool get_HasContext() const` | 迁移 | ctx.IsValid() | 2748 |
 | `bool HasContext() const` | 迁移 | ctx.IsValid() | 2749 |
-| `string get_ModId() const` | 迁移 | `ctx.Mods().Id()`，或 `ctx.Mods().Self(out)` → `ModRef.Read(info)` | 2750 |
-| `string GetModId() const` | 迁移 | `ctx.Mods().Id()`，或 `ctx.Mods().Self(out)` → `ModRef.Read(info)` | 2751 |
-| `string get_ModName() const` | 迁移 | `ctx.Mods().Self(out)` → `ModRef.Read(info)` → `Definition.Name` | 2752 |
-| `string GetModName() const` | 迁移 | `ctx.Mods().Self(out)` → `ModRef.Read(info)` → `Definition.Name` | 2753 |
+| `string get_ModId() const` | 迁移 | `ctx.Mods().Id()`，或 `ctx.Mods().Self(info)` | 2750 |
+| `string GetModId() const` | 迁移 | `ctx.Mods().Id()`，或 `ctx.Mods().Self(info)` | 2751 |
+| `string get_ModName() const` | 迁移 | `ctx.Mods().Self(info)` → `Definition.Name` | 2752 |
+| `string GetModName() const` | 迁移 | `ctx.Mods().Self(info)` → `Definition.Name` | 2753 |
 | `void LogInfo(const string &in message) const` | 迁移 | `ctx.Log().Info(message)` | 2754 |
 | `void LogWarn(const string &in message) const` | 迁移 | `ctx.Log().Warn(message)` | 2755 |
 | `void LogError(const string &in message) const` | 迁移 | `ctx.Log().Error(message)` | 2756 |

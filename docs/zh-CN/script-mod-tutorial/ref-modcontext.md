@@ -15,10 +15,10 @@ BML::Timers@ Timers() const;
 BML::Commands@ Commands() const;
 BML::HUD@ HUD() const;
 BML::Menu@ Menu() const;
-BML::GameplayService@ Gameplay() const;
-BML::SceneService@ Scene() const;
-BML::TimeService@ Time() const;
-BML::SpeedrunService@ Speedrun() const;
+BML::Gameplay::View@ Gameplay() const;
+BML::Scene::View@ Scene() const;
+BML::Time::View@ Time() const;
+BML::Speedrun::View@ Speedrun() const;
 BML::Mods@ Mods() const;
 BML::Resources@ Resources() const;
 BML::DataShare@ DataShare() const;
@@ -26,9 +26,8 @@ bool IsValid() const;
 ```
 
 ```angelscript
-BML::ModRef@ owner;
 BML::ModInfo info;
-if (ctx.Mods().Self(owner) == BML::ERROR_OK && owner.Read(info) == BML::ERROR_OK)
+if (ctx.Mods().Self(info) == BML::ERROR_OK)
     ctx.Log().Info(info.Definition.Id + ": " + info.Definition.Name);
 ```
 

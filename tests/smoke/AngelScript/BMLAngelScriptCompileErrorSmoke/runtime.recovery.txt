@@ -2,8 +2,8 @@
 class BMLCompileErrorSmokeMod {
   void OnLoad(const BML::Context &in ctx) {
     const bool recoveryPhaseOk = ctx.IsReloading && ctx.ReloadPhase == BML::RELOAD_RECOVERY;
-    BML::ModRef@ owner; BML::ModInfo info;
-    if (ctx.Mods().Self(owner) != BML::ERROR_OK || owner.Read(info) != BML::ERROR_OK) return;
+    BML::ModInfo info;
+    if (ctx.Mods().Self(info) != BML::ERROR_OK) return;
     ctx.Log().Info("BML failed placeholder recovery phase=" +
                 (recoveryPhaseOk ? "valid" : "unexpected") +
                 " id=" + info.Definition.Id);

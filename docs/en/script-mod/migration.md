@@ -20,7 +20,7 @@ persistent bytecode cache.
 | Script `Timer` / `AddTimer` / `SetTimeout`/`SetInterval` | `ctx.Timers().After`/`Every`/`AfterTicks`/`EveryTicks`/`Register` |
 | Script `Command` / `CommandExecute` / `CommandInvocation` | `CommandDefinition` + `CommandAction`/`CommandHandler` (`BML::CommandCall`) + `CommandComplete` |
 | Script `ctx.Commands().Register` + `CommandRef` | `ctx.Commands().Register` + `CommandHandle.Cancel()` |
-| Script `ctx.Owner`/`FindMod`/`ReadMods` | `ctx.Mods().Id`/`Self`/`Find`/`List(ModList@ &out)` |
+| Script `ctx.Owner`/`FindMod`/`ReadMods` | `ctx.Mods().Id`/`Owner`/`Self`/`CheckDependencies`/`Find`/`List(ModList@ &out)` |
 | Script `ModRef.CheckDependencies()` | `CheckDependencies(bool &out satisfied)`, status separate from result |
 | Script `CommandInvocation` `GetArg` / `ArgCount` / `CommandName` | `BML::CommandCall`: `GetArg`, `ReadArgument`, `ArgumentCount`, `Name`, `InvokedAs` |
 | Script `LoadObjectEvent.IsDynamic` | `Dynamic` |
@@ -33,8 +33,10 @@ C++ checks `Result` or calls `.Value()` / `std::move(...).Value()`. Script check
 `if (code)` reverses success. Command execute's nonnegative business status is
 separate from `Execute`'s API status. Script handle outputs are null on failure.
 
-`ctx.Mods().List(ModList@ &out)` and `ctx.Commands().List(CommandList@ &out)` return
-non-template list views (`BML::ModList@` / `BML::CommandList@`).
+`ctx.Mods().List(ModList@ &out)`, `ctx.Commands().List(CommandList@ &out)`, and
+`ctx.Gameplay().Catalog/Checkpoints/Resetpoints` return non-template list views
+(`BML::ModList@`, `BML::CommandList@`, `BML::Gameplay::CatalogList@`,
+`CheckpointList@`, `ResetpointList@`).
 `ModDefinition.DependencyCount` and `ReadDependency` replace dependency arrays
 and per-field version getters. Read records own their strings and values.
 ConfigValue's strict readers reject NONE and incompatible types. Use a NONE

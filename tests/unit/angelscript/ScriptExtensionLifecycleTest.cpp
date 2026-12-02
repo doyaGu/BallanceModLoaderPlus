@@ -273,18 +273,49 @@ class VNextCoverageMod {
             bool mempty = modList.IsEmpty;
         }
         string selfId = ctx.Mods().Id();
+        BML::ModRef@ modOwner;
+        ctx.Mods().Owner(modOwner);
+        BML::ModInfo selfInfo;
+        ctx.Mods().Self(selfInfo);
+        bool depsOk = false;
+        ctx.Mods().CheckDependencies(depsOk);
 
         ctx.HUD().ShowMessage("ok");
         BML::HUDState hudState;
         ctx.HUD().ReadState(hudState);
+        int hudMode = 0;
+        ctx.HUD().Mode(hudMode);
+        int hudFlags = BML::HUD_NONE | BML::HUD_TITLE | BML::HUD_FPS | BML::HUD_SPEEDRUN | BML::HUD_ALL;
         BML::Bui::ButtonType bt = BML::Bui::BUTTON_MAIN;
         if (bt == BML::Bui::BUTTON_MAIN && BML::Bui::MainButton("ok")) {}
         ctx.Menu().IsValid();
-        ctx.Gameplay().IsValid();
-        bool inLevel = ctx.Gameplay().IsInLevel();
-        ctx.Scene().IsValid();
-        ctx.Speedrun().IsValid();
-        ctx.Time().IsValid();
+        BML::Gameplay::View@ gameplay = ctx.Gameplay();
+        gameplay.IsValid();
+        bool inLevel = gameplay.IsInLevel();
+        BML::Gameplay::CatalogList@ catalog;
+        gameplay.Catalog(catalog);
+        if (catalog !is null) {
+            uint clen = catalog.Length;
+            bool cempty = catalog.IsEmpty;
+        }
+        BML::Gameplay::CheckpointList@ checkpoints;
+        gameplay.Checkpoints(checkpoints);
+        if (checkpoints !is null) {
+            uint klen = checkpoints.Length;
+            bool kempty = checkpoints.IsEmpty;
+        }
+        BML::Gameplay::ResetpointList@ resetpoints;
+        gameplay.Resetpoints(resetpoints);
+        if (resetpoints !is null) {
+            uint rlen = resetpoints.Length;
+            bool rempty = resetpoints.IsEmpty;
+        }
+        BML::Scene::View@ scene = ctx.Scene();
+        scene.IsValid();
+        BML::Speedrun::View@ speedrun = ctx.Speedrun();
+        speedrun.IsValid();
+        BML::Time::View@ timeView = ctx.Time();
+        timeView.IsValid();
         ctx.Resources().IsValid();
 
         BML::DataShareOutcome outcome;
@@ -331,6 +362,9 @@ class VNextCoverageMod {
         ExpectNegativeScriptFails(ckContext1, "input_block", "BML::InputBlock@ b;");
         ExpectNegativeScriptFails(ckContext1, "log_debug", "void f(const BML::Context &in ctx) { ctx.Log().Debug(\"x\"); }");
         ExpectNegativeScriptFails(ckContext1, "global_datashare", "void f() { BML::DataShareSetString(\"k\", \"v\"); }");
+        ExpectNegativeScriptFails(ckContext1, "legacy_gameplay_service", "void f(BML::GameplayService@ g) {}");
+        ExpectNegativeScriptFails(ckContext1, "legacy_hud_flag", "void f() { int x = BML::HudFlag::HUD_SR; }");
+        ExpectNegativeScriptFails(ckContext1, "legacy_read_catalog_count", "void f(const BML::Context &in ctx) { int n = 0; ctx.Gameplay().ReadCatalogCount(n); }");
 
         // Verify DiagnoseLegacyEventMethods distinguishes exact legacy signature from overloaded methods.
         {
