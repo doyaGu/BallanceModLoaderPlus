@@ -192,6 +192,7 @@ public:
     };
 
     explicit Config(ModRecord *mod);
+    Config(std::string modId, std::string modName, std::string modVersion);
     ~Config();
 
     ModRecord *GetMod() const { return m_Mod; }

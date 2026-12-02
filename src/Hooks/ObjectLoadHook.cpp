@@ -112,7 +112,7 @@ int HookLifecycle::ObjectLoad(const CKBehaviorContext &behcontext) {
     CKObject *masterobject = beh->GetOutputParameterObject(1);
 
     CKContext *ckContext = modContext->GetCKContext();
-    modContext->GetModLoader().BroadcastCallback<ModEvent::OnLoadObject>(
+    modContext->DispatchLoadObject(
         callbackName.c_str(), isMap, mastername.c_str(), cid, addtoscene, reuseMeshes,
         reuseMaterials, dynamic, oarray, masterobject);
 
@@ -121,9 +121,7 @@ int HookLifecycle::ObjectLoad(const CKBehaviorContext &behcontext) {
         if (obj && obj->GetClassID() == CKCID_BEHAVIOR) {
             auto *behavior = static_cast<CKBehavior *>(obj);
             if ((behavior->GetType() & CKBEHAVIORTYPE_SCRIPT) != 0) {
-                modContext->BehaviorScriptLoaded(behavior);
-                modContext->GetModLoader().BroadcastCallback<ModEvent::OnLoadScript>(
-                    callbackName.c_str(), behavior);
+                modContext->DispatchLoadScript(callbackName.c_str(), behavior);
             }
         }
     }

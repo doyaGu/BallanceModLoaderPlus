@@ -75,7 +75,8 @@ int BML_BEHAVIOR_CALL OpenSession(BML_BehaviorString requestedOwner,
         std::string requested;
         if (!ReadString(requestedOwner, requested))
             return BML_ERROR_INVALID_PARAMETER;
-        if (!context.AreModsLoaded())
+        const bool isLoaderRequest = context.IsLoaderOwnerActive() && requested == "BML";
+        if (!context.AreModsLoaded() && !isLoaderRequest)
             return BML_ERROR_FROZEN;
         const std::string owner = context.GetModLoader().GetNativeModOwnerId(
             caller, requested.empty() ? nullptr : requested.c_str());

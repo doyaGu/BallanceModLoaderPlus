@@ -35,8 +35,8 @@
 #include "StringUtils.h"
 #include "PathUtils.h"
 
-#include "Mods/BMLMod.h"
-#include "Mods/NewBallTypeMod.h"
+#include "Gameplay/GameplayTypeRegistry.h"
+#include "Loader/LoaderServices.h"
 
 using namespace BML;
 
@@ -425,7 +425,7 @@ bool ModContext::Shutdown() {
         return CloseApiAccess();
     }
 
-    if (!m_Loader.Stop()) {
+    if (!StopRuntime()) {
         if (m_Logger)
             m_Logger->Error("Cannot shut down the runtime Context while Mod teardown is incomplete.");
         return false;
@@ -494,6 +494,79 @@ bool ModContext::Shutdown() {
     m_Inited = false;
     ModContext *expected = this;
     (void) g_ModContext.compare_exchange_strong(expected, nullptr, std::memory_order_release);
+    return true;
+}
+
+bool ModContext::StartRuntime() {
+    if (!IsInited() || !IsMainThread())
+        return false;
+    if (AreModsInited() || m_Services || m_GameplayTypes)
+        return AreModsInited();
+
+    if (!RegisterLoaderOwner())
+        return false;
+
+    try {
+        m_GameplayTypes = std::make_unique<BML::GameplayTypeRegistry>(*this);
+        m_Services = std::make_unique<BML::LoaderServices>(*this);
+        m_GameplayTypes->Start();
+        m_Services->Start();
+    } catch (const std::exception &e) {
+        if (m_Logger)
+            m_Logger->Error("Failed to start Loader services: %s", e.what());
+        if (m_Services)
+            m_Services->Stop();
+        if (m_GameplayTypes)
+            m_GameplayTypes->Stop();
+        m_Services.reset();
+        m_GameplayTypes.reset();
+        RetireLoaderOwner();
+        return false;
+    } catch (...) {
+        if (m_Logger)
+            m_Logger->Error("Failed to start Loader services due to an unknown exception.");
+        if (m_Services)
+            m_Services->Stop();
+        if (m_GameplayTypes)
+            m_GameplayTypes->Stop();
+        m_Services.reset();
+        m_GameplayTypes.reset();
+        RetireLoaderOwner();
+        return false;
+    }
+
+    if (!m_Loader.Start()) {
+        m_Services->Stop();
+        m_GameplayTypes->Stop();
+        m_Services.reset();
+        m_GameplayTypes.reset();
+        RetireLoaderOwner();
+        return false;
+    }
+    return true;
+}
+
+bool ModContext::StopRuntime() {
+    if (m_Services) {
+        auto invocationLock = m_Loader.LockModInvocation();
+        if (!m_Services->CloseModsMenuForShutdown() && m_Logger) {
+            m_Logger->Error(
+                "Could not finish Mod Menu shutdown; pending settings may not have been saved.");
+        }
+    }
+
+    if (!m_Loader.Stop())
+        return false;
+
+    if (m_Services) {
+        m_Services->Stop();
+        m_Services.reset();
+    }
+    if (m_GameplayTypes) {
+        m_GameplayTypes->Stop();
+        m_GameplayTypes.reset();
+    }
+    RetireLoaderOwner();
     return true;
 }
 
@@ -866,8 +939,8 @@ int ModContext::InvokeCommandArgs(const std::vector<std::string> &args, const st
 }
 
 void ModContext::WriteShellError(std::string_view message) {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->AddIngameMessage(std::string(message).c_str());
+    if (m_Services)
+        m_Services->AddIngameMessage(std::string(message).c_str());
 }
 
 std::wstring ModContext::GetShellEnvironmentPath() const {
@@ -979,13 +1052,13 @@ bool ModContext::LoadConfig(::Config *config) {
     if (!config)
         return false;
 
-    ModRecord *mod = config->GetMod();
-    if (!mod)
+    const std::string &modId = config->GetModID();
+    if (modId.empty())
         return false;
 
     const std::wstring configPath = utils::CombinePathW(
         utils::CombinePathW(m_LoaderDir, L"Configs"),
-        utils::ToWString(mod->GetID()) + L".cfg");
+        utils::ToWString(modId) + L".cfg");
     const bool loaded = config->Load(configPath.c_str());
     if (config->GetLoadStatus() == ::Config::LoadStatus::Failed && m_Logger) {
         m_Logger->Error("Could not load config for mod %s (error %lu). Existing values are preserved; "
@@ -1093,6 +1166,9 @@ void ModContext::FlushConfigChanges(bool saveAll, bool dispatchNotifications) {
             }
         }
     }
+
+    if (m_Services)
+        m_Services->FlushConfig(saveAll, dispatchNotifications);
 }
 
 const wchar_t *ModContext::GetDirectory(DirectoryType type) {
@@ -1247,23 +1323,23 @@ void ModContext::ExitGame() {
 
 void ModContext::OpenModsMenu() {
     m_Logger->Info("Open Mods Menu");
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->OpenModsMenu();
+    if (m_Services)
+        m_Services->OpenModsMenu();
 }
 
 void ModContext::CloseModsMenu() {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->CloseModsMenu();
+    if (m_Services)
+        m_Services->CloseModsMenu();
 }
 
 void ModContext::OpenMapMenu() {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->OpenMapMenu();
+    if (m_Services)
+        m_Services->OpenMapMenu();
 }
 
 void ModContext::CloseMapMenu() {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->CloseMapMenu();
+    if (m_Services)
+        m_Services->CloseMapMenu();
 }
 
 void ModContext::EnableCheat(bool enable) {
@@ -1278,17 +1354,17 @@ void ModContext::SendIngameMessage(const char *msg) {
         m_OutputSinks.back()->Write(msg ? msg : "");
         return;
     }
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->AddIngameMessage(msg ? msg : "");
+    if (m_Services)
+        m_Services->AddIngameMessage(msg ? msg : "");
 }
 
 void ModContext::ClearIngameMessages() {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->ClearIngameMessages();
+    if (m_Services)
+        m_Services->ClearIngameMessages();
 }
 
 float ModContext::GetSRScore() {
-    return m_Loader.GetBuiltinMod() ? m_Loader.GetBuiltinMod()->GetSRTime() : 0.0f;
+    return m_Services ? m_Services->GetSRTime() : 0.0f;
 }
 
 int ModContext::GetHSScore() {
@@ -1297,46 +1373,46 @@ int ModContext::GetHSScore() {
 }
 
 int ModContext::GetHUD() {
-    return m_Loader.GetBuiltinMod() ? m_Loader.GetBuiltinMod()->GetHUD() : 0;
+    return m_Services ? m_Services->GetHUD() : 0;
 }
 
 void ModContext::SetHUD(int mode) {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->SetHUD(mode);
+    if (m_Services)
+        m_Services->SetHUD(mode);
 }
 
 void ModContext::ShowTitle(bool show) {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->ShowTitle(show);
+    if (m_Services)
+        m_Services->ShowTitle(show);
 }
 
 void ModContext::ShowFPS(bool show) {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->ShowFPS(show);
+    if (m_Services)
+        m_Services->ShowFPS(show);
 }
 
 void ModContext::ShowSRTimer(bool show) {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->ShowSRTimer(show);
+    if (m_Services)
+        m_Services->ShowSRTimer(show);
 }
 
 void ModContext::StartSRTimer() {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->StartSRTimer();
+    if (m_Services)
+        m_Services->StartSRTimer();
 }
 
 void ModContext::PauseSRTimer() {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->PauseSRTimer();
+    if (m_Services)
+        m_Services->PauseSRTimer();
 }
 
 void ModContext::ResetSRTimer() {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->ResetSRTimer();
+    if (m_Services)
+        m_Services->ResetSRTimer();
 }
 
 float ModContext::GetSRTime() {
-    return m_Loader.GetBuiltinMod() ? m_Loader.GetBuiltinMod()->GetSRTime() : 0.0f;
+    return m_Services ? m_Services->GetSRTime() : 0.0f;
 }
 
 void ModContext::SkipRenderForNextTick() {
@@ -1346,39 +1422,49 @@ void ModContext::SkipRenderForNextTick() {
 void ModContext::RegisterBallType(const char *ballFile, const char *ballId, const char *ballName, const char *objName,
                                   float friction, float elasticity, float mass, const char *collGroup,
                                   float linearDamp, float rotDamp, float force, float radius) {
-    m_Loader.GetBallTypeMod()->RegisterBallType(m_Loader.InvokedOwnerId(), ballFile, ballId,
-                                                ballName, objName, friction, elasticity, mass,
-                                                collGroup, linearDamp, rotDamp, force, radius);
+    if (m_GameplayTypes) {
+        m_GameplayTypes->RegisterBallType(m_Loader.InvokedOwnerId(), ballFile, ballId,
+                                          ballName, objName, friction, elasticity, mass,
+                                          collGroup, linearDamp, rotDamp, force, radius);
+    }
 }
 
 void ModContext::RegisterFloorType(const char *floorName, float friction, float elasticity, float mass,
                                    const char *collGroup, bool enableColl) {
-    m_Loader.GetBallTypeMod()->RegisterFloorType(m_Loader.InvokedOwnerId(), floorName, friction,
-                                                 elasticity, mass, collGroup, enableColl);
+    if (m_GameplayTypes) {
+        m_GameplayTypes->RegisterFloorType(m_Loader.InvokedOwnerId(), floorName, friction,
+                                           elasticity, mass, collGroup, enableColl);
+    }
 }
 
 void ModContext::RegisterModulBall(const char *modulName, bool fixed, float friction, float elasticity, float mass,
                                    const char *collGroup, bool frozen, bool enableColl, bool calcMassCenter,
                                    float linearDamp, float rotDamp, float radius) {
-    m_Loader.GetBallTypeMod()->RegisterModulBall(
-        m_Loader.InvokedOwnerId(), modulName, fixed, friction, elasticity, mass, collGroup, frozen,
-        enableColl, calcMassCenter, linearDamp, rotDamp, radius);
+    if (m_GameplayTypes) {
+        m_GameplayTypes->RegisterModulBall(
+            m_Loader.InvokedOwnerId(), modulName, fixed, friction, elasticity, mass, collGroup, frozen,
+            enableColl, calcMassCenter, linearDamp, rotDamp, radius);
+    }
 }
 
 void ModContext::RegisterModulConvex(const char *modulName, bool fixed, float friction, float elasticity, float mass,
                                      const char *collGroup, bool frozen, bool enableColl, bool calcMassCenter,
                                      float linearDamp, float rotDamp) {
-    m_Loader.GetBallTypeMod()->RegisterModulConvex(m_Loader.InvokedOwnerId(), modulName, fixed,
-                                                   friction, elasticity, mass, collGroup, frozen,
-                                                   enableColl, calcMassCenter, linearDamp, rotDamp);
+    if (m_GameplayTypes) {
+        m_GameplayTypes->RegisterModulConvex(m_Loader.InvokedOwnerId(), modulName, fixed,
+                                             friction, elasticity, mass, collGroup, frozen,
+                                             enableColl, calcMassCenter, linearDamp, rotDamp);
+    }
 }
 
 void ModContext::RegisterTrafo(const char *modulName) {
-    m_Loader.GetBallTypeMod()->RegisterTrafo(m_Loader.InvokedOwnerId(), modulName);
+    if (m_GameplayTypes)
+        m_GameplayTypes->RegisterTrafo(m_Loader.InvokedOwnerId(), modulName);
 }
 
 void ModContext::RegisterModul(const char *modulName) {
-    m_Loader.GetBallTypeMod()->RegisterModul(m_Loader.InvokedOwnerId(), modulName);
+    if (m_GameplayTypes)
+        m_GameplayTypes->RegisterModul(m_Loader.InvokedOwnerId(), modulName);
 }
 
 void ModContext::OnProcess() {
@@ -1394,6 +1480,10 @@ void ModContext::OnProcess() {
     TimerScheduler::ProcessAll(m_TimeManager->GetMainTickCount(),
                                m_TimeManager->GetAbsoluteTime() / 1000.0f);
     m_TimerApi.FinishProcess();
+    if (m_Services)
+        m_Services->OnProcess();
+    if (m_GameplayTypes)
+        m_GameplayTypes->OnProcess();
     m_Loader.BroadcastCallback<ModEvent::OnProcess>();
     FlushConfigChanges();
 }
@@ -1402,42 +1492,72 @@ void ModContext::OnRender(CKRenderContext *dev) {
     if (!IsInited() || !dev)
         return;
 
-    if (dev == GetRenderContext()) {
-        if (auto *builtin = m_Loader.GetBuiltinMod())
-            builtin->OnPlayerRender();
+    if (dev == GetRenderContext() && m_Services) {
+        m_Services->OnPlayerRender();
     }
     m_Loader.BroadcastCallback<ModEvent::OnRender>(
         static_cast<CK_RENDER_FLAGS>(dev->GetCurrentRenderOptions()));
 }
 
 void ModContext::OnLoadGame() {
-    m_Loader.BroadcastCallback<ModEvent::OnLoadObject>("base.cmo", false, "", CKCID_3DOBJECT, true,
-                                                       true, true, false, nullptr, nullptr);
+    DispatchLoadObject("base.cmo", false, "", CKCID_3DOBJECT, true, true, true, false, nullptr,
+                       nullptr);
 
     int scriptCnt = m_CKContext->GetObjectsCountByClassID(CKCID_BEHAVIOR);
     CK_ID *scripts = m_CKContext->GetObjectsListByClassID(CKCID_BEHAVIOR);
     for (int i = 0; i < scriptCnt; i++) {
         auto *behavior = (CKBehavior *) m_CKContext->GetObject(scripts[i]);
         if (behavior->GetType() == CKBEHAVIORTYPE_SCRIPT) {
-            BehaviorScriptLoaded(behavior);
-            m_Loader.BroadcastCallback<ModEvent::OnLoadScript>("base.cmo", behavior);
+            DispatchLoadScript("base.cmo", behavior);
         }
     }
 }
 
+void ModContext::DispatchLoadObject(const char *filename, CKBOOL isMap, const char *mastername,
+                                    CK_CLASSID filterClass, CKBOOL addToScene, CKBOOL reuseMeshes,
+                                    CKBOOL reuseMaterials, CKBOOL dynamic, XObjectArray *objArray,
+                                    CKObject *masterObject) {
+    if (m_Services)
+        m_Services->OnLoadObject(filename);
+    if (m_GameplayTypes)
+        m_GameplayTypes->OnLoadObject(filename, objArray);
+    m_Loader.BroadcastCallback<ModEvent::OnLoadObject>(
+        filename, isMap, mastername, filterClass, addToScene, reuseMeshes, reuseMaterials, dynamic,
+        objArray, masterObject);
+}
+
+void ModContext::DispatchLoadScript(const char *filename, CKBehavior *behavior) {
+    BehaviorScriptLoaded(behavior);
+    if (m_Services)
+        m_Services->OnLoadScript(behavior);
+    if (m_GameplayTypes)
+        m_GameplayTypes->OnLoadScript(behavior);
+    m_Loader.BroadcastCallback<ModEvent::OnLoadScript>(filename, behavior);
+}
+
 void ModContext::OnPreStartMenu() {
+    if (m_Services)
+        m_Services->OnPreStartMenu();
     m_Loader.BroadcastMessage<ModEvent::OnPreStartMenu>("PreStartMenu");
 }
 
 void ModContext::OnPostStartMenu() {
+    if (m_Services)
+        m_Services->OnPostStartMenu();
     m_Loader.BroadcastMessage<ModEvent::OnPostStartMenu>("PostStartMenu");
 }
 
 void ModContext::OnExitGame() {
+    if (m_Services)
+        m_Services->OnExitGame();
+    if (m_GameplayTypes)
+        m_GameplayTypes->OnExitGame();
     m_Loader.BroadcastMessage<ModEvent::OnExitGame>("ExitGame");
 }
 
 void ModContext::OnPreLoadLevel() {
+    if (m_Services)
+        m_Services->OnPreLoadLevel();
     m_Loader.BroadcastMessage<ModEvent::OnPreLoadLevel>("PreLoadLevel");
 }
 
@@ -1447,6 +1567,8 @@ void ModContext::OnPostLoadLevel() {
 
 void ModContext::OnStartLevel() {
     m_GamePhase = GamePhase::ActiveLevel;
+    if (m_Services)
+        m_Services->OnStartLevel();
     m_Loader.BroadcastMessage<ModEvent::OnStartLevel>("StartLevel");
 }
 
@@ -1462,12 +1584,16 @@ void ModContext::OnPostResetLevel() {
 void ModContext::OnPauseLevel() {
     if (m_GamePhase == GamePhase::ActiveLevel)
         m_GamePhase = GamePhase::PausedLevel;
+    if (m_Services)
+        m_Services->OnPauseLevel();
     m_Loader.BroadcastMessage<ModEvent::OnPauseLevel>("PauseLevel");
 }
 
 void ModContext::OnUnpauseLevel() {
     if (m_GamePhase == GamePhase::PausedLevel)
         m_GamePhase = GamePhase::ActiveLevel;
+    if (m_Services)
+        m_Services->OnUnpauseLevel();
     m_Loader.BroadcastMessage<ModEvent::OnUnpauseLevel>("UnpauseLevel");
 }
 
@@ -1477,6 +1603,8 @@ void ModContext::OnPreExitLevel() {
 
 void ModContext::OnPostExitLevel() {
     m_GamePhase = GamePhase::FrontEnd;
+    if (m_Services)
+        m_Services->OnPostExitLevel();
     m_Loader.BroadcastMessage<ModEvent::OnPostExitLevel>("PostExitLevel");
 }
 
@@ -1504,14 +1632,20 @@ void ModContext::OnPostEndLevel() {
 }
 
 void ModContext::OnCounterActive() {
+    if (m_Services)
+        m_Services->OnCounterActive();
     m_Loader.BroadcastMessage<ModEvent::OnCounterActive>("CounterActive");
 }
 
 void ModContext::OnCounterInactive() {
+    if (m_Services)
+        m_Services->OnCounterInactive();
     m_Loader.BroadcastMessage<ModEvent::OnCounterInactive>("CounterInactive");
 }
 
 void ModContext::OnBallNavActive() {
+    if (m_Services)
+        m_Services->OnBallNavActive();
     m_Loader.BroadcastMessage<ModEvent::OnBallNavActive>("BallNavActive");
 }
 
@@ -1783,6 +1917,41 @@ bool ModContext::GetManagers() {
     return true;
 }
 
+bool ModContext::RegisterLoaderOwner() noexcept {
+    static constexpr const char *kLoaderOwnerId = "BML";
+    if (!RegisterModOwner(kLoaderOwnerId))
+        return false;
+
+#if BML_ENABLE_ANGELSCRIPT
+    try {
+        const BML::Behavior::Internal::Status opened = m_ScriptEngineCalls.Open(kLoaderOwnerId);
+        if (opened) {
+            m_LoaderOwnerActive.store(true, std::memory_order_release);
+            return true;
+        }
+        if (m_Logger)
+            m_Logger->Error("Loader registration failed: cannot open the Loader Behavior Session: %s",
+                            opened.Message.c_str());
+    } catch (...) {
+        if (m_Logger)
+            m_Logger->Error("Loader registration failed: cannot open the Loader Behavior Session.");
+    }
+    RetireFailedModOwner(kLoaderOwnerId);
+    return false;
+#else
+    m_LoaderOwnerActive.store(true, std::memory_order_release);
+    return true;
+#endif
+}
+
+void ModContext::RetireLoaderOwner() noexcept {
+    m_LoaderOwnerActive.store(false, std::memory_order_release);
+#if BML_ENABLE_ANGELSCRIPT
+    m_ScriptEngineCalls.Reset();
+#endif
+    RetireFailedModOwner("BML");
+}
+
 bool ModContext::RegisterModOwner(const std::string &ownerId) noexcept {
     try {
         if (m_BehaviorSessions.RegisterOwner(ownerId) == 0) {
@@ -1806,28 +1975,7 @@ bool ModContext::RegisterModOwner(const std::string &ownerId) noexcept {
         return false;
     }
 
-#if BML_ENABLE_ANGELSCRIPT
-    // Script engine convenience calls use the built-in Mod's Session. The
-    // owner-scoped authoring projection opens its own Sessions separately.
-    ModRecord *builtin = m_Loader.GetBuiltinRecord();
-    if (!builtin || ownerId != builtin->GetID())
-        return true;
-    try {
-        const BML::Behavior::Internal::Status opened = m_ScriptEngineCalls.Open(ownerId);
-        if (opened)
-            return true;
-        if (m_Logger)
-            m_Logger->Error("Mod registration failed: cannot open the Loader Behavior Session: %s",
-                            opened.Message.c_str());
-    } catch (...) {
-        if (m_Logger)
-            m_Logger->Error("Mod registration failed: cannot open the Loader Behavior Session.");
-    }
-    RetireFailedModOwner(ownerId);
-    return false;
-#else
     return true;
-#endif
 }
 
 void ModContext::StopModWork(ModRecord *owner) noexcept {
@@ -1885,9 +2033,9 @@ bool ModContext::CleanupModRegistrations(const std::string &ownerId) noexcept {
         cleaned = false;
     }
 
-    if (auto *types = m_Loader.GetBallTypeMod()) {
+    if (m_GameplayTypes) {
         try {
-            types->CleanupOwner(ownerId);
+            m_GameplayTypes->CleanupOwner(ownerId);
         } catch (...) {
             cleaned = false;
         }

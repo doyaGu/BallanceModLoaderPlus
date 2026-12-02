@@ -17,10 +17,10 @@
 
 #include "Loader/ModRecord.h"
 
+#include "Config/BMLConfigMigration.h"
 #include "Config/Config.h"
 #include "Config/ConfigStore.h"
 #include "Logging/Logger.h"
-#include "Mods/BMLConfigMigration.h"
 
 #include "PathUtils.h"
 #include "StringUtils.h"
@@ -1567,6 +1567,57 @@ TEST_F(ConfigTest, PropertyLookupPerformance) {
 
     // This is primarily a performance test, but we can set a reasonable upper bound
     EXPECT_LT(duration, 5000); // Should be well under 5 seconds on any modern system
+}
+
+TEST_F(ConfigTest, HostOwnedConfigSupportsApplyEditsLoadSaveWithoutModRecord) {
+    const auto tempDir = std::filesystem::temp_directory_path() / "bml_host_config_test";
+    std::filesystem::remove_all(tempDir);
+    std::filesystem::create_directories(tempDir);
+
+    Config config("BML", "Ballance Mod Loader", "0.4.0");
+    EXPECT_EQ(nullptr, config.GetMod());
+    EXPECT_EQ("BML", config.GetModID());
+
+    Property *prop = config.GetProperty("Graphics", "FPSLimit");
+    ASSERT_NE(nullptr, prop);
+    prop->SetComment("Frame limit");
+    prop->SetDefaultInteger(240);
+    EXPECT_EQ(240, prop->GetInteger());
+
+    const std::uint64_t schemaRev = config.GetSchemaRevision();
+    const std::uint64_t initialValueRev = config.GetValueRevision();
+
+    Config::Edit edit;
+    edit.Category = "Graphics";
+    edit.Key = "FPSLimit";
+    edit.ExpectedType = PropertyType::INTEGER;
+    edit.BaseValue = 240;
+    edit.NewValue = 120;
+
+    const Config::ApplyResult applied = config.ApplyEdits(nullptr, schemaRev, {edit});
+    EXPECT_TRUE(applied);
+    EXPECT_EQ(1u, applied.ChangedCount);
+    EXPECT_EQ(120, prop->GetInteger());
+    EXPECT_GT(config.GetValueRevision(), initialValueRev);
+
+    const std::vector<Config::PendingNotification> notifications = config.TakePendingNotifications();
+    ASSERT_EQ(1u, notifications.size());
+    EXPECT_EQ("Graphics", notifications[0].Category);
+    EXPECT_EQ("FPSLimit", notifications[0].Key);
+    EXPECT_EQ(prop, notifications[0].ChangedProperty);
+    EXPECT_TRUE(config.TakeSaveRequest(false));
+
+    const std::wstring cfgPath = (tempDir / "BML.cfg").wstring();
+    EXPECT_TRUE(config.Save(cfgPath.c_str()));
+
+    Config reloaded("BML", "Ballance Mod Loader", "0.4.0");
+    EXPECT_TRUE(reloaded.Load(cfgPath.c_str()));
+    Property *reloadedProp = reloaded.GetProperty("Graphics", "FPSLimit");
+    ASSERT_NE(nullptr, reloadedProp);
+    reloadedProp->SetDefaultInteger(240);
+    EXPECT_EQ(120, reloadedProp->GetInteger());
+
+    std::filesystem::remove_all(tempDir);
 }
 
 // Main function to run all tests

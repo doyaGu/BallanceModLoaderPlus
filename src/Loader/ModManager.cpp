@@ -164,7 +164,7 @@ bool ModManager::StartRuntime() {
 
     m_RenderContext = renderContext;
     Overlay::ImGuiContextScope scope;
-    if (!m_ModContext->GetModLoader().Start()) {
+    if (!m_ModContext->StartRuntime()) {
         Overlay::ImGuiShutdownRenderer(m_Context);
         m_ModContext->DetachRenderHook();
         m_RenderContext = nullptr;
@@ -191,11 +191,11 @@ bool ModManager::StopRuntime() {
         Overlay::ImGuiContextScope scope;
         Overlay::ImGuiEndFrame();
         SetOverlayCursorVisible(false);
-        stopped = m_ModContext->GetModLoader().Stop();
+        stopped = m_ModContext->StopRuntime();
         Overlay::ImGuiShutdownRenderer(m_Context);
         m_RenderContext = nullptr;
     } else {
-        stopped = m_ModContext->GetModLoader().Stop();
+        stopped = m_ModContext->StopRuntime();
     }
 
     const bool detached = m_ModContext->DetachRenderHook();

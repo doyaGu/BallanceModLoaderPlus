@@ -9,7 +9,9 @@
 #include <utility>
 #include <vector>
 
+#include "BML/Version.h"
 #include "Config/Config.h"
+#include "Loader/LoaderServices.h"
 #include "Loader/ModContext.h"
 
 #if BML_ENABLE_ANGELSCRIPT
@@ -135,8 +137,8 @@ const ModMenuDetailsActionDocument *ModMenuModel::GetSelectedDetailsAction() con
 }
 
 bool ModMenuModel::IsCurrentOwner(const ModMenuOwner &owner) const {
-    ModRecord *mod = m_Context.GetModLoader().FindMod(owner.id.c_str());
-    return mod && MakeOwner(mod) == owner;
+    const ResolvedOwner resolved = ResolveOwner(owner.id);
+    return resolved.owner.registration != 0 && resolved.owner == owner;
 }
 
 std::uint64_t ModMenuModel::GetPageRevision(const ModMenuOwner &owner) const {
@@ -207,44 +209,41 @@ void ModMenuModel::SynchronizeSelected(bool force) {
     if (!selected)
         return;
 
-    ModRecord *mod = m_Context.GetModLoader().FindMod(selected->id.c_str());
-    if (!mod) {
+    const ResolvedOwner resolved = ResolveOwner(selected->id);
+    if (resolved.owner.id.empty() || resolved.owner.registration == 0) {
         m_SelectedStamp.reset();
         m_Session.Reconcile(std::nullopt);
         return;
     }
 
-    const ModMenuOwner currentOwner = MakeOwner(mod);
-    if (currentOwner.registration == 0) {
-        m_SelectedStamp.reset();
-        m_Session.Reconcile(std::nullopt);
-        return;
-    }
+    auto buildDoc = [&] {
+        return resolved.mod ? BuildDocument(resolved.mod, resolved.owner)
+                            : BuildLoaderDocument(resolved.owner);
+    };
 
-    if (currentOwner != *selected) {
+    if (resolved.owner != *selected) {
         if (m_Session.IsDirty()) {
             m_SelectedStamp.reset();
-            m_Session.Reconcile(BuildDocument(mod, currentOwner));
+            m_Session.Reconcile(buildDoc());
             return;
         }
 
         m_Session.ClearSelection();
-        m_Session.SelectMod(currentOwner);
+        m_Session.SelectMod(resolved.owner);
     }
 
-    Config *config = m_Context.GetConfig(mod);
     SourceStamp stamp;
-    stamp.owner = currentOwner;
-    if (config) {
-        stamp.schemaRevision = config->GetSchemaRevision();
-        stamp.valueRevision = config->GetValueRevision();
+    stamp.owner = resolved.owner;
+    if (resolved.config) {
+        stamp.schemaRevision = resolved.config->GetSchemaRevision();
+        stamp.valueRevision = resolved.config->GetValueRevision();
     }
-    stamp.pageRevision = m_Context.GetModMenuPages().Revision(currentOwner.id);
+    stamp.pageRevision = m_Context.GetModMenuPages().Revision(resolved.owner.id);
 
     if (!force && m_SelectedStamp && *m_SelectedStamp == stamp)
         return;
 
-    ModMenuDocument document = BuildDocument(mod, currentOwner);
+    ModMenuDocument document = buildDoc();
     stamp.schemaRevision = document.schemaRevision;
     stamp.valueRevision = document.valueRevision;
     stamp.pageRevision = document.pageRevision;
@@ -287,6 +286,12 @@ const std::string &ModMenuModel::GetError() const {
     return m_Error;
 }
 
+ModMenuOwner ModMenuModel::MakeLoaderOwner() const {
+    if (!m_Context.GetLoaderServices())
+        return {};
+    return {"BML", 1, 0};
+}
+
 ModMenuOwner ModMenuModel::MakeOwner(ModRecord *mod) const {
     if (!mod)
         return {};
@@ -297,6 +302,31 @@ ModMenuOwner ModMenuModel::MakeOwner(ModRecord *mod) const {
         return {};
 
     return {id, registration, ScriptContentGeneration(mod)};
+}
+
+ModMenuModel::ResolvedOwner ModMenuModel::ResolveOwner(const std::string &id) const {
+    if (id == "BML") {
+        BML::LoaderServices *services = m_Context.GetLoaderServices();
+        if (!services)
+            return {};
+        return {nullptr, &services->GetConfig(), MakeLoaderOwner()};
+    }
+
+    ModRecord *mod = m_Context.GetModLoader().FindMod(id.c_str());
+    if (!mod)
+        return {};
+    return {mod, m_Context.GetConfig(mod), MakeOwner(mod)};
+}
+
+ModMenuDocument ModMenuModel::BuildLoaderDocument(const ModMenuOwner &owner) const {
+    ModMenuDocument document;
+    document.owner = owner;
+    document.name = "Ballance Mod Loader";
+    document.version = BML_VERSION;
+    document.description = "Loader configuration and runtime services.";
+    BML::LoaderServices *services = m_Context.GetLoaderServices();
+    PopulateDocument(services ? &services->GetConfig() : nullptr, owner, document);
+    return document;
 }
 
 ModMenuDocument ModMenuModel::BuildDocument(ModRecord *mod, const ModMenuOwner &owner) const {
@@ -310,10 +340,15 @@ ModMenuDocument ModMenuModel::BuildDocument(ModRecord *mod, const ModMenuOwner &
     document.description = SafeText(mod->GetDescription());
     document.status = ScriptStatus(mod);
     document.diagnostic = ScriptDiagnostic(mod);
+    PopulateDocument(m_Context.GetConfig(mod), owner, document);
+    return document;
+}
+
+void ModMenuModel::PopulateDocument(Config *config, const ModMenuOwner &owner,
+                                    ModMenuDocument &document) const {
     ModMenuPageCatalog pages = m_Context.GetModMenuPages().Snapshot(owner.id);
     document.pageRevision = pages.revision;
 
-    Config *config = m_Context.GetConfig(mod);
     const std::size_t categoryCount = config ? config->GetCategoryCount() : 0;
     document.detailsActions.reserve(categoryCount + pages.pages.size());
     if (config) {
@@ -374,13 +409,14 @@ ModMenuDocument ModMenuModel::BuildDocument(ModRecord *mod, const ModMenuOwner &
         if (page.showInDetails)
             document.detailsActions.emplace_back(std::move(page));
     }
-    return document;
 }
 
 void ModMenuModel::RefreshMods() {
+    const bool hasServices = (m_Context.GetLoaderServices() != nullptr);
     const std::uint64_t registryRevision = m_Context.GetModLoader().GetModRegistryRevision();
     bool changed = !m_ObservedModRegistryRevision ||
-                   *m_ObservedModRegistryRevision != registryRevision;
+                   *m_ObservedModRegistryRevision != registryRevision ||
+                   m_ObservedLoaderServices != hasServices;
 #if BML_ENABLE_ANGELSCRIPT
     if (!changed) {
         for (const ModListSource &source : m_ModSources) {
@@ -395,10 +431,20 @@ void ModMenuModel::RefreshMods() {
         return;
 
     const int count = m_Context.GetModLoader().GetModCount();
+    const std::size_t reserveCount = static_cast<std::size_t>(std::max(count, 0)) + (hasServices ? 1u : 0u);
     std::vector<ModMenuModSummary> mods;
     std::vector<ModListSource> sources;
-    mods.reserve(static_cast<std::size_t>(std::max(count, 0)));
-    sources.reserve(static_cast<std::size_t>(std::max(count, 0)));
+    mods.reserve(reserveCount);
+    sources.reserve(reserveCount);
+
+    if (hasServices) {
+        ModMenuModSummary summary;
+        summary.owner = MakeLoaderOwner();
+        summary.name = "Ballance Mod Loader";
+        mods.push_back(std::move(summary));
+        sources.push_back({nullptr, 1, 0});
+    }
+
     for (int index = 0; index < count; ++index) {
         ModRecord *mod = m_Context.GetModLoader().GetMod(index);
         const ModMenuOwner owner = MakeOwner(mod);
@@ -417,6 +463,7 @@ void ModMenuModel::RefreshMods() {
     m_Mods = std::move(mods);
     m_ModSources = std::move(sources);
     m_ObservedModRegistryRevision = registryRevision;
+    m_ObservedLoaderServices = hasServices;
 }
 
 bool ModMenuModel::Apply() {
@@ -427,15 +474,14 @@ bool ModMenuModel::Apply() {
     }
     const ModMenuEditBatch &batch = prepared->GetBatch();
 
-    ModRecord *mod = m_Context.GetModLoader().FindMod(batch.owner.id.c_str());
-    if (!mod || MakeOwner(mod) != batch.owner) {
+    const ResolvedOwner resolved = ResolveOwner(batch.owner.id);
+    if (resolved.owner != batch.owner) {
         m_Error = "The Mod changed before its settings could be applied.";
         SynchronizeSelected(true);
         return false;
     }
 
-    Config *config = m_Context.GetConfig(mod);
-    if (!config) {
+    if (!resolved.config) {
         m_Error = "The Mod no longer owns a configuration.";
         SynchronizeSelected(true);
         return false;
@@ -452,14 +498,15 @@ bool ModMenuModel::Apply() {
         edit.NewValue = source.value;
         edits.push_back(std::move(edit));
     }
-    const Config::ApplyResult result = config->ApplyEdits(mod, batch.expectedSchemaRevision, edits);
+    const Config::ApplyResult result =
+        resolved.config->ApplyEdits(resolved.mod, batch.expectedSchemaRevision, edits);
     if (!result) {
         m_Error = ApplyErrorText(result.Error);
         SynchronizeSelected(true);
         return false;
     }
 
-    const std::uint64_t valueRevision = config->GetValueRevision();
+    const std::uint64_t valueRevision = resolved.config->GetValueRevision();
     m_Session.AcceptEdits(std::move(*prepared), valueRevision);
 
     if (m_SelectedStamp)

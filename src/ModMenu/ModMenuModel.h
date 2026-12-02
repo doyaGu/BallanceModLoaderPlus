@@ -72,14 +72,25 @@ private:
         bool operator==(const ModListSource &) const = default;
     };
 
+    struct ResolvedOwner {
+        ModRecord *mod = nullptr;
+        Config *config = nullptr;
+        ModMenuOwner owner;
+    };
+
     enum class Command {
         None,
         Apply,
         Revert,
     };
 
+    ModMenuOwner MakeLoaderOwner() const;
     ModMenuOwner MakeOwner(ModRecord *mod) const;
+    ResolvedOwner ResolveOwner(const std::string &id) const;
+    ModMenuDocument BuildLoaderDocument(const ModMenuOwner &owner) const;
     ModMenuDocument BuildDocument(ModRecord *mod, const ModMenuOwner &owner) const;
+    void PopulateDocument(::Config *config, const ModMenuOwner &owner,
+                          ModMenuDocument &document) const;
     void RefreshMods();
     bool Apply();
     void Revert();
@@ -90,6 +101,7 @@ private:
     std::vector<ModListSource> m_ModSources;
     std::optional<SourceStamp> m_SelectedStamp;
     std::optional<std::uint64_t> m_ObservedModRegistryRevision;
+    bool m_ObservedLoaderServices = false;
     Command m_PendingCommand = Command::None;
     std::string m_Error;
 };

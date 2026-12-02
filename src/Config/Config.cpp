@@ -180,6 +180,12 @@ Config::Config(ModRecord *mod) : m_Mod(mod) {
     }
 }
 
+Config::Config(std::string modId, std::string modName, std::string modVersion)
+    : m_Mod(nullptr),
+      m_ModID(std::move(modId)),
+      m_ModName(std::move(modName)),
+      m_ModVersion(std::move(modVersion)) {}
+
 void Config::SnapshotModMetadata() {
     if (!m_Mod)
         return;

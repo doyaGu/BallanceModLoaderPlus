@@ -17,7 +17,6 @@
 #include "UI/BuiHost.h"
 #include "Logging/Logger.h"
 #include "Loader/ModContext.h"
-#include "Mods/BMLMod.h"
 #include "player/UiTestFramework.h"
 #include "session/UiAutomationSession.h"
 #include "imgui.h"
@@ -85,7 +84,6 @@ constexpr NativeMenuRoute OptionsToImGuiRoute = {
     "M_Options_But_", "M_Options_But_4"};
 
 ImGuiTestEngine *g_Engine = nullptr;
-BMLMod *g_Mod = nullptr;
 Logger *g_Logger = nullptr;
 ModContext *g_Runtime = nullptr;
 std::string g_ResultPath;
@@ -1049,7 +1047,7 @@ void QueueTest() {
 
 namespace UiAutomation {
 
-void Start(ModContext &runtime, BMLMod &mod) {
+void Start(ModContext &runtime) {
     if (g_Engine || g_Armed)
         return;
 
@@ -1073,10 +1071,9 @@ void Start(ModContext &runtime, BMLMod &mod) {
         return;
     }
 
-    g_Mod = &mod;
     g_Logger = logger;
     g_Runtime = &runtime;
-    g_InitialHudMode = mod.GetHUD();
+    g_InitialHudMode = runtime.GetHUD();
     g_ResultPath = resultPath;
     g_ScenarioName = scenario->Name;
     if (!HasText(sessionPath)) {
@@ -1190,8 +1187,8 @@ void AdvanceFrame() {
 }
 
 void Shutdown() {
-    if (g_Mod)
-        g_Mod->SetHUD(g_InitialHudMode);
+    if (g_Runtime)
+        g_Runtime->SetHUD(g_InitialHudMode);
 
     if (g_Engine) {
         if (!g_QueueFinished)
@@ -1199,7 +1196,6 @@ void Shutdown() {
         ImGuiTestEngine_DestroyContext(g_Engine);
     }
     g_Engine = nullptr;
-    g_Mod = nullptr;
     g_Logger = nullptr;
     g_Runtime = nullptr;
     g_ResultPath.clear();

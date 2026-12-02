@@ -1,34 +1,45 @@
-#include "Mods/BMLMod.h"
+#include "Loader/LoaderServices.h"
 
 #include <algorithm>
 #include <bitset>
+#include <cstring>
+#include <exception>
+#include <memory>
 #include <vector>
 
+#include "AngelScript/ScriptCommand.h"
+#if BML_ENABLE_ANGELSCRIPT
+#include "AngelScript/ScriptDevToolsService.h"
+#endif
+#include "Api/BuiltinCapabilities.h"
 #include "BML/Guids/TT_Toolbox_RT.h"
+#include "BML/Version.h"
 #include "CKBehaviorPrototype.h"
-#include "UI/BuiHost.h"
-#include "UI/GuiHost.h"
-
-#include "Config/Config.h"
-#include "BML/Engine.hpp"
-#include "Logging/Logger.h"
-#include "Mods/BMLConfigMigration.h"
+#include "Config/BMLConfigMigration.h"
+#include "Diagnostics/BMLCommand.h"
+#include "Gameplay/CheatCommand.h"
+#include "HUD/HUDCommand.h"
+#include "Loader/ModContext.h"
+#include "Loader/ModLoader.h"
+#include "PathUtils.h"
+#include "StringUtils.h"
 #include "UI/AnsiPalette.h"
+#include "UI/BuiHost.h"
 #include "UI/FontCommand.h"
 #include "UI/FontRuntime.h"
 #include "UI/GameFontCatalog.h"
+#include "UI/GuiHost.h"
+#include "UI/PaletteCommand.h"
 #if BML_ENABLE_UI_AUTOMATION
 #include "player/UiAutomation.h"
 #endif
-#include "StringUtils.h"
-#include "PathUtils.h"
 
+namespace BML {
 namespace Ui = BML::UI;
-namespace Behavior = BML::Behavior;
 
 namespace {
-constexpr std::size_t GameFontRoleCount = static_cast<std::size_t>(BML::GameFont::Count);
 
+constexpr std::size_t GameFontRoleCount = static_cast<std::size_t>(GameFont::Count);
 using BoundGameFontRoles = std::bitset<GameFontRoleCount>;
 
 void SetChoiceEditor(Property *property, const std::vector<std::string> &choices) {
@@ -39,9 +50,9 @@ void SetChoiceEditor(Property *property, const std::vector<std::string> &choices
     values.reserve(choices.size());
     for (const std::string &choice : choices)
         values.push_back(choice.c_str());
-    if (!BML::ConfigMetadata::SetChoices(property, values.data(), values.size()))
+    if (!ConfigMetadata::SetChoices(property, values.data(), values.size()))
         return;
-    BML::ConfigMetadata::SetEditor(
+    ConfigMetadata::SetEditor(
         property, choices.empty() ? BML_CONFIG_EDITOR_DEFAULT
                                   : BML_CONFIG_EDITOR_CHOICE);
 }
@@ -65,7 +76,7 @@ void ConfigureFontChoiceEditors(Property *primary, Property *fallbacks,
 }
 
 void CollectGameFontRoles(const Behavior::Graph &graph,
-                          BML::GameFontCatalog &catalog,
+                          GameFontCatalog &catalog,
                           BoundGameFontRoles &boundRoles) {
     for (const Behavior::Node node : graph.Nodes()) {
         if (node.Index() < 0)
@@ -77,7 +88,7 @@ void CollectGameFontRoles(const Behavior::Graph &graph,
                 ? std::get_if<std::string>(&runtimeName->Data) : nullptr;
             const auto *handle = font
                 ? std::get_if<std::int32_t>(&font->Data) : nullptr;
-            BML::GameFont role = BML::GameFont::None;
+            GameFont role = GameFont::None;
             if (name && handle && catalog.Bind(*name, *handle, &role))
                 boundRoles.set(static_cast<std::size_t>(role));
         }
@@ -92,49 +103,50 @@ void CollectGameFontRoles(const Behavior::Graph &graph,
 
 } // namespace
 
-std::unordered_map<CKContext *, BMLMod *> BMLMod::s_GameplayTimerOwners;
+std::unordered_map<CKContext *, LoaderServices *> LoaderServices::s_GameplayTimerOwners;
 
-BMLMod::BMLMod(std::unique_ptr<Host> host) : m_Host(std::move(host)) {}
+LoaderServices::LoaderServices(ModContext &context)
+    : m_Context(context),
+      m_Config("BML", "Ballance Mod Loader", BML_VERSION),
+      m_Menu(context) {}
 
-const BMLMod::Setting *BMLMod::GetSettings(std::size_t &count) {
+const LoaderServices::Setting *LoaderServices::GetSettings(std::size_t &count) {
     static const Setting settings[] = {
-        {"GUI", "FontFilename", &BMLMod::m_FontFilename, &BMLMod::ApplyUiFontSetting, Startup | OnChange, false},
-        {"GUI", "FontSize", &BMLMod::m_FontSize, &BMLMod::ApplyUiFontSetting, Startup | OnChange, false},
-        {"GUI", "FontFallbacks", &BMLMod::m_FontFallbacks, &BMLMod::ApplyUiFontSetting, Startup | OnChange, false},
-        {"GUI", "FontFallbackSize", &BMLMod::m_FontFallbackSize, &BMLMod::ApplyUiFontSetting, Startup | OnChange, false},
-        {"GUI", "UseSystemFontFallbacks", &BMLMod::m_UseSystemFontFallbacks, &BMLMod::ApplyUiFontSetting, Startup | OnChange, false},
-        {"GUI", "EnableIniSettings", &BMLMod::m_EnableIniSettings, nullptr, OnDemand, false},
+        {"GUI", "FontFilename", &LoaderServices::m_FontFilename, &LoaderServices::ApplyUiFontSetting, Startup | OnChange, false},
+        {"GUI", "FontSize", &LoaderServices::m_FontSize, &LoaderServices::ApplyUiFontSetting, Startup | OnChange, false},
+        {"GUI", "FontFallbacks", &LoaderServices::m_FontFallbacks, &LoaderServices::ApplyUiFontSetting, Startup | OnChange, false},
+        {"GUI", "FontFallbackSize", &LoaderServices::m_FontFallbackSize, &LoaderServices::ApplyUiFontSetting, Startup | OnChange, false},
+        {"GUI", "UseSystemFontFallbacks", &LoaderServices::m_UseSystemFontFallbacks, &LoaderServices::ApplyUiFontSetting, Startup | OnChange, false},
+        {"GUI", "EnableIniSettings", &LoaderServices::m_EnableIniSettings, nullptr, OnDemand, false},
 
-        {"Graphics", "UnlockFrameRate", &BMLMod::m_UnlockFPS, &BMLMod::ApplyUnlockFrameRateSetting, OnChange | OnLevelInit, false},
-        {"Graphics", "SetMaxFrameRate", &BMLMod::m_FPSLimit, &BMLMod::ApplyFrameRateLimitSetting, OnChange, false},
-        {"Graphics", "WidescreenFix", &BMLMod::m_WidescreenFix, &BMLMod::ApplyWidescreenSetting, Startup | OnChange, false},
-
+        {"Graphics", "UnlockFrameRate", &LoaderServices::m_UnlockFPS, &LoaderServices::ApplyUnlockFrameRateSetting, OnChange | OnLevelInit, false},
+        {"Graphics", "SetMaxFrameRate", &LoaderServices::m_FPSLimit, &LoaderServices::ApplyFrameRateLimitSetting, OnChange, false},
+        {"Graphics", "WidescreenFix", &LoaderServices::m_WidescreenFix, &LoaderServices::ApplyWidescreenSetting, Startup | OnChange, false},
     };
     static_assert(sizeof(settings) / sizeof(settings[0]) == 9,
-                  "Every BMLMod-owned config property must have one settings-table entry");
+                  "Every LoaderServices-owned config property must have one settings-table entry");
 
     count = sizeof(settings) / sizeof(settings[0]);
     return settings;
 }
 
-void BMLMod::BindSettings() {
+void LoaderServices::BindSettings() {
     std::size_t count = 0;
     const Setting *settings = GetSettings(count);
-    Config &config = m_Host->Settings();
     for (std::size_t i = 0; i < count; ++i)
-        this->*settings[i].property = config.GetProperty(settings[i].category, settings[i].key);
+        this->*settings[i].property = m_Config.GetProperty(settings[i].category, settings[i].key);
 }
 
-void BMLMod::ApplySetting(const Setting &setting, Property *property) {
+void LoaderServices::ApplySetting(const Setting &setting, Property *property) {
     if (!setting.apply || !property)
         return;
-    if (setting.requiresIngame && !m_Host->IsIngame())
+    if (setting.requiresIngame && !m_Context.IsIngame())
         return;
 
     setting.apply(*this, property);
 }
 
-void BMLMod::ApplySettings(ApplyWhen when) {
+void LoaderServices::ApplySettings(ApplyWhen when) {
     std::size_t count = 0;
     const Setting *settings = GetSettings(count);
     for (std::size_t i = 0; i < count; ++i) {
@@ -144,39 +156,63 @@ void BMLMod::ApplySettings(ApplyWhen when) {
     }
 }
 
-void BMLMod::OnLoad() {
-    m_CKContext = &m_Host->Engine();
-    m_TimeManager = m_CKContext->GetTimeManager();
+void LoaderServices::FlushConfig(bool saveAll, bool dispatchNotifications) {
+    const std::vector<::Config::PendingNotification> notifications = m_Config.TakePendingNotifications();
+    if (dispatchNotifications) {
+        for (const auto &notification : notifications) {
+            OnModifyConfig(notification.Category.c_str(),
+                           notification.Key.c_str(),
+                           notification.ChangedProperty);
+        }
+    }
 
-    auto behavior = Behavior::Session::Open(GetID());
+    if (!m_Config.TakeSaveRequest(saveAll))
+        return;
+
+    try {
+        if (!m_Context.SaveConfig(&m_Config, false)) {
+            m_Logger.Error("Failed to save Loader config (error %lu)",
+                           static_cast<unsigned long>(m_Config.GetSaveError()));
+        }
+    } catch (const std::exception &e) {
+        m_Logger.Error("Exception while saving Loader config: %s", e.what());
+    } catch (...) {
+        m_Logger.Error("Unknown exception while saving Loader config");
+    }
+}
+
+void LoaderServices::Start() {
+    m_CKContext = m_Context.GetCKContext();
+    m_TimeManager = m_CKContext ? m_CKContext->GetTimeManager() : nullptr;
+
+    auto behavior = Behavior::Session::Open("BML");
     if (behavior)
         m_Behavior = std::move(behavior).Value();
     else
-        m_Host->Log().Warn("Behavior authoring is unavailable to the built-in Mod: %s",
-                                   behavior.GetStatus().Message.empty()
-                                       ? "could not open the BML session"
-                                       : behavior.GetStatus().Message.c_str());
+        m_Logger.Warn("Behavior authoring is unavailable to Loader services: %s",
+                      behavior.GetStatus().Message.empty()
+                          ? "could not open the BML session"
+                          : behavior.GetStatus().Message.c_str());
 
-    // Configure AnsiPalette to use the ModLoader directory for config/themes
-    AnsiPalette::SetLoaderDirProvider([path = utils::Utf8ToUtf16(m_Host->LoaderDirectory())] {
+    AnsiPalette::SetLoaderDirProvider([path = utils::Utf8ToUtf16(m_Context.GetDirectoryUtf8(BML_DIR_LOADER))] {
         return path;
     });
 
+    (void) m_Context.LoadConfig(&m_Config);
     InitConfigs();
     ApplySettings(Startup);
     m_HUD.ApplyConfig();
     m_Console.ApplyConfig();
     m_CustomMaps.ApplyConfig();
     InitGUI();
-    m_Host->StartFeatures(m_CustomMaps, m_GameEventHooks, m_GameplayTweaks,
-                          m_Console, m_HUD, GetFontCommandContext());
+    StartFeatures();
 }
 
-void BMLMod::OnUnload() {
+void LoaderServices::Stop() {
 #if BML_ENABLE_UI_AUTOMATION
     UiAutomation::Shutdown();
 #endif
-    m_Host->StopFeatures();
+    StopFeatures();
     AnsiPalette::SetLoaderDirProvider({});
 
     UnbindGameplayTimer();
@@ -190,40 +226,67 @@ void BMLMod::OnUnload() {
 
     BuiHost::CleanupResources(m_CKContext);
 
-    if (m_EnableIniSettings->GetBoolean()) {
+    if (m_EnableIniSettings && m_EnableIniSettings->GetBoolean()) {
         ImGui::SaveIniSettingsToDisk(m_ImGuiIniFilename.c_str());
     }
 
-
-    // Reset pointers to prevent use-after-free
     m_TimeManager = nullptr;
+    m_CKContext = nullptr;
+    FlushConfig(false, false);
 }
 
-void BMLMod::OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName, CK_CLASSID filterClass,
-                          CKBOOL addToScene, CKBOOL reuseMeshes, CKBOOL reuseMaterials, CKBOOL dynamic,
-                          XObjectArray *objArray, CKObject *masterObj) {
+void LoaderServices::StartFeatures() {
+    m_CustomMaps.OnLoad(m_Context, m_Logger, m_Context.GetDirectory(BML_DIR_GAME),
+                        m_Context.GetDirectory(BML_DIR_LOADER), m_Context.GetDirectory(BML_DIR_TEMP));
+    m_GameEventHooks.OnLoad(m_Context, m_Logger);
+    m_GameplayTweaks.OnLoad(m_Context, m_Logger);
+    m_Console.OnLoad(m_Context, m_Context.GetCommandContext(), m_Logger);
+    m_HUD.OnLoad(m_Context);
+    m_Context.RegisterCommand(std::make_unique<BMLCommand>(&m_Context));
+    m_Context.RegisterCommand(std::make_unique<FontCommand>(GetFontCommandContext()));
+    m_Context.RegisterCommand(std::make_unique<CheatCommand>());
+    m_Context.RegisterCommand(std::make_unique<HUDCommand>(&m_HUD));
+    m_Context.RegisterCommand(std::make_unique<PaletteCommand>());
+    m_Context.RegisterCommand(std::make_unique<ScriptCommand>());
+    RegisterBuiltinCapabilities(m_Context, m_Logger);
+}
+
+void LoaderServices::StopFeatures() {
+    (void) m_Context.RetireCallbackCommands(&m_Context);
+    UnregisterBuiltinCapabilities(m_Context);
+}
+
+void LoaderServices::OnLoadObject(const char *filename) {
+    if (!filename)
+        return;
     m_CustomMaps.OnLoadObject(filename);
 
-    if (!strcmp(filename, "3D Entities\\Menu.nmo")) {
+    if (!std::strcmp(filename, "3D Entities\\Menu.nmo")) {
         BGuiHost::Gui::InitMaterials();
         BuiHost::InitSounds(m_CKContext);
     }
 }
 
-void BMLMod::OnLoadScript(const char *filename, CKBehavior *script) {
+void LoaderServices::OnLoadScript(CKBehavior *script) {
+    if (!script)
+        return;
     m_CustomMaps.OnLoadScript(script);
 
-    if (!strcmp(script->GetName(), "Gameplay_Energy"))
+    const char *name = script->GetName();
+    if (!name)
+        return;
+
+    if (!std::strcmp(name, "Gameplay_Energy"))
         BindGameplayTimer(script);
 
-    if (!strcmp(script->GetName(), "Menu_Init"))
+    if (!std::strcmp(name, "Menu_Init"))
         OnEditScript_Menu_MenuInit(script);
 
-    if (!strcmp(script->GetName(), "Menu_Options"))
-        m_Host->LoadOptionsEntry(m_ModsMenuEntry, m_Behavior, script);
+    if (!std::strcmp(name, "Menu_Options"))
+        m_ModsMenuEntry.Load(m_Behavior, script, m_Context, m_Logger);
 }
 
-void BMLMod::BindGameplayTimer(CKBehavior *script) {
+void LoaderServices::BindGameplayTimer(CKBehavior *script) {
     for (int index = 0; index < script->GetSubBehaviorCount(); ++index) {
         CKBehavior *timer = script->GetSubBehavior(index);
         if (!timer || timer->GetPrototypeGuid() != TT_TOOLBOX_RT_TT_TIMER)
@@ -241,14 +304,14 @@ void BMLMod::BindGameplayTimer(CKBehavior *script) {
     }
 }
 
-CKBehavior *BMLMod::GetGameplayTimer() const {
+CKBehavior *LoaderServices::GetGameplayTimer() const {
     if (!m_GameplayTimer || !m_CKContext)
         return nullptr;
     auto *timer = CKBehavior::Cast(m_CKContext->GetObject(m_GameplayTimer));
     return timer && timer->GetFunction() == &ExecuteGameplayTimer ? timer : nullptr;
 }
 
-void BMLMod::UnbindGameplayTimer() {
+void LoaderServices::UnbindGameplayTimer() {
     if (auto *timer = GetGameplayTimer())
         timer->SetFunction(m_GameplayTimerFunction);
     if (m_GameplayTimer)
@@ -257,10 +320,10 @@ void BMLMod::UnbindGameplayTimer() {
     m_GameplayTimerFunction = nullptr;
 }
 
-int BMLMod::ExecuteGameplayTimer(const CKBehaviorContext &context) {
+int LoaderServices::ExecuteGameplayTimer(const CKBehaviorContext &context) {
     const auto owner = s_GameplayTimerOwners.find(context.Context);
-    BMLMod *mod = owner != s_GameplayTimerOwners.end() ? owner->second : nullptr;
-    if (!mod || mod->m_GameplayTimer != context.Behavior->GetID()) {
+    LoaderServices *services = owner != s_GameplayTimerOwners.end() ? owner->second : nullptr;
+    if (!services || services->m_GameplayTimer != context.Behavior->GetID()) {
         auto *prototype = context.Behavior->GetPrototype();
         CKBEHAVIORFCT function = prototype ? prototype->GetFunction() : nullptr;
         return function && function != &ExecuteGameplayTimer ? function(context) : CKBR_OK;
@@ -273,18 +336,23 @@ int BMLMod::ExecuteGameplayTimer(const CKBehaviorContext &context) {
         if (context.Behavior->IsInputActive(index))
             inputs |= 1u << index;
     }
-    const int result = mod->m_GameplayTimerFunction(context);
-    mod->m_HUD.UpdateGameplayTimer(inputs, context.DeltaTime);
+    const int result = services->m_GameplayTimerFunction(context);
+    services->m_HUD.UpdateGameplayTimer(inputs, context.DeltaTime);
     return result;
 }
 
-void BMLMod::OnProcess() {
+void LoaderServices::OnProcess() {
     m_ModsMenuEntry.OnProcess();
-    m_HUD.OnProcess(m_TimeManager->GetMainTickCount(),
-                    m_TimeManager->GetLastDeltaTime(), GetGameplayTimer() != nullptr);
+    if (m_TimeManager) {
+        m_HUD.OnProcess(m_TimeManager->GetMainTickCount(),
+                        m_TimeManager->GetLastDeltaTime(), GetGameplayTimer() != nullptr);
+    }
     OnProcess_Menu();
     m_Console.OnProcess();
-    m_Host->RenderDevTools();
+#if BML_ENABLE_ANGELSCRIPT
+    if (auto *tools = m_Context.GetModLoader().GetScriptDevTools())
+        tools->RenderPanel();
+#endif
 
 #ifndef NDEBUG
     if (ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiMod_Alt | ImGuiKey_F5))
@@ -292,14 +360,13 @@ void BMLMod::OnProcess() {
     if (m_ShowImGuiDemo)
         ImGui::ShowDemoWindow(&m_ShowImGuiDemo);
 #endif
-
 }
 
-void BMLMod::OnPlayerRender() {
+void LoaderServices::OnPlayerRender() {
     m_HUD.OnRenderFrame();
 }
 
-void BMLMod::OnModifyConfig(const char *category, const char *key, Property *prop) {
+void LoaderServices::OnModifyConfig(const char *category, const char *key, Property *prop) {
     if (!prop)
         return;
 
@@ -329,23 +396,23 @@ void BMLMod::OnModifyConfig(const char *category, const char *key, Property *pro
     }
 }
 
-void BMLMod::OnPreStartMenu() {
+void LoaderServices::OnPreStartMenu() {
     m_Console.CloseCommandBar();
     m_HUD.OnMenuStart();
 }
 
-void BMLMod::OnPostStartMenu() {
+void LoaderServices::OnPostStartMenu() {
     ApplyFrameRateSettings();
     m_CustomMaps.OnPostStartMenu();
 #if BML_ENABLE_UI_AUTOMATION
     // The Player acceptance suite must exercise the shipped start-up flow.
     // Starting here also guarantees that production ImGui frames are live
     // before the Test Engine begins driving application windows.
-    m_Host->StartUiAutomation(*this);
+    UiAutomation::Start(m_Context);
 #endif
 }
 
-void BMLMod::OnExitGame() {
+void LoaderServices::OnExitGame() {
     m_CustomMaps.OnExitGame();
     m_GameplayTweaks.OnExitGame();
 #ifndef NDEBUG
@@ -353,11 +420,11 @@ void BMLMod::OnExitGame() {
 #endif
 }
 
-void BMLMod::OnPreLoadLevel() {
+void LoaderServices::OnPreLoadLevel() {
     m_Console.CloseCommandBar();
 }
 
-void BMLMod::OnStartLevel() {
+void LoaderServices::OnStartLevel() {
     ApplySettings(OnLevelInit);
 
     if (!GetGameplayTimer())
@@ -369,71 +436,71 @@ void BMLMod::OnStartLevel() {
 #endif
 }
 
-void BMLMod::OnPostExitLevel() {
+void LoaderServices::OnPostExitLevel() {
     m_HUD.OnLevelExit();
 }
 
-void BMLMod::OnBallNavActive() {
+void LoaderServices::OnBallNavActive() {
 #if BML_ENABLE_UI_AUTOMATION
     UiAutomation::OnBallNavActive();
 #endif
 }
 
-void BMLMod::OnPauseLevel() {
+void LoaderServices::OnPauseLevel() {
     if (!GetGameplayTimer())
         PauseSRTimer();
 }
 
-void BMLMod::OnUnpauseLevel() {
+void LoaderServices::OnUnpauseLevel() {
     if (!GetGameplayTimer())
         StartSRTimer();
 }
 
-void BMLMod::OnCounterActive() {
+void LoaderServices::OnCounterActive() {
     if (!GetGameplayTimer())
         StartSRTimer();
 }
 
-void BMLMod::OnCounterInactive() {
+void LoaderServices::OnCounterInactive() {
     if (!GetGameplayTimer())
         PauseSRTimer();
 }
 
-void BMLMod::AddIngameMessage(const char *msg) {
+void LoaderServices::AddIngameMessage(const char *msg) {
     m_Console.AddMessage(msg);
 }
 
-void BMLMod::ClearIngameMessages() {
+void LoaderServices::ClearIngameMessages() {
     m_Console.ClearMessages();
 }
 
-void BMLMod::OpenModsMenu() {
-    if (!m_Host->Menu().IsOpen())
+void LoaderServices::OpenModsMenu() {
+    if (!m_Menu.IsOpen())
         RefreshFontChoices();
-    if (!m_Host->Menu().Open())
-        m_Host->Log().Error("Cannot open the Mods menu route");
+    if (!m_Menu.Open())
+        m_Logger.Error("Cannot open the Mods menu route");
 }
 
-void BMLMod::CloseModsMenu() {
-    m_Host->Menu().Close();
+void LoaderServices::CloseModsMenu() {
+    m_Menu.Close();
 }
 
-bool BMLMod::CloseModsMenuForShutdown() noexcept {
-    return m_Host->Menu().CloseForShutdown();
+bool LoaderServices::CloseModsMenuForShutdown() noexcept {
+    return m_Menu.CloseForShutdown();
 }
 
-void BMLMod::OpenMapMenu() {
+void LoaderServices::OpenMapMenu() {
     m_CustomMaps.Open();
 }
 
-void BMLMod::CloseMapMenu() {
+void LoaderServices::CloseMapMenu() {
     m_CustomMaps.Close();
 }
 
-void BMLMod::ApplyFrameRateSettings() {
-    if (m_UnlockFPS->GetBoolean()) {
+void LoaderServices::ApplyFrameRateSettings() {
+    if (m_UnlockFPS && m_UnlockFPS->GetBoolean()) {
         AdjustFrameRate(false, 0);
-    } else {
+    } else if (m_FPSLimit) {
         int val = m_FPSLimit->GetInteger();
         if (val > 0)
             AdjustFrameRate(false, static_cast<float>(val));
@@ -442,7 +509,9 @@ void BMLMod::ApplyFrameRateSettings() {
     }
 }
 
-void BMLMod::AdjustFrameRate(bool sync, float limit) {
+void LoaderServices::AdjustFrameRate(bool sync, float limit) {
+    if (!m_TimeManager)
+        return;
     if (sync) {
         m_TimeManager->ChangeLimitOptions(CK_FRAMERATE_SYNC);
     } else if (limit > 0) {
@@ -453,28 +522,26 @@ void BMLMod::AdjustFrameRate(bool sync, float limit) {
     }
 }
 
-
-int BMLMod::GetHUD() {
+int LoaderServices::GetHUD() {
     return m_HUD.GetMode();
 }
 
-void BMLMod::SetHUD(int mode) {
+void LoaderServices::SetHUD(int mode) {
     m_HUD.SetMode(mode);
 }
 
-void BMLMod::InitConfigs() {
-    Config &config = m_Host->Settings();
-    if (!MigrateBMLConfig(config.GetLoadedValues()))
-        m_Host->Log().Warn(
+void LoaderServices::InitConfigs() {
+    if (!MigrateBMLConfig(m_Config.GetLoadedValues()))
+        m_Logger.Warn(
             "Some 0.3.13 font paths need manual selection; use the font command to choose fonts.");
 
     BindSettings();
-    m_HUD.InitConfig(config);
-    m_Console.InitConfig(config);
-    m_CustomMaps.InitConfig(config);
-    m_GameplayTweaks.InitConfig(config);
+    m_HUD.InitConfig(m_Config);
+    m_Console.InitConfig(m_Config);
+    m_CustomMaps.InitConfig(m_Config);
+    m_GameplayTweaks.InitConfig(m_Config);
 
-    config.SetCategoryComment("GUI", "GUI Settings");
+    m_Config.SetCategoryComment("GUI", "GUI Settings");
 
     m_FontFilename->SetComment(
         "Primary UI font. Add TTF/OTF/TTC files to ModLoader\\Fonts; use the font command for explicit paths.");
@@ -497,7 +564,7 @@ void BMLMod::InitConfigs() {
     m_EnableIniSettings->SetComment("Enable loading and saving ImGui settings.");
     m_EnableIniSettings->SetDefaultBoolean(true);
 
-    config.SetCategoryComment("Graphics", "Graphics Settings");
+    m_Config.SetCategoryComment("Graphics", "Graphics Settings");
 
     m_UnlockFPS->SetComment("Unlock Frame Rate Limitation");
     m_UnlockFPS->SetDefaultBoolean(false);
@@ -507,24 +574,23 @@ void BMLMod::InitConfigs() {
 
     m_WidescreenFix->SetComment("Improve widescreen resolutions support");
     m_WidescreenFix->SetDefaultBoolean(false);
-
 }
 
-void BMLMod::ConfigureUiFonts() {
-    Ui::FontRuntime *runtime = m_Host->UiFonts();
+void LoaderServices::ConfigureUiFonts() {
+    Ui::FontRuntime *runtime = m_Context.GetUiFontRuntime();
     if (!runtime)
         return;
 
     runtime->Configure(GetFontCommandContext().ReadProfile());
 }
 
-void BMLMod::RefreshFontChoices() {
-    ConfigureFontChoiceEditors(m_FontFilename, m_FontFallbacks, m_Host->UiFonts());
+void LoaderServices::RefreshFontChoices() {
+    ConfigureFontChoiceEditors(m_FontFilename, m_FontFallbacks, m_Context.GetUiFontRuntime());
 }
 
-FontCommandContext BMLMod::GetFontCommandContext() const {
+FontCommandContext LoaderServices::GetFontCommandContext() const {
     FontCommandContext commandContext;
-    commandContext.Runtime = m_Host->UiFonts();
+    commandContext.Runtime = m_Context.GetUiFontRuntime();
     commandContext.PrimaryFace = m_FontFilename;
     commandContext.ReferenceSize = m_FontSize;
     commandContext.FallbackFaces = m_FontFallbacks;
@@ -533,41 +599,41 @@ FontCommandContext BMLMod::GetFontCommandContext() const {
     return commandContext;
 }
 
-void BMLMod::ApplyUiFontSetting(BMLMod &mod, Property *) {
-    mod.ConfigureUiFonts();
+void LoaderServices::ApplyUiFontSetting(LoaderServices &services, Property *) {
+    services.ConfigureUiFonts();
 }
 
-void BMLMod::ApplyUnlockFrameRateSetting(BMLMod &mod, Property *) {
-    mod.ApplyFrameRateSettings();
+void LoaderServices::ApplyUnlockFrameRateSetting(LoaderServices &services, Property *) {
+    services.ApplyFrameRateSettings();
 }
 
-void BMLMod::ApplyFrameRateLimitSetting(BMLMod &mod, Property *property) {
-    if (mod.m_UnlockFPS->GetBoolean())
+void LoaderServices::ApplyFrameRateLimitSetting(LoaderServices &services, Property *property) {
+    if (services.m_UnlockFPS && services.m_UnlockFPS->GetBoolean())
         return;
 
     const int limit = property->GetInteger();
     if (limit > 0)
-        mod.AdjustFrameRate(false, static_cast<float>(limit));
+        services.AdjustFrameRate(false, static_cast<float>(limit));
     else
-        mod.AdjustFrameRate(true);
+        services.AdjustFrameRate(true);
 }
 
-void BMLMod::ApplyWidescreenSetting(BMLMod &mod, Property *property) {
-    mod.m_Host->SetWidescreen(property->GetBoolean());
+void LoaderServices::ApplyWidescreenSetting(LoaderServices &services, Property *property) {
+    services.m_Context.SetWidescreenFix(property->GetBoolean());
 }
 
-void BMLMod::InitGUI() {
+void LoaderServices::InitGUI() {
     ImGuiIO &io = ImGui::GetIO();
 
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
 
-    const std::string path = m_Host->LoaderDirectory();
+    const std::string path = m_Context.GetDirectoryUtf8(BML_DIR_LOADER);
 
     m_ImGuiIniFilename = utils::CombinePathUtf8(path, "ImGui.ini");
     m_ImGuiLogFilename = utils::CombinePathUtf8(path, "ImGui.log");
     io.LogFilename = m_ImGuiLogFilename.c_str();
 
-    if (m_EnableIniSettings->GetBoolean()) {
+    if (m_EnableIniSettings && m_EnableIniSettings->GetBoolean()) {
         if (utils::FileExistsUtf8(m_ImGuiIniFilename)) {
             ImGui::LoadIniSettingsFromDisk(m_ImGuiIniFilename.c_str());
         }
@@ -577,42 +643,43 @@ void BMLMod::InitGUI() {
     BuiHost::InitMaterials(m_CKContext);
 }
 
-void BMLMod::OnEditScript_Menu_MenuInit(CKBehavior *script) {
-    (void) script;
-    m_Host->ScheduleFontAcquisition([this]() { AcquireGameFonts(); });
+void LoaderServices::OnEditScript_Menu_MenuInit(CKBehavior *) {
+    m_Context.AddTimer(static_cast<CKDWORD>(1), [this]() { AcquireGameFonts(); });
 }
 
-void BMLMod::AcquireGameFonts() {
-    m_Host->Log().Info("Acquire Game Fonts");
-    BML::GameFontCatalog &catalog = m_Host->GameFonts();
+void LoaderServices::AcquireGameFonts() {
+    m_Logger.Info("Acquire Game Fonts");
+    GameFontCatalog &catalog = m_Context.GetGameFonts();
     catalog.Reset();
 
-    CKBehavior *menuInit = BML::Engine::FindObjectByName<CKBehavior>(*m_CKContext, "Menu_Init");
+    CKObject *obj = m_CKContext ? m_CKContext->GetObjectByNameAndClass(
+        const_cast<CKSTRING>("Menu_Init"), CKCID_BEHAVIOR) : nullptr;
+    CKBehavior *menuInit = CKBehavior::Cast(obj);
     if (!menuInit) {
-        m_Host->Log().Warn("Cannot acquire Game Fonts: Menu_Init was not found");
+        m_Logger.Warn("Cannot acquire Game Fonts: Menu_Init was not found");
         return;
     }
 
     if (!m_Behavior) {
-        m_Host->Log().Warn("Cannot acquire Game Fonts: Behavior authoring is unavailable");
+        m_Logger.Warn("Cannot acquire Game Fonts: Behavior authoring is unavailable");
         return;
     }
 
     auto menu = m_Behavior.Inspect(menuInit, Behavior::View::Live);
     if (!menu) {
-        m_Host->Log().Warn("Cannot inspect Menu_Init while acquiring Game Fonts: %s",
-                                   menu.GetStatus().Message.c_str());
+        m_Logger.Warn("Cannot inspect Menu_Init while acquiring Game Fonts: %s",
+                      menu.GetStatus().Message.c_str());
         return;
     }
     auto fontsNode = menu->Find(Behavior::Named("Fonts", 0));
     if (!fontsNode) {
-        m_Host->Log().Warn("Cannot acquire Game Fonts: Menu_Init/Fonts was not found");
+        m_Logger.Warn("Cannot acquire Game Fonts: Menu_Init/Fonts was not found");
         return;
     }
     auto fonts = menu->Inspect(fontsNode.Value());
     if (!fonts) {
-        m_Host->Log().Warn("Cannot inspect Menu_Init/Fonts while acquiring Game Fonts: %s",
-                                   fonts.GetStatus().Message.c_str());
+        m_Logger.Warn("Cannot inspect Menu_Init/Fonts while acquiring Game Fonts: %s",
+                      fonts.GetStatus().Message.c_str());
         return;
     }
 
@@ -622,42 +689,44 @@ void BMLMod::AcquireGameFonts() {
     constexpr std::size_t ExpectedFontCount = GameFontRoleCount - 1;
     const std::size_t boundCount = boundRoles.count();
     if (boundCount != ExpectedFontCount) {
-        m_Host->Log().Warn("Acquired %d of %d Game Fonts; missing roles use legacy indices",
-                                   static_cast<int>(boundCount),
-                                   static_cast<int>(ExpectedFontCount));
+        m_Logger.Warn("Acquired %d of %d Game Fonts; missing roles use legacy indices",
+                      static_cast<int>(boundCount),
+                      static_cast<int>(ExpectedFontCount));
     }
 }
 
-void BMLMod::OnProcess_Menu() {
-    m_Host->Menu().OnProcess();
+void LoaderServices::OnProcess_Menu() {
+    m_Menu.OnProcess();
     m_CustomMaps.OnProcess();
 }
 
-void BMLMod::ShowTitle(bool show) {
+void LoaderServices::ShowTitle(bool show) {
     m_HUD.ShowTitle(show);
 }
 
-void BMLMod::ShowFPS(bool show) {
+void LoaderServices::ShowFPS(bool show) {
     m_HUD.ShowFPS(show);
 }
 
-void BMLMod::ShowSRTimer(bool show) {
+void LoaderServices::ShowSRTimer(bool show) {
     m_HUD.ShowSRTimer(show);
 }
 
-void BMLMod::StartSRTimer() {
+void LoaderServices::StartSRTimer() {
     if (m_TimeManager)
         m_HUD.StartSRTimer(m_TimeManager->GetMainTickCount());
 }
 
-void BMLMod::PauseSRTimer() {
+void LoaderServices::PauseSRTimer() {
     m_HUD.PauseSRTimer();
 }
 
-void BMLMod::ResetSRTimer() {
+void LoaderServices::ResetSRTimer() {
     m_HUD.ResetSRTimer();
 }
 
-float BMLMod::GetSRTime() const {
+float LoaderServices::GetSRTime() const {
     return m_HUD.GetSRTime();
 }
+
+} // namespace BML

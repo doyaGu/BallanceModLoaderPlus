@@ -1,4 +1,4 @@
-#include "Mods/BMLConfigMigration.h"
+#include "Config/BMLConfigMigration.h"
 
 #include <algorithm>
 #include <cmath>

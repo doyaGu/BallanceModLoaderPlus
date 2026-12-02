@@ -23,8 +23,6 @@
 #include "Logging/Logger.h"
 #include "UI/Overlay.h"
 #include "Loader/ModDefinitionValidation.h"
-#include "Mods/BMLMod.h"
-#include "Mods/NewBallTypeMod.h"
 #include "PathUtils.h"
 #include "StringUtils.h"
 #if BML_ENABLE_ANGELSCRIPT
@@ -123,8 +121,7 @@ bool ModLoader::Stop() {
 
     try {
         Overlay::ImGuiDiscardDrawData();
-        if (!m_ModsInited && !m_ShuttingDown &&
-            (m_ModsLoaded || !m_Mods.empty() || m_BMLMod || m_BallTypeMod)) {
+        if (!m_ModsInited && !m_ShuttingDown && (m_ModsLoaded || !m_Mods.empty())) {
             RollbackModActivation();
         }
         ShutdownMods();
@@ -139,8 +136,7 @@ bool ModLoader::Stop() {
             m_Context.GetLogger()->Error("ModLoader::Stop failed with an unknown exception.");
         return false;
     }
-    return !m_ModsLoaded && !m_ModsInited && m_Mods.empty() &&
-           !m_BMLMod && !m_BallTypeMod;
+    return !m_ModsLoaded && !m_ModsInited && m_Mods.empty();
 }
 
 void ModLoader::Abandon() noexcept {
@@ -275,9 +271,6 @@ bool ModLoader::HasLiveDependents(const ModRecord *provider) const {
     for (const auto &entry : m_CNativeMods) {
         if (entry.first == provider || !entry.second->HasInstance())
             continue;
-        if (provider == m_BuiltinRecord.get() ||
-            provider == m_BallTypeRecord.get())
-            return true;
         for (const auto &dep : entry.second->Dependencies())
             if (id == dep.Id)
                 return true;
@@ -291,9 +284,6 @@ bool ModLoader::HasLiveDependents(const ModRecord *provider) const {
             continue;
         if (!script->IsLoaded())
             continue;
-        if (provider == m_BuiltinRecord.get() ||
-            provider == m_BallTypeRecord.get())
-            return true;
         for (const auto &d : ReadDependencies(candidate))
             if (d.Id == id)
                 return true;
@@ -396,9 +386,6 @@ std::wstring ModLoader::GetModRootDirectory(const char *modId) const {
     }
 #endif
 
-    if (mod == m_BuiltinRecord.get() ||
-        mod == m_BallTypeRecord.get())
-        return ModuleDirectoryFromAddress(reinterpret_cast<const void *>(&BML_GetModContext));
     return {};
 }
 
@@ -420,9 +407,6 @@ bool ModLoader::LoadMods() {
 
     std::unordered_set<std::string> modSet;
     try {
-        if (!RegisterBuiltinMods())
-            return false;
-
         for (auto *mod : m_Mods) {
             const char *id = mod->GetID();
             modSet.emplace(id);
@@ -495,8 +479,7 @@ bool ModLoader::LoadMods() {
 }
 
 void ModLoader::UnloadMods() {
-    if (!m_Context.IsInited() && m_Mods.empty() &&
-        !m_BMLMod && !m_BallTypeMod)
+    if (!m_Context.IsInited() && m_Mods.empty())
         return;
     if (!m_Context.IsMainThread()) {
         if (m_Context.GetLogger())
@@ -533,14 +516,6 @@ void ModLoader::UnloadMods() {
                 m_Mods.size());
         return;
     }
-
-    delete m_BallTypeMod;
-    m_BallTypeMod = nullptr;
-    m_BallTypeRecord.reset();
-
-    delete m_BMLMod;
-    m_BMLMod = nullptr;
-    m_BuiltinRecord.reset();
 
 #if BML_ENABLE_ANGELSCRIPT
     m_ScriptMods.clear();
@@ -686,18 +661,6 @@ void ModLoader::ShutdownMods() {
         if (m_Context.GetLogger())
             m_Context.GetLogger()->Error("ShutdownMods must run on the game thread.");
         return;
-    }
-
-    // End loader-owned UI sessions while every contributed callback and owner
-    // DLL is still alive. The shutdown close releases input without returning
-    // to Menu_Options, whose script is itself about to be deactivated.
-    {
-        auto invocationLock = LockModInvocation();
-        if (m_BMLMod && !m_BMLMod->CloseModsMenuForShutdown() &&
-            m_Context.GetLogger()) {
-            m_Context.GetLogger()->Error(
-                "Could not finish Mod Menu shutdown; pending settings may not have been saved.");
-        }
     }
 
     m_ShuttingDown = true;
@@ -1680,6 +1643,11 @@ bool ModLoader::RegisterMod(ModRecord *mod, const std::shared_ptr<void> &dllHand
             return false;
         }
         modId = reportedId;
+        if (modId == "BML") {
+            m_Context.GetLogger()->Error(
+                "Mod registration failed: id 'BML' is reserved for the Loader.");
+            return false;
+        }
         const char *reportedVersion = mod->GetVersion();
         if (!reportedVersion || !BML::ModVersion::Parse(reportedVersion)) {
             m_Context.GetLogger()->Error(
@@ -1819,11 +1787,6 @@ std::string ModLoader::GetNativeModOwnerId(
     if (bmlModule && callerModule == bmlModule) {
         if (!requestedOwnerId || !*requestedOwnerId)
             return {};
-        const auto requested = m_ModIndex.find(requestedOwnerId);
-        if (requested == m_ModIndex.end() ||
-            requested->second >= m_Mods.size())
-            return {};
-        ModRecord *owner = m_Mods[requested->second];
         ModRecord *invoked = ModInvocation::Current(this);
 #if BML_ENABLE_ANGELSCRIPT
         // Script calls enter through BMLPlus.dll too. Hot-reload and queued
@@ -1834,7 +1797,16 @@ std::string ModLoader::GetNativeModOwnerId(
             if (auto *script = BML::ScriptModRuntime::GetCurrentScriptMod())
                 invoked = &script->Registration();
 #endif
-        if (owner == invoked || (owner == m_BuiltinRecord.get() && !invoked))
+        if (!invoked && m_Context.IsLoaderOwnerActive() &&
+            std::strcmp(requestedOwnerId, "BML") == 0) {
+            return "BML";
+        }
+        const auto requested = m_ModIndex.find(requestedOwnerId);
+        if (requested == m_ModIndex.end() ||
+            requested->second >= m_Mods.size())
+            return {};
+        ModRecord *owner = m_Mods[requested->second];
+        if (owner == invoked)
             return requested->first;
         return {};
     }
@@ -1969,8 +1941,6 @@ bool ModLoader::UnregisterMod(ModRecord *mod) {
 
         m_Context.GetConfigApi().CleanupOwner(*mod);
         DestroyNativeMod(mod);
-        if (mod == m_BallTypeRecord.get())
-            std::erase_if(m_ModContexts, [mod](const auto &entry) { return entry.second == mod; });
         m_Context.RemoveModDataPath(mod);
 
         return true;

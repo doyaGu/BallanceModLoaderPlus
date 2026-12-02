@@ -140,19 +140,8 @@ set(BML_PUBLIC_HEADERS
         ${BML_INCLUDE_DIR}/BML/BMLAll.h
 )
 
-set(BML_MODS_PRIVATE_HEADERS
-        Mods/BMLConfigMigration.h
-        Mods/BMLMod.h
-        Mods/NewBallTypeMod.h
-)
-
-set(BML_MODS_SOURCES
-        Mods/BMLConfigMigration.cpp
-        Mods/BMLMod.cpp
-        Mods/NewBallTypeMod.cpp
-)
-
 set(BML_LOADER_PRIVATE_HEADERS
+        Loader/LoaderServices.h
         Loader/ModContext.h
         Loader/ModDefinitionValidation.h
         Loader/ModRecord.h
@@ -165,8 +154,8 @@ set(BML_LOADER_PRIVATE_HEADERS
 )
 
 set(BML_LOADER_SOURCES
+        Loader/LoaderServices.cpp
         Loader/ModRecord.cpp
-        Loader/BuiltinMods.cpp
         Loader/ModContext.cpp
         Loader/ModDefinitionValidation.cpp
         Loader/ModInvocationGate.cpp
@@ -242,12 +231,14 @@ set(BML_LOGGING_SOURCES
 )
 
 set(BML_CONFIG_PRIVATE_HEADERS
+        Config/BMLConfigMigration.h
         Config/Config.h
         Config/ConfigStore.h
         Config/ConfigValue.h
 )
 
 set(BML_CONFIG_SOURCES
+        Config/BMLConfigMigration.cpp
         Config/Config.cpp
         Config/ConfigStore.cpp
 )
@@ -347,12 +338,14 @@ set(BML_GAMEPLAY_PRIVATE_HEADERS
         Gameplay/CheatCommand.h
         Gameplay/GameEventHooks.h
         Gameplay/GameplayTweaks.h
+        Gameplay/GameplayTypeRegistry.h
 )
 
 set(BML_GAMEPLAY_SOURCES
         Gameplay/CheatCommand.cpp
         Gameplay/GameEventHooks.cpp
         Gameplay/GameplayTweaks.cpp
+        Gameplay/GameplayTypeRegistry.cpp
 )
 
 set(BML_IMC_PRIVATE_HEADERS
@@ -540,7 +533,6 @@ set(BML_BEHAVIOR_SOURCES
 )
 
 set(BML_PRIVATE_HEADERS
-        ${BML_MODS_PRIVATE_HEADERS}
         ${BML_LOADER_PRIVATE_HEADERS}
         ${BML_API_PRIVATE_HEADERS}
         Engine/DataArray.h
@@ -561,7 +553,6 @@ set(BML_PRIVATE_HEADERS
 )
 
 set(BML_SOURCES
-        ${BML_MODS_SOURCES}
         ${BML_LOADER_SOURCES}
         ${BML_API_SOURCES}
         Engine/DataArray.cpp

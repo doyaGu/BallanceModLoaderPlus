@@ -1,78 +1,42 @@
-#ifndef BML_BMLMOD_H
-#define BML_BMLMOD_H
+#ifndef BML_LOADER_SERVICES_H
+#define BML_LOADER_SERVICES_H
 
 #include <cstddef>
-#include <functional>
-#include <memory>
+#include <string>
 #include <unordered_map>
 
 #include "BML/Behavior.hpp"
-#include "BML/Version.h"
 #include "CKAll.h"
 
+#include "Config/Config.h"
 #include "Console/Console.h"
 #include "CustomMaps/CustomMaps.h"
 #include "Gameplay/GameEventHooks.h"
 #include "Gameplay/GameplayTweaks.h"
 #include "HUD/HUDRuntime.h"
+#include "Logging/Logger.h"
 #include "ModMenu/ModMenu.h"
 #include "ModMenu/ModsMenuEntry.h"
 
-class Config;
-class Logger;
-namespace BML { class GameFontCatalog; }
-namespace BML::UI { class FontRuntime; }
+class ModContext;
 struct FontCommandContext;
 
-class BMLMod {
+namespace BML {
+
+// Owns and orchestrates the Loader's built-in runtime services and BML.cfg settings.
+class LoaderServices final {
 public:
-    // The Loader composes these capabilities for its built-in features.
-    // Runtime Context, registration identity and callback ownership stay with the Loader.
-    class Host {
-    public:
-        virtual ~Host() = default;
-        virtual CKContext &Engine() = 0;
-        virtual Config &Settings() = 0;
-        virtual Logger &Log() = 0;
-        virtual ModMenu &Menu() = 0;
-        virtual BML::UI::FontRuntime *UiFonts() = 0;
-        virtual BML::GameFontCatalog &GameFonts() = 0;
-        virtual std::string LoaderDirectory() = 0;
-        virtual void StartFeatures(CustomMaps &, GameEventHooks &, GameplayTweaks &,
-                                   Console &, HUDRuntime &, FontCommandContext) = 0;
-        virtual void StopFeatures() = 0;
-        virtual void LoadOptionsEntry(ModsMenuEntry &, BML::Behavior::Session &, CKBehavior *) = 0;
-        virtual void ScheduleFontAcquisition(std::function<void()> callback) = 0;
-        virtual void SetWidescreen(bool enabled) = 0;
-        virtual bool IsIngame() = 0;
-        virtual void RenderDevTools() = 0;
-#if BML_ENABLE_UI_AUTOMATION
-        virtual void StartUiAutomation(BMLMod &) = 0;
-#endif
-    };
+    explicit LoaderServices(ModContext &context);
 
-    explicit BMLMod(std::unique_ptr<Host> host);
+    ::Config &GetConfig() noexcept { return m_Config; }
+    const ::Config &GetConfig() const noexcept { return m_Config; }
+    void FlushConfig(bool saveAll, bool dispatchNotifications);
 
-    const char *GetID() { return "BML"; }
+    void Start();
+    void Stop();
 
-    const char *GetVersion() { return BML_VERSION; }
-
-    const char *GetName() { return "Ballance Mod Loader"; }
-
-    const char *GetAuthor() { return "doyaGu & Gamepiaynmo & YingChe"; }
-
-    const char *GetDescription() {
-        return "Implementation of functions provided by Ballance Mod Loader."
-               "\n\n https://github.com/doyaGu/BallanceModLoaderPlus";
-    }
-
-    void OnLoad();
-    void OnUnload();
-    void OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName,
-                      CK_CLASSID filterClass, CKBOOL addToScene, CKBOOL reuseMeshes,
-                      CKBOOL reuseMaterials, CKBOOL dynamic, XObjectArray *objArray,
-                      CKObject *masterObj);
-    void OnLoadScript(const char *filename, CKBehavior *script);
+    void OnLoadObject(const char *filename);
+    void OnLoadScript(CKBehavior *script);
     void OnProcess();
     void OnPlayerRender();
     void OnModifyConfig(const char *category, const char *key, Property *prop);
@@ -102,24 +66,19 @@ public:
     void ApplyFrameRateSettings();
     void AdjustFrameRate(bool sync = false, float limit = 60.0f);
 
-
     int GetHUD();
     void SetHUD(int mode);
 
-    // Built-in HUD element controls
     void ShowTitle(bool show);
     void ShowFPS(bool show);
     void ShowSRTimer(bool show);
 
-    // Timer controls
     void StartSRTimer();
     void PauseSRTimer();
     void ResetSRTimer();
     float GetSRTime() const;
 
 private:
-    std::unique_ptr<Host> m_Host;
-
     enum ApplyWhen : unsigned {
         OnDemand = 0,
         Startup = 1U << 0,
@@ -130,8 +89,8 @@ private:
     struct Setting {
         const char *category;
         const char *key;
-        Property *BMLMod::*property;
-        void (*apply)(BMLMod &mod, Property *property);
+        Property *LoaderServices::*property;
+        void (*apply)(LoaderServices &services, Property *property);
         unsigned when;
         bool requiresIngame;
     };
@@ -143,13 +102,15 @@ private:
 
     void InitConfigs();
     void InitGUI();
+    void StartFeatures();
+    void StopFeatures();
     FontCommandContext GetFontCommandContext() const;
     void ConfigureUiFonts();
     void RefreshFontChoices();
-    static void ApplyUiFontSetting(BMLMod &mod, Property *property);
-    static void ApplyUnlockFrameRateSetting(BMLMod &mod, Property *property);
-    static void ApplyFrameRateLimitSetting(BMLMod &mod, Property *property);
-    static void ApplyWidescreenSetting(BMLMod &mod, Property *property);
+    static void ApplyUiFontSetting(LoaderServices &services, Property *property);
+    static void ApplyUnlockFrameRateSetting(LoaderServices &services, Property *property);
+    static void ApplyFrameRateLimitSetting(LoaderServices &services, Property *property);
+    static void ApplyWidescreenSetting(LoaderServices &services, Property *property);
 
     void OnEditScript_Menu_MenuInit(CKBehavior *script);
     void AcquireGameFonts();
@@ -161,18 +122,23 @@ private:
     CKBehavior *GetGameplayTimer() const;
     static int ExecuteGameplayTimer(const CKBehaviorContext &context);
 
+    ModContext &m_Context;
+    Logger m_Logger{"BML"};
+    ::Config m_Config;
+    ModMenu m_Menu;
+
     CKContext *m_CKContext = nullptr;
     CKTimeManager *m_TimeManager = nullptr;
     CK_ID m_GameplayTimer = 0;
     CKBEHAVIORFCT m_GameplayTimerFunction = nullptr;
-    static std::unordered_map<CKContext *, BMLMod *> s_GameplayTimerOwners;
+    static std::unordered_map<CKContext *, LoaderServices *> s_GameplayTimerOwners;
 
     HUDRuntime m_HUD;
     CustomMaps m_CustomMaps;
     GameEventHooks m_GameEventHooks;
     GameplayTweaks m_GameplayTweaks;
     Console m_Console;
-    BML::Behavior::Session m_Behavior;
+    Behavior::Session m_Behavior;
     ModsMenuEntry m_ModsMenuEntry;
 
     std::string m_ImGuiIniFilename;
@@ -194,4 +160,6 @@ private:
     Property *m_WidescreenFix = nullptr;
 };
 
-#endif // BML_BMLMOD_H
+} // namespace BML
+
+#endif // BML_LOADER_SERVICES_H

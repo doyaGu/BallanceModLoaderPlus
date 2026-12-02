@@ -33,7 +33,6 @@
 
 #include "AngelScript/generated/BMLImGuiAngelScriptBindings.h"
 #include "AngelScriptImGuiBindings.h"
-#include "Mods/BMLMod.h"
 #include "CKAngelScriptAdapter.h"
 #include "ScriptApiSurface.h"
 #include "ScriptAvailabilityLogLimiter.h"

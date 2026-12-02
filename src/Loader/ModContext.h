@@ -63,6 +63,8 @@ namespace BML::Shell {
     class OutputSink;
 }
 namespace BML {
+class GameplayTypeRegistry;
+class LoaderServices;
 namespace Api {
 class CommandApi;
 }
@@ -126,9 +128,16 @@ public:
     void SetWidescreenFix(bool enable);
     bool Init();
     bool Shutdown();
+    bool StartRuntime();
+    bool StopRuntime();
 
     // Loader lifecycle operations. These keep service cleanup inside Context;
     // the Loader controls when each stage runs.
+    bool RegisterLoaderOwner() noexcept;
+    void RetireLoaderOwner() noexcept;
+    bool IsLoaderOwnerActive() const noexcept {
+        return m_LoaderOwnerActive.load(std::memory_order_acquire);
+    }
     bool RegisterModOwner(const std::string &ownerId) noexcept;
     void StopModWork(ModRecord *owner) noexcept;
     void RetireFailedModOwner(const std::string &ownerId) noexcept;
@@ -144,6 +153,10 @@ public:
 
     ModLoader &GetModLoader() { return m_Loader; }
     const ModLoader &GetModLoader() const { return m_Loader; }
+    BML::LoaderServices *GetLoaderServices() noexcept { return m_Services.get(); }
+    const BML::LoaderServices *GetLoaderServices() const noexcept { return m_Services.get(); }
+    BML::GameplayTypeRegistry *GetGameplayTypeRegistry() noexcept { return m_GameplayTypes.get(); }
+    const BML::GameplayTypeRegistry *GetGameplayTypeRegistry() const noexcept { return m_GameplayTypes.get(); }
     bool AreModsLoaded() const { return m_Loader.AreModsLoaded(); }
     bool AreModsInited() const { return m_Loader.AreModsInited(); }
 
@@ -406,6 +419,11 @@ public:
     void OnRender(CKRenderContext *dev);
 
     void OnLoadGame();
+    void DispatchLoadObject(const char *filename, CKBOOL isMap, const char *mastername,
+                            CK_CLASSID filterClass, CKBOOL addToScene, CKBOOL reuseMeshes,
+                            CKBOOL reuseMaterials, CKBOOL dynamic, XObjectArray *objArray,
+                            CKObject *masterObject);
+    void DispatchLoadScript(const char *filename, CKBehavior *script);
 
     void OnPreStartMenu();
     void OnPostStartMenu();
@@ -575,6 +593,9 @@ private:
     BML::Api::TimerApi m_TimerApi;
     BML::Api::ConfigApi m_ConfigApi;
     ModLoader m_Loader;
+    std::atomic<bool> m_LoaderOwnerActive{false};
+    std::unique_ptr<BML::GameplayTypeRegistry> m_GameplayTypes;
+    std::unique_ptr<BML::LoaderServices> m_Services;
 };
 
 #endif // BML_MODCONTEXT_H

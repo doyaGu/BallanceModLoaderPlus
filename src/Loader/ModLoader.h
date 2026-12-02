@@ -23,8 +23,6 @@
 #include "UI/ImGuiStateRecovery.h"
 
 class ModContext;
-class BMLMod;
-class NewBallTypeMod;
 
 namespace BML {
 class ScriptMod;
@@ -86,10 +84,6 @@ public:
         return m_ModInvocationGate.IsCallActiveOnCurrentThread();
     }
     BML::ModInvocationGate &InvocationGate() { return m_ModInvocationGate; }
-
-    BMLMod *GetBuiltinMod() const { return m_BMLMod; }
-    ModRecord *GetBuiltinRecord() const { return m_BuiltinRecord.get(); }
-    NewBallTypeMod *GetBallTypeMod() const { return m_BallTypeMod; }
 
 #if BML_ENABLE_ANGELSCRIPT
     bool ValidateScriptModReloadDependencies(const BML::ScriptMod *mod,
@@ -223,7 +217,6 @@ private:
     void DestroyNativeMod(ModRecord *mod) noexcept;
     ModRecord *LoadMod(const std::wstring &path);
     bool UnloadMod(const std::string &id);
-    bool RegisterBuiltinMods();
     bool RegisterMod(ModRecord *mod, const std::shared_ptr<void> &dllHandle = nullptr);
     bool UnregisterMod(ModRecord *mod);
     ModRecord *FindModLocked(const std::string &id) const;
@@ -237,10 +230,6 @@ private:
     std::atomic<bool> m_ModsLoaded{false};
     std::atomic<bool> m_ModsInited{false};
     std::atomic<bool> m_ShuttingDown{false};
-    BMLMod *m_BMLMod = nullptr;
-    NewBallTypeMod *m_BallTypeMod = nullptr;
-    std::unique_ptr<ModRecord> m_BuiltinRecord;
-    std::unique_ptr<ModRecord> m_BallTypeRecord;
 #if BML_ENABLE_ANGELSCRIPT
     std::vector<std::unique_ptr<BML::ScriptMod>> m_ScriptMods;
     std::unique_ptr<BML::ScriptDevToolsService> m_ScriptDevTools;
@@ -254,7 +243,7 @@ private:
     std::vector<ModRecord *> m_UnloadedMods;
     std::unordered_map<std::string, std::size_t> m_ModIndex;
     std::unordered_map<const ModRecord *, std::uint64_t> m_ModGenerations;
-    std::uint64_t m_NextModGeneration = 1;
+    std::uint64_t m_NextModGeneration = 2;
     std::uint64_t m_ModRegistryRevision = 0;
     std::unordered_map<ModRecord *, std::vector<ModDependency>> m_ModDependencies;
     std::unordered_map<ModEvent, std::shared_ptr<const std::vector<ModRecord *>>> m_CallbackMap;

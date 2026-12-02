@@ -9,8 +9,8 @@ add_bml_test(ConfigTest
             ${BML_SOURCE_DIR}/Config/Config.h
             ${BML_SOURCE_DIR}/Config/ConfigStore.cpp
             ${BML_SOURCE_DIR}/Config/ConfigStore.h
-            ${BML_SOURCE_DIR}/Mods/BMLConfigMigration.cpp
-            ${BML_SOURCE_DIR}/Mods/BMLConfigMigration.h
+            ${BML_SOURCE_DIR}/Config/BMLConfigMigration.cpp
+            ${BML_SOURCE_DIR}/Config/BMLConfigMigration.h
             DEPENDENCIES
             BMLUtils
             CK2
