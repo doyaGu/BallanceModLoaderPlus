@@ -1,15 +1,29 @@
 #include "CommandSeg.h"
+#include "Segment.h"
 
-CommandSeg::CommandSeg(Segment *segment) : segment_(segment) {}
+namespace CommandSeg {
 
-void CommandSeg::Execute(const BML::Mod::Context &context, const std::vector<std::string> &args) {
-    if (ModSupport::GameState().Ingame && args.size() > 1) {
-        if (args[1] == "clear") {
-            segment_->ClearHistory();
-        } else if (args[1] == "show") {
-            segment_->Show();
-        } else if (args[1] == "hide") {
-            segment_->Hide();
-        }
-    }
+void Register(const BML::Context &ctx, Segment &segment) {
+    (void)ctx.Commands()
+        .Register(
+            {.Name = "segment", .Alias = "seg", .Description = "Command for segment."},
+            [&segment](const BML::Command::Call &call) {
+                if (!call.Context().Gameplay().IsIngame() || call.Args().empty())
+                    return;
+                const auto sub = call.Arg(0);
+                if (sub == "clear") {
+                    segment.ClearHistory();
+                } else if (sub == "show") {
+                    segment.Show();
+                } else if (sub == "hide") {
+                    segment.Hide();
+                }
+            },
+            [](const BML::Command::CompleteContext &complete) {
+                if (complete.Args().size() == 1)
+                    (void)complete.AddCandidate("clear");
+            })
+        .Value();
 }
+
+} // namespace CommandSeg

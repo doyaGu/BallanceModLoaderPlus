@@ -1,5 +1,26 @@
 #include "CameraUtilities.h"
 
+#include <algorithm>
+#include <string_view>
+
+namespace {
+bool ResourceIs(std::string_view path, std::string_view expected) {
+    if (path.size() != expected.size())
+        return false;
+    for (size_t i = 0; i < path.size(); ++i) {
+        char a = path[i] == '\\' ? '/' : path[i];
+        char b = expected[i] == '\\' ? '/' : expected[i];
+        if (a >= 'A' && a <= 'Z')
+            a += 32;
+        if (b >= 'A' && b <= 'Z')
+            b += 32;
+        if (a != b)
+            return false;
+    }
+    return true;
+}
+} // namespace
+
 BML_DEFINE_MOD(CameraUtilities, {
     .Id = "CameraUtilities",
     .Name = "Camera Utilities",
@@ -9,132 +30,96 @@ BML_DEFINE_MOD(CameraUtilities, {
     .MinimumLoaderVersion = BML_VERSION,
 })
 
-void CameraUtilities::OnLoad(const BML::Mod::Context &context) {
-    m_Context = context;
-    m_Timers = ModSupport::Timers(context);
-    m_Context.Config().SetCategoryComment("Camera", "Camera Utilities").Take();
+void CameraUtilities::OnLoad(const BML::Context &ctx) {
+    auto cfg = ctx.Config();
+    (void)cfg.SetCategoryComment("Camera", "Camera Utilities");
 
-    m_CamOn = m_Context.Config()
-                  .DeclareProperty({"Camera", "Enable", bool(false),
-                                    "Enable Camera Utilities [Cheat Mode Only]"})
-                  .Take();
+    m_CamOn = cfg.Bool("Camera", "Enable", false, "Enable Camera Utilities [Cheat Mode Only]");
+    m_CamReset = cfg.Key("Camera", "Reset", BML::Key::D, "Reset Camera");
+    m_Cam45 = cfg.Key("Camera", "Rotate45", BML::Key::W, "Set to 45 degrees");
+    m_CamRot[0] = cfg.Key("Camera", "RotateLeft", BML::Key::Q, "Rotate the camera");
+    m_CamRot[1] = cfg.Key("Camera", "RotateRight", BML::Key::E, "Rotate the camera");
+    m_CamY[0] = cfg.Key("Camera", "MoveUp", BML::Key::A, "Move the camera");
+    m_CamY[1] = cfg.Key("Camera", "MoveDown", BML::Key::Z, "Move the camera");
+    m_CamZ[0] = cfg.Key("Camera", "MoveFront", BML::Key::S, "Move the camera");
+    m_CamZ[1] = cfg.Key("Camera", "MoveBack", BML::Key::X, "Move the camera");
 
-    m_CamReset = m_Context.Config()
-                     .DeclareProperty({"Camera", "Reset", uint32_t(CKKEY_D), "Reset Camera"})
-                     .Take();
-
-    m_Cam45 = m_Context.Config()
-                  .DeclareProperty({"Camera", "Rotate45", uint32_t(CKKEY_W), "Set to 45 degrees"})
-                  .Take();
-
-    m_CamRot[0] =
-        m_Context.Config()
-            .DeclareProperty({"Camera", "RotateLeft", uint32_t(CKKEY_Q), "Rotate the camera"})
-            .Take();
-
-    m_CamRot[1] =
-        m_Context.Config()
-            .DeclareProperty({"Camera", "RotateRight", uint32_t(CKKEY_E), "Rotate the camera"})
-            .Take();
-
-    m_CamY[0] = m_Context.Config()
-                    .DeclareProperty({"Camera", "MoveUp", uint32_t(CKKEY_A), "Move the camera"})
-                    .Take();
-
-    m_CamY[1] = m_Context.Config()
-                    .DeclareProperty({"Camera", "MoveDown", uint32_t(CKKEY_Z), "Move the camera"})
-                    .Take();
-
-    m_CamZ[0] = m_Context.Config()
-                    .DeclareProperty({"Camera", "MoveFront", uint32_t(CKKEY_S), "Move the camera"})
-                    .Take();
-
-    m_CamZ[1] = m_Context.Config()
-                    .DeclareProperty({"Camera", "MoveBack", uint32_t(CKKEY_X), "Move the camera"})
-                    .Take();
+    (void)ctx.Events().OnLoadObject(
+        [this](const BML::Context &c, const BML::Mod::LoadObjectEvent &event) {
+            if (!ResourceIs(event.Filename, "3D Entities\\Camera.nmo"))
+                return;
+            m_CamPos = BML::Engine::FindRef<CK3dEntity>(c, "Cam_Pos").ValueOr({});
+            m_CamOrient = BML::Engine::FindRef<CK3dEntity>(c, "Cam_Orient").ValueOr({});
+            m_CamOrientRef = BML::Engine::FindRef<CK3dEntity>(c, "Cam_OrientRef").ValueOr({});
+            m_CamTarget = BML::Engine::FindRef<CK3dEntity>(c, "Cam_Target").ValueOr({});
+        });
 }
 
-void CameraUtilities::OnLoadObject(const BML::Mod::Context &,
-                                   const BML::Mod::LoadObjectEvent &event) {
-    const char *filename = event.Filename.data();
-    const bool isMap = event.IsMap;
-    const char *masterName = event.MasterName.data();
-    const auto filterClass = static_cast<CK_CLASSID>(event.FilterClass);
-    const bool addToScene = event.AddToScene, addtoscene = event.AddToScene,
-               reuseMeshes = event.ReuseMeshes, reuseMaterials = event.ReuseMaterials,
-               dynamic = event.Dynamic;
-    XObjectArray objects;
-    for (auto ref : event.Objects) {
-        auto p = BML::Engine::BorrowObject<CKObject>(m_Context, ref);
-        if (p)
-            objects.PushBack(p.Value()->GetID());
-    }
-    auto *objArray = &objects;
-    auto master = BML::Engine::BorrowObject<CKObject>(m_Context, event.MasterObject);
-    CKObject *masterObj = master ? master.Value() : nullptr;
+void CameraUtilities::OnProcess(const BML::Context &ctx) {
+    auto engine = BML::Engine::BorrowContext(ctx);
+    if (!engine)
+        return;
+    m_DeltaTime = engine.Value()->GetTimeManager()->GetLastDeltaTime() / 10;
 
-    if (ModSupport::ResourceIs(filename, "3D Entities\\Camera.nmo")) {
-        m_CamPos = ModSupport::Find<CK3dEntity>(m_Context, "Cam_Pos");
-        m_CamOrient = ModSupport::Find<CK3dEntity>(m_Context, "Cam_Orient");
-        m_CamOrientRef = ModSupport::Find<CK3dEntity>(m_Context, "Cam_OrientRef");
-        m_CamTarget = ModSupport::Find<CK3dEntity>(m_Context, "Cam_Target");
-    }
-}
-
-void CameraUtilities::OnProcess(const BML::Mod::Context &) {
-    m_DeltaTime = ModSupport::Engine(m_Context)->GetTimeManager()->GetLastDeltaTime() / 10;
-
-    if (!(m_CamOn.Get<bool>() && ModSupport::GameState().Playing))
+    if (!(m_CamOn.Get() && ctx.Gameplay().IsPlaying()))
         return;
 
+    auto *camPos = BML::Engine::Borrow(ctx, m_CamPos).ValueOr(nullptr);
+    auto *camOrient = BML::Engine::Borrow(ctx, m_CamOrient).ValueOr(nullptr);
+    auto *camOrientRef = BML::Engine::Borrow(ctx, m_CamOrientRef).ValueOr(nullptr);
+    auto *camTarget = BML::Engine::Borrow(ctx, m_CamTarget).ValueOr(nullptr);
+    if (!camPos || !camOrient || !camOrientRef || !camTarget)
+        return;
+
+    auto input = ctx.Input();
     VxVector vect;
     VxQuaternion quat;
 
-    if (ModSupport::Keyboard(m_Context).IsKeyPressed(m_Cam45.Get<uint32_t>())) {
+    if (input.IsKeyPressed(m_Cam45.Get())) {
         vect = VxVector(0, 1, 0);
-        m_CamOrientRef->Rotate(&vect, PI / 4, m_CamOrientRef);
-        m_CamOrient->SetQuaternion(&quat, m_CamOrientRef);
+        camOrientRef->Rotate(&vect, PI / 4, camOrientRef);
+        camOrient->SetQuaternion(&quat, camOrientRef);
     }
-    if (ModSupport::Keyboard(m_Context).IsKeyDown(m_CamRot[0].Get<uint32_t>())) {
+    if (input.IsKeyDown(m_CamRot[0].Get())) {
         vect = VxVector(0, 1, 0);
-        m_CamOrientRef->Rotate(&vect, -0.01f * m_DeltaTime, m_CamOrientRef);
-        m_CamOrient->SetQuaternion(&quat, m_CamOrientRef);
+        camOrientRef->Rotate(&vect, -0.01f * m_DeltaTime, camOrientRef);
+        camOrient->SetQuaternion(&quat, camOrientRef);
     }
-    if (ModSupport::Keyboard(m_Context).IsKeyDown(m_CamRot[1].Get<uint32_t>())) {
+    if (input.IsKeyDown(m_CamRot[1].Get())) {
         vect = VxVector(0, 1, 0);
-        m_CamOrientRef->Rotate(&vect, 0.01f * m_DeltaTime, m_CamOrientRef);
-        m_CamOrient->SetQuaternion(&quat, m_CamOrientRef);
+        camOrientRef->Rotate(&vect, 0.01f * m_DeltaTime, camOrientRef);
+        camOrient->SetQuaternion(&quat, camOrientRef);
     }
-    if (ModSupport::Keyboard(m_Context).IsKeyDown(m_CamY[0].Get<uint32_t>())) {
+    if (input.IsKeyDown(m_CamY[0].Get())) {
         vect = VxVector(0, 0.15f * m_DeltaTime, 0);
-        m_CamPos->Translate(&vect, m_CamOrientRef);
+        camPos->Translate(&vect, camOrientRef);
     }
-    if (ModSupport::Keyboard(m_Context).IsKeyDown(m_CamY[1].Get<uint32_t>())) {
+    if (input.IsKeyDown(m_CamY[1].Get())) {
         vect = VxVector(0, -0.15f * m_DeltaTime, 0);
-        m_CamPos->Translate(&vect, m_CamOrientRef);
+        camPos->Translate(&vect, camOrientRef);
     }
-    if (ModSupport::Keyboard(m_Context).IsKeyDown(m_CamZ[0].Get<uint32_t>())) {
+    if (input.IsKeyDown(m_CamZ[0].Get())) {
         VxVector position;
-        m_CamPos->GetPosition(&position, m_CamOrientRef);
+        camPos->GetPosition(&position, camOrientRef);
         position.z = (std::min)(position.z + 0.1f * m_DeltaTime, -0.1f);
-        m_CamPos->SetPosition(&position, m_CamOrientRef);
+        camPos->SetPosition(&position, camOrientRef);
     }
-    if (ModSupport::Keyboard(m_Context).IsKeyDown(m_CamZ[1].Get<uint32_t>())) {
+    if (input.IsKeyDown(m_CamZ[1].Get())) {
         vect = VxVector(0, 0, -0.1f * m_DeltaTime);
-        m_CamPos->Translate(&vect, m_CamOrientRef);
+        camPos->Translate(&vect, camOrientRef);
     }
-    if (ModSupport::Keyboard(m_Context).IsKeyDown(m_CamReset.Get<uint32_t>())) {
+    if (input.IsKeyDown(m_CamReset.Get())) {
         VxQuaternion rotation;
-        m_CamOrientRef->GetQuaternion(&rotation, m_CamTarget);
+        camOrientRef->GetQuaternion(&rotation, camTarget);
         if (rotation.angle > 0.9f)
             rotation = VxQuaternion();
         else {
             rotation = rotation + VxQuaternion();
             rotation *= 0.5f;
         }
-        m_CamOrientRef->SetQuaternion(&rotation, m_CamTarget);
-        m_CamOrient->SetQuaternion(&quat, m_CamOrientRef);
+        camOrientRef->SetQuaternion(&rotation, camTarget);
+        camOrient->SetQuaternion(&quat, camOrientRef);
         vect = VxVector(0, 35, -22);
-        m_CamPos->SetPosition(&vect, m_CamOrient);
+        camPos->SetPosition(&vect, camOrient);
     }
 }

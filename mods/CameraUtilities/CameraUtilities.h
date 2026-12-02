@@ -1,33 +1,25 @@
 #pragma once
 
-#include "Common/ModSupport.hpp"
-#include "Common/Commands.hpp"
+#include <BML/Engine.hpp>
+#include <BML/Mod.hpp>
 
-class CameraUtilities : public BML::Mod::Instance {
-    BML::Mod::Context m_Context;
-    ModSupport::Timers m_Timers;
-    BML::Behavior::Session m_Behaviors;
-    std::vector<BML::Command::Registration> m_Commands;
+class CameraUtilities final : public BML::Mod::Instance {
+public:
+    void OnLoad(const BML::Context &ctx) override;
+    void OnProcess(const BML::Context &ctx) override;
 
-  public:
-
-
-    void OnLoad(const BML::Mod::Context &) override;
-    void OnLoadObject(const BML::Mod::Context &, const BML::Mod::LoadObjectEvent &event) override;
-    void OnProcess(const BML::Mod::Context &) override;
-
-  private:
+private:
     float m_DeltaTime = 0.0f;
 
-    BML::Config::Property m_CamRot[2] = {};
-    BML::Config::Property m_CamY[2] = {};
-    BML::Config::Property m_CamZ[2] = {};
-    BML::Config::Property m_Cam45 = {};
-    BML::Config::Property m_CamReset = {};
-    BML::Config::Property m_CamOn = {};
+    BML::Config::Key m_CamRot[2]{};
+    BML::Config::Key m_CamY[2]{};
+    BML::Config::Key m_CamZ[2]{};
+    BML::Config::Key m_Cam45;
+    BML::Config::Key m_CamReset;
+    BML::Config::Bool m_CamOn;
 
-    ModSupport::Object<CK3dEntity> m_CamPos{m_Context};
-    ModSupport::Object<CK3dEntity> m_CamOrient{m_Context};
-    ModSupport::Object<CK3dEntity> m_CamOrientRef{m_Context};
-    ModSupport::Object<CK3dEntity> m_CamTarget{m_Context};
+    BML::Engine::ObjectRef<CK3dEntity> m_CamPos;
+    BML::Engine::ObjectRef<CK3dEntity> m_CamOrient;
+    BML::Engine::ObjectRef<CK3dEntity> m_CamOrientRef;
+    BML::Engine::ObjectRef<CK3dEntity> m_CamTarget;
 };

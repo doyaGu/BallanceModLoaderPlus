@@ -1,33 +1,22 @@
 #pragma once
 
-#include "Common/ModSupport.hpp"
-#include "Common/Commands.hpp"
+#include <BML/Engine.hpp>
+#include <BML/Mod.hpp>
 
-class TravelMode : public BML::Mod::Instance {
-    BML::Mod::Context m_Context;
-    ModSupport::Timers m_Timers;
-    BML::Behavior::Session m_Behaviors;
-    std::vector<BML::Command::Registration> m_Commands;
+class TravelMode final : public BML::Mod::Instance {
+public:
+    void OnLoad(const BML::Context &ctx) override;
+    void OnUnload(const BML::Context &ctx) override;
+    void OnProcess(const BML::Context &ctx) override;
 
-  public:
+    void EnterTravelCam(const BML::Context &ctx);
+    void ExitTravelCam(const BML::Context &ctx);
+    bool IsInTravelCam(const BML::Context &ctx) const;
 
-
-    void OnLoad(const BML::Mod::Context &) override;
-    void OnUnload(const BML::Mod::Context &) override;
-    void OnProcess(const BML::Mod::Context &) override;
-
-    void OnExitGame(const BML::Mod::Context &) override;
-    void OnPreExitLevel(const BML::Mod::Context &) override;
-
-    void EnterTravelCam();
-    void ExitTravelCam();
-    bool IsInTravelCam();
-
-  private:
-    CKRenderContext *m_RenderContext = nullptr;
+private:
     float m_DeltaTime = 0.0f;
 
     float m_TravelSpeed = 0.2f;
     float m_RotateSpeed = 0.2f;
-    ModSupport::Object<CKCamera> m_TravelCam{m_Context};
+    BML::Engine::ObjectRef<CKCamera> m_TravelCam;
 };

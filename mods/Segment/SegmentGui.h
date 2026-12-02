@@ -1,5 +1,4 @@
 #pragma once
-#include <format>
 #include <string>
 #include <string_view>
 #include <imgui.h>
@@ -9,7 +8,7 @@
 class SegmentGui {
   public:
     SegmentGui(PerLevelSegmentState &state, const int level)
-        : state_(state), current_level_name_(std::format("Level {}", level)) {}
+        : state_(state), current_level_name_("Level " + std::to_string(level)) {}
 
     SegmentGui(PerLevelSegmentState &state, const std::string_view level_name)
         : state_(state), current_level_name_(level_name) {}
