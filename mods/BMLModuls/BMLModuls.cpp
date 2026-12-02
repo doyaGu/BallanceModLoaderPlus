@@ -9,17 +9,13 @@ BML_DEFINE_MOD(BMLModuls, {
     .MinimumLoaderVersion = BML_VERSION,
 })
 
-void BMLModuls::OnLoad(const BML::Mod::Context &context) {
-    m_Context = context;
-    m_Timers = ModSupport::Timers(context);
-    ModSupport::Check(BML::Gameplay::RegisterModule(m_Context, {"P_Rotboard_Wood"}));
-    ModSupport::Check(BML::Gameplay::RegisterModule(m_Context, {"P_Rotboard_Wood_Inv"}));
-    ModSupport::Check(BML::Gameplay::RegisterModule(m_Context, {"P_Dropboard_Wood"}));
+void BMLModuls::OnLoad(const BML::Context &ctx) {
+    auto gameplay = ctx.Gameplay();
+    gameplay.RegisterModule({"P_Rotboard_Wood"}).Value();
+    gameplay.RegisterModule({"P_Rotboard_Wood_Inv"}).Value();
+    gameplay.RegisterModule({"P_Dropboard_Wood"}).Value();
 
-    ModSupport::Check(BML::Gameplay::RegisterFloorType(
-        m_Context, {"Phys_Floors_F0", 0.0f, 0.3f, 1.0f, "Floor", true}));
-    ModSupport::Check(BML::Gameplay::RegisterFloorType(
-        m_Context, {"Phys_Floors_E80", 0.7f, 24.0f, 1.0f, "Floor", true}));
-    ModSupport::Check(BML::Gameplay::RegisterFloorType(
-        m_Context, {"Phys_Floors_E400", 0.7f, 120.0f, 1.0f, "Floor", true}));
+    gameplay.RegisterFloorType({"Phys_Floors_F0", 0.0f, 0.3f, 1.0f, "Floor", true}).Value();
+    gameplay.RegisterFloorType({"Phys_Floors_E80", 0.7f, 24.0f, 1.0f, "Floor", true}).Value();
+    gameplay.RegisterFloorType({"Phys_Floors_E400", 0.7f, 120.0f, 1.0f, "Floor", true}).Value();
 }

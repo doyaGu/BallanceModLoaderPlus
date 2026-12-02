@@ -1,5 +1,7 @@
 #include "BallSticky.h"
 
+#include <cstring>
+
 using namespace ScriptHelper;
 
 BML_DEFINE_MOD(BallSticky, {
@@ -11,96 +13,81 @@ BML_DEFINE_MOD(BallSticky, {
     .MinimumLoaderVersion = BML_VERSION,
 })
 
-void BallSticky::OnLoad(const BML::Mod::Context &context) {
-    m_Context = context;
-    m_Timers = ModSupport::Timers(context);
+void BallSticky::OnLoad(const BML::Context &ctx) {
     m_StickyImpulse = 90.0f;
-    ModSupport::Check(BML::Gameplay::RegisterBallType(
-        m_Context, {"Ball_Sticky.nmo", "sticky", "Sticky", "Ball_Sticky", 10.0f, 0.0f, 1.4f, "Ball",
-                    1.0f, 7.0f, 0.15f, 2.0f}));
-    ModSupport::Check(
-        BML::Gameplay::RegisterModuleBall(m_Context, {"P_Ball_Sticky", false, 10.0f, 0.0f, 1.4f, "",
-                                                      false, true, false, 0.8f, 7.0f, 2.0f}));
-    ModSupport::Check(BML::Gameplay::RegisterTrafo(m_Context, {"P_Trafo_Sticky"}));
+    auto gameplay = ctx.Gameplay();
+    gameplay.RegisterBallType({"Ball_Sticky.nmo", "sticky", "Sticky", "Ball_Sticky", 10.0f, 0.0f,
+                               1.4f, "Ball", 1.0f, 7.0f, 0.15f, 2.0f})
+        .Value();
+    gameplay.RegisterModuleBall({"P_Ball_Sticky", false, 10.0f, 0.0f, 1.4f, "", false, true,
+                                 false, 0.8f, 7.0f, 2.0f})
+        .Value();
+    gameplay.RegisterTrafo({"P_Trafo_Sticky"}).Value();
 
+    auto *engine = BML::Engine::BorrowContext(ctx).Value();
     for (int i = 0; i < 2; i++) {
-        m_BallRef[i] = (CK3dEntity *)ModSupport::Engine(m_Context)->CreateObject(CKCID_3DENTITY,
-                                                                                 "Ball_Sticky_Ref");
-        ModSupport::Engine(m_Context)->GetCurrentScene()->AddObjectToScene(m_BallRef[i]);
+        auto *entity = static_cast<CK3dEntity *>(engine->CreateObject(CKCID_3DENTITY, "Ball_Sticky_Ref"));
+        engine->GetCurrentScene()->AddObjectToScene(entity);
+        m_BallRef[i] = BML::Engine::ObjectRef<CK3dEntity>(
+            BML::Engine::ReferenceObject(ctx, entity).Value());
     }
+
+    (void)ctx.Events().OnLoadScript(
+        [this](const BML::Context &c, const BML::Mod::LoadScriptEvent &event) {
+            auto borrowed = BML::Engine::BorrowObject<CKBehavior>(c, event.Script);
+            if (!borrowed)
+                return;
+            auto *script = borrowed.Value();
+            if (script->GetName() && !std::strcmp(script->GetName(), "Gameplay_Ingame"))
+                OnEditScript_Gameplay_Ingame(c, script);
+        });
 }
 
-void BallSticky::OnProcess(const BML::Mod::Context &) {
-    if (ModSupport::GameState().Ingame && m_CurLevel) {
-        auto *curBall = (CK3dEntity *)m_CurLevel->GetElementObject(0, 1);
-        if (curBall) {
-            VxVector pos;
-            curBall->GetPosition(&pos);
-            pos.y += 1;
-            m_BallRef[0]->SetPosition(&pos);
-            pos.y -= 2;
-            m_BallRef[1]->SetPosition(&pos);
-
-            bool isSticky = !strcmp(curBall->GetName(), "Ball_Sticky");
-            SetParamValue(m_StickyForce[0], isSticky ? m_StickyImpulse : 0);
-            SetParamValue(m_StickyForce[1], isSticky ? -m_StickyImpulse : 0);
-        }
-    }
-}
-
-void BallSticky::OnLoadObject(const BML::Mod::Context &, const BML::Mod::LoadObjectEvent &event) {
-    const char *filename = event.Filename.data();
-    const bool isMap = event.IsMap;
-    const char *masterName = event.MasterName.data();
-    const auto filterClass = static_cast<CK_CLASSID>(event.FilterClass);
-    const bool addToScene = event.AddToScene, addtoscene = event.AddToScene,
-               reuseMeshes = event.ReuseMeshes, reuseMaterials = event.ReuseMaterials,
-               dynamic = event.Dynamic;
-    XObjectArray objects;
-    for (auto ref : event.Objects) {
-        auto p = BML::Engine::BorrowObject<CKObject>(m_Context, ref);
-        if (p)
-            objects.PushBack(p.Value()->GetID());
-    }
-    auto *objArray = &objects;
-    auto master = BML::Engine::BorrowObject<CKObject>(m_Context, event.MasterObject);
-    CKObject *masterObj = master ? master.Value() : nullptr;
-
-    if (ModSupport::ResourceIs(filename, "3D Entities\\Levelinit.nmo"))
-        OnLoadLevelinit(objArray);
-}
-
-void BallSticky::OnLoadScript(const BML::Mod::Context &, const BML::Mod::LoadScriptEvent &event) {
-    const char *filename = event.Filename.data();
-    auto borrowed = BML::Engine::BorrowObject<CKBehavior>(m_Context, event.Script);
-    if (!borrowed)
+void BallSticky::OnProcess(const BML::Context &ctx) {
+    auto *curLevel = BML::Engine::Borrow(ctx, m_CurLevel).ValueOr(nullptr);
+    if (!ctx.Gameplay().IsIngame() || !curLevel)
         return;
-    auto *script = borrowed.Value();
 
-    if (!strcmp(script->GetName(), "Gameplay_Ingame"))
-        OnEditScript_Gameplay_Ingame(script);
+    auto *ballRef0 = BML::Engine::Borrow(ctx, m_BallRef[0]).ValueOr(nullptr);
+    auto *ballRef1 = BML::Engine::Borrow(ctx, m_BallRef[1]).ValueOr(nullptr);
+    auto *force0 = BML::Engine::Borrow(ctx, m_StickyForce[0]).ValueOr(nullptr);
+    auto *force1 = BML::Engine::Borrow(ctx, m_StickyForce[1]).ValueOr(nullptr);
+    auto *curBall = static_cast<CK3dEntity *>(curLevel->GetElementObject(0, 1));
+    if (curBall && ballRef0 && ballRef1 && force0 && force1) {
+        VxVector pos;
+        curBall->GetPosition(&pos);
+        pos.y += 1;
+        ballRef0->SetPosition(&pos);
+        pos.y -= 2;
+        ballRef1->SetPosition(&pos);
+
+        bool isSticky = curBall->GetName() && !std::strcmp(curBall->GetName(), "Ball_Sticky");
+        SetParamValue(force0, isSticky ? m_StickyImpulse : 0);
+        SetParamValue(force1, isSticky ? -m_StickyImpulse : 0);
+    }
 }
 
-void BallSticky::OnLoadLevelinit(XObjectArray *objArray) {
-    // CKDataArray* allLevel = ModSupport::Find<CKDataArray>(m_Context, "AllLevel");
-    // for (int i = 0; i < allLevel->GetRowCount(); i++)
-    // 	allLevel->SetElementStringValue(i, 1, "Ball_Sticky");
-}
-
-void BallSticky::OnEditScript_Gameplay_Ingame(CKBehavior *script) {
-    m_CurLevel = ModSupport::Find<CKDataArray>(m_Context, "CurrentLevel");
+void BallSticky::OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBehavior *script) {
+    m_CurLevel = BML::Engine::FindRef<CKDataArray>(ctx, "CurrentLevel").ValueOr({});
 
     CKBehavior *ballNav = FindFirstBB(script, "Ball Navigation");
     CKBehavior *oForce = FindFirstBB(ballNav, "SetPhysicsForce");
     CKBehavior *forces[8], *keepActive[8], *perSecond[8];
-    m_StickyForce[0] = CreateParamValue(ballNav, "Force", CKPGUID_FLOAT, m_StickyImpulse);
-    m_StickyForce[1] = CreateParamValue(ballNav, "Force", CKPGUID_FLOAT, -m_StickyImpulse);
-    CKParameter *posRef[2] = {CreateParamObject(ballNav, "PosRef", CKPGUID_3DENTITY, m_BallRef[0]),
-                              CreateParamObject(ballNav, "PosRef", CKPGUID_3DENTITY, m_BallRef[1])};
+    auto *force0 = CreateParamValue(ballNav, "Force", CKPGUID_FLOAT, m_StickyImpulse);
+    auto *force1 = CreateParamValue(ballNav, "Force", CKPGUID_FLOAT, -m_StickyImpulse);
+    m_StickyForce[0] =
+        BML::Engine::ObjectRef<CKParameter>(BML::Engine::ReferenceObject(ctx, force0).Value());
+    m_StickyForce[1] =
+        BML::Engine::ObjectRef<CKParameter>(BML::Engine::ReferenceObject(ctx, force1).Value());
+    CKParameter *forceParams[2] = {force0, force1};
+    auto *ballRef0 = BML::Engine::Borrow(ctx, m_BallRef[0]).ValueOr(nullptr);
+    auto *ballRef1 = BML::Engine::Borrow(ctx, m_BallRef[1]).ValueOr(nullptr);
+    CKParameter *posRef[2] = {CreateParamObject(ballNav, "PosRef", CKPGUID_3DENTITY, ballRef0),
+                              CreateParamObject(ballNav, "PosRef", CKPGUID_3DENTITY, ballRef1)};
     for (int i = 0; i < 8; i++) {
         keepActive[i] = CreateBB(ballNav, VT_LOGICS_KEEPACTIVE);
         perSecond[i] = CreateBB(ballNav, VT_LOGICS_PERSECOND);
-        perSecond[i]->GetInputParameter(0)->SetDirectSource(m_StickyForce[i % 2]);
+        perSecond[i]->GetInputParameter(0)->SetDirectSource(forceParams[i % 2]);
         CreateLink(ballNav, keepActive[i], perSecond[i], 1);
         forces[i] = CreateBB(ballNav, PHYSICS_RT_PHYSICSIMPULSE, true);
         forces[i]->GetTargetParameter()->ShareSourceWith(oForce->GetTargetParameter());

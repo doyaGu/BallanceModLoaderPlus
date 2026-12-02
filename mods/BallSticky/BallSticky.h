@@ -1,29 +1,20 @@
 #pragma once
 
-#include "Common/ModSupport.hpp"
-#include "Common/Commands.hpp"
+#include <BML/Engine.hpp>
+#include <BML/Guids.h>
+#include <BML/Mod.hpp>
+#include <BML/ScriptHelper.h>
 
-class BallSticky : public BML::Mod::Instance {
-    BML::Mod::Context m_Context;
-    ModSupport::Timers m_Timers;
-    BML::Behavior::Session m_Behaviors;
-    std::vector<BML::Command::Registration> m_Commands;
+class BallSticky final : public BML::Mod::Instance {
+public:
+    void OnLoad(const BML::Context &ctx) override;
+    void OnProcess(const BML::Context &ctx) override;
 
-  public:
+private:
+    void OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBehavior *script);
 
-
-    void OnLoad(const BML::Mod::Context &) override;
-    void OnLoadObject(const BML::Mod::Context &, const BML::Mod::LoadObjectEvent &event) override;
-    void OnLoadScript(const BML::Mod::Context &, const BML::Mod::LoadScriptEvent &event) override;
-    void OnProcess(const BML::Mod::Context &) override;
-
-  private:
-    void OnLoadLevelinit(XObjectArray *objArray);
-    void OnEditScript_Gameplay_Ingame(CKBehavior *script);
-
-    ModSupport::Object<CK3dEntity> m_BallRef[2]{ModSupport::Object<CK3dEntity>{m_Context}, ModSupport::Object<CK3dEntity>{m_Context}};
-    ModSupport::Object<CK3dEntity> m_CamTarget{m_Context};
-    ModSupport::Object<CKDataArray> m_CurLevel{m_Context};
+    BML::Engine::ObjectRef<CK3dEntity> m_BallRef[2]{};
+    BML::Engine::ObjectRef<CKDataArray> m_CurLevel;
     float m_StickyImpulse = 0;
-    ModSupport::Object<CKParameter> m_StickyForce[2]{ModSupport::Object<CKParameter>{m_Context}, ModSupport::Object<CKParameter>{m_Context}};
+    BML::Engine::ObjectRef<CKParameter> m_StickyForce[2]{};
 };

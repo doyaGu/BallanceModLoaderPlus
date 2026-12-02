@@ -1,25 +1,21 @@
 #pragma once
 
-#include "Common/ModSupport.hpp"
-#include "Common/Commands.hpp"
+#include <BML/Engine.hpp>
+#include <BML/Mod.hpp>
 
-class DeformedWB : public BML::Mod::Instance {
-    BML::Mod::Context m_Context;
-    ModSupport::Timers m_Timers;
-    BML::Behavior::Session m_Behaviors;
-    std::vector<BML::Command::Registration> m_Commands;
+#include <vector>
 
-  public:
+class DeformedWB final : public BML::Mod::Instance {
+public:
+    void OnLoad(const BML::Context &ctx) override;
 
+private:
+    void HandleLoadObject(const BML::Context &ctx, const BML::Mod::LoadObjectEvent &event);
+    void HandleStartLevel(const BML::Context &ctx);
 
-    void OnLoad(const BML::Mod::Context &) override;
-    void OnLoadObject(const BML::Mod::Context &, const BML::Mod::LoadObjectEvent &event) override;
-    void OnStartLevel(const BML::Mod::Context &) override;
-
-  private:
-    ModSupport::Object<CKMesh> m_BallMesh{m_Context};
+    BML::Engine::ObjectRef<CKMesh> m_BallMesh;
     std::vector<VxVector> m_Vertices;
     std::vector<VxVector> m_Normals;
-    BML::Config::Property m_Enabled = {};
-    BML::Config::Property m_Extent = {};
+    BML::Config::Bool m_Enabled;
+    BML::Config::Float m_Extent;
 };

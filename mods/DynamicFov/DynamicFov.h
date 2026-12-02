@@ -1,37 +1,36 @@
 #pragma once
 
-#include "Common/ModSupport.hpp"
-#include "Common/Commands.hpp"
+#include <BML/Behavior.hpp>
+#include <BML/Engine.hpp>
+#include <BML/Mod.hpp>
 
-class DynamicFov : public BML::Mod::Instance {
-    BML::Mod::Context m_Context;
-    ModSupport::Timers m_Timers;
-    BML::Behavior::Session m_Behaviors;
-    std::vector<BML::Command::Registration> m_Commands;
+#include <vector>
 
-  public:
+class DynamicFov final : public BML::Mod::Instance {
+public:
+    void OnLoad(const BML::Context &ctx) override;
 
+    void OnProcess(const BML::Context &ctx) override;
 
-    void OnLoad(const BML::Mod::Context &) override;
-    void OnLoadObject(const BML::Mod::Context &, const BML::Mod::LoadObjectEvent &event) override;
-    void OnLoadScript(const BML::Mod::Context &, const BML::Mod::LoadScriptEvent &event) override;
-    void OnProcess(const BML::Mod::Context &) override;
-    void OnModifyConfig(const BML::Mod::Context &, const BML::Mod::ConfigEvent &event) override;
-
-    void SetInactive() {
-        m_Timers.AfterTicks(1, [this]() { m_IsActive = false; });
+private:
+    void SetInactive(const BML::Context &ctx) {
+        if (auto res = ctx.Timers().AfterTicks(1, [this]() { m_IsActive = false; }); !res) {
+            m_IsActive = false;
+            ctx.Log().Warn(std::string("Failed to schedule DynamicFov deactivate timer: ") +
+                           std::string(res.Error().Text()));
+        }
     }
 
-  private:
     std::vector<BML::Behavior::Instance> m_Hooks;
-    ModSupport::Object<CKCamera> m_InGameCam{m_Context};
-    ModSupport::Object<CKDataArray> m_CurLevel{m_Context};
-    ModSupport::Object<CKBehavior> m_IngameScript{m_Context};
-    ModSupport::Object<CKBehavior> m_DynamicPos{m_Context};
+    BML::Behavior::Session m_Behaviors;
+    BML::Engine::ObjectRef<CKTargetCamera> m_InGameCam;
+    BML::Engine::ObjectRef<CKDataArray> m_CurLevel;
+    BML::Engine::ObjectRef<CKBehavior> m_IngameScript;
+    BML::Engine::ObjectRef<CKBehavior> m_DynamicPos;
 
     bool m_IsActive = false;
     bool m_WasPaused = false;
-    VxVector m_LastPos;
+    VxVector m_LastPos{};
 
-    BML::Config::Property m_Enabled = {};
+    BML::Config::Bool m_Enabled;
 };

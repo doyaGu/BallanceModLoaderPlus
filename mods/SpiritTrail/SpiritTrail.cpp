@@ -1,9 +1,19 @@
 #include "SpiritTrail.h"
 
-#include <stdio.h>
+#include <BML/BML.h>
+
+#include <algorithm>
 #include <bit>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <limits>
+#include <memory>
+#include <stdexcept>
+#include <string_view>
+
+using namespace std::chrono_literals;
 
 BML_DEFINE_MOD(SpiritTrail, {
     .Id = "SpiritTrail",
@@ -13,6 +23,31 @@ BML_DEFINE_MOD(SpiritTrail, {
     .Description = "Play the historical best record as a translucent ball.",
     .MinimumLoaderVersion = BML_VERSION,
 })
+
+namespace {
+bool ResourceIs(std::string_view path, std::string_view expected) {
+    if (path.size() != expected.size())
+        return false;
+    for (size_t i = 0; i < path.size(); ++i) {
+        char a = path[i] == '\\' ? '/' : path[i];
+        char b = expected[i] == '\\' ? '/' : expected[i];
+        if (a >= 'A' && a <= 'Z')
+            a += 32;
+        if (b >= 'A' && b <= 'Z')
+            b += 32;
+        if (a != b)
+            return false;
+    }
+    return true;
+}
+
+const char *StringCell(CKDataArray &array, int row, int column) {
+    if (row < 0 || row >= array.GetRowCount() || column < 0 || column >= array.GetColumnCount() ||
+        array.GetColumnType(column) != CKARRAYTYPE_STRING)
+        return nullptr;
+    CKSTRING text = nullptr;
+    return array.GetElementValue(row, column, &text) ? text : nullptr;
+}
 
 std::pair<char *, int> ReadDataFromFile(const char *filename) {
     uint8_t *bytes = nullptr;
@@ -27,7 +62,7 @@ std::pair<char *, int> ReadDataFromFile(const char *filename) {
         std::memcpy(copy.get(), bytes, size);
     return {copy.release(), static_cast<int>(size)};
 }
-namespace {
+
 uint32_t ReadWord(const char *p) {
     const auto *b = reinterpret_cast<const unsigned char *>(p);
     return uint32_t(b[0]) | (uint32_t(b[1]) << 8) | (uint32_t(b[2]) << 16) | (uint32_t(b[3]) << 24);
@@ -38,7 +73,6 @@ void WriteWord(char *p, uint32_t value) {
 }
 float ReadFloat(const char *p) { return std::bit_cast<float>(ReadWord(p)); }
 void WriteFloat(char *p, float value) { WriteWord(p, std::bit_cast<uint32_t>(value)); }
-} // namespace
 
 std::string GetFileHash(const char *filename) {
     if (!filename)
@@ -52,7 +86,7 @@ std::string GetFileHash(const char *filename) {
     for (int i = 0; i < 4; i++) {
         char hash[10];
         CKDWORD crc = CKComputeDataCRC(data.first + segm[i], segm[i + 1] - segm[i]);
-        snprintf(hash, sizeof(hash), "%08x", static_cast<unsigned>(crc));
+        std::snprintf(hash, sizeof(hash), "%08x", static_cast<unsigned>(crc));
         res += hash;
     }
 
@@ -71,6 +105,7 @@ std::pair<char *, int> UncompressDataFromFile(const char *filename) {
     char *data = CKUnPackData(static_cast<int>(size), bytes + 4, length - 4);
     return {data, data ? static_cast<int>(size) : 0};
 }
+
 bool CompressDataToFile(const char *data, int size, const char *filename) {
     if (!data || size <= 0 || !filename)
         return false;
@@ -84,126 +119,175 @@ bool CompressDataToFile(const char *data, int size, const char *filename) {
     std::memcpy(bytes.data() + 4, packed, packedSize);
     return BML_WriteBinaryFileUtf8(filename, bytes.data(), bytes.size()) != 0;
 }
-void SpiritTrail::OnUnload(const BML::Mod::Context &) {
-    StopPlaying();
+} // namespace
+
+void SpiritTrail::OnUnload(const BML::Context &ctx) {
+    StopPlaying(ctx);
     StopRecording();
     if (m_SaveRecord.joinable())
         m_SaveRecord.join();
 }
 
-void SpiritTrail::OnLoad(const BML::Mod::Context &context) {
-    m_Context = context;
-    m_Timers = ModSupport::Timers(context);
-    m_TrailsRoot = m_Context.GetDirectory(BML_DIR_LOADER).Value() + "/Trails/";
+void SpiritTrail::OnLoad(const BML::Context &ctx) {
+    m_TrailsRoot = ctx.Resources().Directory(BML::Directory::Loader).Value() + "/Trails/";
     if (!BML_CreateFileTreeUtf8(m_TrailsRoot.c_str()))
         throw std::runtime_error("Cannot create Spirit Trail directory");
 
-    m_Context.Config().SetCategoryComment("Misc", "Miscellaneous").Take();
-    m_Enabled = m_Context.Config()
-                    .DeclareProperty({"Misc", "Enable", bool(false), "Enable Spirit Trail"})
-                    .Take();
+    auto cfg = ctx.Config();
+    (void)cfg.SetCategoryComment("Misc", "Miscellaneous");
+    m_Enabled = cfg.Bool("Misc", "Enable", false, "Enable Spirit Trail");
+    m_HSSR = cfg.Bool("Misc", "HS_SR", false, "Play HS(No) or SR(Yes) record");
+    m_DeathReset = cfg.Bool("Misc", "DeathReset", true, "Reset record on Death");
 
-    m_HSSR = m_Context.Config()
-                 .DeclareProperty({"Misc", "HS_SR", bool(false), "Play HS(No) or SR(Yes) record"})
-                 .Take();
-
-    m_DeathReset = m_Context.Config()
-                       .DeclareProperty({"Misc", "DeathReset", bool(true), "Reset record on Death"})
-                       .Take();
-}
-
-void SpiritTrail::OnLoadObject(const BML::Mod::Context &, const BML::Mod::LoadObjectEvent &event) {
-    const char *filename = event.Filename.data();
-    const bool isMap = event.IsMap;
-    const char *masterName = event.MasterName.data();
-    const auto filterClass = static_cast<CK_CLASSID>(event.FilterClass);
-    const bool addToScene = event.AddToScene, addtoscene = event.AddToScene,
-               reuseMeshes = event.ReuseMeshes, reuseMaterials = event.ReuseMaterials,
-               dynamic = event.Dynamic;
-    XObjectArray objects;
-    for (auto ref : event.Objects) {
-        auto p = BML::Engine::BorrowObject<CKObject>(m_Context, ref);
-        if (p)
-            objects.PushBack(p.Value()->GetID());
-    }
-    auto *objArray = &objects;
-    auto master = BML::Engine::BorrowObject<CKObject>(m_Context, event.MasterObject);
-    CKObject *masterObj = master ? master.Value() : nullptr;
-
-    if (isMap) {
-        m_CurMap = filename;
-        XString filepath = filename;
-        ModSupport::Engine(m_Context)->GetPathManager()->ResolveFileName(filepath, DATA_PATH_IDX);
-        StopPlaying();
-        m_RecordDir = m_TrailsRoot + GetFileHash(filepath.CStr()) + "/";
-        if (!BML_CreateFileTreeUtf8(m_RecordDir.c_str()))
-            throw std::runtime_error("Cannot create map record directory");
-    }
-
-    if (ModSupport::ResourceIs(filename, "3D Entities\\Balls.nmo")) {
-        CKDataArray *physBall = ModSupport::Find<CKDataArray>(m_Context, "Physicalize_GameBall");
-        for (int i = 0; i < physBall->GetRowCount(); i++) {
-            const char *name = ModSupport::StringCell(*physBall, i, 0);
-            if (!name || !*name)
-                continue;
-            SpiritBall ball(m_Context);
-            ball.name = name;
-            ball.obj = ModSupport::Find<CK3dObject>(m_Context, name);
-
-            CKDependencies dep;
-            dep.Resize(40);
-            dep.Fill(0);
-            dep.m_Flags = CK_DEPENDENCIES_CUSTOM;
-            dep[CKCID_OBJECT] =
-                CK_DEPENDENCIES_COPY_OBJECT_NAME | CK_DEPENDENCIES_COPY_OBJECT_UNIQUENAME;
-            dep[CKCID_MESH] = CK_DEPENDENCIES_COPY_MESH_MATERIAL;
-            dep[CKCID_3DENTITY] = CK_DEPENDENCIES_COPY_3DENTITY_MESH;
-            ball.obj =
-                (CK3dObject *)ModSupport::Engine(m_Context)->CopyObject(ball.obj, &dep, "_Spirit");
-            for (int j = 0; j < ball.obj->GetMeshCount(); j++) {
-                CKMesh *mesh = ball.obj->GetMesh(j);
-                for (int k = 0; k < mesh->GetMaterialCount(); k++) {
-                    CKMaterial *mat = mesh->GetMaterial(k);
-                    mat->EnableAlphaBlend();
-                    mat->SetSourceBlend(VXBLEND_SRCALPHA);
-                    mat->SetDestBlend(VXBLEND_INVSRCALPHA);
-                    VxColor color = mat->GetDiffuse();
-                    color.a = 0.5f;
-                    mat->SetDiffuse(color);
-                    ball.materials.emplace_back(m_Context, mat);
-                    ModSupport::SetIC(m_Context, mat);
-                }
+    auto events = ctx.Events();
+    (void)events.OnLoadObject(
+        [this](const BML::Context &c, const BML::Mod::LoadObjectEvent &event) {
+            if (event.IsMap) {
+                m_CurMap.assign(event.Filename);
+                XString filepath = m_CurMap.c_str();
+                BML::Engine::BorrowContext(c).Value()->GetPathManager()->ResolveFileName(
+                    filepath, DATA_PATH_IDX);
+                StopPlaying(c);
+                m_RecordDir = m_TrailsRoot + GetFileHash(filepath.CStr()) + "/";
+                if (!BML_CreateFileTreeUtf8(m_RecordDir.c_str()))
+                    throw std::runtime_error("Cannot create map record directory");
             }
-            m_DualBalls.push_back(ball);
-        }
-        ModSupport::Log(m_Context, BML_LOG_INFO, "Created Spirit Balls");
-    }
 
-    if (ModSupport::ResourceIs(filename, "3D Entities\\Gameplay.nmo")) {
-        m_Energy = ModSupport::Find<CKDataArray>(m_Context, "Energy");
-        m_CurLevel = ModSupport::Find<CKDataArray>(m_Context, "CurrentLevel");
-        m_IngameParam = ModSupport::Find<CKDataArray>(m_Context, "IngameParameter");
-    }
+            if (ResourceIs(event.Filename, "3D Entities\\Balls.nmo")) {
+                auto *engine = BML::Engine::BorrowContext(c).Value();
+                CKDataArray *physBall =
+                    BML::Engine::TryFind<CKDataArray>(c, "Physicalize_GameBall");
+                for (int i = 0; i < physBall->GetRowCount(); i++) {
+                    const char *name = StringCell(*physBall, i, 0);
+                    if (!name || !*name)
+                        continue;
+                    SpiritBall ball;
+                    ball.name = name;
+                    CK3dObject *src = BML::Engine::TryFind<CK3dObject>(c, name);
+
+                    CKDependencies dep;
+                    dep.Resize(40);
+                    dep.Fill(0);
+                    dep.m_Flags = CK_DEPENDENCIES_CUSTOM;
+                    dep[CKCID_OBJECT] =
+                        CK_DEPENDENCIES_COPY_OBJECT_NAME | CK_DEPENDENCIES_COPY_OBJECT_UNIQUENAME;
+                    dep[CKCID_MESH] = CK_DEPENDENCIES_COPY_MESH_MATERIAL;
+                    dep[CKCID_3DENTITY] = CK_DEPENDENCIES_COPY_3DENTITY_MESH;
+                    auto *copied = static_cast<CK3dObject *>(engine->CopyObject(src, &dep, "_Spirit"));
+                    ball.obj = BML::Engine::ObjectRef<CK3dObject>(
+                        BML::Engine::ReferenceObject(c, copied).Value());
+                    for (int j = 0; j < copied->GetMeshCount(); j++) {
+                        CKMesh *mesh = copied->GetMesh(j);
+                        for (int k = 0; k < mesh->GetMaterialCount(); k++) {
+                            CKMaterial *mat = mesh->GetMaterial(k);
+                            mat->EnableAlphaBlend();
+                            mat->SetSourceBlend(VXBLEND_SRCALPHA);
+                            mat->SetDestBlend(VXBLEND_INVSRCALPHA);
+                            VxColor color = mat->GetDiffuse();
+                            color.a = 0.5f;
+                            mat->SetDiffuse(color);
+                            ball.materials.emplace_back(
+                                BML::Engine::ReferenceObject(c, mat).Value());
+                            BML::Engine::SetIC(c, mat).Value();
+                        }
+                    }
+                    m_DualBalls.push_back(std::move(ball));
+                }
+                c.Log().Info("Created Spirit Balls");
+            }
+
+            if (ResourceIs(event.Filename, "3D Entities\\Gameplay.nmo")) {
+                m_Energy = BML::Engine::FindRef<CKDataArray>(c, "Energy").ValueOr({});
+                m_CurLevel = BML::Engine::FindRef<CKDataArray>(c, "CurrentLevel").ValueOr({});
+                m_IngameParam = BML::Engine::FindRef<CKDataArray>(c, "IngameParameter").ValueOr({});
+            }
+        });
+
+    (void)events.OnStartLevel([this](const BML::Context &c) {
+        m_CurSector = 1;
+        PreparePlaying();
+        PrepareRecording(c);
+    });
+    (void)events.OnBallNavActive([this](const BML::Context &c) {
+        StartPlaying(c);
+        StartRecording(c);
+    });
+    (void)events.OnPauseLevel([this] {
+        PausePlaying();
+        PauseRecording();
+        m_SRActivated = false;
+    });
+    (void)events.OnUnpauseLevel([this] {
+        UnpausePlaying();
+        UnpauseRecording();
+        m_SRActivated = true;
+    });
+    (void)events.OnCounterActive([this] { m_SRActivated = true; });
+    (void)events.OnCounterInactive([this] { m_SRActivated = false; });
+
+    auto stopAll = [this](const BML::Context &c) {
+        StopPlaying(c);
+        StopRecording();
+    };
+    (void)events.OnPostResetLevel(stopAll);
+    (void)events.OnPostExitLevel(stopAll);
+
+    (void)events.OnBallOff([this](const BML::Context &c) {
+        auto *energy = BML::Engine::Borrow(c, m_Energy).ValueOr(nullptr);
+        if (!energy)
+            return;
+        int lifes = 0;
+        energy->GetElementValue(0, 1, &lifes);
+        if (m_DeathReset.Get() || lifes <= 0) {
+            (void)c.Timers().After(1000ms, [this, lifes](const BML::Context &tc) {
+                StopPlaying(tc);
+                StopRecording();
+                if (lifes > 0) {
+                    PreparePlaying();
+                    PrepareRecording(tc);
+                }
+            });
+        }
+    });
+
+    (void)events.OnLevelFinish([this](const BML::Context &c) { EndRecording(c); });
+    (void)events.OnPostNextLevel([this](const BML::Context &c) { StopPlaying(c); });
+    (void)events.OnPreCheckpointReached([this](const BML::Context &c) {
+        StopPlaying(c);
+        EndRecording(c);
+        m_CurSector = GetCurrentSector(c) + 1;
+        PreparePlaying();
+        PrepareRecording(c);
+    });
+    (void)events.OnPostCheckpointReached([this](const BML::Context &c) {
+        StartPlaying(c);
+        StartRecording(c);
+    });
 }
 
-void SpiritTrail::OnProcess(const BML::Mod::Context &) {
-    if (m_SRActivated)
-        m_SRTimer += ModSupport::Engine(m_Context)->GetTimeManager()->GetLastDeltaTime();
+void SpiritTrail::OnProcess(const BML::Context &ctx) {
+    auto engine = BML::Engine::BorrowContext(ctx);
+    if (!engine)
+        return;
 
+    if (m_SRActivated)
+        m_SRTimer += engine.Value()->GetTimeManager()->GetLastDeltaTime();
+
+    auto *curLevel = BML::Engine::Borrow(ctx, m_CurLevel).ValueOr(nullptr);
     const float delta = 1000.0f / TICK_SPEED;
-    if (m_IsRecording && !m_RecordPaused) {
-        m_RecordTimer += ModSupport::Engine(m_Context)->GetTimeManager()->GetLastDeltaTime();
+    if (m_IsRecording && !m_RecordPaused && curLevel) {
+        m_RecordTimer += engine.Value()->GetTimeManager()->GetLastDeltaTime();
         m_RecordTimer = (std::min)(m_RecordTimer, 1000.0f);
 
         while (m_RecordTimer > 0) {
             m_RecordTimer -= delta;
 
-            int curBall = GetCurrentBall();
-            if (curBall != m_CurBall)
-                m_Record.trafo.emplace_back(m_Record.states.size(), curBall);
-            m_CurBall = curBall;
+            int curBall = GetCurrentBall(ctx);
+            if (curBall != static_cast<int>(m_CurBall))
+                m_Record.trafo.emplace_back(static_cast<int>(m_Record.states.size()), curBall);
+            m_CurBall = static_cast<size_t>(curBall);
 
-            auto *ball = (CK3dObject *)m_CurLevel->GetElementObject(0, 1);
+            auto *ball = static_cast<CK3dObject *>(curLevel->GetElementObject(0, 1));
             if (ball) {
                 Record::State state;
                 ball->GetPosition(&state.pos);
@@ -212,19 +296,18 @@ void SpiritTrail::OnProcess(const BML::Mod::Context &) {
             }
         }
 
-        if (ModSupport::CheatEnabled()) {
+        if (ctx.Gameplay().CheatEnabled().ValueOr(false)) {
             StopRecording();
         }
 
         if (GetSRScore() > 1000 * 3600) {
-            ModSupport::Log(m_Context, BML_LOG_INFO,
-                            "Record is longer than 1 hour, stop recording");
+            ctx.Log().Info("Record is longer than 1 hour, stop recording");
             StopRecording();
         }
     }
 
-    if (m_IsPlaying && !m_PlayPaused) {
-        m_PlayTimer += ModSupport::Engine(m_Context)->GetTimeManager()->GetLastDeltaTime();
+    if (m_IsPlaying && !m_PlayPaused && curLevel) {
+        m_PlayTimer += engine.Value()->GetTimeManager()->GetLastDeltaTime();
         m_PlayTimer = std::min(m_PlayTimer, 1000.0f);
 
         while (m_PlayTimer > 0) {
@@ -234,72 +317,81 @@ void SpiritTrail::OnProcess(const BML::Mod::Context &) {
             auto &trafos = m_Play[m_PlayHSSR].trafo;
             if (m_PlayTrafo < trafos.size()) {
                 auto &trafo = trafos[m_PlayTrafo];
-                if (m_PlayFrame == trafo.first) {
-                    SetCurrentBall(trafo.second);
+                if (m_PlayFrame == static_cast<size_t>(trafo.first)) {
+                    SetCurrentBall(ctx, trafo.second);
                     m_PlayTrafo++;
                 }
             }
         }
 
         auto &states = m_Play[m_PlayHSSR].states;
-        if (m_PlayFrame >= 0 && m_PlayFrame < states.size() - 1) {
-            if (m_PlayBall >= 0 && m_PlayBall < m_DualBalls.size()) {
-                CKObject *playerBall = m_CurLevel->GetElementObject(0, 1);
-                CK3dObject *ball = m_DualBalls[m_PlayBall].obj;
-                ball->Show(playerBall->IsVisible() ? CKSHOW : CKHIDE);
+        if (!states.empty() && m_PlayFrame < states.size() - 1) {
+            if (m_PlayBall < m_DualBalls.size()) {
+                CKObject *playerBall = curLevel->GetElementObject(0, 1);
+                CK3dObject *ball = BML::Engine::Borrow(ctx, m_DualBalls[m_PlayBall].obj).ValueOr(nullptr);
+                if (ball && playerBall) {
+                    ball->Show(playerBall->IsVisible() ? CKSHOW : CKHIDE);
 
-                float portion = (m_PlayTimer / delta + 1);
-                Record::State &cur = states[m_PlayFrame], &next = states[m_PlayFrame + 1];
-                VxVector position = (next.pos - cur.pos) * portion + cur.pos;
-                VxQuaternion rotation = Slerp(portion, cur.rot, next.rot);
-                ball->SetPosition(&position);
-                ball->SetQuaternion(&rotation);
+                    float portion = (m_PlayTimer / delta + 1);
+                    Record::State &cur = states[m_PlayFrame], &next = states[m_PlayFrame + 1];
+                    VxVector position = (next.pos - cur.pos) * portion + cur.pos;
+                    VxQuaternion rotation = Slerp(portion, cur.rot, next.rot);
+                    ball->SetPosition(&position);
+                    ball->SetQuaternion(&rotation);
+                }
             }
         } else {
-            StopPlaying();
+            StopPlaying(ctx);
         }
     }
 }
 
-int SpiritTrail::GetHSScore() {
-    int points, lifes;
-    m_Energy->GetElementValue(0, 0, &points);
-    m_Energy->GetElementValue(0, 1, &lifes);
+int SpiritTrail::GetHSScore(const BML::Context &ctx) {
+    int points = 0, lifes = 0;
+    if (auto *energy = BML::Engine::Borrow(ctx, m_Energy).ValueOr(nullptr)) {
+        energy->GetElementValue(0, 0, &points);
+        energy->GetElementValue(0, 1, &lifes);
+    }
     return points + lifes * 200;
 }
 
-int SpiritTrail::GetCurrentBall() {
-    CKObject *ball = m_CurLevel->GetElementObject(0, 1);
-    if (ball) {
-        std::string ballName = ball->GetName();
+int SpiritTrail::GetCurrentBall(const BML::Context &ctx) {
+    auto *curLevel = BML::Engine::Borrow(ctx, m_CurLevel).ValueOr(nullptr);
+    CKObject *ball = curLevel ? curLevel->GetElementObject(0, 1) : nullptr;
+    if (ball && ball->GetName()) {
+        std::string_view ballName = ball->GetName();
         for (size_t i = 0; i < m_DualBalls.size(); i++) {
             if (m_DualBalls[i].name == ballName)
-                return i;
+                return static_cast<int>(i);
         }
     }
-
     return 0;
 }
 
-int SpiritTrail::GetCurrentSector() {
-    int res;
-    m_IngameParam->GetElementValue(0, 1, &res);
+int SpiritTrail::GetCurrentSector(const BML::Context &ctx) {
+    int res = 0;
+    if (auto *ingameParam = BML::Engine::Borrow(ctx, m_IngameParam).ValueOr(nullptr))
+        ingameParam->GetElementValue(0, 1, &res);
     return res;
 }
 
-void SpiritTrail::SetCurrentBall(int curBall) {
-    m_PlayBall = curBall;
-    for (auto &ball : m_DualBalls)
-        ball.obj->Show(CKHIDE);
-    if (m_PlayBall >= 0 && m_PlayBall < m_DualBalls.size())
-        m_DualBalls[m_PlayBall].obj->Show();
+void SpiritTrail::SetCurrentBall(const BML::Context &ctx, int curBall) {
+    m_PlayBall = static_cast<size_t>(curBall);
+    for (auto &ball : m_DualBalls) {
+        if (auto *ptr = BML::Engine::Borrow(ctx, ball.obj).ValueOr(nullptr))
+            ptr->Show(CKHIDE);
+    }
+    if (m_PlayBall < m_DualBalls.size()) {
+        if (auto *ptr = BML::Engine::Borrow(ctx, m_DualBalls[m_PlayBall].obj).ValueOr(nullptr))
+            ptr->Show();
+    }
 }
 
 void SpiritTrail::PreparePlaying() {
-    if (!m_IsPlaying && m_Enabled.Get<bool>() && !m_WaitPlaying) {
+    if (!m_IsPlaying && m_Enabled.Get() && !m_WaitPlaying) {
         m_WaitPlaying = true;
 
-        m_PlayHSSR = m_HSSR.Get<bool>();
+        m_PlayHSSR = m_HSSR.Get();
         const std::string paths[2] = {m_RecordDir + "hs" + std::to_string(m_CurSector) + ".rec",
                                       m_RecordDir + "sr" + std::to_string(m_CurSector) + ".rec"};
         const auto ballCount = m_DualBalls.size();
@@ -346,8 +438,8 @@ void SpiritTrail::PreparePlaying() {
     }
 }
 
-void SpiritTrail::StartPlaying() {
-    if (!m_IsPlaying && m_Enabled.Get<bool>() && m_WaitPlaying) {
+void SpiritTrail::StartPlaying(const BML::Context &ctx) {
+    if (!m_IsPlaying && m_Enabled.Get() && m_WaitPlaying) {
         m_WaitPlaying = false;
 
         if (m_LoadPlay.joinable())
@@ -360,7 +452,7 @@ void SpiritTrail::StartPlaying() {
             m_PlayTimer = -1000.0f / TICK_SPEED;
             m_PlayFrame = 0;
             m_PlayTrafo = 1;
-            SetCurrentBall(m_Play[m_PlayHSSR].trafo[0].second);
+            SetCurrentBall(ctx, m_Play[m_PlayHSSR].trafo[0].second);
         }
     }
 }
@@ -369,7 +461,7 @@ void SpiritTrail::PausePlaying() { m_PlayPaused = true; }
 
 void SpiritTrail::UnpausePlaying() { m_PlayPaused = false; }
 
-void SpiritTrail::StopPlaying() {
+void SpiritTrail::StopPlaying(const BML::Context &ctx) {
     if (m_LoadPlay.joinable())
         m_LoadPlay.join();
     m_WaitPlaying = false;
@@ -382,29 +474,32 @@ void SpiritTrail::StopPlaying() {
             m_Play[i].trafo.shrink_to_fit();
         }
 
-        for (auto &ball : m_DualBalls)
-            ball.obj->Show(CKHIDE);
+        for (auto &ball : m_DualBalls) {
+            if (auto *ptr = BML::Engine::Borrow(ctx, ball.obj).ValueOr(nullptr))
+                ptr->Show(CKHIDE);
+        }
     }
 }
 
-void SpiritTrail::PrepareRecording() {
-    if (!m_IsRecording && !ModSupport::CheatEnabled() && m_Enabled.Get<bool>() &&
+void SpiritTrail::PrepareRecording(const BML::Context &ctx) {
+    if (!m_IsRecording && !ctx.Gameplay().CheatEnabled().ValueOr(false) && m_Enabled.Get() &&
         !m_WaitRecording) {
         m_WaitRecording = true;
     }
 }
 
-void SpiritTrail::StartRecording() {
-    if (!m_IsRecording && !ModSupport::CheatEnabled() && m_Enabled.Get<bool>() && m_WaitRecording) {
+void SpiritTrail::StartRecording(const BML::Context &ctx) {
+    if (!m_IsRecording && !ctx.Gameplay().CheatEnabled().ValueOr(false) && m_Enabled.Get() &&
+        m_WaitRecording) {
         m_WaitRecording = false;
         m_IsRecording = true;
         m_RecordPaused = false;
 
-        m_StartHS = GetHSScore();
+        m_StartHS = GetHSScore(ctx);
         m_RecordTimer = 0;
         m_SRTimer = 0;
-        m_CurBall = GetCurrentBall();
-        m_Record.trafo.emplace_back(0, m_CurBall);
+        m_CurBall = static_cast<size_t>(GetCurrentBall(ctx));
+        m_Record.trafo.emplace_back(0, static_cast<int>(m_CurBall));
     }
 }
 
@@ -422,9 +517,9 @@ void SpiritTrail::StopRecording() {
     }
 }
 
-void SpiritTrail::EndRecording() {
+void SpiritTrail::EndRecording(const BML::Context &ctx) {
     if (m_IsRecording) {
-        m_Record.hsscore = GetHSScore() - m_StartHS;
+        m_Record.hsscore = GetHSScore(ctx) - m_StartHS;
         m_Record.srscore = GetSRScore();
 
         bool savehs = m_Record.hsscore > m_Play[0].hsscore,
@@ -475,11 +570,9 @@ void SpiritTrail::EndRecording() {
                 });
 
             if (savehs)
-                ModSupport::Log(m_Context, BML_LOG_INFO, "HS of sector %d has updated",
-                                m_CurSector);
+                ctx.Log().Info("HS of sector " + std::to_string(m_CurSector) + " has updated");
             if (savesr)
-                ModSupport::Log(m_Context, BML_LOG_INFO, "SR of sector %d has updated",
-                                m_CurSector);
+                ctx.Log().Info("SR of sector " + std::to_string(m_CurSector) + " has updated");
         }
 
         StopRecording();

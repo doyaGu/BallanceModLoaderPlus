@@ -1,83 +1,30 @@
 #pragma once
 
+#include <BML/Behavior.hpp>
+#include <BML/Engine.hpp>
+#include <BML/Mod.hpp>
+
+#include <string>
 #include <vector>
 
-#include "Common/ModSupport.hpp"
-#include "Common/Commands.hpp"
+class DualBallControl final : public BML::Mod::Instance {
+public:
+    void OnLoad(const BML::Context &ctx) override;
+    void OnProcess(const BML::Context &ctx) override;
 
-class DualBallControl : public BML::Mod::Instance {
-    BML::Mod::Context m_Context;
-    ModSupport::Timers m_Timers;
-    BML::Behavior::Session m_Behaviors;
-    std::vector<BML::Command::Registration> m_Commands;
+private:
+    void OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBehavior *script);
+    void HandlePostLoadLevel(const BML::Context &ctx);
 
-  public:
-
-
-    void OnLoad(const BML::Mod::Context &) override;
-    void OnLoadObject(const BML::Mod::Context &, const BML::Mod::LoadObjectEvent &event) override;
-    void OnLoadScript(const BML::Mod::Context &, const BML::Mod::LoadScriptEvent &event) override;
-
-    void OnProcess(const BML::Mod::Context &) override;
-
-    void OnPostLoadLevel(const BML::Mod::Context &) override;
-    void OnStartLevel(const BML::Mod::Context &) override {
-        if (m_DualActive) {
-            m_Timers.AfterTicks(1, [this]() {
-                ResetDualBallMatrix();
-                PhysicalizeDualBall();
-            });
-        }
-    }
-
-    void OnBallNavActive(const BML::Mod::Context &) override { m_BallNavActive = true; }
-    void OnBallNavInactive(const BML::Mod::Context &) override { m_BallNavActive = false; }
-
-    void OnPostResetLevel(const BML::Mod::Context &) override {
-        if (m_DualActive) {
-            ReleaseDualBall();
-            m_DualBallType = 2;
-        }
-    }
-    void OnPostExitLevel(const BML::Mod::Context &) override {
-        if (m_DualActive) {
-            ReleaseDualBall();
-            ReleaseLevel();
-        }
-    }
-    void OnPostNextLevel(const BML::Mod::Context &) override {
-        if (m_DualActive) {
-            ReleaseDualBall();
-            ReleaseLevel();
-        }
-    }
-
-    void OnBallOff(const BML::Mod::Context &) override {
-        if (m_DualActive) {
-            int lifes;
-            m_Energy->GetElementValue(0, 1, &lifes);
-            m_Timers.After(1000.0f, [this, lifes]() {
-                ReleaseDualBall();
-                if (lifes > 0) {
-                    ResetDualBallMatrix();
-                    PhysicalizeDualBall();
-                }
-            });
-        }
-    }
-
-  private:
-    void OnEditScript_Gameplay_Ingame(CKBehavior *script);
-
-    int GetCurrentSector();
-    int GetCurrentBallType();
-    void ReleaseDualBall();
-
-    void PhysicalizeDualBall();
-    void ResetDualBallMatrix();
+    int GetCurrentSector(const BML::Context &ctx);
+    int GetCurrentBallType(const BML::Context &ctx);
+    void ReleaseDualBall(const BML::Context &ctx);
+    void PhysicalizeDualBall(const BML::Context &ctx);
+    void ResetDualBallMatrix(const BML::Context &ctx);
     void ReleaseLevel();
 
-    BML::Config::Property m_SwitchKey = {};
+    BML::Behavior::Session m_Behaviors;
+    BML::Config::Key m_SwitchKey;
     bool m_DualActive = false;
     bool m_BallNavActive = false;
     float m_SwitchProgress = 0.0f;
@@ -85,9 +32,9 @@ class DualBallControl : public BML::Mod::Instance {
     std::vector<CK3dObject *> m_Balls;
     std::vector<CK3dObject *> m_DualBalls;
     std::vector<std::string> m_TrafoTypes;
-    ModSupport::Object<CKDataArray> m_Energy{m_Context};
-    ModSupport::Object<CKDataArray> m_CurLevel{m_Context};
-    ModSupport::Object<CKDataArray> m_IngameParam{m_Context};
+    BML::Engine::ObjectRef<CKDataArray> m_Energy;
+    BML::Engine::ObjectRef<CKDataArray> m_CurLevel;
+    BML::Engine::ObjectRef<CKDataArray> m_IngameParam;
 
     struct PhysicsBall {
         std::string surface;
@@ -98,16 +45,16 @@ class DualBallControl : public BML::Mod::Instance {
     std::vector<CK3dObject *> m_DualResets;
     std::vector<CK3dObject *> m_DualFlames;
     int m_DualBallType = 0;
-    ModSupport::Object<CKGroup> m_DepthTestCubes{m_Context};
+    BML::Engine::ObjectRef<CKGroup> m_DepthTestCubes;
 
-    ModSupport::Object<CK3dEntity> m_CamTarget{m_Context};
-    ModSupport::Object<CK3dEntity> m_CamMF{m_Context};
-    ModSupport::Object<CK3dEntity> m_CamPos{m_Context};
-    ModSupport::Object<CKTargetCamera> m_InGameCam{m_Context};
+    BML::Engine::ObjectRef<CK3dEntity> m_CamTarget;
+    BML::Engine::ObjectRef<CK3dEntity> m_CamMF;
+    BML::Engine::ObjectRef<CK3dEntity> m_CamPos;
+    BML::Engine::ObjectRef<CKTargetCamera> m_InGameCam;
 
-    ModSupport::Object<CKBehavior> m_SetNewBall{m_Context};
-    ModSupport::Object<CKBehavior> m_DynamicPos{m_Context};
-    ModSupport::Object<CKBehavior> m_DeactivateBall{m_Context};
-    ModSupport::Object<CKParameter> m_CurTrafo{m_Context};
-    ModSupport::Object<CKParameter> m_NearestTrafo{m_Context};
+    BML::Engine::ObjectRef<CKBehavior> m_SetNewBall;
+    BML::Engine::ObjectRef<CKBehavior> m_DynamicPos;
+    BML::Engine::ObjectRef<CKBehavior> m_DeactivateBall;
+    BML::Engine::ObjectRef<CKParameter> m_CurTrafo;
+    BML::Engine::ObjectRef<CKParameter> m_NearestTrafo;
 };
