@@ -13,7 +13,119 @@
 
 namespace BML::Gameplay {
 
+using ObjectRef = BML_ObjectRef;
+using Mat4 = BML_Mat4;
+using LevelState = BML_GameplayLevelState;
+using EnergyState = BML_GameplayEnergyState;
+using Checkpoint = BML_GameplayCheckpoint;
+using Resetpoint = BML_GameplayResetpoint;
+using State = BML_GameplayState;
+
+// The C++ shape of BML_GameplayCatalogEntry. Each string contains the text that
+// fit in its C buffer; the corresponding Truncated member reports whether the
+// source text was longer.
+struct CatalogEntry {
+    std::string File;
+    std::string StartBall;
+    std::string Sky;
+    int Bonus = 0;
+    int Music = 0;
+    bool FileTruncated = false;
+    bool StartBallTruncated = false;
+    bool SkyTruncated = false;
+};
+
+struct BallTypeDefinition {
+    std::string BallFile;
+    std::string BallId;
+    std::string BallName;
+    std::string ObjectName;
+    float Friction = 0.0f;
+    float Elasticity = 0.0f;
+    float Mass = 0.0f;
+    std::string CollisionGroup;
+    float LinearDamp = 0.0f;
+    float RotDamp = 0.0f;
+    float Force = 0.0f;
+    float Radius = 0.0f;
+};
+
+struct FloorTypeDefinition {
+    std::string Name;
+    float Friction = 0.0f;
+    float Elasticity = 0.0f;
+    float Mass = 0.0f;
+    std::string CollisionGroup;
+    bool EnableCollision = true;
+};
+
+struct ModuleBallDefinition {
+    std::string Name;
+    bool Fixed = false;
+    float Friction = 0.0f;
+    float Elasticity = 0.0f;
+    float Mass = 0.0f;
+    std::string CollisionGroup;
+    bool StartFrozen = false;
+    bool EnableCollision = true;
+    bool CalcMassCenter = false;
+    float LinearDamp = 0.0f;
+    float RotDamp = 0.0f;
+    float Radius = 0.0f;
+};
+
+struct ModuleConvexDefinition {
+    std::string Name;
+    bool Fixed = false;
+    float Friction = 0.0f;
+    float Elasticity = 0.0f;
+    float Mass = 0.0f;
+    std::string CollisionGroup;
+    bool StartFrozen = false;
+    bool EnableCollision = true;
+    bool CalcMassCenter = false;
+    float LinearDamp = 0.0f;
+    float RotDamp = 0.0f;
+};
+
+struct TrafoDefinition {
+    std::string Name;
+};
+
+struct ModuleDefinition {
+    std::string Name;
+};
+
 namespace Detail {
+
+// The shared body of the three list readers: ask for the count, then read one row
+// at a time. out is replaced only once the whole list is in hand, so a level
+// change partway through leaves the caller's vector as it was.
+template <typename Value, typename Row, typename Convert>
+int ReadList(int (BML_CDECL *readCount)(std::size_t *),
+             int (BML_CDECL *readRow)(std::size_t, Row *),
+             std::vector<Value> &out, Convert convert) {
+    std::size_t count = 0;
+    int status = readCount(&count);
+    if (status != BML_OK)
+        return status;
+
+    std::vector<Value> values;
+    try {
+        values.reserve(count);
+        for (std::size_t index = 0; index < count; ++index) {
+            Row row = {};
+            status = readRow(index, &row);
+            if (status != BML_OK)
+                return status;
+            values.push_back(convert(row));
+        }
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    }
+    out = std::move(values);
+    return BML_OK;
+}
 
 inline const BML_GameplayInterface *Api() noexcept {
     constexpr size_t kMinSize = offsetof(BML_GameplayInterface, ReadCheatEnabled) +

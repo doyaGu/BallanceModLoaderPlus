@@ -1035,7 +1035,4 @@ private:
 };
 } // namespace BML::Bui
 
-// Transitional global alias preserved until Phase 4 cleanup for Gui.hpp and LegacyGuiAbiCompile.
-namespace Bui = BML::Bui;
-
 #endif // BML_BUI_HPP

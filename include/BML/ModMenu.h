@@ -1,5 +1,5 @@
 // Pure C interface for Native Mod pages in the loader's built-in Mods
-// menu. ModMenu.hpp is the corresponding type-safe C++ authoring layer.
+// menu. Menu.hpp is the corresponding type-safe C++ authoring layer.
 // A visible page adds one Ballance-styled entry to its Mod's details page.
 // Hidden pages can only be reached from another page of the same Mod.
 //

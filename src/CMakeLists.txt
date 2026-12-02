@@ -45,17 +45,6 @@ find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 
 add_subdirectory(Utils)
 
-set(BML_PUBLIC_GUI_HEADERS
-        ${BML_INCLUDE_DIR}/BML/Gui/Element.h
-        ${BML_INCLUDE_DIR}/BML/Gui/Text.h
-        ${BML_INCLUDE_DIR}/BML/Gui/Panel.h
-        ${BML_INCLUDE_DIR}/BML/Gui/Label.h
-        ${BML_INCLUDE_DIR}/BML/Gui/Button.h
-        ${BML_INCLUDE_DIR}/BML/Gui/Input.h
-        ${BML_INCLUDE_DIR}/BML/Gui/KeyInput.h
-        ${BML_INCLUDE_DIR}/BML/Gui/Gui.h
-)
-
 set(BML_PUBLIC_GUID_HEADERS
         ${BML_INCLUDE_DIR}/BML/Guids/3DTransfo.h
         ${BML_INCLUDE_DIR}/BML/Guids/BuildingBlocksAddons1.h
@@ -135,17 +124,13 @@ set(BML_PUBLIC_HEADERS
         ${BML_INCLUDE_DIR}/BML/HUD.hpp
         ${BML_INCLUDE_DIR}/BML/ModMenu.h
         ${BML_INCLUDE_DIR}/BML/Menu.hpp
-        ${BML_INCLUDE_DIR}/BML/ModMenu.hpp
         ${BML_INCLUDE_DIR}/BML/Speedrun.h
         ${BML_INCLUDE_DIR}/BML/Speedrun.hpp
 
         ${BML_INCLUDE_DIR}/BML/Bui/ImGui.hpp
-        ${BML_INCLUDE_DIR}/BML/Gui/Engine.hpp
         ${BML_INCLUDE_DIR}/BML/Bui.hpp
         ${BML_INCLUDE_DIR}/BML/Bui.h
-        ${BML_INCLUDE_DIR}/BML/Gui.hpp
         ${BML_INCLUDE_DIR}/BML/Gui.h
-        ${BML_PUBLIC_GUI_HEADERS}
 
         ${BML_INCLUDE_DIR}/BML/ScriptHelper.h
         ${BML_INCLUDE_DIR}/BML/Guids.h

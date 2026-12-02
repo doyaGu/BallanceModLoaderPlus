@@ -11,6 +11,22 @@
 
 namespace BML::Scene {
 
+using ObjectRef = BML_ObjectRef;
+using Vec3 = BML_Vec3;
+using EntityTransform = BML_SceneEntityTransform;
+
+// The C++ shape of BML_SceneObjectInfo. Name is the text that fit in the C
+// buffer; NameTruncated reports whether the object's full name was longer. Id is
+// the CK_ID and ClassId is the CK_CLASSID.
+struct ObjectInfo {
+    int Id = 0;
+    std::string Name;
+    int ClassId = 0;
+    bool Visible = false;
+    bool Dynamic = false;
+    bool NameTruncated = false;
+};
+
 namespace Detail {
 
 inline const BML_SceneInterface *Api() noexcept {

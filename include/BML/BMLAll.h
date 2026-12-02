@@ -31,11 +31,11 @@
 #include "BML/UI.h"
 #include "BML/HUD.hpp"
 #include "BML/ModMenu.h"
-#include "BML/ModMenu.hpp"
+#include "BML/Menu.hpp"
 #include "BML/Speedrun.h"
 #include "BML/Speedrun.hpp"
 
 #include "BML/Bui.hpp"
-#include "BML/Gui.hpp"
+#include "BML/Gui.h"
 
 #endif // BMLALL_H

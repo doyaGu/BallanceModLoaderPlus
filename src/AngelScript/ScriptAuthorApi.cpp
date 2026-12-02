@@ -1314,7 +1314,7 @@ public:
         return access.Code() == BML_OK ? Native(access).HUD().ClearMessages().Code()
                                        : access.Code();
     }
-    int ReadState(UI::HUDState &out) const try {
+    int ReadState(BML_UIHUDState &out) const try {
         ScriptRuntimeAccess access(Ticket);
         if (access.Code() != BML_OK)
             return access.Code();
@@ -2495,7 +2495,7 @@ int RegisterScriptAuthorTypes(asIScriptEngine *engine, const CKAngelScriptAdapte
     if (ValueType<BML_SpeedrunTimerState>(engine, "TimerState", errorMessage) < 0)
         return asERROR;
     REQUIRE(engine->SetDefaultNamespace("BML::UI"), "BML::UI");
-    if (ValueType<UI::HUDState>(engine, "HUDState", errorMessage) < 0)
+    if (ValueType<BML_UIHUDState>(engine, "HUDState", errorMessage) < 0)
         return asERROR;
     REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     REQUIRE(engine->RegisterEnum("InputReadFlags"), "InputReadFlags");
@@ -4525,7 +4525,7 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
     if (ValueMethods<BML_SpeedrunTimerState>(engine, "TimerState", errorMessage) < 0)
         return asERROR;
     REQUIRE(engine->SetDefaultNamespace("BML::UI"), "BML::UI");
-    if (ValueMethods<UI::HUDState>(engine, "HUDState", errorMessage) < 0)
+    if (ValueMethods<BML_UIHUDState>(engine, "HUDState", errorMessage) < 0)
         return asERROR;
     REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     REQUIRE(engine->RegisterObjectMethod(
@@ -4663,7 +4663,7 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
     REQUIRE(engine->SetDefaultNamespace("BML::UI"), "BML::UI");
     REQUIRE(engine->RegisterObjectMethod("HUDState", "int get_Mode() const",
                                          ScriptStringInterop::GenericObjectFirstFunctionPtr<
-                                             &GetField<UI::HUDState, int, &UI::HUDState::Mode>>(),
+                                             &GetField<BML_UIHUDState, int, &BML_UIHUDState::Mode>>(),
                                          asCALL_GENERIC),
             "HUDState::Mode");
     REQUIRE(engine->SetDefaultNamespace("BML"), "BML");

@@ -1,4 +1,4 @@
-#include "BML/Gameplay.h"
+#include "BML/Gameplay.hpp"
 #include "AngelScriptBindings.h"
 
 #include "Loader/ModContext.h"

@@ -48,14 +48,6 @@ private:
     const BML_TimeInterface *m_Api = nullptr;
 };
 
-// Transitional free helper retained until Phase 4 cleanup.
-[[nodiscard]] inline int ReadClock(Clock &out) {
-    const BML_TimeInterface *time = Detail::Api();
-    if (!BML_IFACE_HAS(time, BML_TimeInterface, ReadClock))
-        return BML_ERROR_NOT_FOUND;
-    return time->ReadClock(&out);
-}
-
 } // namespace BML::Time
 
 inline BML::Time::View BML::Mod::Context::Time() const noexcept {

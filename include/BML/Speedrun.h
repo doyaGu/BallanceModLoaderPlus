@@ -1,7 +1,5 @@
-// Drives the loader's speedrun timer. The interface struct below is what the
-// loader hands out and what a Mod written in C uses directly; the inline C++
-// namespace under it is the same thing with the lookup and the checks folded in,
-// so including this header still costs nothing at link time.
+// Pure C ABI for driving the loader's speedrun timer. The type-safe C++ facade
+// lives in Speedrun.hpp; this header provides the binary contract only.
 //
 // Interface.h explains the header, the version rules, and BML_IFACE_HAS. Every
 // function here runs on the calling thread and answers BML_ERROR_WRONG_THREAD
@@ -28,9 +26,7 @@ BML_BEGIN_CDECLS
 #define BML_SPEEDRUN_INTERFACE_MINOR 0
 
 // ElapsedTime is in milliseconds.
-// This is a C struct and has no default member
-// initializer: zero it with BML_SpeedrunTimerState state = {0} in C, or with
-// TimerState state{} in C++.
+// Zero it with BML_SpeedrunTimerState state = {0} in C, or TimerState state{} in C++.
 typedef struct BML_SpeedrunTimerState {
     float ElapsedTime;
 } BML_SpeedrunTimerState;
@@ -45,7 +41,7 @@ typedef struct BML_SpeedrunInterface {
     // Toggles only the visibility of the HUD timer element, without writing the
     // loader's ShowSR configuration entry. The loader restores the configured
     // value on the next level start, and hides the element on level exit. Use
-    // UI::SetHUDMode with HUD_SR for a lasting change.
+    // BML::HUD::View::SetMode for a lasting change.
     int (BML_CDECL *SetTimerVisible)(int visible);
 
     // Resumes counting from the current elapsed time rather than from zero. Call
@@ -62,69 +58,5 @@ typedef struct BML_SpeedrunInterface {
 #pragma pack(pop)
 
 BML_END_CDECLS
-
-#ifdef __cplusplus
-
-namespace BML::Speedrun {
-
-using TimerState = BML_SpeedrunTimerState;
-
-namespace Detail {
-
-// Looked up once per Mod. The loader's table is static, so a null answer means
-// the running loader does not carry this interface at all, which is not something
-// that can change later in the process.
-inline const BML_SpeedrunInterface *Interface() {
-    static const BML_SpeedrunInterface *found =
-        FindInterface<BML_SpeedrunInterface>(BML_SPEEDRUN_INTERFACE_ID, BML_SPEEDRUN_INTERFACE_MAJOR);
-    return found;
-}
-
-} // namespace Detail
-
-// Whether the running loader carries this interface. The functions below check
-// for themselves, so call this directly only to probe.
-[[nodiscard]] inline int RequireApi() {
-    return Detail::Interface() != nullptr ? BML_OK : BML_ERROR_NOT_FOUND;
-}
-
-[[nodiscard]] inline int ReadTimerState(TimerState &out) {
-    const BML_SpeedrunInterface *speedrun = Detail::Interface();
-    if (!BML_IFACE_HAS(speedrun, BML_SpeedrunInterface, ReadTimerState))
-        return BML_ERROR_NOT_FOUND;
-    return speedrun->ReadTimerState(&out);
-}
-
-[[nodiscard]] inline int SetTimerVisible(bool visible) {
-    const BML_SpeedrunInterface *speedrun = Detail::Interface();
-    if (!BML_IFACE_HAS(speedrun, BML_SpeedrunInterface, SetTimerVisible))
-        return BML_ERROR_NOT_FOUND;
-    return speedrun->SetTimerVisible(visible ? 1 : 0);
-}
-
-[[nodiscard]] inline int StartTimer() {
-    const BML_SpeedrunInterface *speedrun = Detail::Interface();
-    if (!BML_IFACE_HAS(speedrun, BML_SpeedrunInterface, StartTimer))
-        return BML_ERROR_NOT_FOUND;
-    return speedrun->StartTimer();
-}
-
-[[nodiscard]] inline int PauseTimer() {
-    const BML_SpeedrunInterface *speedrun = Detail::Interface();
-    if (!BML_IFACE_HAS(speedrun, BML_SpeedrunInterface, PauseTimer))
-        return BML_ERROR_NOT_FOUND;
-    return speedrun->PauseTimer();
-}
-
-[[nodiscard]] inline int ResetTimer() {
-    const BML_SpeedrunInterface *speedrun = Detail::Interface();
-    if (!BML_IFACE_HAS(speedrun, BML_SpeedrunInterface, ResetTimer))
-        return BML_ERROR_NOT_FOUND;
-    return speedrun->ResetTimer();
-}
-
-} // namespace BML::Speedrun
-
-#endif // __cplusplus
 
 #endif // BML_SPEEDRUN_H

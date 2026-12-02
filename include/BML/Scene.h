@@ -1,7 +1,5 @@
-// Reads the game's objects. The interface struct below is what the loader hands
-// out and what a Mod written in C uses directly; the inline C++ namespace under it
-// is the same thing with the lookup and the checks folded in, so including this
-// header still costs nothing at link time.
+// Pure C ABI for reading the game's objects. The type-safe C++ facade lives
+// in Scene.hpp; this header provides the binary contract only.
 //
 // Interface.h explains the header, the version rules, BML_IFACE_HAS, and how a
 // name is written into a fixed-capacity buffer. Every function here runs on the
@@ -93,101 +91,5 @@ typedef struct BML_SceneInterface {
 #pragma pack(pop)
 
 BML_END_CDECLS
-
-#ifdef __cplusplus
-
-#include <string>
-
-namespace BML::Scene {
-
-using ObjectRef = BML_ObjectRef;
-using Vec3 = BML_Vec3;
-using EntityTransform = BML_SceneEntityTransform;
-
-// The C++ shape of BML_SceneObjectInfo. Name is the text that fit in the C
-// buffer; NameTruncated reports whether the object's full name was longer. Id is
-// the CK_ID and ClassId is the CK_CLASSID.
-struct ObjectInfo {
-    int Id = 0;
-    std::string Name;
-    int ClassId = 0;
-    bool Visible = false;
-    bool Dynamic = false;
-    bool NameTruncated = false;
-};
-
-namespace Detail {
-
-// Looked up once per Mod. The loader's table is static, so a null answer means
-// the running loader does not carry this interface at all, which is not something
-// that can change later in the process.
-inline const BML_SceneInterface *Interface() {
-    static const BML_SceneInterface *found =
-        FindInterface<BML_SceneInterface>(BML_SCENE_INTERFACE_ID, BML_SCENE_INTERFACE_MAJOR);
-    return found;
-}
-
-} // namespace Detail
-
-// Whether the running loader carries this interface. The functions below check
-// for themselves, so call this directly only to probe.
-[[nodiscard]] inline int RequireApi() {
-    return Detail::Interface() != nullptr ? BML_OK : BML_ERROR_NOT_FOUND;
-}
-
-[[nodiscard]] inline int ReadObject(ObjectRef object, ObjectInfo &out) {
-    const BML_SceneInterface *scene = Detail::Interface();
-    if (!BML_IFACE_HAS(scene, BML_SceneInterface, ReadObject))
-        return BML_ERROR_NOT_FOUND;
-    BML_SceneObjectInfo info = {};
-    const int status = scene->ReadObject(object, &info);
-    if (status == BML_OK)
-        out = {info.Id, std::string(info.Name), info.ClassId, info.Visible != 0,
-               info.Dynamic != 0,
-               info.NameLength >= static_cast<int>(BML_SCENE_NAME_CAPACITY)};
-    return status;
-}
-
-[[nodiscard]] inline int ReadEntityTransform(ObjectRef object, EntityTransform &out) {
-    const BML_SceneInterface *scene = Detail::Interface();
-    if (!BML_IFACE_HAS(scene, BML_SceneInterface, ReadEntityTransform))
-        return BML_ERROR_NOT_FOUND;
-    return scene->ReadEntityTransform(object, &out);
-}
-
-[[nodiscard]] inline int FindObject(const std::string &name, ObjectRef &out) {
-    const BML_SceneInterface *scene = Detail::Interface();
-    if (!BML_IFACE_HAS(scene, BML_SceneInterface, FindObject))
-        return BML_ERROR_NOT_FOUND;
-    return scene->FindObject(name.c_str(), &out);
-}
-
-[[nodiscard]] inline int FindObject(const std::string &name, int classId, ObjectRef &out) {
-    const BML_SceneInterface *scene = Detail::Interface();
-    if (!BML_IFACE_HAS(scene, BML_SceneInterface, FindObjectOfClass))
-        return BML_ERROR_NOT_FOUND;
-    return scene->FindObjectOfClass(name.c_str(), classId, &out);
-}
-
-} // namespace BML::Scene
-
-
-#include "BML/Context.hpp"
-namespace BML::Scene {
-[[nodiscard]] inline int SetIC(const Mod::Context &ctx, BML_ObjectRef object, bool hierarchy = false) {
-    const auto *api = Detail::Interface();
-    return BML_IFACE_HAS(api, BML_SceneInterface, SetIC) ? api->SetIC(ctx.Handle(), object, hierarchy ? 1u : 0u) : BML_ERROR_UNAVAILABLE;
-}
-[[nodiscard]] inline int RestoreIC(const Mod::Context &ctx, BML_ObjectRef object, bool hierarchy = false) {
-    const auto *api = Detail::Interface();
-    return BML_IFACE_HAS(api, BML_SceneInterface, RestoreIC) ? api->RestoreIC(ctx.Handle(), object, hierarchy ? 1u : 0u) : BML_ERROR_UNAVAILABLE;
-}
-[[nodiscard]] inline int Show(const Mod::Context &ctx, BML_ObjectRef object, uint32_t option, bool hierarchy = false) {
-    const auto *api = Detail::Interface();
-    return BML_IFACE_HAS(api, BML_SceneInterface, Show) ? api->Show(ctx.Handle(), object, option, hierarchy ? 1u : 0u) : BML_ERROR_UNAVAILABLE;
-}
-}
-
-#endif // __cplusplus
 
 #endif // BML_SCENE_H
