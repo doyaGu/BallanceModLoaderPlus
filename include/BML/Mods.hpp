@@ -41,18 +41,24 @@ public:
         return Result<std::string>::Failure(BML_ERROR_FAIL);
     }
 
+    [[nodiscard]] Result<Mod::View> Owner() const {
+        return Mod::Detail::ContextAccess::Owner(m_Context);
+    }
+
     [[nodiscard]] Result<Mod::Info> Self() const {
-        auto owner = m_Context.Owner();
+        auto owner = Owner();
         if (!owner)
             return Result<Mod::Info>::Failure(owner.Code(), owner.Error());
         return owner.Value().Read();
     }
 
     [[nodiscard]] Result<Mod::View> Find(std::string_view id) const {
-        return m_Context.FindMod(id);
+        return Mod::Detail::ContextAccess::FindMod(m_Context, id);
     }
 
-    [[nodiscard]] Result<std::vector<Mod::Info>> List() const { return m_Context.ReadMods(); }
+    [[nodiscard]] Result<std::vector<Mod::Info>> List() const {
+        return Mod::Detail::ContextAccess::ReadMods(m_Context);
+    }
 
     [[nodiscard]] Result<bool> CheckDependencies() const try {
         auto self = Self();

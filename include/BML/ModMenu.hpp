@@ -1,10 +1,10 @@
-// Type-safe C++ authoring for ModMenu.h. This layer owns C++ strings, enum
-// conversions, exception containment, and best-effort registration cleanup;
-// the C header remains the complete stable ABI seam.
+// Transitional legacy ModMenu::Page facade preserved until Phase 4 cleanup.
+// New vNext Mod code uses <BML/Menu.hpp> (included by <BML/Mod.hpp>) via ctx.Menu().
 #ifndef BML_MOD_MENU_HPP
 #define BML_MOD_MENU_HPP
 
 #include "BML/Interface.hpp"
+#include "BML/Menu.hpp"
 #include "BML/ModMenu.h"
 
 #include <atomic>
@@ -54,23 +54,19 @@ enum class PageLeaveReason {
     Replace = BML_MOD_MENU_PAGE_LEAVE_REPLACE,
 };
 
-// One immediate-mode page contribution. Derive from Page, keep it alive with
-// the owning Mod, register it from OnLoad, and unregister it from OnUnload.
-// The destructor is a final best-effort fallback; explicit unregistration is
-// required because the C interface, including destruction of a registered Page,
-// is game-thread-only.
 class Page {
 public:
     Page(std::string id, std::string label, std::string description = {},
          PageVisibility visibility = PageVisibility::Visible)
-        : m_Id(std::move(id)), m_Label(std::move(label)),
+        : m_Id(std::move(id)),
+          m_Label(std::move(label)),
           m_Description(std::move(description)),
           m_Visibility(visibility),
           m_Callbacks(new CallbackState(this)) {}
 
     virtual ~Page() {
         m_Callbacks->Target.store(nullptr, std::memory_order_release);
-        (void) Unregister();
+        (void)Unregister();
         m_Callbacks->Release();
     }
 
@@ -100,10 +96,10 @@ public:
                 &LeavePage,
                 &ReleaseCallbacks,
                 static_cast<unsigned int>(m_Visibility == PageVisibility::Hidden
-                    ? BML_MOD_MENU_PAGE_HIDDEN : BML_MOD_MENU_PAGE_VISIBLE),
+                                              ? BML_MOD_MENU_PAGE_HIDDEN
+                                              : BML_MOD_MENU_PAGE_VISIBLE),
             };
 
-            // RegisterPage takes this reference only when it succeeds.
             m_Callbacks->Retain();
             status = m_Interface->RegisterPage(ownerId, &page);
             if (status == BML_OK) {
@@ -146,9 +142,7 @@ public:
     [[nodiscard]] bool IsRegistered() const noexcept { return m_Registered; }
     [[nodiscard]] const std::string &GetId() const noexcept { return m_Id; }
     [[nodiscard]] const std::string &GetLabel() const noexcept { return m_Label; }
-    [[nodiscard]] const std::string &GetDescription() const noexcept {
-        return m_Description;
-    }
+    [[nodiscard]] const std::string &GetDescription() const noexcept { return m_Description; }
 
 protected:
     virtual PageAction OnFrame() = 0;
@@ -170,8 +164,7 @@ private:
         }
 
         void ReleaseRegistrationReference() noexcept {
-            if (RegistrationReference.exchange(
-                    false, std::memory_order_acq_rel)) {
+            if (RegistrationReference.exchange(false, std::memory_order_acq_rel)) {
                 Release();
             }
         }
@@ -183,8 +176,7 @@ private:
 
     class CallbackReference final {
     public:
-        explicit CallbackReference(CallbackState *callbacks) noexcept
-            : m_Callbacks(callbacks) {
+        explicit CallbackReference(CallbackState *callbacks) noexcept : m_Callbacks(callbacks) {
             m_Callbacks->References.fetch_add(1, std::memory_order_relaxed);
         }
 
@@ -197,14 +189,11 @@ private:
         CallbackState *m_Callbacks;
     };
 
-    BML_DECLARE_INTERFACE_TRAITS(
-        InterfaceTraits, BML_ModMenuInterface, BML_MOD_MENU_INTERFACE_ID,
-        BML_MOD_MENU_INTERFACE_MAJOR, UnregisterPage);
+    BML_DECLARE_INTERFACE_TRAITS(InterfaceTraits, BML_ModMenuInterface, BML_MOD_MENU_INTERFACE_ID,
+                                 BML_MOD_MENU_INTERFACE_MAJOR, UnregisterPage);
 
-    static int BML_CDECL DrawPage(
-        void *userData, BML_ModMenuPageFrame *frame) noexcept {
-        if (!userData || !frame ||
-            frame->StructSize < BML_MOD_MENU_PAGE_FRAME_1_0_SIZE) {
+    static int BML_CDECL DrawPage(void *userData, BML_ModMenuPageFrame *frame) noexcept {
+        if (!userData || !frame || frame->StructSize < BML_MOD_MENU_PAGE_FRAME_1_0_SIZE) {
             return BML_ERROR_INVALID_PARAMETER;
         }
 
@@ -232,8 +221,7 @@ private:
         }
     }
 
-    static int BML_CDECL EnterPage(
-        void *userData, BML_ModMenuPageEnterReason reason) noexcept {
+    static int BML_CDECL EnterPage(void *userData, BML_ModMenuPageEnterReason reason) noexcept {
         if (!userData)
             return BML_ERROR_INVALID_PARAMETER;
         auto *callbacks = static_cast<CallbackState *>(userData);
@@ -251,8 +239,7 @@ private:
         }
     }
 
-    static int BML_CDECL LeavePage(
-        void *userData, BML_ModMenuPageLeaveReason reason) noexcept {
+    static int BML_CDECL LeavePage(void *userData, BML_ModMenuPageLeaveReason reason) noexcept {
         if (!userData)
             return BML_ERROR_INVALID_PARAMETER;
         auto *callbacks = static_cast<CallbackState *>(userData);
@@ -261,8 +248,7 @@ private:
         if (!page)
             return BML_ERROR_NOT_FOUND;
         try {
-            page->OnLeave(
-                static_cast<PageLeaveReason>(reason));
+            page->OnLeave(static_cast<PageLeaveReason>(reason));
             return BML_OK;
         } catch (const std::bad_alloc &) {
             return BML_ERROR_OUT_OF_MEMORY;
@@ -273,8 +259,7 @@ private:
 
     static void BML_CDECL ReleaseCallbacks(void *userData) noexcept {
         if (userData) {
-            static_cast<CallbackState *>(userData)
-                ->ReleaseRegistrationReference();
+            static_cast<CallbackState *>(userData)->ReleaseRegistrationReference();
         }
     }
 

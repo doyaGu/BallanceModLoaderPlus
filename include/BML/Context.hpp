@@ -3,6 +3,7 @@
 
 #include "BML/Detail/Api.hpp"
 #include "BML/Mod.h"
+#include "BML/Types.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -22,11 +23,39 @@ namespace BML::Input {
 class View;
 }
 
+namespace BML::HUD {
+class View;
+}
+
+namespace BML::Gameplay {
+class View;
+}
+
+namespace BML::Scene {
+class View;
+}
+
+namespace BML::Speedrun {
+class View;
+}
+
+namespace BML::Time {
+class View;
+}
+
 namespace BML::Timer {
 class View;
 }
 
 namespace BML::Command {
+class View;
+}
+
+namespace BML::Menu {
+class View;
+}
+
+namespace BML::DataShare {
 class View;
 }
 
@@ -83,42 +112,25 @@ class BML_DETAIL_MODULE_LOCAL Context {
 public:
     Context() noexcept = default;
 
-    // Phase 1 core service views
+    // Core service views (all 15 services)
     [[nodiscard]] BML::Log::View Log() const noexcept;
     [[nodiscard]] BML::Events::View Events() const noexcept;
     [[nodiscard]] BML::Mods::View Mods() const noexcept;
     [[nodiscard]] BML::Resources::View Resources() const noexcept;
-
-    // Existing service views (upgraded in Phase 2)
     [[nodiscard]] BML::Config::View Config() const noexcept;
     [[nodiscard]] BML::Input::View Input() const noexcept;
+    [[nodiscard]] BML::HUD::View HUD() const noexcept;
+    [[nodiscard]] BML::Gameplay::View Gameplay() const noexcept;
+    [[nodiscard]] BML::Scene::View Scene() const noexcept;
+    [[nodiscard]] BML::Speedrun::View Speedrun() const noexcept;
+    [[nodiscard]] BML::Time::View Time() const noexcept;
     [[nodiscard]] BML::Timer::View Timers() const noexcept;
     [[nodiscard]] BML::Command::View Commands() const noexcept;
+    [[nodiscard]] BML::Menu::View Menu() const noexcept;
+    [[nodiscard]] BML::DataShare::View DataShare(std::string_view scope = {}) const noexcept;
 
     [[nodiscard]] bool IsValid() const noexcept;
     [[nodiscard]] BML_ModContextHandle Handle() const noexcept { return m_Handle; }
-
-    // Transitional methods preserved during Phase 1 for existing in-tree consumers.
-    [[nodiscard]] Result<View> Owner() const;
-    [[nodiscard]] Result<View> FindMod(std::string_view id) const;
-    [[nodiscard]] Result<std::vector<Info>> ReadMods() const;
-
-    [[nodiscard]] Result<void> LogInfo(std::string_view message) const noexcept {
-        return BML::Detail::ToResult(WriteLog(BML_LOG_INFO, message));
-    }
-
-    [[nodiscard]] Result<void> LogWarn(std::string_view message) const noexcept {
-        return BML::Detail::ToResult(WriteLog(BML_LOG_WARN, message));
-    }
-
-    [[nodiscard]] Result<void> LogError(std::string_view message) const noexcept {
-        return BML::Detail::ToResult(WriteLog(BML_LOG_ERROR, message));
-    }
-
-    [[nodiscard]] Result<std::string> GetDirectory(uint32_t directory) const;
-    [[nodiscard]] Result<std::string> GetResourcePath(std::string_view path) const;
-    [[nodiscard]] Result<std::vector<uint8_t>> ReadResource(std::string_view path) const;
-    [[nodiscard]] Result<bool> ResourceExists(std::string_view path) const;
 
 private:
     friend class View;
@@ -152,6 +164,7 @@ public:
 
 private:
     friend class Context;
+    friend struct Detail::ContextAccess;
 
     View(Context context, BML_ModHandle handle) noexcept : m_Context(context), m_Handle(handle) {}
 
@@ -179,6 +192,17 @@ struct BML_DETAIL_MODULE_LOCAL ContextAccess {
     static int WriteLog(const Context &context, uint32_t level, std::string_view message) noexcept {
         return context.WriteLog(level, message);
     }
+
+    [[nodiscard]] static Result<View> Owner(const Context &context);
+    [[nodiscard]] static Result<View> FindMod(const Context &context, std::string_view id);
+    [[nodiscard]] static Result<std::vector<Info>> ReadMods(const Context &context);
+    [[nodiscard]] static Result<std::string> GetDirectory(const Context &context,
+                                                           uint32_t directory);
+    [[nodiscard]] static Result<std::string> GetResourcePath(const Context &context,
+                                                              std::string_view path);
+    [[nodiscard]] static Result<std::vector<uint8_t>> ReadResource(const Context &context,
+                                                                   std::string_view path);
+    [[nodiscard]] static Result<bool> ResourceExists(const Context &context, std::string_view path);
 };
 
 inline std::string_view Text(const char *value) noexcept {
@@ -232,42 +256,50 @@ inline bool Context::IsValid() const noexcept {
     return m_Api && m_Api->GetOwner(m_Handle, &owner) == BML_OK;
 }
 
-inline Result<View> Context::Owner() const try {
+inline Result<View> Detail::ContextAccess::Owner(const Context &context) try {
     BML_ModHandle owner = 0;
-    const int code = m_Api ? m_Api->GetOwner(m_Handle, &owner) : BML_ERROR_UNAVAILABLE;
-    return code == BML_OK ? Result<View>::Success(View(*this, owner)) : Result<View>::Failure(code);
+    const int code = context.m_Api ? context.m_Api->GetOwner(context.m_Handle, &owner)
+                                   : BML_ERROR_UNAVAILABLE;
+    return code == BML_OK ? Result<View>::Success(View(context, owner))
+                          : Result<View>::Failure(code);
 } catch (const std::bad_alloc &) {
     return Result<View>::Failure(BML_ERROR_OUT_OF_MEMORY);
 } catch (...) {
     return Result<View>::Failure(BML_ERROR_FAIL);
 }
 
-inline Result<View> Context::FindMod(std::string_view id) const try {
+inline Result<View> Detail::ContextAccess::FindMod(const Context &context,
+                                                   std::string_view id) try {
     if (!BML::Detail::IsText(id))
         return Result<View>::Failure(BML_ERROR_INVALID_PARAMETER);
     const std::string text(id);
     BML_ModHandle found = 0;
-    const int code = m_Api ? m_Api->FindMod(m_Handle, text.c_str(), &found) : BML_ERROR_UNAVAILABLE;
-    return code == BML_OK ? Result<View>::Success(View(*this, found)) : Result<View>::Failure(code);
+    const int code = context.m_Api
+                         ? context.m_Api->FindMod(context.m_Handle, text.c_str(), &found)
+                         : BML_ERROR_UNAVAILABLE;
+    return code == BML_OK ? Result<View>::Success(View(context, found))
+                          : Result<View>::Failure(code);
 } catch (const std::bad_alloc &) {
     return Result<View>::Failure(BML_ERROR_OUT_OF_MEMORY);
 } catch (...) {
     return Result<View>::Failure(BML_ERROR_FAIL);
 }
 
-inline Result<std::vector<Info>> Context::ReadMods() const try {
+inline Result<std::vector<Info>> Detail::ContextAccess::ReadMods(const Context &context) try {
     std::vector<Info> values;
     const int code =
-        m_Api ? m_Api->VisitMods(m_Handle,
-                                 BML::Detail::Cdecl<[](void *data, const BML_ModInfo *info) -> int {
-                                     return BML::Detail::Guard([&] {
-                                         static_cast<std::vector<Info> *>(data)->push_back(
-                                             Detail::CopyInfo(*info));
-                                         return BML_OK;
-                                     });
-                                 }>::Call,
-                                 &values)
-              : BML_ERROR_UNAVAILABLE;
+        context.m_Api
+            ? context.m_Api->VisitMods(
+                  context.m_Handle,
+                  BML::Detail::Cdecl<[](void *data, const BML_ModInfo *info) -> int {
+                      return BML::Detail::Guard([&] {
+                          static_cast<std::vector<Info> *>(data)->push_back(
+                              Detail::CopyInfo(*info));
+                          return BML_OK;
+                      });
+                  }>::Call,
+                  &values)
+            : BML_ERROR_UNAVAILABLE;
     return code == BML_OK ? Result<std::vector<Info>>::Success(std::move(values))
                           : Result<std::vector<Info>>::Failure(code);
 } catch (const std::bad_alloc &) {
@@ -276,10 +308,12 @@ inline Result<std::vector<Info>> Context::ReadMods() const try {
     return Result<std::vector<Info>>::Failure(BML_ERROR_FAIL);
 }
 
-inline Result<std::string> Context::GetDirectory(uint32_t directory) const try {
+inline Result<std::string> Detail::ContextAccess::GetDirectory(const Context &context,
+                                                               uint32_t directory) try {
     return BML::Detail::ReadBuffer<std::string>([&](char *p, size_t n, size_t *required) {
-        return m_Api ? m_Api->GetDirectory(m_Handle, directory, p, n, required)
-                     : BML_ERROR_UNAVAILABLE;
+        return context.m_Api ? context.m_Api->GetDirectory(context.m_Handle, directory, p, n,
+                                                           required)
+                             : BML_ERROR_UNAVAILABLE;
     });
 } catch (const std::bad_alloc &) {
     return Result<std::string>::Failure(BML_ERROR_OUT_OF_MEMORY);
@@ -287,13 +321,15 @@ inline Result<std::string> Context::GetDirectory(uint32_t directory) const try {
     return Result<std::string>::Failure(BML_ERROR_FAIL);
 }
 
-inline Result<std::string> Context::GetResourcePath(std::string_view path) const try {
+inline Result<std::string> Detail::ContextAccess::GetResourcePath(const Context &context,
+                                                                  std::string_view path) try {
     if (!BML::Detail::IsText(path))
         return Result<std::string>::Failure(BML_ERROR_INVALID_PARAMETER);
     const std::string text(path);
     return BML::Detail::ReadBuffer<std::string>([&](char *p, size_t n, size_t *required) {
-        return m_Api ? m_Api->GetResourcePath(m_Handle, text.c_str(), p, n, required)
-                     : BML_ERROR_UNAVAILABLE;
+        return context.m_Api ? context.m_Api->GetResourcePath(context.m_Handle, text.c_str(), p, n,
+                                                              required)
+                             : BML_ERROR_UNAVAILABLE;
     });
 } catch (const std::bad_alloc &) {
     return Result<std::string>::Failure(BML_ERROR_OUT_OF_MEMORY);
@@ -301,33 +337,82 @@ inline Result<std::string> Context::GetResourcePath(std::string_view path) const
     return Result<std::string>::Failure(BML_ERROR_FAIL);
 }
 
-inline Result<std::vector<uint8_t>> Context::ReadResource(std::string_view path) const try {
+inline Result<std::vector<uint8_t>> Detail::ContextAccess::ReadResource(const Context &context,
+                                                                        std::string_view path) try {
     if (!BML::Detail::IsText(path))
         return Result<std::vector<uint8_t>>::Failure(BML_ERROR_INVALID_PARAMETER);
     const std::string text(path);
-    return BML::Detail::ReadBuffer<std::vector<uint8_t>>([&](void *p, size_t n, size_t *required) {
-        return m_Api ? m_Api->ReadResource(m_Handle, text.c_str(), p, n, required)
-                     : BML_ERROR_UNAVAILABLE;
-    });
+    return BML::Detail::ReadBuffer<std::vector<uint8_t>>(
+        [&](void *p, size_t n, size_t *required) {
+            return context.m_Api
+                       ? context.m_Api->ReadResource(context.m_Handle, text.c_str(), p, n, required)
+                       : BML_ERROR_UNAVAILABLE;
+        });
 } catch (const std::bad_alloc &) {
     return Result<std::vector<uint8_t>>::Failure(BML_ERROR_OUT_OF_MEMORY);
 } catch (...) {
     return Result<std::vector<uint8_t>>::Failure(BML_ERROR_FAIL);
 }
 
-inline Result<bool> Context::ResourceExists(std::string_view path) const try {
+inline Result<bool> Detail::ContextAccess::ResourceExists(const Context &context,
+                                                          std::string_view path) try {
     if (!BML::Detail::IsText(path))
         return Result<bool>::Failure(BML_ERROR_INVALID_PARAMETER);
     const std::string text(path);
     uint32_t exists = 0;
-    const int code =
-        m_Api ? m_Api->ResourceExists(m_Handle, text.c_str(), &exists) : BML_ERROR_UNAVAILABLE;
+    const int code = context.m_Api
+                         ? context.m_Api->ResourceExists(context.m_Handle, text.c_str(), &exists)
+                         : BML_ERROR_UNAVAILABLE;
     return code == BML_OK ? Result<bool>::Success(exists != 0) : Result<bool>::Failure(code);
 } catch (const std::bad_alloc &) {
     return Result<bool>::Failure(BML_ERROR_OUT_OF_MEMORY);
 } catch (...) {
     return Result<bool>::Failure(BML_ERROR_FAIL);
 }
+
+namespace Detail {
+
+template <class Body>
+BML_DETAIL_MODULE_LOCAL inline int GuardCallback(BML_ModContextHandle handle,
+                                                 Body &&body) noexcept {
+    try {
+        return body();
+    } catch (const BML::ResultError &error) {
+        const char *msg = error.what();
+        (void)ContextAccess::WriteLog(
+            ContextAccess::Make(handle), BML_LOG_ERROR,
+            (msg && *msg) ? msg : "Native callback failed with ResultError");
+        return error.Code();
+    } catch (const std::bad_alloc &) {
+        (void)ContextAccess::WriteLog(ContextAccess::Make(handle), BML_LOG_ERROR,
+                                      "Native callback ran out of memory");
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (const std::exception &error) {
+        const char *msg = error.what();
+        (void)ContextAccess::WriteLog(
+            ContextAccess::Make(handle), BML_LOG_ERROR,
+            (msg && *msg) ? msg : "Native callback threw std::exception");
+        return BML_ERROR_FAIL;
+    } catch (...) {
+        (void)ContextAccess::WriteLog(ContextAccess::Make(handle), BML_LOG_ERROR,
+                                      "Native callback threw an unknown exception");
+        return BML_ERROR_FAIL;
+    }
+}
+
+template <class Body>
+BML_DETAIL_MODULE_LOCAL inline int GuardCommandCallback(BML_ModContextHandle handle,
+                                                        int failureStatus, Body &&body) noexcept {
+    bool completed = false;
+    const int status = GuardCallback(handle, [&] {
+        const int result = body();
+        completed = true;
+        return result;
+    });
+    return completed ? status : failureStatus;
+}
+
+} // namespace Detail
 
 inline bool View::IsValid() const noexcept {
     return m_Context.m_Api &&
@@ -358,7 +443,7 @@ inline Result<Info> View::Read() const try {
 }
 
 using GameEvent = BML_GameEvent;
-using CommandEventPhase = BML_CommandEventPhase;
+using CommandEventPhase = BML::CommandEventPhase;
 
 struct RenderEvent {
     uint32_t Flags;

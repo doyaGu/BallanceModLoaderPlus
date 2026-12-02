@@ -172,7 +172,7 @@ inline const BML_SceneInterface *Interface() {
 } // namespace BML::Scene
 
 
-#include "BML/Mod.hpp"
+#include "BML/Context.hpp"
 namespace BML::Scene {
 [[nodiscard]] inline int SetIC(const Mod::Context &ctx, BML_ObjectRef object, bool hierarchy = false) {
     const auto *api = Detail::Interface();

@@ -1,19 +1,34 @@
 #ifndef BML_TIMER_HPP
 #define BML_TIMER_HPP
 
+#include "BML/Context.hpp"
+#include "BML/Detail/ModRuntime.hpp"
 #include "BML/Timer.h"
-#include "BML/Mod.hpp"
-#include <atomic>
+#include "BML/Types.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <functional>
+#include <memory>
+#include <new>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 
 namespace BML::Timer {
+
+// Timer scheduling and control definitions.
+// Note: BML_TIMER_DEBOUNCE and BML_TIMER_THROTTLE currently return
+// BML_ERROR_NOT_IMPLEMENTED in the host TimerRegistry.
 struct Definition {
     std::string Name;
     uint32_t Type = BML_TIMER_ONCE;
     uint32_t TimeBase = BML_TIMER_TIMEBASE_TIME;
     bool StartPaused = false;
     int32_t Priority = 0;
-    double DelayMs = 0;
+    double DelayMs = 0.0;
     uint64_t DelayTicks = 0;
     uint64_t RepeatCount = 0;
 };
@@ -26,7 +41,7 @@ struct Event {
     uint32_t TimeBase = 0;
     uint64_t CompletedIterations = 0;
     int64_t RemainingIterations = 0;
-    float Progress = 0;
+    float Progress = 0.0f;
 };
 
 struct Info {
@@ -37,111 +52,127 @@ struct Info {
     uint32_t TimeBase = 0;
     uint64_t CompletedIterations = 0;
     int64_t RemainingIterations = 0;
-    float Progress = 0;
+    float Progress = 0.0f;
 };
 
 using Callback = std::function<bool(const Mod::Context &, const Event &)>;
-using OnceCallback = std::function<void(const Mod::Context &, const Event &)>;
 
-class Registration;
 namespace Detail {
-Result<Registration> Register(const Mod::Context &, Definition, Callback);
+
+inline const BML_TimerInterface *Api() noexcept {
+    return BML::Detail::Bind<BML_TimerInterface>(
+        BML_TIMER_INTERFACE_ID, BML_TIMER_INTERFACE_MAJOR, BML_TIMER_INTERFACE_1_0_SIZE,
+        +[](const BML_TimerInterface *table) {
+            return BML_IFACE_HAS(table, BML_TimerInterface, Register) &&
+                   BML_IFACE_HAS(table, BML_TimerInterface, Read) &&
+                   BML_IFACE_HAS(table, BML_TimerInterface, Pause) &&
+                   BML_IFACE_HAS(table, BML_TimerInterface, Resume) &&
+                   BML_IFACE_HAS(table, BML_TimerInterface, Cancel);
+        });
 }
 
-class Registration {
+struct BML_DETAIL_MODULE_LOCAL TimerControlState {
+    Callback Fn;
+    const BML_TimerInterface *Api = nullptr;
+    BML_ModContextHandle ContextHandle = 0;
+    uint64_t SlotGeneration = 0;
+    BML_TimerHandle HostHandle = 0;
+};
+
+struct BML_DETAIL_MODULE_LOCAL CancelTimerHost {
+    int operator()(const TimerControlState &state) const noexcept {
+        if (!state.Api || state.HostHandle == 0)
+            return BML_ERROR_INVALID_HANDLE;
+        return state.Api->Cancel(state.ContextHandle, state.HostHandle);
+    }
+};
+
+using TimerControl = Mod::Detail::HostRegistrationControl<TimerControlState, CancelTimerHost>;
+
+BML_DETAIL_MODULE_LOCAL inline int BML_CDECL InvokeTimer(void *userData,
+                                                         BML_ModContextHandle contextHandle,
+                                                         const BML_TimerEvent *record,
+                                                         uint32_t *continueLoop) noexcept {
+    if (!userData || !record || !continueLoop || record->StructSize < BML_TIMER_EVENT_1_0_SIZE)
+        return BML_ERROR_INVALID_PARAMETER;
+    auto control = static_cast<TimerControl *>(userData)->weak_from_this().lock();
+    TimerControl::CallbackScope scope(control);
+    if (!scope.Entered()) {
+        *continueLoop = 0;
+        return BML_OK;
+    }
+    return Mod::Detail::GuardCallback(contextHandle, [&] {
+        const Mod::Context ctx =
+            Mod::Detail::ContextAccess::Make(contextHandle, control->StateRef().SlotGeneration);
+        const Event event{record->Handle,
+                          record->Name ? record->Name : "",
+                          record->State,
+                          record->Type,
+                          record->TimeBase,
+                          record->CompletedIterations,
+                          record->RemainingIterations,
+                          record->Progress};
+        *continueLoop = control->StateRef().Fn(ctx, event) ? 1u : 0u;
+        return BML_OK;
+    });
+}
+
+BML_DETAIL_MODULE_LOCAL inline void BML_CDECL ReleaseTimer(void *userData) noexcept {
+    if (userData)
+        static_cast<TimerControl *>(userData)->OnHostRelease();
+}
+
+} // namespace Detail
+
+class View;
+
+// Copyable weak handle to a ModSlot-managed timer. Uncancelled timers are cancelled
+// and drained automatically when the owning Mod unloads.
+class BML_DETAIL_MODULE_LOCAL Handle final {
 public:
-    Registration() noexcept = default;
+    Handle() noexcept = default;
 
-    ~Registration() noexcept {
-        Dispose();
-    }
-
-    Registration(const Registration &) = delete;
-    Registration &operator=(const Registration &) = delete;
-
-    Registration(Registration &&other) noexcept {
-        Move(other);
-    }
-
-    Registration &operator=(Registration &&other) noexcept {
-        if (this != &other) {
-            Dispose();
-            Move(other);
-        }
-        return *this;
-    }
-
-private:
-    friend Result<Registration> Detail::Register(const Mod::Context &, Definition, Callback);
-
-    [[nodiscard]] Result<void> Register(const Mod::Context &context, const Definition &definition,
-                                        Callback callback) noexcept {
-        if (IsValid())
-            return BML::Detail::ToResult(BML_ERROR_ALREADY_EXISTS);
-        if (!callback || !BML::Detail::IsText(definition.Name))
-            return BML::Detail::ToResult(BML_ERROR_INVALID_PARAMETER);
-        return BML::Detail::ToResult(BML::Detail::Guard([&] {
-            const auto *api = BML::Detail::Bind<BML_TimerInterface>(
-                BML_TIMER_INTERFACE_ID, 1, BML_TIMER_INTERFACE_1_0_SIZE,
-                +[](const BML_TimerInterface *table) {
-                    return BML_IFACE_HAS(table, BML_TimerInterface, Register) &&
-                           BML_IFACE_HAS(table, BML_TimerInterface, Read) &&
-                           BML_IFACE_HAS(table, BML_TimerInterface, Pause) &&
-                           BML_IFACE_HAS(table, BML_TimerInterface, Resume) &&
-                           BML_IFACE_HAS(table, BML_TimerInterface, Cancel);
-                });
-            if (!api)
-                return BML_ERROR_UNAVAILABLE;
-            auto state = std::make_shared<State>();
-            state->Function = std::move(callback);
-            auto holder = std::make_unique<std::shared_ptr<State>>(state);
-            const BML_TimerDefinition record{sizeof(BML_TimerDefinition),
-                                             definition.Name.c_str(),
-                                             definition.Type,
-                                             definition.TimeBase,
-                                             definition.StartPaused ? 1u : 0u,
-                                             definition.Priority,
-                                             definition.DelayMs,
-                                             definition.DelayTicks,
-                                             definition.RepeatCount};
-            BML_TimerHandle handle = 0;
-            const int code =
-                api->Register(context.Handle(), &record, &Invoke, holder.get(), &Release, &handle);
-            if (code != BML_OK)
-                return code;
-            holder.release(); // The host now owes exactly one Release.
-            m_Context = context;
-            m_Api = api;
-            m_Handle = handle;
-            m_State = std::move(state);
-            return BML_OK;
-        }));
-    }
-
-public:
     [[nodiscard]] bool IsValid() const noexcept {
-        return m_Handle && m_State && !m_State->Released.load(std::memory_order_acquire);
+        std::shared_ptr<Detail::TimerControl> control;
+        return m_Ticket.WithControl(control) == BML_OK && control->IsActive();
     }
+
+    [[nodiscard]] BML_TimerHandle NativeHandle() const noexcept {
+        std::shared_ptr<Detail::TimerControl> control;
+        if (m_Ticket.WithControl(control) != BML_OK || !control->IsActive())
+            return 0;
+        return control->InspectState([](const Detail::TimerControlState &s) { return s.HostHandle; });
+    }
+
     [[nodiscard]] Result<Info> Read() const try {
-        if (!IsValid())
+        std::shared_ptr<Detail::TimerControl> control;
+        const int check = m_Ticket.WithControl(control);
+        if (check != BML_OK)
+            return Result<Info>::Failure(check);
+        if (!control->IsActive())
+            return Result<Info>::Failure(BML_ERROR_INVALID_HANDLE);
+        const auto state = control->InspectState([](const Detail::TimerControlState &s) {
+            return std::pair<const BML_TimerInterface *, BML_TimerHandle>{s.Api, s.HostHandle};
+        });
+        if (!state.first || state.second == 0)
             return Result<Info>::Failure(BML_ERROR_INVALID_HANDLE);
         Info value;
-        const int code =
-            m_Api->Read(m_Context.Handle(), m_Handle,
-                        BML::Detail::Cdecl<[](void *data, const BML_TimerEvent *e) -> int {
-                            return BML::Detail::Guard([&] {
-                                *static_cast<Info *>(data) = {e->Handle,
-                                                              e->Name ? e->Name : "",
-                                                              e->State,
-                                                              e->Type,
-                                                              e->TimeBase,
-                                                              e->CompletedIterations,
-                                                              e->RemainingIterations,
-                                                              e->Progress};
-                                return BML_OK;
-                            });
-                        }>::Call,
-                        &value);
+        const int code = state.first->Read(
+            m_Ticket.SlotHandle, state.second,
+            BML::Detail::Cdecl<[](void *data, const BML_TimerEvent *e) -> int {
+                return BML::Detail::Guard([&] {
+                    *static_cast<Info *>(data) = {e->Handle,
+                                                  e->Name ? e->Name : "",
+                                                  e->State,
+                                                  e->Type,
+                                                  e->TimeBase,
+                                                  e->CompletedIterations,
+                                                  e->RemainingIterations,
+                                                  e->Progress};
+                    return BML_OK;
+                });
+            }>::Call,
+            &value);
         return code == BML_OK ? Result<Info>::Success(std::move(value))
                               : Result<Info>::Failure(code);
     } catch (const std::bad_alloc &) {
@@ -150,285 +181,272 @@ public:
         return Result<Info>::Failure(BML_ERROR_FAIL);
     }
 
-    [[nodiscard]] Result<void> Pause() noexcept {
-        return BML::Detail::ToResult(IsValid() ? m_Api->Pause(m_Context.Handle(), m_Handle)
-                                               : BML_ERROR_INVALID_HANDLE);
+    [[nodiscard]] Result<void> Pause() const noexcept {
+        std::shared_ptr<Detail::TimerControl> control;
+        const int check = m_Ticket.WithControl(control);
+        if (check != BML_OK)
+            return BML::Detail::ToResult(check);
+        if (!control->IsActive())
+            return BML::Detail::ToResult(BML_ERROR_INVALID_HANDLE);
+        const auto state = control->InspectState([](const Detail::TimerControlState &s) {
+            return std::pair<const BML_TimerInterface *, BML_TimerHandle>{s.Api, s.HostHandle};
+        });
+        return BML::Detail::ToResult((state.first && state.second != 0)
+                                         ? state.first->Pause(m_Ticket.SlotHandle, state.second)
+                                         : BML_ERROR_INVALID_HANDLE);
     }
 
-    [[nodiscard]] Result<void> Resume() noexcept {
-        return BML::Detail::ToResult(IsValid() ? m_Api->Resume(m_Context.Handle(), m_Handle)
-                                               : BML_ERROR_INVALID_HANDLE);
+    [[nodiscard]] Result<void> Resume() const noexcept {
+        std::shared_ptr<Detail::TimerControl> control;
+        const int check = m_Ticket.WithControl(control);
+        if (check != BML_OK)
+            return BML::Detail::ToResult(check);
+        if (!control->IsActive())
+            return BML::Detail::ToResult(BML_ERROR_INVALID_HANDLE);
+        const auto state = control->InspectState([](const Detail::TimerControlState &s) {
+            return std::pair<const BML_TimerInterface *, BML_TimerHandle>{s.Api, s.HostHandle};
+        });
+        return BML::Detail::ToResult((state.first && state.second != 0)
+                                         ? state.first->Resume(m_Ticket.SlotHandle, state.second)
+                                         : BML_ERROR_INVALID_HANDLE);
     }
 
     [[nodiscard]] Result<void> Cancel() noexcept {
-        if (!IsValid()) {
-            m_Handle = 0;
-            m_State.reset();
-            return BML::Detail::ToResult(BML_OK);
+        std::shared_ptr<Detail::TimerControl> control;
+        const int check = m_Ticket.WithControl(control);
+        if (check != BML_OK) {
+            if (check == BML_ERROR_INVALID_HANDLE)
+                m_Ticket.Clear();
+            return BML::Detail::ToResult(check);
         }
-        const int code = m_Api->Cancel(m_Context.Handle(), m_Handle);
-        if (code == BML_OK) {
-            m_Handle = 0;
-            m_State.reset();
-        }
+        const int code = control->CancelFromHandle();
+        if (code == BML_OK || code == BML_ERROR_INVALID_HANDLE)
+            m_Ticket.Clear();
         return BML::Detail::ToResult(code);
     }
 
 private:
-    struct State {
-        Callback Function;
-        std::atomic<bool> Abandoned{false}, Released{false};
-    };
+    friend class View;
 
-    static int BML_CDECL Invoke(void *data, BML_ModContextHandle contextHandle,
-                                const BML_TimerEvent *record, uint32_t *continueLoop) noexcept {
-        if (!data || !record || !continueLoop || record->StructSize < BML_TIMER_EVENT_1_0_SIZE)
-            return BML_ERROR_INVALID_PARAMETER;
-        const auto &state = *static_cast<std::shared_ptr<State> *>(data);
-        if (state->Abandoned.load(std::memory_order_acquire)) {
-            *continueLoop = 0;
-            return BML_OK;
-        }
-        return BML::Detail::Guard([&] {
-            const Event event{record->Handle,
-                              record->Name ? record->Name : "",
-                              record->State,
-                              record->Type,
-                              record->TimeBase,
-                              record->CompletedIterations,
-                              record->RemainingIterations,
-                              record->Progress};
-            *continueLoop =
-                state->Function(Mod::Detail::ContextAccess::Make(contextHandle), event) ? 1u : 0u;
-            return BML_OK;
-        });
-    }
+    explicit Handle(Mod::Detail::RegistrationTicket ticket) noexcept : m_Ticket(ticket) {}
 
-    static void BML_CDECL Release(void *data) noexcept {
-        auto *holder = static_cast<std::shared_ptr<State> *>(data);
-        (*holder)->Released.store(true, std::memory_order_release);
-        delete holder;
-    }
-
-    void Dispose() noexcept {
-        if (!Cancel()) {
-            // We still hold a local reference, even if the host released its own
-            // reference concurrently. Never delete transferred callback storage.
-            if (m_State)
-                m_State->Abandoned.store(true, std::memory_order_release);
-            (void)m_Context.LogError(
-                "Timer cancellation failed; callback abandoned until owner cleanup");
-            m_Handle = 0;
-            m_State.reset();
-        }
-    }
-
-    void Move(Registration &other) noexcept {
-        m_Context = other.m_Context;
-        m_Api = other.m_Api;
-        m_Handle = std::exchange(other.m_Handle, 0);
-        m_State = std::move(other.m_State);
-    }
-
-    Mod::Context m_Context;
-    const BML_TimerInterface *m_Api = nullptr;
-    BML_TimerHandle m_Handle = 0;
-    std::shared_ptr<State> m_State;
+    Mod::Detail::RegistrationTicket m_Ticket;
 };
 
-namespace Detail {
-inline Result<Registration> Register(const Mod::Context &ctx, Definition definition,
-                                     Callback callback) try {
-    Registration value;
-    const int code = value.Register(ctx, definition, std::move(callback)).Code();
-    return code == BML_OK ? Result<Registration>::Success(std::move(value))
-                          : Result<Registration>::Failure(code);
-} catch (const std::bad_alloc &) {
-    return Result<Registration>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<Registration>::Failure(BML_ERROR_FAIL);
-}
-[[nodiscard]] inline Result<Registration> SetTimeout(const Mod::Context &ctx, double delayMs,
-                                                     OnceCallback callback,
-                                                     std::string_view name = {}) try {
-    if (!callback || !BML::Detail::IsText(name))
-        return Result<Registration>::Failure(BML_ERROR_INVALID_PARAMETER);
-    Definition d;
-    d.Name = name;
-    d.DelayMs = delayMs;
-    return Detail::Register(ctx, std::move(d),
-                            [fn = std::move(callback)](const Mod::Context &c, const Event &e) {
-                                fn(c, e);
-                                return false;
-                            });
-} catch (const std::bad_alloc &) {
-    return Result<Registration>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<Registration>::Failure(BML_ERROR_FAIL);
-}
-[[nodiscard]] inline Result<Registration> SetInterval(const Mod::Context &ctx, double delayMs,
-                                                      Callback callback,
-                                                      std::string_view name = {}) try {
-    if (!BML::Detail::IsText(name))
-        return Result<Registration>::Failure(BML_ERROR_INVALID_PARAMETER);
-    Definition d;
-    d.Name = name;
-    d.Type = BML_TIMER_INTERVAL;
-    d.DelayMs = delayMs;
-    return Detail::Register(ctx, std::move(d), std::move(callback));
-} catch (const std::bad_alloc &) {
-    return Result<Registration>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<Registration>::Failure(BML_ERROR_FAIL);
-}
-[[nodiscard]] inline Result<Registration> SetTimeoutTicks(const Mod::Context &ctx, uint64_t ticks,
-                                                          OnceCallback callback,
-                                                          std::string_view name = {}) try {
-    if (!callback || !BML::Detail::IsText(name))
-        return Result<Registration>::Failure(BML_ERROR_INVALID_PARAMETER);
-    Definition d;
-    d.Name = name;
-    d.TimeBase = BML_TIMER_TIMEBASE_TICK;
-    d.DelayTicks = ticks;
-    return Detail::Register(ctx, std::move(d),
-                            [fn = std::move(callback)](const Mod::Context &c, const Event &e) {
-                                fn(c, e);
-                                return false;
-                            });
-} catch (const std::bad_alloc &) {
-    return Result<Registration>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<Registration>::Failure(BML_ERROR_FAIL);
-}
-[[nodiscard]] inline Result<Registration> SetIntervalTicks(const Mod::Context &ctx, uint64_t ticks,
-                                                           Callback callback,
-                                                           std::string_view name = {}) try {
-    if (!BML::Detail::IsText(name))
-        return Result<Registration>::Failure(BML_ERROR_INVALID_PARAMETER);
-    Definition d;
-    d.Name = name;
-    d.Type = BML_TIMER_INTERVAL;
-    d.TimeBase = BML_TIMER_TIMEBASE_TICK;
-    d.DelayTicks = ticks;
-    return Detail::Register(ctx, std::move(d), std::move(callback));
-} catch (const std::bad_alloc &) {
-    return Result<Registration>::Failure(BML_ERROR_OUT_OF_MEMORY);
-} catch (...) {
-    return Result<Registration>::Failure(BML_ERROR_FAIL);
-}
-
-} // namespace Detail
-
-// A non-owning service view. Registrations still make cancellation ownership
-// explicit; this view only binds Context and adapts ordinary author lambdas.
-class View {
+// Game-thread managed timer service view backed by ModSlot OwnedRegistry.
+class BML_DETAIL_MODULE_LOCAL View final {
 public:
     explicit View(const Mod::Context &context) noexcept : m_Context(context) {}
-    [[nodiscard]] Result<Registration> Register(const Definition &definition,
-                                                Callback callback) const try {
-        return Detail::Register(m_Context, definition, std::move(callback));
-    } catch (const std::bad_alloc &) {
-        return Result<Registration>::Failure(BML_ERROR_OUT_OF_MEMORY);
-    } catch (...) {
-        return Result<Registration>::Failure(BML_ERROR_FAIL);
-    }
-    template <class Function>
-    [[nodiscard]] Result<Registration> SetTimeout(double delayMs, Function &&function,
-                                                  std::string_view name = {}) const try {
-        if constexpr (requires { static_cast<bool>(function); }) {
-            if (!static_cast<bool>(function))
-                return Result<Registration>::Failure(BML_ERROR_INVALID_PARAMETER);
+
+    template <class Fn>
+    [[nodiscard]] Result<Handle> Register(const Definition &definition, Fn &&fn) const try {
+        if constexpr (requires { static_cast<bool>(fn); }) {
+            if (!static_cast<bool>(fn))
+                return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
         }
-        return Detail::SetTimeout(m_Context, delayMs, Once(std::forward<Function>(function)), name);
+        return RegisterImpl(definition, AdaptLoop(std::forward<Fn>(fn)));
     } catch (const std::bad_alloc &) {
-        return Result<Registration>::Failure(BML_ERROR_OUT_OF_MEMORY);
+        return Result<Handle>::Failure(BML_ERROR_OUT_OF_MEMORY);
     } catch (...) {
-        return Result<Registration>::Failure(BML_ERROR_FAIL);
+        return Result<Handle>::Failure(BML_ERROR_FAIL);
     }
-    template <class Function>
-    [[nodiscard]] Result<Registration> SetTimeoutTicks(uint64_t ticks, Function &&function,
-                                                       std::string_view name = {}) const try {
-        if constexpr (requires { static_cast<bool>(function); }) {
-            if (!static_cast<bool>(function))
-                return Result<Registration>::Failure(BML_ERROR_INVALID_PARAMETER);
+
+    template <class Rep, class Period, class Fn>
+    [[nodiscard]] Result<Handle> After(std::chrono::duration<Rep, Period> delay, Fn &&fn,
+                                       std::string_view name = {}) const try {
+        if constexpr (requires { static_cast<bool>(fn); }) {
+            if (!static_cast<bool>(fn))
+                return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
         }
-        return Detail::SetTimeoutTicks(m_Context, ticks, Once(std::forward<Function>(function)),
-                                       name);
+        if (!BML::Detail::IsText(name))
+            return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
+        const double delayMs = std::chrono::duration<double, std::milli>(delay).count();
+        if (!std::isfinite(delayMs) || delayMs < 0.0)
+            return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
+        Definition def;
+        def.Name = std::string(name);
+        def.Type = BML_TIMER_ONCE;
+        def.TimeBase = BML_TIMER_TIMEBASE_TIME;
+        def.DelayMs = delayMs;
+        return RegisterImpl(def, AdaptOnce(std::forward<Fn>(fn)));
     } catch (const std::bad_alloc &) {
-        return Result<Registration>::Failure(BML_ERROR_OUT_OF_MEMORY);
+        return Result<Handle>::Failure(BML_ERROR_OUT_OF_MEMORY);
     } catch (...) {
-        return Result<Registration>::Failure(BML_ERROR_FAIL);
+        return Result<Handle>::Failure(BML_ERROR_FAIL);
     }
-    template <class Function>
-    [[nodiscard]] Result<Registration> SetInterval(double intervalMs, Function &&function,
-                                                   std::string_view name = {}) const try {
-        if constexpr (requires { static_cast<bool>(function); }) {
-            if (!static_cast<bool>(function))
-                return Result<Registration>::Failure(BML_ERROR_INVALID_PARAMETER);
+
+    template <class Rep, class Period, class Fn>
+    [[nodiscard]] Result<Handle> Every(std::chrono::duration<Rep, Period> interval, Fn &&fn,
+                                       std::string_view name = {}) const try {
+        if constexpr (requires { static_cast<bool>(fn); }) {
+            if (!static_cast<bool>(fn))
+                return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
         }
-        return Detail::SetInterval(m_Context, intervalMs, Loop(std::forward<Function>(function)),
-                                   name);
+        if (!BML::Detail::IsText(name))
+            return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
+        const double intervalMs = std::chrono::duration<double, std::milli>(interval).count();
+        if (!std::isfinite(intervalMs) || intervalMs < 0.0)
+            return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
+        Definition def;
+        def.Name = std::string(name);
+        def.Type = BML_TIMER_INTERVAL;
+        def.TimeBase = BML_TIMER_TIMEBASE_TIME;
+        def.DelayMs = intervalMs;
+        return RegisterImpl(def, AdaptLoop(std::forward<Fn>(fn)));
     } catch (const std::bad_alloc &) {
-        return Result<Registration>::Failure(BML_ERROR_OUT_OF_MEMORY);
+        return Result<Handle>::Failure(BML_ERROR_OUT_OF_MEMORY);
     } catch (...) {
-        return Result<Registration>::Failure(BML_ERROR_FAIL);
+        return Result<Handle>::Failure(BML_ERROR_FAIL);
     }
-    template <class Function>
-    [[nodiscard]] Result<Registration> SetIntervalTicks(uint64_t ticks, Function &&function,
-                                                        std::string_view name = {}) const try {
-        if constexpr (requires { static_cast<bool>(function); }) {
-            if (!static_cast<bool>(function))
-                return Result<Registration>::Failure(BML_ERROR_INVALID_PARAMETER);
+
+    template <class Fn>
+    [[nodiscard]] Result<Handle> AfterTicks(uint64_t ticks, Fn &&fn,
+                                            std::string_view name = {}) const try {
+        if constexpr (requires { static_cast<bool>(fn); }) {
+            if (!static_cast<bool>(fn))
+                return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
         }
-        return Detail::SetIntervalTicks(m_Context, ticks, Loop(std::forward<Function>(function)),
-                                        name);
+        if (!BML::Detail::IsText(name))
+            return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
+        Definition def;
+        def.Name = std::string(name);
+        def.Type = BML_TIMER_ONCE;
+        def.TimeBase = BML_TIMER_TIMEBASE_TICK;
+        def.DelayTicks = ticks;
+        return RegisterImpl(def, AdaptOnce(std::forward<Fn>(fn)));
     } catch (const std::bad_alloc &) {
-        return Result<Registration>::Failure(BML_ERROR_OUT_OF_MEMORY);
+        return Result<Handle>::Failure(BML_ERROR_OUT_OF_MEMORY);
     } catch (...) {
-        return Result<Registration>::Failure(BML_ERROR_FAIL);
+        return Result<Handle>::Failure(BML_ERROR_FAIL);
+    }
+
+    template <class Fn>
+    [[nodiscard]] Result<Handle> EveryTicks(uint64_t ticks, Fn &&fn,
+                                            std::string_view name = {}) const try {
+        if constexpr (requires { static_cast<bool>(fn); }) {
+            if (!static_cast<bool>(fn))
+                return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
+        }
+        if (!BML::Detail::IsText(name))
+            return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
+        Definition def;
+        def.Name = std::string(name);
+        def.Type = BML_TIMER_INTERVAL;
+        def.TimeBase = BML_TIMER_TIMEBASE_TICK;
+        def.DelayTicks = ticks;
+        return RegisterImpl(def, AdaptLoop(std::forward<Fn>(fn)));
+    } catch (const std::bad_alloc &) {
+        return Result<Handle>::Failure(BML_ERROR_OUT_OF_MEMORY);
+    } catch (...) {
+        return Result<Handle>::Failure(BML_ERROR_FAIL);
     }
 
 private:
-    template <class F>
-    static decltype(auto) Invoke(F &function, const Mod::Context &context, const Event &event) {
-        if constexpr (std::is_invocable_v<F &, const Mod::Context &, const Event &>)
-            return std::invoke(function, context, event);
-        else {
-            static_assert(
-                std::is_invocable_v<F &>,
-                "A timer callback takes no arguments, or (const Context &, const Timer::Event &)");
-            return std::invoke(function);
+    template <class Fn>
+    static decltype(auto) InvokeFn(Fn &fn, const Mod::Context &ctx, const Event &event) {
+        if constexpr (std::is_invocable_v<Fn &, const Mod::Context &, const Event &>) {
+            return std::invoke(fn, ctx, event);
+        } else if constexpr (std::is_invocable_v<Fn &, const Mod::Context &>) {
+            return std::invoke(fn, ctx);
+        } else {
+            static_assert(std::is_invocable_v<Fn &>,
+                          "Timer callback must take (), (const Context &), or (const Context &, const Timer::Event &)");
+            return std::invoke(fn);
         }
     }
 
-    template <class F> static OnceCallback Once(F &&function) {
-        return [callback = std::forward<F>(function)](const Mod::Context &context,
-                                                      const Event &event) mutable {
-            (void)Invoke(callback, context, event);
+    template <class Fn> static Callback AdaptOnce(Fn &&fn) {
+        return [callback = std::forward<Fn>(fn)](const Mod::Context &ctx,
+                                                 const Event &event) mutable {
+            (void)InvokeFn(callback, ctx, event);
+            return false;
         };
     }
 
-    template <class F> static Callback Loop(F &&function) {
-        return [callback = std::forward<F>(function)](const Mod::Context &context,
-                                                      const Event &event) mutable {
-            using Return = decltype(Invoke(callback, context, event));
+    template <class Fn> static Callback AdaptLoop(Fn &&fn) {
+        return [callback = std::forward<Fn>(fn)](const Mod::Context &ctx,
+                                                 const Event &event) mutable {
+            using Return = decltype(InvokeFn(callback, ctx, event));
             if constexpr (std::is_void_v<Return>) {
-                Invoke(callback, context, event);
+                InvokeFn(callback, ctx, event);
                 return true;
             } else {
                 static_assert(std::is_same_v<Return, bool>,
-                              "An interval callback returns bool to continue/stop, or void to "
-                              "continue until cancellation");
-                return Invoke(callback, context, event);
+                              "Repeating timer callback must return bool or void");
+                return InvokeFn(callback, ctx, event);
             }
         };
     }
 
+    [[nodiscard]] Result<Handle> RegisterImpl(const Definition &definition, Callback callback) const {
+        if (!callback || !BML::Detail::IsText(definition.Name))
+            return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
+        if (definition.TimeBase != BML_TIMER_TIMEBASE_TICK &&
+            (!std::isfinite(definition.DelayMs) || definition.DelayMs < 0.0))
+            return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
+        const BML_TimerInterface *api = Detail::Api();
+        if (!api)
+            return Result<Handle>::Failure(BML_ERROR_UNAVAILABLE);
+
+        const uint64_t slotGen = Mod::Detail::ContextAccess::SlotGeneration(m_Context);
+        Mod::Detail::RegistrationTicket ticket{};
+        const int code = Mod::Detail::ModSlotMap::Instance().WithGameThreadSlot(
+            m_Context.Handle(), slotGen, [&](Mod::Detail::ModSlotBase &slot) -> int {
+                Detail::TimerControlState initialState{std::move(callback), api, m_Context.Handle(),
+                                                       slotGen, 0};
+                auto control = std::make_shared<Detail::TimerControl>(std::move(initialState),
+                                                                      Detail::CancelTimerHost{});
+                uint64_t regId = 0;
+                uint64_t regGen = 0;
+                const int reserveStatus = slot.Owned.Reserve(control, regId, regGen);
+                if (reserveStatus != BML_OK)
+                    return reserveStatus;
+                control->BindReservation(&slot.Owned, regId);
+                control->ArmSelfHostReference();
+
+                const BML_TimerDefinition record{
+                    sizeof(BML_TimerDefinition),
+                    definition.Name.c_str(),
+                    definition.Type,
+                    definition.TimeBase,
+                    definition.StartPaused ? 1u : 0u,
+                    definition.Priority,
+                    definition.DelayMs,
+                    definition.DelayTicks,
+                    definition.RepeatCount,
+                };
+                BML_TimerHandle hostHandle = 0;
+                const int status = api->Register(m_Context.Handle(), &record, &Detail::InvokeTimer,
+                                                 control.get(), &Detail::ReleaseTimer, &hostHandle);
+                if (status != BML_OK || hostHandle == 0) {
+                    if (status == BML_OK) {
+                        control->MarkRejectedWithHostOwnedRelease();
+                        return BML_ERROR_MALFORMED_MESSAGE;
+                    }
+                    control->AbortBeforeHostOwnership();
+                    return status;
+                }
+                control->MarkHostRegistered(
+                    [&](Detail::TimerControlState &s) { s.HostHandle = hostHandle; });
+                ticket = {m_Context.Handle(), slotGen, regId, regGen};
+                return BML_OK;
+            });
+
+        return code == BML_OK ? Result<Handle>::Success(Handle(ticket))
+                              : Result<Handle>::Failure(code);
+    }
+
     Mod::Context m_Context;
 };
+
 } // namespace BML::Timer
+
+namespace BML {
+using TimerHandle = Timer::Handle;
+} // namespace BML
 
 inline BML::Timer::View BML::Mod::Context::Timers() const noexcept {
     return BML::Timer::View(*this);
 }
-#endif
+
+#endif // BML_TIMER_HPP

@@ -98,6 +98,18 @@ public:
 
     void AbortReservation(uint64_t id) noexcept { MarkReleased(id); }
 
+    [[nodiscard]] std::shared_ptr<ManagedRegistration> Find(uint64_t id,
+                                                            uint64_t gen) const noexcept {
+        if (id == 0 || gen == 0)
+            return {};
+        std::lock_guard lock(m_State->Mutex);
+        for (const auto &record : m_State->Records) {
+            if (record.Id == id && record.Generation == gen)
+                return record.Item;
+        }
+        return {};
+    }
+
     void Freeze() noexcept {
         std::lock_guard lock(m_State->Mutex);
         m_State->Frozen = true;
@@ -351,6 +363,58 @@ public:
     [[nodiscard]] bool IsRetired() const noexcept override {
         std::lock_guard lock(m_Mutex);
         return m_Drained;
+    }
+
+    [[nodiscard]] bool IsActive() const noexcept {
+        std::lock_guard lock(m_Mutex);
+        return !m_Cancelled && !m_HostReleased && !m_Drained;
+    }
+
+    [[nodiscard]] int CancelFromHandle() noexcept {
+        auto self = weak_from_this().lock();
+        BML_DataShareRequest request = BML_DATASHARE_INVALID_REQUEST;
+        bool shouldCancelHost = false;
+        {
+            std::lock_guard lock(m_Mutex);
+            if (m_Drained || m_HostReleased || m_CancelAccepted)
+                return BML_ERROR_INVALID_HANDLE;
+            if (m_CancelInFlight)
+                return BML_ERROR_BUSY;
+            if (m_HostRequestId != BML_DATASHARE_INVALID_REQUEST &&
+                static_cast<bool>(m_CancelHost)) {
+                m_CancelInFlight = true;
+                shouldCancelHost = true;
+                request = m_HostRequestId;
+            } else {
+                m_Cancelled = true;
+                m_CancelAccepted = true;
+            }
+        }
+
+        if (shouldCancelHost) {
+            int code = BML_OK;
+            bool threw = false;
+            try {
+                code = m_CancelHost(request);
+            } catch (const std::bad_alloc &) {
+                code = BML_ERROR_OUT_OF_MEMORY;
+                threw = true;
+            } catch (...) {
+                code = BML_ERROR_FAIL;
+                threw = true;
+            }
+            std::lock_guard lock(m_Mutex);
+            m_CancelInFlight = false;
+            if (threw || (code != BML_OK && code != BML_ERROR_INVALID_HANDLE &&
+                          code != BML_ERROR_NOT_FOUND)) {
+                return code;
+            }
+            m_Cancelled = true;
+            m_CancelAccepted = true;
+            return BML_OK;
+        }
+
+        return BML_OK;
     }
 
     [[nodiscard]] bool CallbackSeen() const noexcept {
@@ -752,7 +816,7 @@ public:
     }
 
     [[nodiscard]] bool DispatchCommand(const Context &ctx, const CommandEvent &ev) {
-        return m_Command.DispatchFiltered(ev.Phase, ctx, ev);
+        return m_Command.DispatchFiltered(static_cast<uint32_t>(ev.Phase), ctx, ev);
     }
 
     [[nodiscard]] bool DispatchConfigChanged(const Context &ctx, const ConfigEvent &ev) {
@@ -917,6 +981,311 @@ private:
     mutable std::mutex m_Mutex;
     std::vector<Entry> m_Entries;
     uint64_t m_NextGeneration = 1;
+};
+
+struct BML_DETAIL_MODULE_LOCAL RegistrationTicket final {
+    BML_ModContextHandle SlotHandle = 0;
+    uint64_t SlotGeneration = 0;
+    uint64_t RegistrationId = 0;
+    uint64_t RegistrationGeneration = 0;
+
+    [[nodiscard]] bool IsEmpty() const noexcept {
+        return SlotHandle == 0 || SlotGeneration == 0 || RegistrationId == 0 ||
+               RegistrationGeneration == 0;
+    }
+
+    void Clear() noexcept { *this = RegistrationTicket{}; }
+
+    template <class Control>
+    [[nodiscard]] int WithControl(std::shared_ptr<Control> &out) const noexcept {
+        out.reset();
+        if (IsEmpty())
+            return BML_ERROR_INVALID_HANDLE;
+        return ModSlotMap::Instance().WithGameThreadSlot(
+            SlotHandle, SlotGeneration, [&](ModSlotBase &slot) {
+                auto item = slot.Owned.Find(RegistrationId, RegistrationGeneration);
+                if (!item)
+                    return BML_ERROR_INVALID_HANDLE;
+                out = std::static_pointer_cast<Control>(std::move(item));
+                return out ? BML_OK : BML_ERROR_INVALID_HANDLE;
+            });
+    }
+};
+
+// Shared hardened control block for host-registered services (Timer, Command, Menu).
+// Satisfies three-point teardown separation (cancel/release/drain), outside-lock
+// closure destruction, self-cancel inside active callback, and OnUnload retire retry.
+template <class State, class CancelFn>
+class BML_DETAIL_MODULE_LOCAL HostRegistrationControl final
+    : public ManagedRegistration,
+      public std::enable_shared_from_this<HostRegistrationControl<State, CancelFn>> {
+public:
+    HostRegistrationControl(State state, CancelFn cancelHost) noexcept
+        : m_State(std::move(state)), m_CancelHost(std::move(cancelHost)) {}
+
+    void BindReservation(OwnedRegistry *registry, uint64_t reservationId) noexcept {
+        std::lock_guard lock(m_Mutex);
+        m_RegistryState =
+            registry ? registry->WeakState() : std::weak_ptr<OwnedRegistry::State>{};
+        m_ReservationId = reservationId;
+    }
+
+    void ArmSelfHostReference() noexcept {
+        auto self = this->weak_from_this().lock();
+        std::lock_guard lock(m_Mutex);
+        m_HostRef = std::move(self);
+    }
+
+    template <class Fn> void MarkHostRegistered(Fn &&fn) noexcept {
+        std::lock_guard lock(m_Mutex);
+        fn(m_State);
+        m_HostRegistered = true;
+    }
+
+    void AbortBeforeHostOwnership() noexcept {
+        std::shared_ptr<HostRegistrationControl> hostRef;
+        State toDestroy{};
+        std::weak_ptr<OwnedRegistry::State> registryState;
+        uint64_t reservationId = 0;
+        bool shouldDrain = false;
+        {
+            std::lock_guard lock(m_Mutex);
+            m_Cancelled = true;
+            m_CancelAccepted = true;
+            m_HostReleased = true;
+            hostRef = std::move(m_HostRef);
+            shouldDrain = TryBeginDrainLocked(toDestroy, registryState, reservationId);
+        }
+        if (shouldDrain)
+            FinishDrain(toDestroy, registryState, reservationId);
+    }
+
+    void MarkRejectedWithHostOwnedRelease() noexcept {
+        std::lock_guard lock(m_Mutex);
+        m_Cancelled = true;
+        m_CancelAccepted = true;
+        // Keep m_HostRef intact so host Release still cleans up cleanly.
+    }
+
+    class BML_DETAIL_MODULE_LOCAL CallbackScope final {
+    public:
+        explicit CallbackScope(std::shared_ptr<HostRegistrationControl> control) noexcept
+            : m_Control(std::move(control)),
+              m_Entered(m_Control && m_Control->TryEnterCallback()) {}
+
+        ~CallbackScope() noexcept {
+            if (m_Entered)
+                m_Control->LeaveCallback();
+        }
+
+        CallbackScope(const CallbackScope &) = delete;
+        CallbackScope &operator=(const CallbackScope &) = delete;
+
+        [[nodiscard]] bool Entered() const noexcept { return m_Entered; }
+
+    private:
+        std::shared_ptr<HostRegistrationControl> m_Control;
+        bool m_Entered = false;
+    };
+
+    [[nodiscard]] const State &StateRef() const noexcept { return m_State; }
+
+    template <class Fn> auto InspectState(Fn &&fn) const {
+        std::lock_guard lock(m_Mutex);
+        return fn(m_State);
+    }
+
+    void OnHostRelease() noexcept {
+        std::shared_ptr<HostRegistrationControl> hostRef;
+        State toDestroy{};
+        std::weak_ptr<OwnedRegistry::State> registryState;
+        uint64_t reservationId = 0;
+        bool shouldDrain = false;
+        {
+            std::lock_guard lock(m_Mutex);
+            m_HostReleased = true;
+            hostRef = std::move(m_HostRef);
+            shouldDrain = TryBeginDrainLocked(toDestroy, registryState, reservationId);
+        }
+        if (shouldDrain)
+            FinishDrain(toDestroy, registryState, reservationId);
+    }
+
+    [[nodiscard]] bool IsActive() const noexcept {
+        std::lock_guard lock(m_Mutex);
+        return !m_Cancelled && !m_CancelAccepted && !m_HostReleased && !m_Drained;
+    }
+
+    [[nodiscard]] int CancelFromHandle() noexcept {
+        auto self = this->weak_from_this().lock();
+        bool shouldCancelHost = false;
+        {
+            std::lock_guard lock(m_Mutex);
+            if (m_Drained || m_HostReleased || m_CancelAccepted)
+                return BML_ERROR_INVALID_HANDLE;
+            if (m_CancelInFlight)
+                return BML_ERROR_BUSY;
+            if (m_HostRegistered && HasCancelFn()) {
+                m_CancelInFlight = true;
+                ++m_InFlight;
+                shouldCancelHost = true;
+            } else {
+                m_Cancelled = true;
+                m_CancelAccepted = true;
+            }
+        }
+
+        if (shouldCancelHost) {
+            bool drainedAfter = false;
+            return InvokeHostCancelAndDrain(false, drainedAfter);
+        }
+
+        return BML_OK;
+    }
+
+    [[nodiscard]] int Retire() noexcept override {
+        auto self = this->weak_from_this().lock();
+        bool shouldCancelHost = false;
+        {
+            std::lock_guard lock(m_Mutex);
+            if (m_Drained)
+                return BML_OK;
+            m_Cancelled = true;
+            if (m_CancelInFlight)
+                return BML_ERROR_BUSY;
+            if (!m_CancelAccepted && m_HostRegistered && HasCancelFn()) {
+                m_CancelInFlight = true;
+                ++m_InFlight;
+                shouldCancelHost = true;
+            }
+        }
+
+        if (shouldCancelHost) {
+            bool drainedAfter = false;
+            const int status = InvokeHostCancelAndDrain(true, drainedAfter);
+            if (status != BML_OK)
+                return status;
+            return drainedAfter ? BML_OK : BML_ERROR_BUSY;
+        }
+
+        std::lock_guard lock(m_Mutex);
+        return m_Drained ? BML_OK : BML_ERROR_BUSY;
+    }
+
+    [[nodiscard]] bool IsRetired() const noexcept override {
+        std::lock_guard lock(m_Mutex);
+        return m_Drained;
+    }
+
+private:
+    int InvokeHostCancelAndDrain(bool onlyAcceptFlag, bool &drainedAfter) noexcept {
+        int code = BML_OK;
+        bool threw = false;
+        try {
+            code = m_CancelHost(m_State);
+        } catch (const std::bad_alloc &) {
+            code = BML_ERROR_OUT_OF_MEMORY;
+            threw = true;
+        } catch (...) {
+            code = BML_ERROR_FAIL;
+            threw = true;
+        }
+        State toDestroy{};
+        std::weak_ptr<OwnedRegistry::State> registryState;
+        uint64_t reservationId = 0;
+        bool shouldDrain = false;
+        int result = BML_OK;
+        {
+            std::lock_guard lock(m_Mutex);
+            m_CancelInFlight = false;
+            --m_InFlight;
+            if (threw || (code != BML_OK && code != BML_ERROR_INVALID_HANDLE &&
+                          code != BML_ERROR_NOT_FOUND)) {
+                result = code;
+            } else {
+                if (!onlyAcceptFlag)
+                    m_Cancelled = true;
+                m_CancelAccepted = true;
+            }
+            if (m_InFlight == 0)
+                shouldDrain = TryBeginDrainLocked(toDestroy, registryState, reservationId);
+            drainedAfter = m_Drained;
+        }
+        if (shouldDrain) {
+            FinishDrain(toDestroy, registryState, reservationId);
+            drainedAfter = true;
+        }
+        return result;
+    }
+
+    [[nodiscard]] bool HasCancelFn() const noexcept {
+        if constexpr (requires(const CancelFn &f) { static_cast<bool>(f); }) {
+            return static_cast<bool>(m_CancelHost);
+        } else {
+            return true;
+        }
+    }
+
+    bool TryEnterCallback() noexcept {
+        std::lock_guard lock(m_Mutex);
+        if (m_Cancelled || m_CancelAccepted || m_HostReleased || m_Drained)
+            return false;
+        ++m_InFlight;
+        return true;
+    }
+
+    void LeaveCallback() noexcept {
+        State toDestroy{};
+        std::weak_ptr<OwnedRegistry::State> registryState;
+        uint64_t reservationId = 0;
+        bool shouldDrain = false;
+        {
+            std::lock_guard lock(m_Mutex);
+            --m_InFlight;
+            if (m_InFlight == 0)
+                shouldDrain = TryBeginDrainLocked(toDestroy, registryState, reservationId);
+        }
+        if (shouldDrain)
+            FinishDrain(toDestroy, registryState, reservationId);
+    }
+
+    [[nodiscard]] bool TryBeginDrainLocked(State &outState,
+                                           std::weak_ptr<OwnedRegistry::State> &outRegistry,
+                                           uint64_t &outId) noexcept {
+        if (!m_HostReleased || m_InFlight != 0 || m_Draining || m_Drained)
+            return false;
+        m_Draining = true;
+        outState = std::move(m_State);
+        outRegistry = std::move(m_RegistryState);
+        outId = m_ReservationId;
+        return true;
+    }
+
+    void FinishDrain(State &toDestroy, std::weak_ptr<OwnedRegistry::State> &registryState,
+                     uint64_t reservationId) noexcept {
+        toDestroy = State{};
+        {
+            std::lock_guard lock(m_Mutex);
+            m_Drained = true;
+        }
+        if (auto state = registryState.lock(); state && reservationId != 0)
+            OwnedRegistry::MarkReleasedState(*state, reservationId);
+    }
+
+    mutable std::mutex m_Mutex;
+    State m_State;
+    CancelFn m_CancelHost;
+    std::weak_ptr<OwnedRegistry::State> m_RegistryState;
+    uint64_t m_ReservationId = 0;
+    std::shared_ptr<HostRegistrationControl> m_HostRef;
+    uint32_t m_InFlight = 0;
+    bool m_HostRegistered = false;
+    bool m_HostReleased = false;
+    bool m_Cancelled = false;
+    bool m_CancelInFlight = false;
+    bool m_CancelAccepted = false;
+    bool m_Draining = false;
+    bool m_Drained = false;
 };
 
 } // namespace BML::Mod::Detail

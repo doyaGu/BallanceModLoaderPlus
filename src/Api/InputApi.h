@@ -7,13 +7,20 @@
 #include <unordered_map>
 #include <vector>
 
+class InputHook;
 class ModContext;
 class ModRecord;
+
+namespace BML {
+class ModInvocationGate;
+}
 
 namespace BML::Api {
 class InputApi {
 public:
     int ReadKeyboard(ModContext &context, uint32_t flags, BML_InputKeyboardState *outState);
+    int ReadKeyboard(InputHook *input, BML::ModInvocationGate &gate, uint32_t flags,
+                     BML_InputKeyboardState *outState);
     int AcquireBlock(ModContext &context, ModRecord &owner, uint32_t deviceMask,
                      BML_InputBlockHandle *outBlock);
     int ReleaseBlock(ModContext &context, ModRecord &owner, BML_InputBlockHandle block);

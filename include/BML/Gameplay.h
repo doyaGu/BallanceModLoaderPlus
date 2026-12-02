@@ -341,7 +341,7 @@ int ReadList(int (BML_CDECL *readCount)(std::size_t *),
 } // namespace BML::Gameplay
 
 
-#include "BML/Mod.hpp"
+#include "BML/Context.hpp"
 namespace BML::Gameplay {
 struct BallTypeDefinition {
     std::string BallFile;

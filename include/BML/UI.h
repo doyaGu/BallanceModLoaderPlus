@@ -190,7 +190,7 @@ inline const BML_UIInterface *Interface() {
 } // namespace BML::UI
 
 
-#include "BML/Mod.hpp"
+#include "BML/Context.hpp"
 namespace BML::UI {
 [[nodiscard]] inline int SkipNextRender(const Mod::Context &ctx) {
     const auto *api = Detail::Interface();

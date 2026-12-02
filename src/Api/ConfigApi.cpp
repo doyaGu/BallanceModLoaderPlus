@@ -78,10 +78,10 @@ BML_ConfigValue Encode(uint32_t type, const ConfigValue &value) {
     return out;
 }
 
-Config *Ensure(ModContext &ctx, ModRecord &owner) {
+::Config *Ensure(ModContext &ctx, ModRecord &owner) {
     if (auto *config = ctx.GetConfig(&owner))
         return config;
-    return ctx.AddConfig(std::make_unique<Config>(&owner));
+    return ctx.AddConfig(std::make_unique<::Config>(&owner));
 }
 
 bool CopyChoices(const char *const *input, size_t count, std::vector<std::string> &out) {
@@ -280,7 +280,7 @@ int ConfigApi::Set(ModContext &ctx, ModRecord &owner, BML_ConfigPropertyHandle h
     }
     if (value->Type == BML_CONFIG_TYPE_NONE)
         return BML_ERROR_TYPE_MISMATCH;
-    Config::Edit edit{r->Category, r->Key, property.m_Type, property.m_Value, std::move(decoded)};
+    ::Config::Edit edit{r->Category, r->Key, property.m_Type, property.m_Value, std::move(decoded)};
     return config->ApplyEdits(&owner, config->GetSchemaRevision(), {std::move(edit)})
                ? BML_OK
                : BML_ERROR_FAIL;

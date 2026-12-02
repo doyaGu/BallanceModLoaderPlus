@@ -168,7 +168,7 @@ public:
 
     [[nodiscard]] const T &&Value() const && = delete;
 
-    template <class U,
+    template <class U = std::remove_cv_t<T>,
               std::enable_if_t<std::is_copy_constructible_v<T> && std::is_convertible_v<U &&, T>,
                                int> = 0>
     [[nodiscard]] T ValueOr(U &&fallback) const & {
@@ -177,7 +177,7 @@ public:
         return static_cast<T>(std::forward<U>(fallback));
     }
 
-    template <class U,
+    template <class U = std::remove_cv_t<T>,
               std::enable_if_t<std::is_move_constructible_v<T> && std::is_convertible_v<U &&, T>,
                                int> = 0>
     [[nodiscard]] T ValueOr(U &&fallback) && {
@@ -189,7 +189,8 @@ public:
         return static_cast<T>(std::forward<U>(fallback));
     }
 
-    template <class U> [[nodiscard]] T ValueOr(U &&) const && = delete;
+    template <class U = std::remove_cv_t<T>>
+    [[nodiscard]] T ValueOr(U &&) const && = delete;
 
     // Transitional Phase 1 alias retained until Phase 4 cleanup.
     [[nodiscard]] T Take() { return std::move(*this).Value(); }
