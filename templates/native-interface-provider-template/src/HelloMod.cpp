@@ -22,16 +22,16 @@ public:
         const int status = m_Value.Open(kValueInterface);
         if (status != BML_OK)
             throw std::runtime_error("Interface publication failed: " + std::to_string(status));
-        (void)ctx.LogInfo(std::string("Native profile interface provider: publication_status=") +
-                    std::to_string(status));
+        ctx.Log().Info(std::string("Native profile interface provider: publication_status=") +
+                       std::to_string(status));
     }
 
     void OnUnload(const BML::Mod::Context &ctx) override {
         const int status = m_Value.Close();
         if (status != BML_OK && status != BML_ERROR_NOT_FOUND)
             throw std::runtime_error("Registration cleanup failed: " + std::to_string(status));
-        (void)ctx.LogInfo(std::string("Native profile interface provider: cleanup_status=") +
-                    std::to_string(status));
+        ctx.Log().Info(std::string("Native profile interface provider: cleanup_status=") +
+                       std::to_string(status));
     }
 
 private:

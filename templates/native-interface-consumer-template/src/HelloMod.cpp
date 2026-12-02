@@ -15,16 +15,16 @@ public:
                                      std::to_string(openStatus));
         int value = 0;
         const int readStatus = m_Value->ReadValue(35, &value);
-        (void)ctx.LogInfo("Native profile interface consumer: open_status=" + std::to_string(openStatus) +
-                    " read_status=" + std::to_string(readStatus) +
-                    " value=" + std::to_string(value));
+        ctx.Log().Info("Native profile interface consumer: open_status=" +
+                       std::to_string(openStatus) + " read_status=" + std::to_string(readStatus) +
+                       " value=" + std::to_string(value));
         if (readStatus != BML_OK)
             throw std::runtime_error("Value interface read failed");
     }
 
     void OnUnload(const BML::Mod::Context &ctx) override {
         m_Value.Reset();
-        (void)ctx.LogInfo("Native profile interface consumer: reset=true");
+        ctx.Log().Info("Native profile interface consumer: reset=true");
     }
 
 private:

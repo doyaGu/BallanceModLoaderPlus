@@ -1,51 +1,49 @@
 #include <BML/Mod.hpp>
+#include <chrono>
+using namespace std::chrono_literals;
 
 // The common authoring surface needs only Mod.hpp and the core BML::BML target.
 class MyMod final : public BML::Mod::Instance {
 public:
-    void OnLoad(const BML::Mod::Context &ctx) override {
-        m_Enabled =
-            ctx.Config().DeclareProperty({"General", "Enabled", true, "Enable the example"}).Take();
-        m_Message = ctx.Config()
-                        .DeclareProperty({"General", "Message", std::string("Hello from BML+")})
-                        .Take();
-        m_Key = ctx.Input().GetKeyFromName("F3").Take();
-        m_Command =
-            ctx.Commands()
-                .Register({.Name = "native-example", .Description = "Print the configured message"},
-                          [this](const BML::Command::Invocation &call) {
-                              return call.Write(m_Message.Get<std::string>())
-                                         ? BML_COMMAND_STATUS_SUCCESS
-                                         : BML_COMMAND_STATUS_FAILURE;
-                          })
-                .Take();
-        m_Startup =
-            ctx.Timers()
-                .SetTimeout(
-                    1000,
-                    [ctx] { (void)ctx.LogInfo("Press F3 or run native-example in the console"); })
-                .Take();
+    void OnLoad(const BML::Context &ctx) override {
+        m_Enabled = ctx.Config().Bool("General", "Enabled", true, "Enable the example");
+        m_Message = ctx.Config().String("General", "Message", "Hello from BML+");
+
+        if (auto res = ctx.Commands().Register("native-example", "Print the configured message",
+                [this](const BML::Command::Call &call) {
+                    call.ReplyRaw(m_Message.Get());
+                }); !res) {
+            ctx.Log().Warn(res.Error().Text());
+        }
+
+        if (auto res = ctx.Timers().After(1s, [ctx] {
+                ctx.Log().Info("Press F3 or run native-example in the console");
+            }); !res) {
+            ctx.Log().Warn(res.Error().Text());
+        }
+
+        if (auto res = ctx.Events().OnStartLevel([this, ctx] {
+                ctx.HUD().ShowMessage(m_Message.Get());
+            }); !res) {
+            ctx.Log().Warn(res.Error().Text());
+        }
     }
 
-    void OnProcess(const BML::Mod::Context &ctx) override {
-        if (!m_Enabled.Get<bool>())
-            return;
-        auto keyboard = ctx.Input().ReadKeyboard();
-        if (keyboard && keyboard->IsKeyPressed(m_Key))
-            (void)ctx.LogInfo(m_Message.Get<std::string>());
+    void OnProcess(const BML::Context &ctx) override {
+        if (m_Enabled.Get() && ctx.Input().IsKeyPressed(BML::Key::F3))
+            ctx.Log().Info(m_Message.Get());
     }
 
 private:
-    BML::Config::Property m_Enabled, m_Message;
-    BML::Command::Registration m_Command;
-    BML::Timer::Registration m_Startup;
-    uint32_t m_Key = 0;
+    BML::Config::Bool m_Enabled;
+    BML::Config::String m_Message;
 };
+
 BML_DEFINE_MOD(MyMod, {
     .Id = "example.friendly",
     .Name = "Native example",
     .Version = "1.0.0",
     .Author = "BML",
-    .Description = "Config, command, timer and input",
+    .Description = "Config, command, timer, event and input",
     .MinimumLoaderVersion = BML_VERSION,
 })
