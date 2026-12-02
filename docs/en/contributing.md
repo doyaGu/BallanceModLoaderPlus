@@ -58,11 +58,10 @@ into a game. Packaging uses the component install manifest to select owned files
 ```text
 Ballanced SDL Player / CK2
   ModManager: CK lifecycle, ImGui frame, late PostProcess, render notification
-    ModContext: composes services and borrows CK managers
+    ModContext: composes host services (LoaderServices, GameplayTypeRegistry) and borrows CK managers
       ModLoader: ModRecord identities, dependencies, instances and invocation gates
         NativeMod: C definition/instance/callbacks
         ScriptMod: CKAngelScript runtime and per-Mod context projection
-        built-in Mods: composed registrations and local callbacks
 ```
 
 The CK engine performs its default physics scheduling. BML's late PostProcess
@@ -80,7 +79,7 @@ registration, not a replacement inherited Mod interface. Public C++
 | --- | --- | --- |
 | CK plugin entry / manager lifecycle | `src/BML.cpp`, `src/Loader/ModManager.*` | Build and real Player start/stop |
 | Discovery, dependencies, unload/callback ownership | `src/Loader/ModLoader.*`, `NativeMod.*`, `ModRecord.*` | Loader/registry tests and Player retirement/reload |
-| Runtime composition and borrowing | `src/Loader/ModContext.*` | Service tests, script on/off, shutdown |
+| Runtime composition and borrowing | `src/Loader/ModContext.*`, `LoaderServices.*`, `src/Gameplay/GameplayTypeRegistry.*` | Service tests, script on/off, shutdown |
 | Versioned C records and module-local C++ SDK | `include/BML/`, `src/Api/`, `cmake/` | C/C++ layout, installed/relocated SDK consumers |
 | Behavior graph/execution/world lifetime | `src/Behavior/`, `src/Api/Behavior/` | Behavior and object-reference tests |
 | Script VM, projections, convenience engine calls | `src/AngelScript/` | Binding/reference checks, script and Player tests |
@@ -90,7 +89,7 @@ registration, not a replacement inherited Mod interface. Public C++
 | SDK/CLI/update tools | `scripts/`, `tools/`, `tests/sdk`, `tests/updater/sdl` | CLI/package/ABI and signed transaction fixtures |
 
 `ScriptEngineCalls` is private and compiled only with scripting. It runs existing
-engine convenience operations in the built-in Mod's Behavior Session; per-Mod
+engine convenience operations in the Loader's Behavior Session; per-Mod
 Behavior authoring keeps its own ownership. RefCount is private to DataShare.
 There is no `ExecuteBBAdapter`, `ScriptFacadeAccess` or old I* compatibility layer.
 

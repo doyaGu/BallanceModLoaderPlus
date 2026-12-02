@@ -38,7 +38,7 @@
 namespace {
 
 // No thunk may unwind into a Mod's own C++ runtime, and none may touch loader
-// state before the built-in Mods are there, so both checks live here instead of
+// state before runtime Mod loading completes, so both checks live here instead of
 // being repeated in every thunk. Before that point the interface is still handed
 // out, because the table is static, and answers BML_ERROR_FAIL.
 template <typename Body>

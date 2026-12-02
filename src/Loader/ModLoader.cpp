@@ -1629,7 +1629,7 @@ bool ModLoader::UnloadMod(const std::string &id) {
 }
 
 bool ModLoader::RegisterMod(ModRecord *mod, const std::shared_ptr<void> &dllHandle) {
-    // Allow registering built-in mods that don't come from a DLL (dllHandle can be null).
+    // Script Mods do not own a native DLL handle, so dllHandle may be null.
     if (!mod) {
         m_Context.GetLogger()->Error("Mod registration failed: the Mod pointer is null.");
         return false;

@@ -53,11 +53,10 @@ CK2、VxMath、SDL 由 Player 提供。macOS 的运行时 stage 需包含对应�
 ```text
 Ballanced SDL Player / CK2
   ModManager：CK 生命周期、ImGui 帧、靠后的 PostProcess、Render 通知
-    ModContext：组合服务，借用 CK 管理器
+    ModContext：组合宿主服务（LoaderServices、GameplayTypeRegistry）并借用 CK 管理器
       ModLoader：ModRecord 身份、依赖、实例和调用门
         NativeMod：C 定义、实例、回调
         ScriptMod：CKAngelScript 运行时和每 Mod 上下文投影
-        内建 Mod：组合注册与本地回调
 ```
 
 引擎使用默认物理调度。BML 在靠后的 PostProcess 推进 Behavior 安全点，执行既有服务
@@ -72,7 +71,7 @@ Render 独立调度，待处理跳帧在下一次 Render 消费；Player 不依�
 | --- | --- | --- |
 | CK 插件入口与管理器生命周期 | `src/BML.cpp`、`src/Loader/ModManager.*` | 构建、实机启动停止 |
 | 发现、依赖、卸载及回调归属 | `src/Loader/ModLoader.*`、`NativeMod.*`、`ModRecord.*` | 注册表、依赖及 Player 清理/重载 |
-| 运行时组合与借用 | `src/Loader/ModContext.*` | 服务测试、脚本开/关、关闭流程 |
+| 运行时组合与借用 | `src/Loader/ModContext.*`、`LoaderServices.*`、`src/Gameplay/GameplayTypeRegistry.*` | 服务测试、脚本开/关、关闭流程 |
 | C 记录与模块内 C++ SDK | `include/BML/`、`src/Api/`、`cmake/` | C/C++ ABI、安装及移动后 SDK 消费者 |
 | Behavior 图、执行、世界寿命 | `src/Behavior/`、`src/Api/Behavior/` | Behavior 与对象引用测试 |
 | 脚本 VM、投影及引擎便捷调用 | `src/AngelScript/` | 绑定声明、脚本和 Player 测试 |
@@ -81,7 +80,7 @@ Render 独立调度，待处理跳帧在下一次 Render 消费；Player 不依�
 | 字体、控制台、菜单、HUD | `src/UI/`、`Console/`、`ModMenu/`、`HUD/` | 无窗口测试及实机画面/输入 |
 | SDK、CLI、更新工具 | `scripts/`、`tools/`、`tests/sdk`、`tests/updater/sdl` | 包、ABI、进程及签名事务样例 |
 
-`ScriptEngineCalls` 仅在启用脚本时编译，在内建 Mod 的 Behavior Session 中执行便捷
+`ScriptEngineCalls` 仅在启用脚本时编译，在 Loader 的 Behavior Session 中执行便捷
 引擎操作；每 Mod 的 Behavior 作者接口保留独立归属。RefCount 仅属于 DataShare 私有
 实现。不再存在 `ExecuteBBAdapter`、`ScriptFacadeAccess` 或旧 I* 兼容层。
 

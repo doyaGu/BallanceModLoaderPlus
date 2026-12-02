@@ -13,12 +13,12 @@
 namespace BML {
 
 // Private Behavior adapter for script bindings. Owns operations that outlive one
-// call in the Loader's Session, which retires with the built-in Mod.
+// call in the Loader's Session, which retires with the Loader's runtime lifecycle.
 class ScriptEngineCalls final {
 public:
     explicit ScriptEngineCalls(Behavior::Internal::Sessions &sessions) : m_Sessions(sessions) {}
 
-    // Opens the Loader's Session for the built-in Mod's owner.
+    // Opens the Loader's Session for the Loader's "BML" owner.
     Behavior::Internal::Status Open(const std::string &ownerId);
 
     Behavior::Internal::RunResult Run(CKBeObject *owner, const Behavior::Internal::BlockSpec &spec,

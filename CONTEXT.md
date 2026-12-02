@@ -12,20 +12,23 @@ Developer Workflow may add build metadata, but does not replace the Mod's runtim
 identity.
 
 **Mod Loader** — The private runtime owner of Mod discovery, identity,
-dependencies, callback registration, native DLLs, built-in and script Mod
-instances, and script reload. `Start()` activates Mods after Context and
-rendering initialization; `Stop()` deactivates them before rendering teardown.
-If owner cleanup cannot complete, the Loader retains the instance and DLL for a
-later stop attempt instead of releasing callable code.
+dependencies, callback registration, native DLLs, script Mod instances, and
+script reload. `ModContext::StartRuntime()` starts host services before
+`ModLoader::Start()` activates Mods; `ModContext::StopRuntime()` deactivates
+Mods before host services and rendering teardown. If owner cleanup cannot
+complete, the Loader retains the instance and DLL for a later stop attempt
+instead of releasing callable code.
 
 **Runtime Context** — The host-owned services reached through per-Mod native
-Context handles and private script/built-in adapters. It borrows CK managers and
-owns Config, Command, Behavior, IMC, DataShare, UI, directories, and logging.
-Mod identity, dependency declarations, and module ownership belong to the Mod
-Loader; Runtime Context composes that owner without duplicating its query surface.
-Public C API calls borrow the Context for their duration. Shutdown first stops
-Mods, then refuses new borrows before releasing services; an in-flight borrow
-prevents final destruction.
+Context handles and private host/script adapters. It borrows CK managers and
+owns `LoaderServices`, `GameplayTypeRegistry`, Config, Command, Behavior, IMC,
+DataShare, UI, directories, and logging. `StartRuntime()` initializes host
+services before activating Mods and `StopRuntime()` stops Mods before tearing
+down host services. Mod identity, dependency declarations, and module ownership
+belong to the Mod Loader; Runtime Context composes that owner without duplicating
+its query surface. Public C API calls borrow the Context for their duration.
+Shutdown first stops Mods, then refuses new borrows before releasing services;
+an in-flight borrow prevents final destruction.
 The Loader requests owner and registration cleanup through Context operations;
 it does not access Context-owned registries or locks directly.
 
@@ -42,9 +45,15 @@ build and reload rules.
 Window, Page, Pagination, and Menu primitives. It owns shared visual resources
 and keyboard blocking, not the state of a loader feature.
 
-**Built-in Loader Mod** — The loader-owned Mod named BML. It receives lifecycle
-callbacks and forwards them to built-in features; it does not own their internal
-state.
+**Loader Services** — `BML::LoaderServices`, owned by `ModContext`, manages
+`BML.cfg`, built-in commands/capabilities, HUD, Console, Custom Maps, Game Event
+Hooks, Gameplay Tweaks, and Mod Menu host settings under the reserved `"BML"`
+owner identity without registering a `ModRecord`.
+
+**Gameplay Type Registry** — `BML::GameplayTypeRegistry`, owned by `ModContext`,
+backs `RegisterBallType`, `RegisterFloorType`, `RegisterModulBall`,
+`RegisterModulConvex`, `RegisterTrafo`, and `RegisterModul`, cleaning up owner
+registrations when a Mod unloads.
 
 **Built-in Mod Menu** — The in-game Mod and configuration browser. Model combines
 Mod metadata, Config categories, and registered Pages; Session owns navigation,
@@ -110,7 +119,7 @@ post-callbacks, or completion; removal only stops new lookup. Each adapter owns
 the final release of its foreign callback state. The Shell Executor owns
 parsing, expansion, pipelines, and conditional execution. Console owns shell
 and command-bar commands; feature commands live in their feature Modules and
-the Built-in Loader Mod composes their registration.
+Loader Services composes their registration.
 
 **Shell Editing Analysis** — The private Built-in Console Module that interprets
 incomplete shell source at a caret. It owns quote context, replacement ranges,
@@ -324,17 +333,18 @@ world reset, rejecting stale identities. Destruction without CK notification is
 outside what it can observe.
 
 **Script Engine Calls** — The private script convenience calls that run Blocks
-on the built-in Mod's Behavior Session. They exist only with script support and
-share the Behavior Runtime used by the owner-scoped authoring projection.
+on the Loader's `"BML"` Behavior Session. They exist only with script support
+and share the Behavior Runtime used by the owner-scoped authoring projection.
 
 ## Source ownership
 
-- src/BML.cpp composes the loader; src/Mods/ contains its bundled Mods.
-  Loader/BuiltinMods.cpp owns their registration and composes the host capabilities
-  used by the Built-in Loader Mod. NewBallType uses the public Mod and CK interfaces.
+- src/BML.cpp composes the loader; src/Loader/LoaderServices.* owns host-side
+  runtime services and `BML.cfg`; src/Gameplay/GameplayTypeRegistry.* owns
+  registered gameplay ball, floor, and modul types.
 - src/Loader/ModLoader.* owns Mod discovery, invocation, and lifecycle;
-  ModContext.* owns runtime services and private built-in/script adapters; ModManager.*
-  connects both to CK manager lifecycle.
+  ModContext.* owns runtime services, `StartRuntime()`/`StopRuntime()`, and
+  private host/script adapters; ModManager.* connects both to CK manager
+  lifecycle.
 - src/Api/ adapts public BML interfaces to private implementations.
   src/Api/Behavior/ holds the Behavior C table and the Codec that reads and
   writes its records.
