@@ -8,11 +8,9 @@
 #include "ScriptModLifecycle.h"
 
 class asIScriptFunction;
-class asIScriptObject;
 
 namespace BML {
 struct ScriptRuntimeScope;
-class ScriptDataShareRequestRef;
 class ScriptImcRecord;
 class ScriptImcRequestRef;
 class ScriptImcSubscriptionRef;
@@ -36,10 +34,6 @@ public:
     unsigned int GetReloadAttemptId() const;
     unsigned int GetModGeneration() const;
     unsigned int GetRuntimeGeneration() const;
-    ScriptDataShareRequestRef *RequestDataShare(asIScriptObject *request) const;
-    ScriptDataShareRequestRef *RequestDataShare(const std::string &key, int type,
-                                                asIScriptFunction *callback,
-                                                const std::string &name) const;
     int IsImcRpcAvailable(const std::string &route, bool &available) const;
     ScriptImcRequestRef *CallImc(const std::string &route, const std::string &requestPayload,
                                  const std::string &responsePayload, const ScriptImcRecord &request,

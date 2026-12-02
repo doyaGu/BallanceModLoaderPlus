@@ -147,7 +147,9 @@ public:
     bool CallMethod(CKContext *context,
                     const ScriptMethodCall &call,
                     ScriptDiagnostic &diagnostic);
-    bool Release(CKContext *context, ScriptDiagnostic *diagnostic = nullptr);
+    bool Release(CKContext *context, ScriptDiagnostic *diagnostic = nullptr,
+                 bool *outRetryable = nullptr);
+    asIScriptEngine *BorrowEngine(CKContext *context, ScriptDiagnostic *diagnostic = nullptr);
 
 #ifdef BML_SCRIPT_RUNTIME_TEST_ACCESS
     void TestSetActiveCachedApi() {

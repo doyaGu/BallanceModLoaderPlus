@@ -224,6 +224,14 @@ std::vector<ScriptDevEventField> BuildReloadResultFields(const std::string &reas
     return fields;
 }
 
+bool ReloadResultPartiallyReleased(const ScriptModReloadResult &result) {
+    for (const ScriptModReloadDiagnosticField &field : result.Fields) {
+        if (field.Key == "state" && field.Value == "partially_released")
+            return true;
+    }
+    return false;
+}
+
 bool ReloadResultRolledBack(const ScriptModReloadResult &result) {
     for (const ScriptModReloadDiagnosticField &field : result.Fields) {
         if (field.Key == "rollback" && field.Value == "success")
@@ -1203,26 +1211,33 @@ void ScriptModHotReloadService::PublishReloadResult(const std::string &id,
     }
     SendReloadResultMessage(m_Context, id, options, result);
     if (m_DevTools) {
+        const bool partiallyReleased = !result.Success && ReloadResultPartiallyReleased(result);
         const bool rolledBack = !result.Success && ReloadResultRolledBack(result);
         const char *code = "ScriptReloadRejected";
         if (options.DryRun)
             code = result.Success ? "ScriptReloadDryRunPassed" : "ScriptReloadDryRunFailed";
         else if (result.Success)
             code = "ScriptReloadCommitted";
+        else if (partiallyReleased)
+            code = "ScriptReloadPartiallyReleased";
         else if (rolledBack)
             code = "ScriptReloadRolledBack";
         std::vector<ScriptDevEventField> fields = BuildReloadResultFields(reason, options, result);
         const std::string successMessage = !result.Diagnostic.empty()
                                                ? result.Diagnostic
                                                : (options.DryRun ? "Script reload dry-run passed." : "Script reload committed.");
-        m_DevTools->PublishEvent(result.Success ? ScriptDevEventSeverity::Info : ScriptDevEventSeverity::Warn,
-                                                     code,
-                                                     id,
-                                                     "reload",
-                                                     result.SourcePath,
-                                                     result.Success ? successMessage : result.Diagnostic,
-                                                     fields,
-                                                     result.ReloadAttemptId);
+        const ScriptDevEventSeverity severity =
+            result.Success
+                ? ScriptDevEventSeverity::Info
+                : (partiallyReleased ? ScriptDevEventSeverity::Error : ScriptDevEventSeverity::Warn);
+        m_DevTools->PublishEvent(severity,
+                                 code,
+                                 id,
+                                 "reload",
+                                 result.SourcePath,
+                                 result.Success ? successMessage : result.Diagnostic,
+                                 fields,
+                                 result.ReloadAttemptId);
     }
 }
 

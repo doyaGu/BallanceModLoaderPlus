@@ -28,22 +28,6 @@ unsigned int ScriptModContextView::GetRuntimeGeneration() const {
     return access.Code() == BML_OK ? access.Owner().GetRuntimeGeneration() : 0;
 }
 
-ScriptDataShareRequestRef *ScriptModContextView::RequestDataShare(asIScriptObject *request) const {
-    ScriptRuntimeAccess access(*this);
-    if (access.Code() == BML_OK)
-        return access.Owner().RequestScriptDataShare(request);
-    return nullptr;
-}
-
-ScriptDataShareRequestRef *ScriptModContextView::RequestDataShare(const std::string &key, int type,
-                                                                  asIScriptFunction *callback,
-                                                                  const std::string &name) const {
-    ScriptRuntimeAccess access(*this);
-    return access.Code() == BML_OK
-               ? access.Owner().RequestScriptDataShare(key, type, callback, name)
-               : nullptr;
-}
-
 int ScriptModContextView::IsImcRpcAvailable(const std::string &route, bool &available) const {
     ScriptRuntimeAccess access(*this);
     available = false;

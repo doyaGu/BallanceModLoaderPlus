@@ -87,9 +87,10 @@ public:
 
     bool Bind(ModContext *context, ScriptMod *owner, ScriptModRuntime *runtime,
               ScriptModContextView *contextView);
+    void Freeze();
     int Register(const ScriptTimerDefinition &definition, asIScriptFunction *callback,
                  bool returnsBool, ScriptTimerRef *&out);
-    void Release(ScriptDiagnostic *diagnostic = nullptr);
+    bool Release(ScriptDiagnostic *diagnostic = nullptr, bool *outRetryable = nullptr);
     size_t GetActiveCount() const;
 
 #ifdef BML_TEST

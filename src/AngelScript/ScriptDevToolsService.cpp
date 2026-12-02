@@ -427,7 +427,7 @@ ImVec4 SeverityColor(ScriptDevEventSeverity severity) {
 }
 
 ImVec4 StateColor(const std::string &state) {
-    if (state == "failed")
+    if (state == "failed" || state == "partially_released")
         return ImVec4(0.92f, 0.36f, 0.34f, 1.0f);
     if (state == "reloading")
         return ImVec4(0.50f, 0.62f, 0.70f, 1.0f);
@@ -437,7 +437,7 @@ ImVec4 StateColor(const std::string &state) {
 }
 
 ImVec4 ModListTextColor(const std::string &state) {
-    if (state == "failed")
+    if (state == "failed" || state == "partially_released")
         return ImVec4(0.92f, 0.36f, 0.34f, 1.0f);
     if (state == "reloading")
         return ImVec4(0.70f, 0.77f, 0.82f, 1.0f);
@@ -914,7 +914,16 @@ ScriptModSnapshot ScriptDevToolsService::BuildSnapshot(ScriptMod *mod) const {
     snapshot.Id = mod->GetID() ? mod->GetID() : definition.Id;
     snapshot.Name = mod->GetName() ? mod->GetName() : definition.Name;
     snapshot.Version = mod->GetVersion() ? mod->GetVersion() : definition.Version;
-    snapshot.State = mod->IsReloading() ? "reloading" : (mod->IsFailed() ? "failed" : (mod->IsLoaded() ? "loaded" : "registered"));
+    snapshot.PartiallyReleased = mod->IsPartiallyReleased();
+    snapshot.RecoveryAction = ScriptRecoveryActionName(mod->GetRecoveryAction());
+    snapshot.PartialReleaseReason = mod->GetPartialReleaseReason();
+    snapshot.State = mod->IsReloading()
+                         ? "reloading"
+                         : (snapshot.PartiallyReleased
+                                ? "partially_released"
+                                : (mod->IsFailed()
+                                       ? "failed"
+                                       : (mod->IsLoaded() ? "loaded" : "registered")));
     snapshot.ReloadPolicy = EffectiveReloadPolicy(mod);
     snapshot.SourceKind = SourceKindToString(entry.SourceKind);
     snapshot.SourcePath = utils::Utf16ToUtf8(entry.SourcePath.empty() ? entry.RootDirectory : entry.SourcePath);
@@ -1022,6 +1031,8 @@ ScriptDevStatusSnapshot ScriptDevToolsService::GetStatusSnapshot() {
     for (const auto &snapshot : m_Snapshots) {
         if (snapshot.State == "loaded")
             ++status.LoadedCount;
+        else if (snapshot.State == "partially_released")
+            ++status.PartiallyReleasedCount;
         else if (snapshot.State == "failed")
             ++status.FailedCount;
         else if (snapshot.State == "reloading")
@@ -1046,6 +1057,7 @@ std::string ScriptDevToolsService::FormatStatus() {
     stream << status.HotReloadStatus
            << " loaded=" << status.LoadedCount
            << " failed=" << status.FailedCount
+           << " partiallyReleased=" << status.PartiallyReleasedCount
            << " reloading=" << status.ReloadingCount
            << " actions=" << status.PendingActions
            << " actionDropped=" << status.DroppedActions
@@ -1721,6 +1733,11 @@ void ScriptDevToolsService::DrawDiagnosticsTab(const ScriptModSnapshot *selected
         DrawDiagnosticMetaRow("version", selected->Version);
         DrawDiagnosticMetaRow("entry", DisplayScriptPath(m_Context, selected->EntryPath));
         DrawDiagnosticMetaRow("reload", selected->ReloadPolicy);
+        if (selected->PartiallyReleased) {
+            DrawDiagnosticMetaRow("recovery", selected->RecoveryAction);
+            if (!selected->PartialReleaseReason.empty())
+                DrawDiagnosticMetaRow("partialRelease", selected->PartialReleaseReason);
+        }
         ImGui::EndTable();
     }
 

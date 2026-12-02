@@ -442,7 +442,10 @@ void ScriptReloadCandidateBuilder::ReleasePreparedHandles() {
 }
 
 void ScriptReloadCandidateBuilder::DiscardPreparedCandidate() {
-    ReleasePreparedHandles();
+    if (!m_CandidateCallbacks.Release(nullptr)) {
+        m_Mod.Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload,
+                                          "Prepared candidate callback handle release failed."));
+    }
     if (m_RuntimeOwned) {
         m_Mod.ReleaseRuntimeOnly(m_State.CandidateRuntime);
         m_RuntimeOwned = false;

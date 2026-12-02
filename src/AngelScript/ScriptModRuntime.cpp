@@ -597,7 +597,38 @@ bool ScriptModRuntime::CallMethod(CKContext *context,
                       diagnostic);
 }
 
-bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic) {
+asIScriptEngine *ScriptModRuntime::BorrowEngine(CKContext *context, ScriptDiagnostic *diagnostic) {
+    ScriptDiagnostic localDiagnostic;
+    if (!m_Api || m_Api != &m_Adapter.GetApi() || !m_AngelScript) {
+        if (!Refresh(context, localDiagnostic)) {
+            if (diagnostic)
+                *diagnostic = localDiagnostic;
+            return nullptr;
+        }
+        m_Api = &m_Adapter.GetApi();
+        m_AngelScript = m_Adapter.GetAngelScript();
+    }
+    if (!m_Api || !m_Api->InitResult || !m_Api->BorrowEngine || !m_AngelScript)
+        return nullptr;
+
+    CKAngelScriptResult result = {};
+    m_Api->InitResult(&result);
+    asIScriptEngine *engine = nullptr;
+    const CKAS_STATUS status = m_Api->BorrowEngine(m_AngelScript, &engine, &result);
+    if (status != CKAS_OK || !engine) {
+        if (diagnostic) {
+            *diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::MethodLookup, status, result,
+                                               "Unable to borrow AngelScript engine");
+        }
+        return nullptr;
+    }
+    return engine;
+}
+
+bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic,
+                               bool *outRetryable) {
+    if (outRetryable)
+        *outRetryable = true;
     const bool hasObject = m_Object != nullptr;
     bool moduleMayExist = m_ModuleLoaded && !m_ModuleName.empty();
     if (!hasObject && m_ModuleName.empty()) {
@@ -614,6 +645,8 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic)
                 m_ModuleLoaded = false;
                 return true;
             }
+            if (outRetryable)
+                *outRetryable = false;
             if (diagnostic)
                 *diagnostic = localDiagnostic;
             return false;
@@ -636,6 +669,7 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic)
     CKAngelScriptResult result = {};
     api->InitResult(&result);
     bool ok = true;
+    bool retryable = true;
 
     if (m_Object) {
         const CKAS_STATUS status = api->ReleaseObject(angelScript, m_Object, &result);
@@ -643,6 +677,7 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic)
             m_Object = nullptr;
         } else {
             ok = false;
+            retryable = status == CKAS_INUSE;
             if (diagnostic) {
                 *diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload,
                                                    status,
@@ -651,13 +686,14 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic)
             }
         }
     }
-    if (moduleMayExist && !m_ModuleName.empty()) {
+    if (ok && moduleMayExist && !m_ModuleName.empty()) {
         api->InitResult(&result);
         const CKAS_STATUS status = api->UnloadModule(angelScript, m_ModuleName.c_str(), &result);
         if (status == CKAS_OK || status == CKAS_NOTFOUND) {
             m_ModuleLoaded = false;
         } else {
             ok = false;
+            retryable = retryable && status == CKAS_INUSE;
             if (diagnostic) {
                 *diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload,
                                                    status,
@@ -667,6 +703,8 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic)
         }
     }
 
+    if (outRetryable)
+        *outRetryable = retryable;
     if (ok) {
         m_ModuleLoaded = false;
         m_AngelScript = nullptr;

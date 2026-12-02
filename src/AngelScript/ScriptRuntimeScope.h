@@ -12,10 +12,20 @@ class asIScriptEngine;
 namespace BML {
 class ScriptMod;
 class ScriptModContextView;
+class ScriptLogView;
 class ScriptConfigView;
 class ScriptInputView;
+class ScriptEventsView;
 class ScriptTimersView;
 class ScriptCommandsView;
+class ScriptHudView;
+class ScriptMenuView;
+class ScriptGameplayView;
+class ScriptSceneView;
+class ScriptSpeedrunView;
+class ScriptTimeView;
+class ScriptModsView;
+class ScriptResourcesView;
 struct ScriptControlTicket;
 
 // One physical Bind, independent of public diagnostic generation counters.
@@ -26,10 +36,20 @@ struct ScriptRuntimeScope {
     BML_ModContextHandle Context = 0;
     bool Active = true;
     bool Accepting = true;
+    ScriptLogView *Log = nullptr;
     ScriptConfigView *Config = nullptr;
     ScriptInputView *Input = nullptr;
+    ScriptEventsView *Events = nullptr;
     ScriptTimersView *Timers = nullptr;
     ScriptCommandsView *Commands = nullptr;
+    ScriptHudView *HUD = nullptr;
+    ScriptMenuView *Menu = nullptr;
+    ScriptGameplayView *Gameplay = nullptr;
+    ScriptSceneView *Scene = nullptr;
+    ScriptSpeedrunView *Speedrun = nullptr;
+    ScriptTimeView *Time = nullptr;
+    ScriptModsView *Mods = nullptr;
+    ScriptResourcesView *Resources = nullptr;
     std::vector<std::pair<BML_InputBlockHandle, std::shared_ptr<ScriptControlTicket>>> Blocks;
 };
 
@@ -70,7 +90,11 @@ private:
 };
 
 bool BindScriptRuntime(ScriptMod &owner, std::shared_ptr<ScriptRuntimeScope> &scope);
-bool RetireScriptRuntime(std::shared_ptr<ScriptRuntimeScope> &scope);
+bool RetireScriptRuntime(std::shared_ptr<ScriptRuntimeScope> &scope,
+                         bool *outRetryable = nullptr,
+                         std::string *outDiagnostic = nullptr);
+int ValidateScriptGameplayView(const void *view, ModContext *&outContext);
+void ResetScriptAuthorRegistration();
 int RegisterScriptAuthorTypes(asIScriptEngine *engine, const CKAngelScriptAdapter::Api &api,
                               const char **errorMessage);
 int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessage);

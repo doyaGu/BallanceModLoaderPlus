@@ -10,14 +10,6 @@ enum ScriptCallbackId {
     ScriptCallbackOnUnload,
     ScriptCallbackOnProcess,
     ScriptCallbackOnRender,
-    ScriptCallbackOnGameEvent,
-    ScriptCallbackOnCheatEnabled,
-    ScriptCallbackOnLoadObject,
-    ScriptCallbackOnLoadScript,
-    ScriptCallbackOnCommandEvent,
-    ScriptCallbackOnModifyConfig,
-    ScriptCallbackOnPhysicalize,
-    ScriptCallbackOnUnphysicalize,
     ScriptCallbackCount
 };
 

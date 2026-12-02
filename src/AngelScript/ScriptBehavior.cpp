@@ -2202,7 +2202,7 @@ public:
         if (!function || !function->GetEngine())
             return false;
         const ScriptFunctionParam params[] = {
-            {"BML::ModContext", asTM_INREF | asTM_CONST},
+            {"BML::Context", asTM_INREF | asTM_CONST},
             {"BML::Behavior::HookEvent", asTM_INREF | asTM_CONST},
         };
         const int result = function->GetEngine()->GetTypeIdByDecl(
@@ -2266,7 +2266,7 @@ public:
 
     static bool HasSignature(asIScriptFunction *function) {
         const ScriptFunctionParam params[] = {
-            {"BML::ModContext", asTM_INREF | asTM_CONST},
+            {"BML::Context", asTM_INREF | asTM_CONST},
             {"BML::Behavior::Change", asTM_INREF | asTM_CONST},
         };
         return ScriptFunctionHasSignature(function, asTYPEID_VOID, params, 2);

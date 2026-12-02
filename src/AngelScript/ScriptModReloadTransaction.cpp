@@ -125,7 +125,7 @@ bool ScriptModReloadTransaction::PromoteFailedPlaceholder(Failure &failure) {
     return true;
 }
 
-void ScriptModReloadTransaction::DeactivateCurrentRuntime() {
+bool ScriptModReloadTransaction::DeactivateCurrentRuntime(Failure &failure) {
     ScriptDiagnostic unloadDiagnostic;
     if (m_Mod.m_State.IsLoaded()) {
         ScriptModReloadPhaseScope unloadPhase(m_Mod, ScriptModReloadPhase::Unload);
@@ -134,15 +134,58 @@ void ScriptModReloadTransaction::DeactivateCurrentRuntime() {
             m_Mod.Record(unloadDiagnostic);
     }
 
-    m_Mod.ReleaseScriptServices();
-    m_Mod.ReleaseScriptMethodHandles();
+    bool servicesRetryable = false;
+    std::string serviceDiag;
+    const bool servicesOk = m_Mod.ReleaseScriptServices(&servicesRetryable, &serviceDiag);
+
+    bool handlesRetryable = false;
+    std::string handlesDiag;
+    const bool handlesOk = m_Mod.ReleaseScriptMethodHandles(&handlesRetryable, &handlesDiag);
+
+    if (!servicesOk || !handlesOk) {
+        const bool retryable = (!servicesOk ? servicesRetryable : true) &&
+                               (!handlesOk ? handlesRetryable : true);
+        std::string reason = !serviceDiag.empty() ? serviceDiag : handlesDiag;
+        if (!serviceDiag.empty() && !handlesDiag.empty())
+            reason += "; " + handlesDiag;
+        m_Mod.EnterPartiallyReleased(reason, retryable);
+        failure = Failure();
+        failure.Diagnostic = m_Mod.m_State.GetLastDiagnostic();
+        failure.Fields = {
+            {"state", "partially_released"},
+            {"action", ScriptRecoveryActionName(m_Mod.m_State.GetRecoveryAction())},
+            {"recovery", ScriptRecoveryActionName(m_Mod.m_State.GetRecoveryAction())},
+        };
+        failure.PublishDiagnostic = true;
+        return false;
+    }
+
     m_Mod.ReleaseScriptImGuiState();
     m_Mod.m_State.MarkLoaded(false);
+    return true;
 }
 
-void ScriptModReloadTransaction::ReleaseCurrentRuntime() {
-    DeactivateCurrentRuntime();
-    m_Mod.ReleaseRuntimeOnly(m_Mod.m_Runtime);
+bool ScriptModReloadTransaction::ReleaseCurrentRuntime(Failure &failure) {
+    if (!DeactivateCurrentRuntime(failure))
+        return false;
+    bool retryable = false;
+    if (!m_Mod.ReleaseRuntimeOnly(m_Mod.m_Runtime, &retryable)) {
+        const std::string reason =
+            !m_Mod.m_State.GetLastDiagnosticText().empty()
+                ? m_Mod.m_State.GetLastDiagnosticText()
+                : std::string("AngelScript runtime release failed during transaction.");
+        m_Mod.EnterPartiallyReleased(reason, retryable);
+        failure = Failure();
+        failure.Diagnostic = m_Mod.m_State.GetLastDiagnostic();
+        failure.Fields = {
+            {"state", "partially_released"},
+            {"action", ScriptRecoveryActionName(m_Mod.m_State.GetRecoveryAction())},
+            {"recovery", ScriptRecoveryActionName(m_Mod.m_State.GetRecoveryAction())},
+        };
+        failure.PublishDiagnostic = true;
+        return false;
+    }
+    return true;
 }
 
 void ScriptModReloadTransaction::RetainCurrentRuntime() {
@@ -195,10 +238,12 @@ void ScriptModReloadTransaction::RestoreFailedPlaceholderAfterRejectedRecovery(c
                                                                           m_Mod.m_Definition);
 }
 
-void ScriptModReloadTransaction::InstallPreparedRuntimeForCommit() {
-    DeactivateCurrentRuntime();
+bool ScriptModReloadTransaction::InstallPreparedRuntimeForCommit(Failure &failure) {
+    if (!DeactivateCurrentRuntime(failure))
+        return false;
     RetainCurrentRuntime();
     InstallPreparedRuntime();
+    return true;
 }
 
 void ScriptModReloadTransaction::RestoreRetainedRuntimeForRollback() {
@@ -206,10 +251,13 @@ void ScriptModReloadTransaction::RestoreRetainedRuntimeForRollback() {
     m_Mod.m_State.ClearFailure();
 }
 
-void ScriptModReloadTransaction::RestoreCommittedRuntimeToRetained(const ScriptModEntry &committedEntry) {
-    ReleaseCurrentRuntime();
+bool ScriptModReloadTransaction::RestoreCommittedRuntimeToRetained(const ScriptModEntry &committedEntry,
+                                                                   Failure &failure) {
+    if (!ReleaseCurrentRuntime(failure))
+        return false;
     RemoveCommittedStaging(committedEntry);
     RestoreRetainedRuntimeForRollback();
+    return true;
 }
 
 bool ScriptModReloadTransaction::LoadRuntimeForPhase(ScriptModReloadPhase phase,

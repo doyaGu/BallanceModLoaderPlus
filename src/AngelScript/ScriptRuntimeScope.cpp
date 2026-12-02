@@ -50,10 +50,19 @@ ScriptRuntimeAccess::ScriptRuntimeAccess(const ScriptControlTicket &ticket, bool
     Lock(ticket.Scope);
 }
 
-bool RetireScriptRuntime(std::shared_ptr<ScriptRuntimeScope> &scope) {
+bool RetireScriptRuntime(std::shared_ptr<ScriptRuntimeScope> &scope,
+                         bool *outRetryable,
+                         std::string *outDiagnostic) {
+    if (outRetryable)
+        *outRetryable = true;
+    if (outDiagnostic)
+        outDiagnostic->clear();
     if (!scope)
         return true;
     scope->Active = false;
+    scope->Accepting = false;
+    bool retryable = true;
+    int lastError = BML_OK;
     ModContextLease context;
     if (context) {
         if (auto *owner = context->GetModLoader().ResolveModHandle(scope->Owner)) {
@@ -64,13 +73,29 @@ bool RetireScriptRuntime(std::shared_ptr<ScriptRuntimeScope> &scope) {
                 if (code == BML_OK || code == BML_ERROR_INVALID_HANDLE) {
                     it->second->Terminal = true;
                     it = blocks.erase(it);
-                } else
+                } else {
+                    lastError = code;
+                    retryable = retryable && (code == BML_ERROR_UNAVAILABLE || code == BML_ERROR_BUSY);
                     ++it;
+                }
             }
+        } else if (!scope->Blocks.empty()) {
+            lastError = BML_ERROR_INVALID_HANDLE;
+            retryable = false;
         }
+    } else if (!scope->Blocks.empty()) {
+        lastError = BML_ERROR_UNAVAILABLE;
+        retryable = false;
     }
-    if (!scope->Blocks.empty())
+    if (!scope->Blocks.empty()) {
+        if (outRetryable)
+            *outRetryable = retryable;
+        if (outDiagnostic) {
+            *outDiagnostic = "Failed to release " + std::to_string(scope->Blocks.size()) +
+                             " script input block(s) (status " + std::to_string(lastError) + ").";
+        }
         return false;
+    }
     scope.reset();
     return true;
 }

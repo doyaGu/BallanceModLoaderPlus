@@ -136,6 +136,7 @@ public:
     ModContext *Context = nullptr;
     ScriptMod *Owner = nullptr;
     bool Active = false;
+    bool Accepting = false;
     std::uint64_t NextGeneration = 1;
     std::unordered_map<std::string, std::shared_ptr<ScriptMenuPageEntry>> Pages;
 };
@@ -232,10 +233,16 @@ bool ScriptMenuPageService::Bind(ModContext *context, ScriptMod *owner) {
         m_State->Context = context;
         m_State->Owner = owner;
         m_State->Active = true;
+        m_State->Accepting = true;
         return true;
     } catch (const std::bad_alloc &) {
         return false;
     }
+}
+
+void ScriptMenuPageService::Freeze() {
+    if (m_State)
+        m_State->Accepting = false;
 }
 
 int ScriptMenuPageService::Register(const ScriptMenuPageDefinition &definition,
@@ -243,7 +250,9 @@ int ScriptMenuPageService::Register(const ScriptMenuPageDefinition &definition,
                                     asIScriptFunction *leave, ScriptMenuPageRef *&out) {
     out = nullptr;
     if (!m_State || !m_State->Active || !m_State->Context || !m_State->Owner)
-        return BML_ERROR_INVALID_PARAMETER;
+        return BML_ERROR_INVALID_HANDLE;
+    if (!m_State->Accepting)
+        return BML_ERROR_FROZEN;
     if (!m_State->Context->IsMainThread() || !m_State->Context->AreModsLoaded()) {
         Report(m_State->Owner,
                "Mod Menu pages must be registered on the game thread after Mods load.");
@@ -355,10 +364,17 @@ int ScriptMenuPageService::Unregister(const std::string &id) {
     return BML_OK;
 }
 
-bool ScriptMenuPageService::Release() {
+bool ScriptMenuPageService::Release(bool *outRetryable, std::string *outDiagnostic) {
+    if (outRetryable)
+        *outRetryable = false;
+    if (outDiagnostic)
+        outDiagnostic->clear();
     if (!m_State)
         return true;
+    m_State->Accepting = false;
     m_State->Active = false;
+    bool retryableFailure = false;
+    int lastFailureStatus = BML_OK;
     for (auto it = m_State->Pages.begin(); it != m_State->Pages.end();) {
         auto &page = it->second;
         page->Active = false;
@@ -367,6 +383,11 @@ bool ScriptMenuPageService::Release() {
                 ? m_State->Context->GetModMenuPages().Unregister(m_State->Owner->GetID(), it->first)
                 : BML_ERROR_FROZEN;
         if (status != BML_OK && status != BML_ERROR_NOT_FOUND) {
+            lastFailureStatus = status;
+            if (status == BML_ERROR_WRONG_THREAD || status == BML_ERROR_BUSY ||
+                status == BML_ERROR_UNAVAILABLE) {
+                retryableFailure = true;
+            }
             ++it;
             continue;
         }
@@ -374,8 +395,15 @@ bool ScriptMenuPageService::Release() {
             page->Ticket->Terminal = true;
         it = m_State->Pages.erase(it);
     }
-    if (!m_State->Pages.empty())
+    if (!m_State->Pages.empty()) {
+        if (outRetryable)
+            *outRetryable = retryableFailure;
+        if (outDiagnostic) {
+            *outDiagnostic = "Failed to unregister " + std::to_string(m_State->Pages.size()) +
+                             " Mod Menu page(s) (status=" + std::to_string(lastFailureStatus) + ").";
+        }
         return false;
+    }
     m_State.reset();
     return true;
 }

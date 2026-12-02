@@ -17,6 +17,7 @@
 #include "ScriptCommandService.h"
 #include "ScriptBehavior.h"
 #include "ScriptDataShareService.h"
+#include "ScriptEventService.h"
 #include "ScriptHookBlockService.h"
 #include "ScriptImcService.h"
 #include "ScriptMenuPageService.h"
@@ -165,9 +166,16 @@ public:
 
     bool IsFailed() const { return m_State.IsFailed(); }
     bool IsLoaded() const { return m_State.IsLoaded(); }
+    bool IsPartiallyReleased() const { return m_State.IsPartiallyReleased(); }
+    bool IsDispatchDisabled() const { return m_State.IsDispatchDisabled(); }
+    ScriptRecoveryAction GetRecoveryAction() const { return m_State.GetRecoveryAction(); }
+    const std::string &GetPartialReleaseReason() const {
+        return m_State.GetPartialReleaseReason();
+    }
     bool IsFailedPlaceholder() const;
     bool IsReloading() const { return m_Reloading.load(); }
     bool CanHotReloadNow() const;
+    bool TryRetryPartialReleaseCleanup();
     const std::string &GetLastDiagnostic() const { return m_State.GetLastDiagnosticText(); }
     const ScriptDiagnostic &GetLastDiagnosticInfo() const { return m_State.GetLastDiagnostic(); }
     const std::string &GetLastReloadDiagnostic() const { return m_LastReloadDiagnostic; }
@@ -186,13 +194,9 @@ public:
     void LogError(const std::string &message);
     void SetLoadFailure(const std::string &diagnostic);
     void SetLoadFailure(const ScriptDiagnostic &diagnostic);
+    void ReportCallbackFailure(const ScriptDiagnostic &diagnostic);
     void RecordScriptDiagnostic(const ScriptDiagnostic &diagnostic);
     bool IsInLoadCallback() const { return m_InLoadCallback; }
-    ScriptDataShareRequestRef *RequestScriptDataShare(asIScriptObject *request);
-    ScriptDataShareRequestRef *RequestScriptDataShare(const std::string &key,
-                                                      int type,
-                                                      asIScriptFunction *callback,
-                                                      const std::string &name);
     int IsScriptImcRpcAvailable(const std::string &route, bool &available);
     ScriptImcRequestRef *CallScriptImc(const std::string &route,
                                        const std::string &requestPayload,
@@ -260,9 +264,12 @@ public:
         ScriptBehaviorEdit *body, int priority) {
         return m_Behavior.CreateScript(owner, name, body, priority);
     }
+    ScriptEventService &EventsForAuthoring() { return m_Events; }
+    const ScriptEventService &Events() const { return m_Events; }
     ScriptTimerService &TimersForAuthoring() { return m_Timers; }
     ScriptCommandService &CommandsForAuthoring() { return m_Commands; }
     ScriptMenuPageService &MenuPagesForAuthoring() { return m_MenuPages; }
+    ScriptDataShareService &DataShareForAuthoring() { return m_DataShareRequests; }
     ScriptModContextView *BorrowContextView() { return &m_ContextView; }
     bool RegisterScriptBallType(const std::string &ballFile,
                                 const std::string &ballId,
@@ -329,6 +336,7 @@ public:
         return static_cast<ScriptModReloadPhase>(m_ReloadPhase.load(std::memory_order_acquire));
     }
     size_t GetActiveTimerCount() const { return m_Timers.GetActiveCount(); }
+    size_t GetActiveEventListenerCount() const { return m_Events.GetListenerCount(); }
     size_t GetActiveCommandCount() const { return m_Commands.GetActiveCount(); }
     size_t GetActiveDataShareRequestCount() const { return m_DataShareRequests.GetActiveCount(); }
     size_t GetActiveImcOperationCount() const { return m_Imc.GetActiveCount(); }
@@ -351,6 +359,7 @@ private:
     friend class ScriptReloadStateValidator;
     friend class ScriptModReloadPhaseScope;
     friend class ScriptModReloadTransaction;
+    friend struct ScriptModTestAccess;
 
     bool CompileAndCreate();
     bool LoadCurrentRuntime(bool validateHostRegistrations,
@@ -366,12 +375,14 @@ private:
     void Fail(const std::string &diagnostic);
     void Fail(const ScriptDiagnostic &diagnostic);
     void ScheduleFailureCleanup();
-    bool ReleaseScriptServices();
+    void EnterPartiallyReleased(const std::string &reason, bool retryable);
+    bool ReleaseScriptServices(bool *outRetryable = nullptr, std::string *outDiagnostic = nullptr);
     void FreezeScriptServices();
-    bool ReleaseScriptMethodHandles();
+    bool ReleaseScriptMethodHandles(bool *outRetryable = nullptr,
+                                    std::string *outDiagnostic = nullptr);
     void ReleaseScriptImGuiState();
     bool ReleaseRuntime();
-    bool ReleaseRuntimeOnly(ScriptModRuntime &runtime);
+    bool ReleaseRuntimeOnly(ScriptModRuntime &runtime, bool *outRetryable = nullptr);
     bool RebindServices();
     bool CanDispatchScriptCallback();
     void FenceCallbacksForCurrentFrame();
@@ -399,6 +410,7 @@ private:
     std::shared_ptr<ScriptRuntimeScope> m_AuthorRuntime;
     ScriptModRuntime m_Runtime;
     ScriptCallbackDispatcher m_Callbacks;
+    ScriptEventService m_Events;
     ScriptTimerService m_Timers;
     ScriptCommandService m_Commands;
     ScriptMenuPageService m_MenuPages;

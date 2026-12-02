@@ -1,19 +1,22 @@
 #ifndef BML_SCRIPTCALLBACKDISPATCHER_H
 #define BML_SCRIPTCALLBACKDISPATCHER_H
 
-#include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
-#include "Console/CommandRecord.h"
-#include "Loader/ModRecord.h"
+#include "CKAll.h"
 #include "ScriptApiSurface.h"
 #include "ScriptDiagnostic.h"
 
+class CKAngelScriptMethod;
+
 namespace BML {
 
+class ScriptEventService;
 class ScriptModContextView;
 class ScriptModRuntime;
+struct ScriptModTestAccess;
 
 class ScriptCallbackDispatcher {
 public:
@@ -24,55 +27,20 @@ public:
     bool HasCallback(ScriptCallbackId id) const;
     bool HasOnProcess() const { return HasCallback(ScriptCallbackOnProcess); }
     bool HasOnRender() const { return HasCallback(ScriptCallbackOnRender); }
-    bool HasGameEvent() const;
     void GetCallbackNames(std::vector<std::string> &out) const;
+    void DiagnoseLegacyEventMethods(
+        const ScriptEventService *events,
+        const std::string &entryTypeName,
+        const std::function<void(const ScriptDiagnostic &)> &report) const;
 
     bool CallOnLoad(ScriptDiagnostic &diagnostic);
     bool CallOnUnload(ScriptDiagnostic &diagnostic);
     bool CallOnProcess(ScriptDiagnostic &diagnostic);
-    bool CallGameEvent(size_t eventIndex, ScriptDiagnostic &diagnostic);
     bool CallRender(CK_RENDER_FLAGS flags, ScriptDiagnostic &diagnostic);
-    bool CallLoadObject(const char *filename,
-                        CKBOOL isMap,
-                        const char *masterName,
-                        CK_CLASSID filterClass,
-                        CKBOOL addToScene,
-                        CKBOOL reuseMeshes,
-                        CKBOOL reuseMaterials,
-                        CKBOOL dynamic,
-                        XObjectArray *objectArray,
-                        CKObject *masterObject,
-                        ScriptDiagnostic &diagnostic);
-    bool CallLoadScript(const char *filename, CKBehavior *script, ScriptDiagnostic &diagnostic);
-    bool CallCheatEnabled(bool enable, ScriptDiagnostic &diagnostic);
-    bool CallCommandEvent(bool beforeCommand, BML::CommandRecord *command,
-                          const std::vector<std::string> &args, ScriptDiagnostic &diagnostic);
-    bool CallModifyConfig(const char *modId, const char *category, const char *key,
-                          Property *property, ScriptDiagnostic &diagnostic);
-    bool CallPhysicalize(CK3dEntity *target,
-                         CKBOOL fixed,
-                         float friction,
-                         float elasticity,
-                         float mass,
-                         const char *collGroup,
-                         CKBOOL startFrozen,
-                         CKBOOL enableColl,
-                         CKBOOL calcMassCenter,
-                         float linearDamp,
-                         float rotDamp,
-                         const char *collSurface,
-                         VxVector massCenter,
-                         int convexCnt,
-                         CKMesh **convexMesh,
-                         int ballCnt,
-                         VxVector *ballCenter,
-                         float *ballRadius,
-                         int concaveCnt,
-                         CKMesh **concaveMesh,
-                         ScriptDiagnostic &diagnostic);
-    bool CallUnphysicalize(CK3dEntity *target, ScriptDiagnostic &diagnostic);
 
 private:
+    friend struct ScriptModTestAccess;
+
     bool IsBound() const;
     bool RequireBound(ScriptDiagnostic &diagnostic) const;
     bool CallContextOnly(ScriptCallbackId id, ScriptDiagnostic &diagnostic);
@@ -82,8 +50,6 @@ private:
     ScriptModRuntime *m_Runtime = nullptr;
     ScriptModContextView *m_ContextView = nullptr;
     CKAngelScriptMethod *m_Methods[ScriptCallbackCount] = {};
-    CKAngelScriptMethod *m_GameMethods[33] = {};
-    CKAngelScriptMethod *m_CommandMethods[2] = {};
 };
 
 } // namespace BML

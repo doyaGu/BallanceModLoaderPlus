@@ -40,6 +40,7 @@ struct ScriptCommandFrame {
     std::vector<std::string> Arguments;
     unsigned ActiveArgument = 0;
     ModContext *Context = nullptr;
+    ScriptModContextView *ContextView = nullptr;
     std::vector<std::string> *Items = nullptr;
     int Status = BML_OK;
 };
@@ -51,9 +52,13 @@ public:
     std::string GetInvokedAs() const;
     unsigned GetArgumentCount() const;
     int ReadArgument(unsigned index, std::string &out) const;
+    std::string GetArg(unsigned index) const;
     bool HasInput() const;
     std::string GetInput() const;
     int Write(const std::string &text) const;
+    void Reply(const std::string &text) const { (void)Write(text); }
+    void ReplyRaw(const std::string &text) const { (void)Write(text); }
+    bool BorrowContext(ScriptModContextView &out) const;
 };
 
 class ScriptCommandCompletionRequest : public ScriptCommandInvocation {
@@ -105,10 +110,11 @@ public:
     ~ScriptCommandService();
 
     bool Bind(ModContext *context, ScriptMod *owner, ScriptModContextView *contextView);
+    void Freeze();
     int Register(const ScriptCommandDefinition &definition, asIScriptFunction *execute,
                  asIScriptFunction *complete, ScriptCommandRef *&out);
     bool Unregister(const std::string &name);
-    void Release(ScriptDiagnostic *diagnostic = nullptr);
+    bool Release(ScriptDiagnostic *diagnostic = nullptr, bool *outRetryable = nullptr);
     size_t GetActiveCount() const;
 
 #ifdef BML_TEST

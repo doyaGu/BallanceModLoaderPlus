@@ -566,10 +566,10 @@ int RegisterScriptBehavior(asIScriptEngine *engine, const char **errorMessage) {
     BML_BEHAVIOR_REF(ScriptBehaviorScript, "Script");
 
     BML_BEHAVIOR_REGISTER(engine->RegisterFuncdef(
-        "HookResult HookCallback(const BML::ModContext &in, const HookEvent &in)"),
+        "HookResult HookCallback(const BML::Context &in, const HookEvent &in)"),
         "BML::Behavior::HookCallback");
     BML_BEHAVIOR_REGISTER(engine->RegisterFuncdef(
-        "void WatchCallback(const BML::ModContext &in, const Change &in)"),
+        "void WatchCallback(const BML::Context &in, const Change &in)"),
         "BML::Behavior::WatchCallback");
 
     BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(

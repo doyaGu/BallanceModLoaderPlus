@@ -41,6 +41,7 @@ struct ScriptCommandEntry {
     bool Cheat = false;
     bool Hidden = false;
     bool Enabled = true;
+    bool ReturnsInt = true;
     unsigned int Generation = 0;
     asIScriptFunction *ExecuteMethod = nullptr;
     asIScriptFunction *CompleteMethod = nullptr;
@@ -57,6 +58,8 @@ public:
     ScriptMod *Owner = nullptr;
     ScriptModContextView *ContextView = nullptr;
     bool Active = false;
+    bool Accepting = false;
+    bool HostBound = false;
     unsigned int NextGeneration = 1;
     std::unordered_map<std::string, std::shared_ptr<ScriptCommandEntry>> Commands;
 };
@@ -69,17 +72,24 @@ struct CommandCallArgs {
     ScriptCommandCompletion *Completion = nullptr;
 };
 
-static bool IsCommandExecuteSignature(asIScriptFunction *callback) {
+static bool IsCommandExecuteSignature(asIScriptFunction *callback, bool &returnsInt) {
     const ScriptFunctionParam params[] = {
-        {"BML::ModContext", asTM_INREF | asTM_CONST},
-        {"BML::CommandInvocation", asTM_INREF | asTM_CONST},
+        {"BML::CommandCall", asTM_INREF | asTM_CONST},
     };
-    return ScriptFunctionHasSignature(callback, asTYPEID_INT32, params, 2);
+    if (ScriptFunctionHasSignature(callback, asTYPEID_INT32, params, 1)) {
+        returnsInt = true;
+        return true;
+    }
+    if (ScriptFunctionHasSignature(callback, asTYPEID_VOID, params, 1)) {
+        returnsInt = false;
+        return true;
+    }
+    return false;
 }
 
 static bool IsCommandCompleteSignature(asIScriptFunction *callback) {
     const ScriptFunctionParam params[] = {
-        {"BML::ModContext", asTM_INREF | asTM_CONST},
+        {"BML::Context", asTM_INREF | asTM_CONST},
         {"BML::CommandCompletionRequest", asTM_INREF | asTM_CONST},
         {"BML::CommandCompletion", asTM_INREF | asTM_CONST},
     };
@@ -150,21 +160,25 @@ static ScriptDiagnostic MakeAngelScriptDiagnostic(ScriptDiagnosticPhase phase, i
 struct CommandFunctionCallArgs {
     const CommandCallArgs *Args = nullptr;
     bool Completion = false;
+    bool ReturnsInt = true;
 };
 
 static int WriteCommandFunctionArgs(asIScriptContext *context, void *userdata) {
     auto *callArgs = static_cast<CommandFunctionCallArgs *>(userdata);
     const CommandCallArgs *args = callArgs ? callArgs->Args : nullptr;
-    int code = context->SetArgObject(0, args ? args->ContextView : nullptr);
-    if (code >= 0)
-        code = context->SetArgObject(1, args ? args->Event : nullptr);
-    if (code >= 0 && callArgs && callArgs->Completion)
-        code = context->SetArgObject(2, args ? args->Completion : nullptr);
-    return code;
+    if (callArgs && callArgs->Completion) {
+        int code = context->SetArgObject(0, args ? args->ContextView : nullptr);
+        if (code >= 0)
+            code = context->SetArgObject(1, args ? args->Event : nullptr);
+        if (code >= 0)
+            code = context->SetArgObject(2, args ? args->Completion : nullptr);
+        return code;
+    }
+    return context->SetArgObject(0, args ? args->Event : nullptr);
 }
 
 static bool ExecutePreparedMethod(asIScriptObject *object, asIScriptFunction *method,
-                                  const CommandCallArgs &args, bool completion,
+                                  const CommandCallArgs &args, bool completion, bool returnsInt,
                                   const char *failurePrefix, ScriptDiagnostic &diagnostic) {
     if (!method || !args.ContextView || !args.Event) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Callback,
@@ -172,7 +186,7 @@ static bool ExecutePreparedMethod(asIScriptObject *object, asIScriptFunction *me
         return false;
     }
 
-    CommandFunctionCallArgs functionArgs = {&args, completion};
+    CommandFunctionCallArgs functionArgs = {&args, completion, returnsInt};
     ScriptFunctionCall call;
     call.Function = method;
     call.Object = object;
@@ -185,8 +199,10 @@ static bool ExecutePreparedMethod(asIScriptObject *object, asIScriptFunction *me
     call.WriteArgs = WriteCommandFunctionArgs;
     call.ReadResult = [](asIScriptContext *ctx, void *data) -> int {
         const auto *a = static_cast<CommandFunctionCallArgs *>(data);
-        if (a->Args->Result)
-            *a->Args->Result = static_cast<int>(ctx->GetReturnDWord());
+        if (a->Args->Result) {
+            *a->Args->Result =
+                a->ReturnsInt ? static_cast<int>(ctx->GetReturnDWord()) : Shell::Status::Ok;
+        }
         return asSUCCESS;
     };
     call.UserData = &functionArgs;
@@ -210,7 +226,7 @@ ScriptCommandEntry::ScriptCommandEntry(ScriptCommandEntry &&other) noexcept
     : Ticket(std::move(other.Ticket)), Name(std::move(other.Name)), Alias(std::move(other.Alias)),
       Description(std::move(other.Description)), Usage(std::move(other.Usage)),
       Category(std::move(other.Category)), Cheat(other.Cheat), Hidden(other.Hidden),
-      Enabled(other.Enabled), Generation(other.Generation),
+      Enabled(other.Enabled), ReturnsInt(other.ReturnsInt), Generation(other.Generation),
       ExecuteMethod(std::exchange(other.ExecuteMethod, nullptr)),
       CompleteMethod(std::exchange(other.CompleteMethod, nullptr)),
       OwnsFunctionRefs(std::exchange(other.OwnsFunctionRefs, false)),
@@ -263,6 +279,7 @@ public:
             frame->Input = *input;
         }
         frame->Context = state->Context;
+        frame->ContextView = state->ContextView;
 
         struct Retire {
             std::shared_ptr<ScriptCommandFrame> Frame;
@@ -270,6 +287,7 @@ public:
             ~Retire() {
                 Frame->Active = false;
                 Frame->Context = nullptr;
+                Frame->ContextView = nullptr;
             }
         } retire{frame};
 
@@ -280,7 +298,8 @@ public:
                                     nullptr};
         ScriptDiagnostic diagnostic;
         const bool ok = ExecutePreparedMethod(nullptr, entry->ExecuteMethod, callArgs, false,
-                                              "Command callback failed", diagnostic);
+                                              entry->ReturnsInt, "Command callback failed",
+                                              diagnostic);
         Shell::SetStatus(status);
         if (!ok) {
             Shell::SetStatus(Shell::Status::Failure);
@@ -329,7 +348,7 @@ public:
         CommandCallArgs callArgs = {state->Owner, state->ContextView, &request, &status,
                                     &completion};
         ScriptDiagnostic diagnostic;
-        const bool ok = ExecutePreparedMethod(nullptr, entry->CompleteMethod, callArgs, true,
+        const bool ok = ExecutePreparedMethod(nullptr, entry->CompleteMethod, callArgs, true, true,
                                               "Command completion callback failed", diagnostic);
         if (!ok) {
             if (state->Owner)
@@ -476,6 +495,19 @@ int ScriptCommandInvocation::ReadArgument(unsigned index, std::string &out) cons
     return BML_ERROR_OUT_OF_MEMORY;
 } catch (...) {
     return BML_ERROR_FAIL;
+}
+
+std::string ScriptCommandInvocation::GetArg(unsigned index) const {
+    std::string out;
+    ReadArgument(index, out);
+    return out;
+}
+
+bool ScriptCommandInvocation::BorrowContext(ScriptModContextView &out) const {
+    if (!Frame || !Frame->Active || !Frame->ContextView)
+        return false;
+    out = *Frame->ContextView;
+    return true;
 }
 
 bool ScriptCommandInvocation::HasInput() const {
@@ -723,19 +755,32 @@ bool ScriptCommandService::Bind(ModContext *context, ScriptMod *owner,
     m_State->Owner = owner;
     m_State->ContextView = contextView;
     m_State->Active = true;
+    m_State->Accepting = true;
+    m_State->HostBound = (context != nullptr);
     return true;
+}
+
+void ScriptCommandService::Freeze() {
+    if (m_State)
+        m_State->Accepting = false;
 }
 
 int ScriptCommandService::Register(const ScriptCommandDefinition &definition,
                                    asIScriptFunction *execute, asIScriptFunction *complete,
                                    ScriptCommandRef *&out) try {
     out = nullptr;
-    if (!m_State || !execute || !m_State->Active || !m_State->Context || !m_State->Owner)
+    if (!m_State || !m_State->Active || !m_State->Context || !m_State->Owner)
+        return BML_ERROR_INVALID_HANDLE;
+    if (!m_State->Accepting)
+        return BML_ERROR_FROZEN;
+    if (!execute)
         return BML_ERROR_INVALID_PARAMETER;
 
-    if (!IsCommandExecuteSignature(execute)) {
+    bool returnsInt = true;
+    if (!IsCommandExecuteSignature(execute, returnsInt)) {
         m_State->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(
-            ScriptDiagnosticPhase::Runtime, "RegisterCommand requires BML::CommandExecute."));
+            ScriptDiagnosticPhase::Runtime,
+            "RegisterCommand requires BML::CommandAction or BML::CommandHandler."));
         return BML_ERROR_INVALID_PARAMETER;
     }
     if (complete && !IsCommandCompleteSignature(complete)) {
@@ -754,6 +799,7 @@ int ScriptCommandService::Register(const ScriptCommandDefinition &definition,
     entry.Cheat = definition.Cheat;
     entry.Hidden = definition.Hidden;
     entry.Enabled = definition.Enabled;
+    entry.ReturnsInt = returnsInt;
 
     if (!ValidateCommandNames(m_State->Owner, entry))
         return BML_ERROR_INVALID_PARAMETER;
@@ -819,20 +865,29 @@ bool ScriptCommandService::Unregister(const std::string &name) {
     return true;
 }
 
-void ScriptCommandService::Release(ScriptDiagnostic *) {
-    if (!m_State || !m_State->Active)
-        return;
+bool ScriptCommandService::Release(ScriptDiagnostic *diagnostic, bool *outRetryable) {
+    if (outRetryable)
+        *outRetryable = false;
+    if (!m_State)
+        return true;
 
     std::shared_ptr<ScriptCommandServiceState> releasedState = m_State;
+    releasedState->Accepting = false;
     releasedState->Active = false;
-    if (releasedState->Context) {
-        releasedState->Context->GetCommandContext().UnregisterCommands(releasedState.get());
+    if (releasedState->HostBound && !releasedState->Context && !releasedState->Commands.empty()) {
+        if (diagnostic)
+            *diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload,
+                                               "Command service lost host context before cleanup.");
+        return false;
     }
+    if (releasedState->Context)
+        releasedState->Context->GetCommandContext().UnregisterCommands(releasedState.get());
     for (auto &[key, entry] : releasedState->Commands)
         if (entry->Ticket)
             entry->Ticket->Terminal = true;
     releasedState->Commands.clear();
     m_State.reset();
+    return true;
 }
 
 size_t ScriptCommandService::GetActiveCount() const {

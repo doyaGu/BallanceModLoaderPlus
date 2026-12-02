@@ -144,7 +144,14 @@ ScriptModReloadCandidate::~ScriptModReloadCandidate() {
         }
 
         if (m_State->Committed && m_State->OldRuntimeRetained) {
-            owner->ReleaseRuntimeOnly(m_State->OldRuntime);
+            bool retryable = false;
+            if (!owner->ReleaseRuntimeOnly(m_State->OldRuntime, &retryable)) {
+                const std::string reason = owner->m_State.GetLastDiagnosticText().empty()
+                                               ? "Failed to release previous AngelScript runtime after reload."
+                                               : owner->m_State.GetLastDiagnosticText();
+                owner->EnterPartiallyReleased(reason, retryable);
+                return;
+            }
             if (!m_State->OldEntry.ReloadStagingRoot.empty() &&
                 m_State->OldEntry.ReloadStagingRoot != owner->m_Entry.ReloadStagingRoot) {
                 if (!utils::DeleteDirectoryW(m_State->OldEntry.ReloadStagingRoot)) {
@@ -291,7 +298,7 @@ bool ScriptMod::LoadCurrentRuntime(bool validateHostRegistrations,
                                    const std::string &restoreFromVersion,
                                    bool migrateState,
                                    std::vector<ScriptModReloadDiagnosticField> *failureFields) {
-    if (m_State.IsFailed())
+    if (m_State.IsFailed() || m_State.IsPartiallyReleased())
         return false;
 
     if (!m_Definition.Enabled) {
@@ -301,7 +308,10 @@ bool ScriptMod::LoadCurrentRuntime(bool validateHostRegistrations,
 
     auto cleanupFailedPrepare = [&]() {
         const ScriptDiagnostic failure = m_State.GetLastDiagnostic();
-        ReleaseRuntime();
+        if (!ReleaseRuntime()) {
+            TouchModGeneration();
+            return;
+        }
         if (!failure.Message.empty() ||
             !failure.RawMessage.empty() ||
             !failure.StackTrace.empty() ||
@@ -415,6 +425,18 @@ bool ScriptMod::LoadCurrentRuntime(bool validateHostRegistrations,
             return false;
         }
     }
+    const std::string entryTypeName =
+        m_Definition.ClassNamespace.empty()
+            ? m_Definition.ClassName
+            : (m_Definition.ClassNamespace + "::" + m_Definition.ClassName);
+    m_Callbacks.DiagnoseLegacyEventMethods(
+        &m_Events, entryTypeName, [this](const ScriptDiagnostic &warnDiag) {
+            Record(warnDiag);
+            if (m_Context && m_Context->GetLogger()) {
+                m_Context->GetLogger()->Warn("Script mod %s: %s", GetID(),
+                                             warnDiag.Message.c_str());
+            }
+        });
     m_PendingFailureCleanup.store(false, std::memory_order_release);
     TouchRuntimeGeneration();
     TouchModGeneration();
@@ -434,7 +456,6 @@ void ScriptMod::OnUnload() {
         }
     }
     ReleaseRuntime();
-    m_State.MarkLoaded(false);
     TouchModGeneration();
 }
 
@@ -454,19 +475,18 @@ void ScriptMod::OnLoadObject(const char *filename,
     if (!CanDispatchScriptCallback())
         return;
 
-    ScriptDiagnostic diagnostic;
-    FailIfEventCallFailed(m_Callbacks.CallLoadObject(filename,
-                                                       isMap,
-                                                       masterName,
-                                                       filterClass,
-                                                       addToScene,
-                                                       reuseMeshes,
-                                                       reuseMaterials,
-                                                       dynamic,
-                                                       objArray,
-                                                       masterObj,
-                                                       diagnostic),
-                          diagnostic);
+    ScriptLoadObjectEventView event(filename,
+                                    isMap,
+                                    masterName,
+                                    filterClass,
+                                    addToScene,
+                                    reuseMeshes,
+                                    reuseMaterials,
+                                    dynamic,
+                                    m_Context ? m_Context->GetCKContext() : nullptr,
+                                    objArray,
+                                    masterObj);
+    (void)m_Events.DispatchLoadObject(event);
 }
 
 void ScriptMod::OnLoadScript(const char *filename, CKBehavior *script) {
@@ -476,9 +496,10 @@ void ScriptMod::OnLoadScript(const char *filename, CKBehavior *script) {
     if (!CanDispatchScriptCallback())
         return;
 
-    ScriptDiagnostic diagnostic;
-    FailIfEventCallFailed(m_Callbacks.CallLoadScript(filename, script, diagnostic),
-                          diagnostic);
+    ScriptLoadScriptEventView event(m_Context ? m_Context->GetCKContext() : nullptr,
+                                    filename,
+                                    script);
+    (void)m_Events.DispatchLoadScript(event);
 }
 
 void ScriptMod::OnModifyConfig(const char *category, const char *key, Property *prop) {
@@ -511,8 +532,8 @@ void ScriptMod::OnModifyConfig(const char *category, const char *key, Property *
     };
 
     ActiveConfigEventGuard activeEvent(m_ActiveConfigEvents, eventCategory, eventKey);
-    ScriptDiagnostic diagnostic;
-    FailIfEventCallFailed(m_Callbacks.CallModifyConfig(GetID(), category, key, prop, diagnostic), diagnostic);
+    ScriptConfigEventView event(GetID(), category, key, prop);
+    (void)m_Events.DispatchConfigChanged(event);
 }
 
 void ScriptMod::OnPreStartMenu() {
@@ -680,8 +701,8 @@ void ScriptMod::OnCheatEnabled(bool enable) {
     if (!CanDispatchScriptCallback())
         return;
 
-    ScriptDiagnostic diagnostic;
-    FailIfEventCallFailed(m_Callbacks.CallCheatEnabled(enable, diagnostic), diagnostic);
+    ScriptCheatEventView event(enable);
+    (void)m_Events.DispatchCheatChanged(event);
 }
 
 void ScriptMod::OnPhysicalize(CK3dEntity *target,
@@ -710,29 +731,28 @@ void ScriptMod::OnPhysicalize(CK3dEntity *target,
     if (!CanDispatchScriptCallback())
         return;
 
-    ScriptDiagnostic diagnostic;
-    FailIfEventCallFailed(m_Callbacks.CallPhysicalize(target,
-                                                        fixed,
-                                                        friction,
-                                                        elasticity,
-                                                        mass,
-                                                        collGroup,
-                                                        startFrozen,
-                                                        enableColl,
-                                                        calcMassCenter,
-                                                        linearDamp,
-                                                        rotDamp,
-                                                        collSurface,
-                                                        massCenter,
-                                                        convexCnt,
-                                                        convexMesh,
-                                                        ballCnt,
-                                                        ballCenter,
-                                                        ballRadius,
-                                                        concaveCnt,
-                                                        concaveMesh,
-                                                        diagnostic),
-                          diagnostic);
+    ScriptPhysicalizeEventView event(m_Context ? m_Context->GetCKContext() : nullptr,
+                                     target,
+                                     fixed,
+                                     friction,
+                                     elasticity,
+                                     mass,
+                                     collGroup,
+                                     startFrozen,
+                                     enableColl,
+                                     calcMassCenter,
+                                     linearDamp,
+                                     rotDamp,
+                                     collSurface,
+                                     massCenter,
+                                     convexCnt,
+                                     convexMesh,
+                                     ballCnt,
+                                     ballCenter,
+                                     ballRadius,
+                                     concaveCnt,
+                                     concaveMesh);
+    (void)m_Events.DispatchPhysicalize(event);
 }
 
 void ScriptMod::OnUnphysicalize(CK3dEntity *target) {
@@ -742,8 +762,8 @@ void ScriptMod::OnUnphysicalize(CK3dEntity *target) {
     if (!CanDispatchScriptCallback())
         return;
 
-    ScriptDiagnostic diagnostic;
-    FailIfEventCallFailed(m_Callbacks.CallUnphysicalize(target, diagnostic), diagnostic);
+    ScriptObjectEventView event(m_Context ? m_Context->GetCKContext() : nullptr, target);
+    (void)m_Events.DispatchUnphysicalize(event);
 }
 
 void ScriptMod::OnPreCommandExecute(BML::CommandRecord *command,
@@ -754,8 +774,8 @@ void ScriptMod::OnPreCommandExecute(BML::CommandRecord *command,
     if (!CanDispatchScriptCallback())
         return;
 
-    ScriptDiagnostic diagnostic;
-    FailIfEventCallFailed(m_Callbacks.CallCommandEvent(true, command, args, diagnostic), diagnostic);
+    ScriptCommandEventView event(ScriptCommandEventPre, command, &args);
+    (void)m_Events.DispatchCommand(event);
 }
 
 void ScriptMod::OnPostCommandExecute(BML::CommandRecord *command,
@@ -766,8 +786,8 @@ void ScriptMod::OnPostCommandExecute(BML::CommandRecord *command,
     if (!CanDispatchScriptCallback())
         return;
 
-    ScriptDiagnostic diagnostic;
-    FailIfEventCallFailed(m_Callbacks.CallCommandEvent(false, command, args, diagnostic), diagnostic);
+    ScriptCommandEventView event(ScriptCommandEventPost, command, &args);
+    (void)m_Events.DispatchCommand(event);
 }
 
 void ScriptMod::SetLoadFailure(const std::string &diagnostic) {
@@ -775,6 +795,10 @@ void ScriptMod::SetLoadFailure(const std::string &diagnostic) {
 }
 
 void ScriptMod::SetLoadFailure(const ScriptDiagnostic &diagnostic) {
+    FailIfEventCallFailed(false, diagnostic);
+}
+
+void ScriptMod::ReportCallbackFailure(const ScriptDiagnostic &diagnostic) {
     FailIfEventCallFailed(false, diagnostic);
 }
 
@@ -860,6 +884,8 @@ bool ScriptMod::CompileAndCreate() {
 }
 
 bool ScriptMod::CanHotReloadNow() const {
+    if (m_State.IsPartiallyReleased() || m_State.IsDispatchDisabled())
+        return false;
     std::lock_guard<std::mutex> lock(m_ReloadMutex);
     return !m_Reloading.load(std::memory_order_acquire) &&
            m_ActiveScriptCalls == 0 &&
@@ -867,6 +893,12 @@ bool ScriptMod::CanHotReloadNow() const {
 }
 
 bool ScriptMod::TryAcquireReloadLease(std::string &diagnostic) {
+    if (m_State.IsPartiallyReleased() || m_State.IsDispatchDisabled()) {
+        diagnostic = !m_State.GetPartialReleaseReason().empty()
+                         ? m_State.GetPartialReleaseReason()
+                         : "Script mod is partially released; reload disabled.";
+        return false;
+    }
     std::lock_guard<std::mutex> lock(m_ReloadMutex);
     if (m_Reloading.load(std::memory_order_acquire)) {
         diagnostic = "Reload already in progress.";
@@ -915,12 +947,12 @@ int ScriptMod::GetActiveScriptCallCount() const {
 }
 
 size_t ScriptMod::GetQueuedScriptServiceCallbackCount() const {
-    return m_DataShareRequests.GetQueuedCallbackCount() +
-           m_Imc.GetQueuedCallbackCount();
+    return m_Imc.GetQueuedCallbackCount();
 }
 
 bool ScriptMod::RebindServices() {
     if (BindScriptRuntime(*this, m_AuthorRuntime) && m_Behavior.Bind(m_Context, this) &&
+        m_Events.Bind(m_Context, this, &m_Runtime, &m_ContextView) &&
         m_Timers.Bind(m_Context, this, &m_Runtime, &m_ContextView) &&
         m_Commands.Bind(m_Context, this, &m_ContextView) &&
         m_MenuPages.Bind(m_Context, this) &&
@@ -936,7 +968,8 @@ bool ScriptMod::RebindServices() {
 }
 
 bool ScriptMod::CanDispatchScriptCallback() {
-    if (!m_State.IsLoaded() || m_State.IsFailed() || m_Reloading.load(std::memory_order_acquire))
+    if (!m_State.IsLoaded() || m_State.IsFailed() || m_State.IsPartiallyReleased() ||
+        m_State.IsDispatchDisabled() || m_Reloading.load(std::memory_order_acquire))
         return false;
 
     if (!m_CallbackFenceActive.load(std::memory_order_acquire))
@@ -960,7 +993,8 @@ bool ScriptMod::CanDispatchScriptServiceCallback() {
     // apply the same-frame reload fence here: Timer callbacks interpret a
     // false dispatch result as completion, which would silently cancel loop
     // timers registered by the freshly loaded runtime.
-    return m_State.IsLoaded() && !m_State.IsFailed() && !m_Reloading.load(std::memory_order_acquire);
+    return m_State.IsLoaded() && !m_State.IsFailed() && !m_State.IsPartiallyReleased() &&
+           !m_State.IsDispatchDisabled() && !m_Reloading.load(std::memory_order_acquire);
 }
 
 void ScriptMod::FenceCallbacksForCurrentFrame() {
@@ -1109,17 +1143,6 @@ bool ScriptMod::ValidateReloadDefinition(const ScriptModDefinition &candidate,
         return false;
 
     return true;
-}
-
-ScriptDataShareRequestRef *ScriptMod::RequestScriptDataShare(asIScriptObject *request) {
-    return m_DataShareRequests.Request(request);
-}
-
-ScriptDataShareRequestRef *ScriptMod::RequestScriptDataShare(const std::string &key,
-                                                             int type,
-                                                             asIScriptFunction *callback,
-                                                             const std::string &name) {
-    return m_DataShareRequests.Request(key, type, callback, name);
 }
 
 int ScriptMod::IsScriptImcRpcAvailable(const std::string &route,
@@ -1318,10 +1341,7 @@ void ScriptMod::CallGameEvent(size_t eventIndex) {
         return;
     if (!CanDispatchScriptCallback())
         return;
-    if (!m_Callbacks.HasGameEvent())
-        return;
-    ScriptDiagnostic diagnostic;
-    FailIfEventCallFailed(m_Callbacks.CallGameEvent(eventIndex, diagnostic), diagnostic);
+    (void)m_Events.DispatchGameEvent(static_cast<ScriptGameEvent>(eventIndex));
 }
 
 void ScriptMod::CleanupFailedLoad() {
@@ -1335,10 +1355,11 @@ void ScriptMod::CleanupFailedLoad() {
         FreezeScriptServices();
         m_Callbacks.CallOnUnload(unloadDiagnostic);
     }
-    ReleaseRuntime();
+    m_PendingFailureCleanup.store(false, std::memory_order_release);
+    if (!ReleaseRuntime())
+        return;
     m_State.MarkLoaded(false);
     m_State.Fail(failureDiagnostic);
-    m_PendingFailureCleanup.store(false, std::memory_order_release);
 }
 
 void ScriptMod::FailIfEventCallFailed(bool ok, const ScriptDiagnostic &diagnostic) {
@@ -1421,7 +1442,11 @@ void ScriptMod::ProcessFailureCleanup() {
 
     const ScriptDiagnostic failure = m_State.GetLastDiagnostic();
     m_PendingFailureCleanup.store(false, std::memory_order_release);
-    ReleaseRuntime();
+    if (!ReleaseRuntime()) {
+        TouchModGeneration();
+        clearGate();
+        return;
+    }
     m_State.Fail(failure);
     TouchModGeneration();
 
@@ -1438,25 +1463,111 @@ void ScriptMod::ProcessFailureCleanup() {
     clearGate();
 }
 
+void ScriptMod::EnterPartiallyReleased(const std::string &reason, bool retryable) {
+    FreezeScriptServices();
+    const ScriptRecoveryAction action =
+        retryable ? ScriptRecoveryAction::RetryCleanup : ScriptRecoveryAction::RestartRequired;
+    const bool wasPartiallyReleased = m_State.IsPartiallyReleased();
+    const ScriptRecoveryAction prevAction = m_State.GetRecoveryAction();
+    ScriptDiagnostic diag = MakeScriptDiagnostic(
+        ScriptDiagnosticPhase::Unload,
+        reason.empty() ? std::string("Script runtime resources could not be fully released.")
+                       : reason);
+    m_State.MarkPartiallyReleased(action, diag);
+    if (m_Context)
+        m_Context->StopModWork(&m_Record);
+    TouchModGeneration();
+
+    if (m_Context && m_Context->GetLogger()) {
+        m_Context->GetLogger()->Error("Script mod %s entered partially_released (%s): %s",
+                                      GetID() ? GetID() : "<unknown>",
+                                      ScriptRecoveryActionName(action),
+                                      m_State.GetPartialReleaseReason().c_str());
+    }
+    if ((!wasPartiallyReleased || prevAction != action) && m_Context &&
+        m_Context->GetModLoader().GetScriptDevTools()) {
+        m_Context->GetModLoader().GetScriptDevTools()->PublishEvent(
+            ScriptDevEventSeverity::Error,
+            "ScriptReloadPartiallyReleased",
+            GetID() ? GetID() : "",
+            "unload",
+            m_Entry.EntryPath.empty() ? std::string() : utils::Utf16ToUtf8(m_Entry.EntryPath),
+            m_State.GetPartialReleaseReason(),
+            {{"state", "partially_released"},
+             {"action", ScriptRecoveryActionName(action)},
+             {"recovery", ScriptRecoveryActionName(action)},
+             {"retryable", retryable ? "true" : "false"}},
+            GetReloadAttemptId());
+    }
+}
+
+bool ScriptMod::TryRetryPartialReleaseCleanup() {
+    if (!m_State.IsPartiallyReleased())
+        return true;
+    if (m_State.GetRecoveryAction() != ScriptRecoveryAction::RetryCleanup)
+        return false;
+
+    {
+        std::lock_guard<std::mutex> lock(m_ReloadMutex);
+        if (m_Reloading.load(std::memory_order_acquire) || m_ActiveScriptCalls != 0)
+            return false;
+        m_ReloadThreadId = std::this_thread::get_id();
+        m_Reloading.store(true, std::memory_order_release);
+    }
+
+    auto clearGate = [&]() {
+        std::lock_guard<std::mutex> lock(m_ReloadMutex);
+        m_ReloadThreadId = std::thread::id();
+        m_Reloading.store(false, std::memory_order_release);
+    };
+
+    const bool ok = ReleaseRuntime();
+    TouchModGeneration();
+    clearGate();
+    return ok && !m_State.IsPartiallyReleased();
+}
+
 bool ScriptMod::ReleaseRuntime() {
     CKContext *ckContext = m_Context ? m_Context->GetCKContext() : nullptr;
-    bool ok = ReleaseScriptServices();
-    ok = ReleaseScriptMethodHandles() && ok;
+
+    bool servicesRetryable = false;
+    std::string serviceDiag;
+    const bool servicesOk = ReleaseScriptServices(&servicesRetryable, &serviceDiag);
+
+    bool handlesRetryable = false;
+    std::string handlesDiag;
+    const bool handlesOk = ReleaseScriptMethodHandles(&handlesRetryable, &handlesDiag);
+
+    if (!servicesOk || !handlesOk) {
+        const bool retryable = (!servicesOk ? servicesRetryable : true) &&
+                               (!handlesOk ? handlesRetryable : true);
+        std::string reason = !serviceDiag.empty() ? serviceDiag : handlesDiag;
+        if (!serviceDiag.empty() && !handlesDiag.empty())
+            reason += "; " + handlesDiag;
+        EnterPartiallyReleased(reason, retryable);
+        return false;
+    }
 
     ScriptDiagnostic diagnostic;
-    ok = m_Runtime.Release(ckContext, &diagnostic) && ok;
-    ReleaseScriptImGuiState();
-    m_State.MarkLoaded(false);
-    if (!ok) {
+    bool runtimeRetryable = false;
+    const bool runtimeOk = m_Runtime.Release(ckContext, &diagnostic, &runtimeRetryable);
+    if (!runtimeOk) {
         if (!diagnostic.Message.empty())
             Record(diagnostic);
-        if (m_Context && m_Context->GetLogger()) {
-            m_Context->GetLogger()->Warn("Script mod %s runtime release failed: %s",
-                                         GetID(),
-                                         m_State.GetLastDiagnosticText().c_str());
-        }
+        const std::string reason =
+            !diagnostic.Message.empty()
+                ? diagnostic.Message
+                : (m_State.GetLastDiagnosticText().empty()
+                       ? std::string("AngelScript runtime object/module release failed.")
+                       : m_State.GetLastDiagnosticText());
+        EnterPartiallyReleased(reason, runtimeRetryable);
+        return false;
     }
-    return ok;
+
+    ReleaseScriptImGuiState();
+    m_State.ClearPartiallyReleased();
+    m_State.MarkLoaded(false);
+    return true;
 }
 
 void ScriptMod::ReleaseScriptImGuiState() {
@@ -1464,70 +1575,131 @@ void ScriptMod::ReleaseScriptImGuiState() {
 }
 
 void ScriptMod::FreezeScriptServices() {
-    if (m_AuthorRuntime) m_AuthorRuntime->Accepting = false;
+    if (m_AuthorRuntime)
+        m_AuthorRuntime->Accepting = false;
+    m_Events.Freeze();
+    m_DataShareRequests.Freeze();
+    m_Timers.Freeze();
+    m_Commands.Freeze();
+    m_MenuPages.Freeze();
 }
 
-bool ScriptMod::ReleaseScriptServices() {
-    const bool authorReleased = RetireScriptRuntime(m_AuthorRuntime);
+bool ScriptMod::ReleaseScriptServices(bool *outRetryable, std::string *outDiagnostic) {
+    if (outRetryable)
+        *outRetryable = false;
+    if (outDiagnostic)
+        outDiagnostic->clear();
+
+    bool ok = true;
+    bool allFailuresRetryable = true;
+    std::string firstDiag;
+    auto recordFailure = [&](const std::string &diag, bool retryable) {
+        if (firstDiag.empty() && !diag.empty())
+            firstDiag = diag;
+        allFailuresRetryable = allFailuresRetryable && retryable;
+        ok = false;
+    };
+
+    bool authorRetryable = false;
+    std::string authorDiag;
+    bool authorReleased = RetireScriptRuntime(m_AuthorRuntime, &authorRetryable, &authorDiag);
+    if (!authorReleased) {
+        const std::string msg =
+            authorDiag.empty() ? std::string("Failed to release author runtime blocks.") : authorDiag;
+        Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload, msg));
+        recordFailure(msg, authorRetryable);
+    }
+
+    if (!m_Events.Release())
+        recordFailure("Failed to release event listeners.", false);
+
     // Pages must release their script delegates before the module is unloaded.
-    const bool menusReleased = m_MenuPages.Release();
+    bool menuRetryable = false;
+    std::string menuDiag;
+    if (!m_MenuPages.Release(&menuRetryable, &menuDiag)) {
+        const std::string msg =
+            menuDiag.empty() ? std::string("Failed to release Mod Menu pages.") : menuDiag;
+        Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload, msg));
+        recordFailure(msg, menuRetryable);
+    }
+
     ScriptDiagnostic releaseDiagnostic;
-    bool ok = authorReleased && menusReleased;
     // Hook Blocks close their Patches and Instances through the Behavior
     // session, so they release while it is still open.
     m_HookBlocks.Release(&releaseDiagnostic);
     if (!releaseDiagnostic.Message.empty()) {
         Record(releaseDiagnostic);
-        ok = false;
+        recordFailure(releaseDiagnostic.Message, false);
     }
     releaseDiagnostic = ScriptDiagnostic();
     m_Behavior.Release(&releaseDiagnostic);
     if (!releaseDiagnostic.Message.empty()) {
         Record(releaseDiagnostic);
-        ok = false;
+        recordFailure(releaseDiagnostic.Message, false);
     }
     releaseDiagnostic = ScriptDiagnostic();
     m_Imc.Release(&releaseDiagnostic);
     if (!releaseDiagnostic.Message.empty()) {
         Record(releaseDiagnostic);
-        ok = false;
+        recordFailure(releaseDiagnostic.Message, false);
     }
     releaseDiagnostic = ScriptDiagnostic();
     m_DataShareRequests.Release(&releaseDiagnostic);
     if (!releaseDiagnostic.Message.empty()) {
         Record(releaseDiagnostic);
-        ok = false;
+        recordFailure(releaseDiagnostic.Message, false);
     }
     releaseDiagnostic = ScriptDiagnostic();
-    m_Timers.Release(&releaseDiagnostic);
-    if (!releaseDiagnostic.Message.empty()) {
-        Record(releaseDiagnostic);
-        ok = false;
+    bool timerRetryable = false;
+    if (!m_Timers.Release(&releaseDiagnostic, &timerRetryable)) {
+        const std::string msg = !releaseDiagnostic.Message.empty()
+                                    ? releaseDiagnostic.Message
+                                    : std::string("Failed to release timers.");
+        Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload, msg));
+        recordFailure(msg, timerRetryable);
     }
     releaseDiagnostic = ScriptDiagnostic();
-    m_Commands.Release(&releaseDiagnostic);
-    if (!releaseDiagnostic.Message.empty()) {
-        Record(releaseDiagnostic);
-        ok = false;
+    bool commandRetryable = false;
+    if (!m_Commands.Release(&releaseDiagnostic, &commandRetryable)) {
+        const std::string msg = !releaseDiagnostic.Message.empty()
+                                    ? releaseDiagnostic.Message
+                                    : std::string("Failed to release commands.");
+        Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload, msg));
+        recordFailure(msg, commandRetryable);
     }
-    releaseDiagnostic = ScriptDiagnostic();
+
+    if (!ok) {
+        if (outRetryable)
+            *outRetryable = allFailuresRetryable;
+        if (outDiagnostic)
+            *outDiagnostic = firstDiag;
+    }
     return ok;
 }
 
-bool ScriptMod::ReleaseScriptMethodHandles() {
+bool ScriptMod::ReleaseScriptMethodHandles(bool *outRetryable, std::string *outDiagnostic) {
+    if (outRetryable)
+        *outRetryable = false;
+    if (outDiagnostic)
+        outDiagnostic->clear();
+
     ScriptDiagnostic releaseDiagnostic;
-    bool ok = true;
     if (!m_Callbacks.Release(&releaseDiagnostic)) {
         Record(releaseDiagnostic);
-        ok = false;
+        if (outRetryable) {
+            *outRetryable = releaseDiagnostic.Status == CKAS_INUSE;
+        }
+        if (outDiagnostic)
+            *outDiagnostic = releaseDiagnostic.Message;
+        return false;
     }
-    return ok;
+    return true;
 }
 
-bool ScriptMod::ReleaseRuntimeOnly(ScriptModRuntime &runtime) {
+bool ScriptMod::ReleaseRuntimeOnly(ScriptModRuntime &runtime, bool *outRetryable) {
     CKContext *ckContext = m_Context ? m_Context->GetCKContext() : nullptr;
     ScriptDiagnostic diagnostic;
-    const bool ok = runtime.Release(ckContext, &diagnostic);
+    const bool ok = runtime.Release(ckContext, &diagnostic, outRetryable);
     if (!ok) {
         if (!diagnostic.Message.empty())
             Record(diagnostic);
@@ -1571,6 +1743,18 @@ std::unique_ptr<ScriptModReloadCandidate> ScriptMod::PrepareReloadCandidate(cons
         }
         return finishFailure(FormatScriptDiagnostic(diagnostic), &diagnostic);
     };
+
+    if (m_State.IsPartiallyReleased() || m_State.IsDispatchDisabled()) {
+        std::vector<ScriptModReloadDiagnosticField> fields = {
+            {"state", "partially_released"},
+            {"action", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
+            {"recovery", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
+        };
+        const std::string reason = !m_State.GetPartialReleaseReason().empty()
+                                       ? m_State.GetPartialReleaseReason()
+                                       : "Script mod is partially released; reload disabled.";
+        return finishFailure(reason, &m_State.GetLastDiagnostic(), &fields);
+    }
     auto finishWithDiagnosticFields = [&](const ScriptDiagnostic &diagnostic,
                                           const std::vector<ScriptModReloadDiagnosticField> &fields) {
         if (result.SourcePath.empty())
@@ -1723,7 +1907,8 @@ ScriptModReloadResult ScriptMod::CommitReloadCandidate(ScriptModReloadCandidate 
     if (!transaction.PromoteFailedPlaceholder(transactionFailure))
         return finishTransactionFailure(transactionFailure);
 
-    transaction.InstallPreparedRuntimeForCommit();
+    if (!transaction.InstallPreparedRuntimeForCommit(transactionFailure))
+        return finishTransactionFailure(transactionFailure);
     bool liveRuntimeLoaded = false;
     std::vector<ScriptModReloadDiagnosticField> liveRuntimeFailureFields;
     const ScriptModReloadPhase loadPhase = recoveringPlaceholder
@@ -1753,9 +1938,21 @@ ScriptModReloadResult ScriptMod::CommitReloadCandidate(ScriptModReloadCandidate 
     const std::string reloadFailure = m_State.GetLastDiagnosticText().empty()
                                           ? "Reload candidate OnLoad failed."
                                           : m_State.GetLastDiagnosticText();
-    ReleaseRuntime();
+    if (!ReleaseRuntime()) {
+        const std::string partialReason =
+            m_State.GetPartialReleaseReason().empty()
+                ? std::string("Reload failed and releasing failed candidate entered partially_released.")
+                : m_State.GetPartialReleaseReason();
+        std::vector<ScriptModReloadDiagnosticField> fields = {
+            {"state", "partially_released"},
+            {"action", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
+            {"recovery", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
+        };
+        AppendReloadFields(fields, std::move(liveRuntimeFailureFields));
+        return finish(false, partialReason, &m_State.GetLastDiagnostic(), &fields);
+    }
 
-        if (recoveringPlaceholder) {
+    if (recoveringPlaceholder) {
             const std::string candidateId = m_Definition.Id;
             transaction.RestoreFailedPlaceholderAfterRejectedRecovery(candidateId);
             ScriptDiagnostic failure = reloadDiagnostic;
@@ -1840,7 +2037,15 @@ ScriptModReloadResult ScriptMod::RollbackCommittedCandidate(ScriptModReloadCandi
     result.SourcePath = state.Snapshot.CommitEntryPathUtf8;
     ScriptModReloadTransaction transaction(*this, candidate);
     const ScriptModEntry committedEntry = m_Entry;
-    transaction.RestoreCommittedRuntimeToRetained(committedEntry);
+    ScriptModReloadTransaction::Failure rollbackFailure;
+    if (!transaction.RestoreCommittedRuntimeToRetained(committedEntry, rollbackFailure)) {
+        result.Diagnostic = !rollbackFailure.Diagnostic.Message.empty()
+                                ? rollbackFailure.Diagnostic.Message
+                                : m_State.GetPartialReleaseReason();
+        result.Fields = std::move(rollbackFailure.Fields);
+        SetReloadDiagnostic(rollbackFailure.Diagnostic);
+        return result;
+    }
 
     bool rollbackLoaded = false;
     std::vector<ScriptModReloadDiagnosticField> rollbackRuntimeFailureFields;
@@ -1882,6 +2087,19 @@ ScriptModReloadResult ScriptMod::RollbackCommittedCandidate(ScriptModReloadCandi
 
 ScriptModReloadResult ScriptMod::TryHotReloadDryRun(const ScriptModReloadOptions &options) {
     ScriptModReloadResult result;
+    if (m_State.IsPartiallyReleased() || m_State.IsDispatchDisabled()) {
+        result.Success = false;
+        result.RetryLater = false;
+        result.Diagnostic = !m_State.GetPartialReleaseReason().empty()
+                                ? m_State.GetPartialReleaseReason()
+                                : "Script mod is partially released; reload disabled.";
+        result.Fields = {
+            {"state", "partially_released"},
+            {"action", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
+            {"recovery", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
+        };
+        return result;
+    }
     ScriptModReloadLeaseGuard lease(*this);
     if (!lease.Acquired()) {
         result.RetryLater = true;
@@ -1899,6 +2117,19 @@ ScriptModReloadResult ScriptMod::TryHotReloadDryRun(const ScriptModReloadOptions
 
 ScriptModReloadResult ScriptMod::TryHotReload(const ScriptModReloadOptions &options) {
     ScriptModReloadResult result;
+    if (m_State.IsPartiallyReleased() || m_State.IsDispatchDisabled()) {
+        result.Success = false;
+        result.RetryLater = false;
+        result.Diagnostic = !m_State.GetPartialReleaseReason().empty()
+                                ? m_State.GetPartialReleaseReason()
+                                : "Script mod is partially released; reload disabled.";
+        result.Fields = {
+            {"state", "partially_released"},
+            {"action", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
+            {"recovery", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
+        };
+        return result;
+    }
     ScriptModReloadLeaseGuard lease(*this);
     if (!lease.Acquired()) {
         result.RetryLater = true;

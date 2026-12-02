@@ -83,6 +83,9 @@ struct ScriptModSnapshot {
     std::string EntryPath;
     std::string LastDiagnostic;
     std::string LastReloadDiagnostic;
+    bool PartiallyReleased = false;
+    std::string RecoveryAction;
+    std::string PartialReleaseReason;
     ScriptDiagnosticSnapshot LastDiagnosticInfo;
     ScriptDiagnosticSnapshot LastReloadDiagnosticInfo;
     size_t LoadOrder = 0;
@@ -104,6 +107,7 @@ struct ScriptDevStatusSnapshot {
     size_t ModCount = 0;
     size_t LoadedCount = 0;
     size_t FailedCount = 0;
+    size_t PartiallyReleasedCount = 0;
     size_t ReloadingCount = 0;
     size_t PendingActions = 0;
     uint64_t DroppedActions = 0;

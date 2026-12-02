@@ -64,10 +64,11 @@ public:
     ~ScriptMenuPageService();
 
     bool Bind(ModContext *context, ScriptMod *owner);
+    void Freeze();
     int Register(const ScriptMenuPageDefinition &definition, asIScriptFunction *draw,
                  asIScriptFunction *enter, asIScriptFunction *leave, ScriptMenuPageRef *&out);
     int Unregister(const std::string &id);
-    bool Release();
+    bool Release(bool *outRetryable = nullptr, std::string *outDiagnostic = nullptr);
 
 private:
     std::shared_ptr<ScriptMenuPageServiceState> m_State;

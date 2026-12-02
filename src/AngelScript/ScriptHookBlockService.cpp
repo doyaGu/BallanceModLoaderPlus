@@ -45,7 +45,7 @@ static std::string DefaultHookBlockName(unsigned int id) {
 
 static bool IsHookBlockCallbackSignature(asIScriptFunction *callback) {
     const ScriptFunctionParam params[] = {
-        {"BML::ModContext", asTM_INREF | asTM_CONST},
+        {"BML::Context", asTM_INREF | asTM_CONST},
         {"BML::HookBlockEvent", asTM_INREF | asTM_CONST},
     };
     return ScriptFunctionHasSignature(callback, asTYPEID_INT32, params, 2);

@@ -143,7 +143,7 @@ add_bml_test(BehaviorTextTest
 
 # Exercise the production graph adapter against a real CK context. The test
 # supplies the EDITED callback so it can change graph ownership during Apply.
-get_target_property(behavior_sources BML SOURCES)
+get_target_property(behavior_sources BML_Objects SOURCES)
 list(FILTER behavior_sources INCLUDE REGEX "^Behavior/.*[.]cpp$")
 list(FILTER behavior_sources EXCLUDE REGEX "/(CKPrototypeSource|Message|ScriptHelper|Sessions|Script|Text2DView|PhysicsForce)[.]cpp$")
 list(TRANSFORM behavior_sources PREPEND "${BML_SOURCE_DIR}/")

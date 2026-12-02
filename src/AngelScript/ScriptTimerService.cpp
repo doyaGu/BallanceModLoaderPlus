@@ -26,6 +26,7 @@ struct ScriptTimerEntry {
     bool OwnsCallbackRef = false;
     bool Loop = false;
     bool ReturnsBool = true;
+    bool TakesEvent = true;
     std::string Name;
     int ActiveCalls = 0;
     bool PendingRetire = false;
@@ -36,7 +37,8 @@ struct ScriptTimerEntry {
     ScriptTimerEntry(ScriptTimerEntry &&other) noexcept
         : Ticket(std::move(other.Ticket)), Callback(std::exchange(other.Callback, nullptr)),
           OwnsCallbackRef(std::exchange(other.OwnsCallbackRef, false)), Loop(other.Loop),
-          ReturnsBool(other.ReturnsBool), Name(std::move(other.Name)) {}
+          ReturnsBool(other.ReturnsBool), TakesEvent(other.TakesEvent),
+          Name(std::move(other.Name)) {}
 
     ~ScriptTimerEntry() {
         if (OwnsCallbackRef && Callback)
@@ -44,13 +46,25 @@ struct ScriptTimerEntry {
     }
 };
 
-static bool IsTimerCallbackSignature(asIScriptFunction *callback, bool returnsBool) {
-    const ScriptFunctionParam params[] = {
-        {"BML::ModContext", asTM_INREF | asTM_CONST},
+static bool IsTimerCallbackSignature(asIScriptFunction *callback, bool returnsBool,
+                                     bool &takesEvent) {
+    const int returnType = returnsBool ? asTYPEID_BOOL : asTYPEID_VOID;
+    const ScriptFunctionParam withEventParams[] = {
+        {"BML::Context", asTM_INREF | asTM_CONST},
         {"BML::TimerEvent", asTM_INREF | asTM_CONST},
     };
-    return ScriptFunctionHasSignature(callback, returnsBool ? asTYPEID_BOOL : asTYPEID_VOID, params,
-                                      2);
+    if (ScriptFunctionHasSignature(callback, returnType, withEventParams, 2)) {
+        takesEvent = true;
+        return true;
+    }
+    const ScriptFunctionParam contextOnlyParams[] = {
+        {"BML::Context", asTM_INREF | asTM_CONST},
+    };
+    if (ScriptFunctionHasSignature(callback, returnType, contextOnlyParams, 1)) {
+        takesEvent = false;
+        return true;
+    }
+    return false;
 }
 
 class ScriptTimerServiceState {
@@ -60,6 +74,7 @@ public:
     ScriptModRuntime *Runtime = nullptr;
     ScriptModContextView *ContextView = nullptr;
     bool Active = false;
+    bool Accepting = false;
     TimerRegistry *Registry = nullptr;
     std::unordered_map<BML_TimerHandle, ScriptTimerEntry> Timers;
 };
@@ -108,6 +123,7 @@ static void RecordTimerDiagnostic(const std::shared_ptr<ScriptTimerServiceState>
 struct TimerFunctionCallArgs {
     ScriptModContextView *ContextView = nullptr;
     ScriptTimerEventView *Event = nullptr;
+    bool TakesEvent = true;
     bool ReturnsBool = false;
     bool Result = false;
 };
@@ -115,8 +131,8 @@ struct TimerFunctionCallArgs {
 static int WriteTimerFunctionArgs(asIScriptContext *context, void *userdata) {
     auto *args = static_cast<TimerFunctionCallArgs *>(userdata);
     int code = context->SetArgObject(0, args ? args->ContextView : nullptr);
-    if (code >= 0)
-        code = context->SetArgObject(1, args ? args->Event : nullptr);
+    if (code >= 0 && args && args->TakesEvent)
+        code = context->SetArgObject(1, args->Event);
     return code;
 }
 
@@ -145,7 +161,8 @@ static bool ExecuteTimerCallback(const std::weak_ptr<ScriptTimerServiceState> &w
     bool continueTimer = false;
     ++it->second.ActiveCalls;
     const bool callSucceeded = [&]() {
-        TimerFunctionCallArgs args = {state->ContextView, &event, it->second.ReturnsBool, false};
+        TimerFunctionCallArgs args = {state->ContextView, &event, it->second.TakesEvent,
+                                      it->second.ReturnsBool, false};
         ScriptFunctionCall call;
         call.Function = it->second.Callback;
         call.Owner = state->Owner;
@@ -326,7 +343,13 @@ bool ScriptTimerService::Bind(ModContext *context, ScriptMod *owner, ScriptModRu
     m_State->ContextView = contextView;
     m_State->Registry = context ? &context->GetTimerApi().Registry() : nullptr;
     m_State->Active = true;
+    m_State->Accepting = true;
     return true;
+}
+
+void ScriptTimerService::Freeze() {
+    if (m_State)
+        m_State->Accepting = false;
 }
 
 static ScriptTimerRef *RegisterTimer(const std::shared_ptr<ScriptTimerServiceState> &state,
@@ -372,11 +395,14 @@ int ScriptTimerService::Register(const ScriptTimerDefinition &definition,
     out = nullptr;
     if (!m_State || !m_State->Active || !m_State->Context || !m_State->Owner)
         return BML_ERROR_INVALID_HANDLE;
+    if (!m_State->Accepting)
+        return BML_ERROR_FROZEN;
     auto scope = m_State->ContextView->RuntimeScope().lock();
     if (!scope || !scope->Accepting ||
         !Api::AcceptsModWork(*m_State->Context, m_State->Owner->Registration()))
         return BML_ERROR_FROZEN;
-    if (!callback || !IsTimerCallbackSignature(callback, returnsBool) ||
+    bool takesEvent = true;
+    if (!callback || !IsTimerCallbackSignature(callback, returnsBool, takesEvent) ||
         !BML::Detail::IsText(definition.Name))
         return BML_ERROR_INVALID_PARAMETER;
     if (!m_State->Context->GetTimeManager())
@@ -396,6 +422,7 @@ int ScriptTimerService::Register(const ScriptTimerDefinition &definition,
     entry.OwnsCallbackRef = true;
     entry.Loop = definition.Type != BML_TIMER_ONCE;
     entry.ReturnsBool = returnsBool;
+    entry.TakesEvent = takesEvent;
     entry.Name = definition.Name;
     // Registry validation is shared with native registration, including zero delay and uint64
     // ticks.
@@ -404,18 +431,30 @@ int ScriptTimerService::Register(const ScriptTimerDefinition &definition,
     return code;
 }
 
-void ScriptTimerService::Release(ScriptDiagnostic *) {
-    if (!m_State || !m_State->Active)
-        return;
+bool ScriptTimerService::Release(ScriptDiagnostic *diagnostic, bool *outRetryable) {
+    if (outRetryable)
+        *outRetryable = false;
+    if (!m_State)
+        return true;
 
     std::shared_ptr<ScriptTimerServiceState> releasedState = m_State;
+    releasedState->Accepting = false;
     releasedState->Active = false;
     if (releasedState->Registry)
         releasedState->Registry->CleanupOwner(releasedState.get());
     for (auto &[id, entry] : releasedState->Timers)
         if (entry.Ticket)
             entry.Ticket->Terminal = true;
+    if (!releasedState->Timers.empty()) {
+        if (outRetryable)
+            *outRetryable = true;
+        if (diagnostic)
+            *diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload,
+                                               "Active timer callbacks blocked timer service release.");
+        return false;
+    }
     m_State.reset();
+    return true;
 }
 
 size_t ScriptTimerService::GetActiveCount() const {

@@ -625,6 +625,7 @@ if (BML_WITH_ANGELSCRIPT)
             AngelScript/ScriptDevEvents.h
             AngelScript/ScriptDevToolsService.h
             AngelScript/ScriptDiagnostic.h
+            AngelScript/ScriptEventService.h
             AngelScript/ScriptHookBlockService.h
             AngelScript/ScriptImcRecord.h
             AngelScript/ScriptImcService.h
@@ -677,6 +678,7 @@ if (BML_WITH_ANGELSCRIPT)
             AngelScript/ScriptDevEvents.cpp
             AngelScript/ScriptDevToolsService.cpp
             AngelScript/ScriptDiagnostic.cpp
+            AngelScript/ScriptEventService.cpp
             AngelScript/ScriptFunctionSupport.cpp
             AngelScript/ScriptHookBlockService.cpp
             AngelScript/ScriptImcRecord.cpp
@@ -784,13 +786,78 @@ else()
     list(APPEND BML_SOURCES UI/Ime/RuntimeSdl.cpp)
 endif()
 
-add_library(BML SHARED
+add_library(BML_Objects OBJECT
         Platform/ModAbi.cpp
         ${BML_SOURCES} ${BML_PUBLIC_HEADERS} ${BML_PRIVATE_HEADERS}
         ${BML_ANGELSCRIPT_PRIVATE_HEADERS}
         ${BML_ANGELSCRIPT_SOURCES}
         ${IMGUI_SOURCES} ${IMGUI_HEADERS}
         ${BML_BUILD_VERSION_HEADER}
+)
+
+# Only the declared C API, CK plugin entry and optional ImGui ABI are exported.
+# Private lifecycle/service vtables are implementation details of this module.
+set_target_properties(BML_Objects PROPERTIES
+    C_VISIBILITY_PRESET hidden
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN TRUE
+    POSITION_INDEPENDENT_CODE ON
+)
+
+target_compile_features(BML_Objects PUBLIC cxx_std_20)
+target_compile_options(BML_Objects PRIVATE
+        $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/MP>
+)
+target_include_directories(BML_Objects
+        PUBLIC
+        $<BUILD_INTERFACE:${BML_INCLUDE_DIR}>
+        $<BUILD_INTERFACE:${BML_ABI_INCLUDE_DIR}>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${IMGUI_SOURCE_DIR}
+        ${BML_BUILD_VERSION_DIR}
+)
+if (BML_WITH_ANGELSCRIPT)
+    target_include_directories(BML_Objects PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/AngelScript
+            ${CKANGELSCRIPT_INCLUDE_DIR}
+            ${CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR}
+    )
+endif ()
+target_link_libraries(BML_Objects
+        PRIVATE
+        BML::CK2 BML::VxMath
+        BMLUtils
+        onig
+)
+if(BML_RUNTIME_SDL)
+    target_link_libraries(BML_Objects PRIVATE SDL3::SDL3)
+else()
+    target_link_libraries(BML_Objects PRIVATE minhook)
+endif()
+if(WIN32)
+    target_link_libraries(BML_Objects PRIVATE imm32 comctl32 ole32 oleaut32 uuid)
+endif()
+add_dependencies(BML_Objects BML_BuildVersionHeader)
+if(BML_WITH_ANGELSCRIPT AND BML_BUILD_SCRIPT_RUNTIME AND TARGET CKAngelScript)
+    add_dependencies(BML_Objects CKAngelScript)
+endif()
+target_compile_definitions(BML_Objects
+        PUBLIC
+        BML_RUNTIME_SDL=${BML_RUNTIME_SDL}
+        PRIVATE
+        IMGUI_USER_CONFIG="BMLImGuiConfig.h"
+        BML_BUILD_CONFIGURATION="$<CONFIG>"
+        BML_EXPORTS IMGUI_EXPORT
+        _WIN32_WINNT=0x0A00 WINVER=0x0A00
+        BML_ENABLE_ANGELSCRIPT=$<BOOL:${BML_WITH_ANGELSCRIPT}>
+        BML_ENABLE_BEHAVIOR_TEST_INTERFACE=$<BOOL:${BML_ENABLE_BEHAVIOR_TEST_INTERFACE}>
+        BML_ENABLE_UI_AUTOMATION=$<BOOL:${BML_BUILD_UI_AUTOMATION}>
+)
+
+add_library(BML SHARED
+        $<TARGET_OBJECTS:BML_Objects>
 )
 
 # Only the declared C API, CK plugin entry and optional ImGui ABI are exported.

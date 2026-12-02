@@ -1,30 +1,28 @@
 #include "ScriptApiSurface.h"
 
+#include "BML/ModMenu.h"
+#include "BML/Types.hpp"
 #include "Config/Config.h"
 #include "Hooks/InputHook.h"
-#include "BML/ModMenu.h"
-#include "Timer/TimerScheduler.h"
 #include "ScriptCallbackEvents.h"
+#include "ScriptDataShareService.h"
 #include "ScriptModContextView.h"
 #include "ScriptStateBag.h"
+#include "Timer/TimerScheduler.h"
 
 namespace BML {
 
 namespace {
 
 static const ScriptCallbackDescriptor kCallbacks[] = {
-    {ScriptCallbackOnLoad, "OnLoad", "void OnLoad(const BML::ModContext &in)", "OnLoad failed", ScriptCallbackPayloadKind::None},
-    {ScriptCallbackOnUnload, "OnUnload", "void OnUnload(const BML::ModContext &in)", "OnUnload failed", ScriptCallbackPayloadKind::None},
-    {ScriptCallbackOnProcess, "OnProcess", "void OnProcess(const BML::ModContext &in)", "OnProcess failed", ScriptCallbackPayloadKind::None},
-    {ScriptCallbackOnRender, "OnRender", "void OnRender(const BML::ModContext &in, const BML::RenderEvent &in)", "OnRender failed", ScriptCallbackPayloadKind::EventObject},
-    {ScriptCallbackOnGameEvent, "OnGameEvent", "void OnGameEvent(const BML::ModContext &in, BML::GameEvent event)", "OnGameEvent failed", ScriptCallbackPayloadKind::GameEventInt},
-    {ScriptCallbackOnCheatEnabled, "OnCheatEnabled", "void OnCheatEnabled(const BML::ModContext &in, const BML::CheatEvent &in)", "OnCheatEnabled failed", ScriptCallbackPayloadKind::EventObject},
-    {ScriptCallbackOnLoadObject, "OnLoadObject", "void OnLoadObject(const BML::ModContext &in, const BML::LoadObjectEvent &in)", "OnLoadObject failed", ScriptCallbackPayloadKind::EventObject},
-    {ScriptCallbackOnLoadScript, "OnLoadScript", "void OnLoadScript(const BML::ModContext &in, const BML::LoadScriptEvent &in)", "OnLoadScript failed", ScriptCallbackPayloadKind::EventObject},
-    {ScriptCallbackOnCommandEvent, "OnCommandEvent", "void OnCommandEvent(const BML::ModContext &in, const BML::CommandEvent &in)", "OnCommandEvent failed", ScriptCallbackPayloadKind::EventObject},
-    {ScriptCallbackOnModifyConfig, "OnModifyConfig", "void OnModifyConfig(const BML::ModContext &in, const BML::ConfigEvent &in)", "OnModifyConfig failed", ScriptCallbackPayloadKind::EventObject},
-    {ScriptCallbackOnPhysicalize, "OnPhysicalize", "void OnPhysicalize(const BML::ModContext &in, const BML::PhysicalizeEvent &in)", "OnPhysicalize failed", ScriptCallbackPayloadKind::EventObject},
-    {ScriptCallbackOnUnphysicalize, "OnUnphysicalize", "void OnUnphysicalize(const BML::ModContext &in, const BML::ObjectEvent &in)", "OnUnphysicalize failed", ScriptCallbackPayloadKind::EventObject},
+    {ScriptCallbackOnLoad, "OnLoad", "void OnLoad(const BML::Context &in)", "OnLoad failed",
+     ScriptCallbackPayloadKind::None},
+    {ScriptCallbackOnUnload, "OnUnload", "void OnUnload(const BML::Context &in)", "OnUnload failed",
+     ScriptCallbackPayloadKind::None},
+    {ScriptCallbackOnProcess, "OnProcess", "void OnProcess(const BML::Context &in)", "OnProcess failed",
+     ScriptCallbackPayloadKind::None},
+    {ScriptCallbackOnRender, "OnRender", "void OnRender(const BML::Context &in, const BML::RenderEvent &in)",
+     "OnRender failed", ScriptCallbackPayloadKind::EventObject},
 };
 
 static const ScriptIntegerConstantDescriptor kErrorConstants[] = {
@@ -189,17 +187,17 @@ static const ScriptEnumValueDescriptor kCommandEventPhaseValues[] = {
 
 static const ScriptEnumValueDescriptor kConfigPropertyTypeValues[] = {
     {"CONFIG_PROPERTY_STRING", static_cast<int>(PropertyType::STRING),
-     "Configstatic_cast<int>(PropertyType::CONFIG_PROPERTY_STRING)"},
+     "ConfigPropertyType::CONFIG_PROPERTY_STRING"},
     {"CONFIG_PROPERTY_BOOLEAN", static_cast<int>(PropertyType::BOOLEAN),
-     "Configstatic_cast<int>(PropertyType::CONFIG_PROPERTY_BOOLEAN)"},
+     "ConfigPropertyType::CONFIG_PROPERTY_BOOLEAN"},
     {"CONFIG_PROPERTY_INTEGER", static_cast<int>(PropertyType::INTEGER),
-     "Configstatic_cast<int>(PropertyType::CONFIG_PROPERTY_INTEGER)"},
+     "ConfigPropertyType::CONFIG_PROPERTY_INTEGER"},
     {"CONFIG_PROPERTY_KEY", static_cast<int>(PropertyType::KEY),
-     "Configstatic_cast<int>(PropertyType::CONFIG_PROPERTY_KEY)"},
+     "ConfigPropertyType::CONFIG_PROPERTY_KEY"},
     {"CONFIG_PROPERTY_FLOAT", static_cast<int>(PropertyType::FLOAT),
-     "Configstatic_cast<int>(PropertyType::CONFIG_PROPERTY_FLOAT)"},
+     "ConfigPropertyType::CONFIG_PROPERTY_FLOAT"},
     {"CONFIG_PROPERTY_NONE", static_cast<int>(PropertyType::NONE),
-     "Configstatic_cast<int>(PropertyType::CONFIG_PROPERTY_NONE)"},
+     "ConfigPropertyType::CONFIG_PROPERTY_NONE"},
 };
 
 static const ScriptEnumValueDescriptor kConfigPropertyEditorValues[] = {
@@ -234,12 +232,157 @@ static const ScriptEnumValueDescriptor kTimerTimeBaseValues[] = {
     {"TIMER_TIMEBASE_REALTIME", TimerScheduler::REALTIME, "TimerTimeBase::TIMER_TIMEBASE_REALTIME"},
 };
 
-static const ScriptEnumValueDescriptor kDataShareValueTypeValues[] = {
-    {"DATASHARE_STRING", 0, "DataShareValueType::DATASHARE_STRING"},
-    {"DATASHARE_BOOL", 1, "DataShareValueType::DATASHARE_BOOL"},
-    {"DATASHARE_INT", 2, "DataShareValueType::DATASHARE_INT"},
-    {"DATASHARE_FLOAT", 3, "DataShareValueType::DATASHARE_FLOAT"},
+static const ScriptEnumValueDescriptor kDataShareOutcomeValues[] = {
+    {"AlreadyCompleted", static_cast<int>(ScriptDataShareOutcome::AlreadyCompleted),
+     "DataShareOutcome::AlreadyCompleted"},
+    {"Queued", static_cast<int>(ScriptDataShareOutcome::Queued),
+     "DataShareOutcome::Queued"},
 };
+
+static const ScriptEnumValueDescriptor kCommandStatusValues[] = {
+    {"Success", static_cast<int>(BML::CommandStatus::Success), "CommandStatus::Success"},
+    {"Failure", static_cast<int>(BML::CommandStatus::Failure), "CommandStatus::Failure"},
+    {"Syntax", static_cast<int>(BML::CommandStatus::Syntax), "CommandStatus::Syntax"},
+    {"Disabled", static_cast<int>(BML::CommandStatus::Disabled), "CommandStatus::Disabled"},
+    {"CheatRefused", static_cast<int>(BML::CommandStatus::CheatRefused), "CommandStatus::CheatRefused"},
+    {"Unknown", static_cast<int>(BML::CommandStatus::Unknown), "CommandStatus::Unknown"},
+};
+
+static const ScriptEnumValueDescriptor kShowOptionValues[] = {
+    {"Hide", static_cast<int>(BML::ShowOption::Hide), "ShowOption::Hide"},
+    {"Show", static_cast<int>(BML::ShowOption::Show), "ShowOption::Show"},
+    {"HierarchicalHide", static_cast<int>(BML::ShowOption::HierarchicalHide),
+     "ShowOption::HierarchicalHide"},
+};
+
+#define BML_AS_KEY_ENTRY(name) \
+    { #name, static_cast<int>(BML::Key::name), "Key::" #name }
+
+static const ScriptEnumValueDescriptor kKeyValues[] = {
+    BML_AS_KEY_ENTRY(None),
+    BML_AS_KEY_ENTRY(Escape),
+    BML_AS_KEY_ENTRY(Num1),
+    BML_AS_KEY_ENTRY(Num2),
+    BML_AS_KEY_ENTRY(Num3),
+    BML_AS_KEY_ENTRY(Num4),
+    BML_AS_KEY_ENTRY(Num5),
+    BML_AS_KEY_ENTRY(Num6),
+    BML_AS_KEY_ENTRY(Num7),
+    BML_AS_KEY_ENTRY(Num8),
+    BML_AS_KEY_ENTRY(Num9),
+    BML_AS_KEY_ENTRY(Num0),
+    BML_AS_KEY_ENTRY(Minus),
+    BML_AS_KEY_ENTRY(Equals),
+    BML_AS_KEY_ENTRY(Back),
+    BML_AS_KEY_ENTRY(Tab),
+    BML_AS_KEY_ENTRY(Q),
+    BML_AS_KEY_ENTRY(W),
+    BML_AS_KEY_ENTRY(E),
+    BML_AS_KEY_ENTRY(R),
+    BML_AS_KEY_ENTRY(T),
+    BML_AS_KEY_ENTRY(Y),
+    BML_AS_KEY_ENTRY(U),
+    BML_AS_KEY_ENTRY(I),
+    BML_AS_KEY_ENTRY(O),
+    BML_AS_KEY_ENTRY(P),
+    BML_AS_KEY_ENTRY(LBracket),
+    BML_AS_KEY_ENTRY(RBracket),
+    BML_AS_KEY_ENTRY(Return),
+    BML_AS_KEY_ENTRY(LControl),
+    BML_AS_KEY_ENTRY(A),
+    BML_AS_KEY_ENTRY(S),
+    BML_AS_KEY_ENTRY(D),
+    BML_AS_KEY_ENTRY(F),
+    BML_AS_KEY_ENTRY(G),
+    BML_AS_KEY_ENTRY(H),
+    BML_AS_KEY_ENTRY(J),
+    BML_AS_KEY_ENTRY(K),
+    BML_AS_KEY_ENTRY(L),
+    BML_AS_KEY_ENTRY(Semicolon),
+    BML_AS_KEY_ENTRY(Apostrophe),
+    BML_AS_KEY_ENTRY(Grave),
+    BML_AS_KEY_ENTRY(LShift),
+    BML_AS_KEY_ENTRY(Backslash),
+    BML_AS_KEY_ENTRY(Z),
+    BML_AS_KEY_ENTRY(X),
+    BML_AS_KEY_ENTRY(C),
+    BML_AS_KEY_ENTRY(V),
+    BML_AS_KEY_ENTRY(B),
+    BML_AS_KEY_ENTRY(N),
+    BML_AS_KEY_ENTRY(M),
+    BML_AS_KEY_ENTRY(Comma),
+    BML_AS_KEY_ENTRY(Period),
+    BML_AS_KEY_ENTRY(Slash),
+    BML_AS_KEY_ENTRY(RShift),
+    BML_AS_KEY_ENTRY(Multiply),
+    BML_AS_KEY_ENTRY(LMenu),
+    BML_AS_KEY_ENTRY(Space),
+    BML_AS_KEY_ENTRY(Capital),
+    BML_AS_KEY_ENTRY(F1),
+    BML_AS_KEY_ENTRY(F2),
+    BML_AS_KEY_ENTRY(F3),
+    BML_AS_KEY_ENTRY(F4),
+    BML_AS_KEY_ENTRY(F5),
+    BML_AS_KEY_ENTRY(F6),
+    BML_AS_KEY_ENTRY(F7),
+    BML_AS_KEY_ENTRY(F8),
+    BML_AS_KEY_ENTRY(F9),
+    BML_AS_KEY_ENTRY(F10),
+    BML_AS_KEY_ENTRY(NumLock),
+    BML_AS_KEY_ENTRY(Scroll),
+    BML_AS_KEY_ENTRY(Numpad7),
+    BML_AS_KEY_ENTRY(Numpad8),
+    BML_AS_KEY_ENTRY(Numpad9),
+    BML_AS_KEY_ENTRY(Subtract),
+    BML_AS_KEY_ENTRY(Numpad4),
+    BML_AS_KEY_ENTRY(Numpad5),
+    BML_AS_KEY_ENTRY(Numpad6),
+    BML_AS_KEY_ENTRY(Add),
+    BML_AS_KEY_ENTRY(Numpad1),
+    BML_AS_KEY_ENTRY(Numpad2),
+    BML_AS_KEY_ENTRY(Numpad3),
+    BML_AS_KEY_ENTRY(Numpad0),
+    BML_AS_KEY_ENTRY(Decimal),
+    BML_AS_KEY_ENTRY(F11),
+    BML_AS_KEY_ENTRY(F12),
+    BML_AS_KEY_ENTRY(F13),
+    BML_AS_KEY_ENTRY(F14),
+    BML_AS_KEY_ENTRY(F15),
+    BML_AS_KEY_ENTRY(Kana),
+    BML_AS_KEY_ENTRY(Convert),
+    BML_AS_KEY_ENTRY(NoConvert),
+    BML_AS_KEY_ENTRY(Yen),
+    BML_AS_KEY_ENTRY(NumpadEquals),
+    BML_AS_KEY_ENTRY(Circumflex),
+    BML_AS_KEY_ENTRY(At),
+    BML_AS_KEY_ENTRY(Colon),
+    BML_AS_KEY_ENTRY(Underline),
+    BML_AS_KEY_ENTRY(Kanji),
+    BML_AS_KEY_ENTRY(Stop),
+    BML_AS_KEY_ENTRY(Ax),
+    BML_AS_KEY_ENTRY(Unlabeled),
+    BML_AS_KEY_ENTRY(NumpadEnter),
+    BML_AS_KEY_ENTRY(RControl),
+    BML_AS_KEY_ENTRY(NumpadComma),
+    BML_AS_KEY_ENTRY(Divide),
+    BML_AS_KEY_ENTRY(SysRq),
+    BML_AS_KEY_ENTRY(RMenu),
+    BML_AS_KEY_ENTRY(Home),
+    BML_AS_KEY_ENTRY(Up),
+    BML_AS_KEY_ENTRY(Prior),
+    BML_AS_KEY_ENTRY(Left),
+    BML_AS_KEY_ENTRY(Right),
+    BML_AS_KEY_ENTRY(End),
+    BML_AS_KEY_ENTRY(Down),
+    BML_AS_KEY_ENTRY(Next),
+    BML_AS_KEY_ENTRY(Insert),
+    BML_AS_KEY_ENTRY(Delete),
+    BML_AS_KEY_ENTRY(LWin),
+    BML_AS_KEY_ENTRY(RWin),
+    BML_AS_KEY_ENTRY(Apps),
+};
+
+#undef BML_AS_KEY_ENTRY
 
 static const ScriptEnumValueDescriptor kStateValueTypeValues[] = {
     {"STATE_VALUE_EMPTY", static_cast<int>(ScriptStateValueType::Empty), "StateValueType::STATE_VALUE_EMPTY"},
@@ -269,7 +412,10 @@ static const ScriptEnumDescriptor kEnums[] = {
     {"TimerState", "enum TimerState", kTimerStateValues, sizeof(kTimerStateValues) / sizeof(kTimerStateValues[0])},
     {"TimerType", "enum TimerType", kTimerTypeValues, sizeof(kTimerTypeValues) / sizeof(kTimerTypeValues[0])},
     {"TimerTimeBase", "enum TimerTimeBase", kTimerTimeBaseValues, sizeof(kTimerTimeBaseValues) / sizeof(kTimerTimeBaseValues[0])},
-    {"DataShareValueType", "enum DataShareValueType", kDataShareValueTypeValues, sizeof(kDataShareValueTypeValues) / sizeof(kDataShareValueTypeValues[0])},
+    {"DataShareOutcome", "enum DataShareOutcome", kDataShareOutcomeValues, sizeof(kDataShareOutcomeValues) / sizeof(kDataShareOutcomeValues[0])},
+    {"CommandStatus", "enum CommandStatus", kCommandStatusValues, sizeof(kCommandStatusValues) / sizeof(kCommandStatusValues[0])},
+    {"ShowOption", "enum ShowOption", kShowOptionValues, sizeof(kShowOptionValues) / sizeof(kShowOptionValues[0])},
+    {"Key", "enum Key", kKeyValues, sizeof(kKeyValues) / sizeof(kKeyValues[0])},
     {"StateValueType", "enum StateValueType", kStateValueTypeValues, sizeof(kStateValueTypeValues) / sizeof(kStateValueTypeValues[0])},
 };
 
@@ -337,13 +483,18 @@ static const ScriptEventMemberDescriptor kTimerEventMembers[] = {
 };
 
 static const ScriptEventMemberDescriptor kDataShareEventMembers[] = {
-    {"bool get_Exists() const", "bool DataShareEvent::get_Exists() const"},
-    {"string get_Key() const", "string DataShareEvent::get_Key() const"},
-    {"int get_Type() const", "int DataShareEvent::get_Type() const"},
-    {"string get_StringValue() const", "string DataShareEvent::get_StringValue() const"},
-    {"bool get_BoolValue() const", "bool DataShareEvent::get_BoolValue() const"},
-    {"int get_IntValue() const", "int DataShareEvent::get_IntValue() const"},
-    {"float get_FloatValue() const", "float DataShareEvent::get_FloatValue() const"},
+    {"bool get_HasBytes() const", "DataShareEvent::bool get_HasBytes() const"},
+    {"uint get_Size() const", "DataShareEvent::uint get_Size() const"},
+    {"string get_Key() const", "DataShareEvent::string get_Key() const"},
+    {"int ReadBytes(array<uint8> &out) const", "DataShareEvent::int ReadBytes(array<uint8> &out) const"},
+    {"int ReadString(string &out) const", "DataShareEvent::int ReadString(string &out) const"},
+    {"int ReadBool(bool &out) const", "DataShareEvent::int ReadBool(bool &out) const"},
+    {"int ReadInt(int &out) const", "DataShareEvent::int ReadInt(int &out) const"},
+    {"int ReadInt64(int64 &out) const", "DataShareEvent::int ReadInt64(int64 &out) const"},
+    {"int ReadUInt(uint &out) const", "DataShareEvent::int ReadUInt(uint &out) const"},
+    {"int ReadUInt64(uint64 &out) const", "DataShareEvent::int ReadUInt64(uint64 &out) const"},
+    {"int ReadFloat(float &out) const", "DataShareEvent::int ReadFloat(float &out) const"},
+    {"int ReadDouble(double &out) const", "DataShareEvent::int ReadDouble(double &out) const"},
 };
 
 static const ScriptEventMemberDescriptor kPhysicalizeEventMembers[] = {
