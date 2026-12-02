@@ -215,6 +215,16 @@ public:
 BML_MOD_ENTRY(int) BML_TestInstances() { return instances; }
 BML_DEFINE_MOD(HelloMod, {.Id = MOD_ID, .Name = "Same type", .Version = "1.0.0", .Author = "SDK tests"})
 ''', encoding="utf-8")
+    (source / "BehaviorMod.cpp").write_text(r'''#include <BML/Mod.hpp>
+#include <BML/Behavior.hpp>
+class BehaviorMod final : public BML::Mod::Instance {
+public:
+    void OnLoad(const BML::Context &ctx) override {
+        (void)BML::Behavior::Session::Open(ctx);
+    }
+};
+BML_DEFINE_MOD(BehaviorMod, {.Id = "test.behavior", .Name = "Behavior consumer", .Version = "1.0.0", .Author = "SDK tests"})
+''', encoding="utf-8")
     (fixture / "CMakeLists.txt").write_text('''cmake_minimum_required(VERSION 3.25)
 project(IndependentModules LANGUAGES CXX)
 add_subdirectory(consumer)
@@ -228,6 +238,8 @@ target_link_libraries(Extensions INTERFACE BML::Engine BML::ImGui)
 bml_add_mod(Extended Mod.cpp)
 target_compile_definitions(Extended PRIVATE USE_EXTENSIONS MOD_ID="test.extended")
 target_link_libraries(Extended PRIVATE Extensions)
+bml_add_mod(BehaviorOnly BehaviorMod.cpp)
+target_link_libraries(BehaviorOnly PRIVATE BML::Behavior)
 ''', encoding="utf-8")
     build = fixture / "build"
     prefixes = ";".join(filter(None, (str(sdk), args.engine_prefix_path)))
@@ -235,6 +247,11 @@ target_link_libraries(Extended PRIVATE Extensions)
               f"-DCMAKE_PREFIX_PATH={prefixes}", f"-DCMAKE_BUILD_TYPE={args.configuration}",
               *(f"-D{name}_DIR={path}" for name, path in args.package_dir)))
     print(run(args.cmake, "--build", str(build), "--config", args.configuration))
+    behavior_module = next(build.rglob("BehaviorOnly.bmodp"))
+    assert not Path(str(behavior_module) + ".abi.json").exists()
+    assert bml_cli.read_mod_abi(behavior_module)["extensions"] == {
+        "engine": abi["extension_abis"]["engine"]
+    }
     deployed_modules = []
     for target in ("Core", "Extended"):
         module = next(build.rglob(target + ".bmodp"))

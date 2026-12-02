@@ -48,6 +48,55 @@ target_link_libraries(LegacyGuiAbiCompile PRIVATE
         CK2 VxMath)
 set_target_properties(LegacyGuiAbiCompile PROPERTIES FOLDER "Tests")
 
+add_library(ExampleNativeModNoFormatCompile OBJECT
+        "${PROJECT_SOURCE_DIR}/examples/native-mod/Mod.cpp")
+target_link_libraries(ExampleNativeModNoFormatCompile PRIVATE BML::BML)
+target_compile_definitions(ExampleNativeModNoFormatCompile PRIVATE BML_NO_STD_FORMAT=1)
+set_target_properties(ExampleNativeModNoFormatCompile PROPERTIES FOLDER "Tests")
+
+add_library(Phase2HeaderCoexistenceCompile OBJECT
+        Phase2HeaderCoexistenceCompile.cpp)
+target_link_libraries(Phase2HeaderCoexistenceCompile PRIVATE
+        BML::BML BML::Behavior BML::ImGui)
+set_target_properties(Phase2HeaderCoexistenceCompile PROPERTIES FOLDER "Tests")
+
+add_library(InTreeModsNoFormatCompile OBJECT
+        "${PROJECT_SOURCE_DIR}/mods/BMLModuls/BMLModuls.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/BallSticky/BallSticky.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/CameraUtilities/CameraUtilities.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/DebugUtilities/DebugCommands.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/DebugUtilities/DebugUtilities.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/DeformedWB/DeformedWB.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/DualBallControl/DualBallControl.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/DynamicFov/DynamicFov.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/MapScripts/MapScripts.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/NewSpawn/NewSpawn.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/Segment/CommandSeg.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/Segment/PerLevelSegmentState.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/Segment/Segment.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/Segment/SegmentGui.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/SpiritTrail/SpiritTrail.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/TravelMode/TravelCommand.cpp"
+        "${PROJECT_SOURCE_DIR}/mods/TravelMode/TravelMode.cpp")
+target_include_directories(InTreeModsNoFormatCompile PRIVATE
+        "${PROJECT_SOURCE_DIR}/mods"
+        "${PROJECT_SOURCE_DIR}/mods/BMLModuls"
+        "${PROJECT_SOURCE_DIR}/mods/BallSticky"
+        "${PROJECT_SOURCE_DIR}/mods/CameraUtilities"
+        "${PROJECT_SOURCE_DIR}/mods/DebugUtilities"
+        "${PROJECT_SOURCE_DIR}/mods/DeformedWB"
+        "${PROJECT_SOURCE_DIR}/mods/DualBallControl"
+        "${PROJECT_SOURCE_DIR}/mods/DynamicFov"
+        "${PROJECT_SOURCE_DIR}/mods/MapScripts"
+        "${PROJECT_SOURCE_DIR}/mods/NewSpawn"
+        "${PROJECT_SOURCE_DIR}/mods/Segment"
+        "${PROJECT_SOURCE_DIR}/mods/SpiritTrail"
+        "${PROJECT_SOURCE_DIR}/mods/TravelMode")
+target_link_libraries(InTreeModsNoFormatCompile PRIVATE
+        BML::BML BML::Behavior BML::ImGui)
+target_compile_definitions(InTreeModsNoFormatCompile PRIVATE BML_NO_STD_FORMAT=1)
+set_target_properties(InTreeModsNoFormatCompile PROPERTIES FOLDER "Tests")
+
 # Every public C++ Behavior domain header must compile on its own. The umbrella
 # remains the convenient include, not a hidden ordering requirement.
 set(BML_BEHAVIOR_HEADER_COMPILE_SOURCES)

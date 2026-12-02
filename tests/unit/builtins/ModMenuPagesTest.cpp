@@ -385,6 +385,64 @@ TEST(ModMenuPagesTest, RejectsInvalidActionsAndSurvivesSelfRemoval) {
     EXPECT_EQ(pages.Draw(removingKey, navigation), BML_ERROR_NOT_FOUND);
 }
 
+TEST(ModMenuPagesTest, ContextMenuViewRoutesSelfUnregistersAndRetiresOnUnload) {
+    ModMenuPages pages;
+    FacadeRegistryScope registryScope(pages);
+
+    auto slot = std::make_unique<BML::Mod::Detail::ModSlotBase>();
+    slot->OwnerId = "sample.mod";
+    uint64_t slotGen = 0;
+    ASSERT_EQ(BML::Mod::Detail::ModSlotMap::Instance().Insert(101, slot.get(), slotGen), BML_OK);
+    const BML::Context ctx = BML::Mod::Detail::ContextAccess::Make(101, slotGen);
+
+    int enters = 0;
+    int leaves = 0;
+    BML::MenuPageHandle handle;
+    auto reg = ctx.Menu().Register(BML::Menu::Definition{
+        .Id = "vnext.page",
+        .Title = "vNext Page",
+        .Description = "Slot managed",
+        .Hidden = true,
+        .OnDraw =
+            [&handle](BML::Menu::PageContext &page) {
+                page.Push("child.page");
+                EXPECT_EQ(handle.Unregister().Code(), BML_OK);
+                EXPECT_FALSE(handle.IsValid());
+            },
+        .OnEnter = [&enters](const BML::Context &, BML::Menu::EnterReason reason) {
+            ++enters;
+            EXPECT_EQ(reason, BML::Menu::EnterReason::Push);
+        },
+        .OnLeave = [&leaves](const BML::Context &, BML::Menu::LeaveReason reason) {
+            ++leaves;
+            EXPECT_EQ(reason, BML::Menu::LeaveReason::Back);
+        },
+    });
+    ASSERT_TRUE(reg);
+    handle = reg.Take();
+    EXPECT_TRUE(handle.IsValid());
+
+    const ModMenuPageCatalog catalog = pages.Snapshot("sample.mod");
+    ASSERT_EQ(catalog.pages.size(), 1U);
+    EXPECT_FALSE(catalog.pages.front().showInDetails);
+    const ModMenuPageKey key = catalog.pages.front().key;
+
+    ModMenuPageNavigation navigation;
+    EXPECT_EQ(pages.Enter(key, BML_MOD_MENU_PAGE_ENTER_PUSH), BML_OK);
+    EXPECT_EQ(pages.Leave(key, BML_MOD_MENU_PAGE_LEAVE_BACK), BML_OK);
+    EXPECT_EQ(enters, 1);
+    EXPECT_EQ(leaves, 1);
+
+    EXPECT_EQ(pages.Draw(key, navigation), BML_OK);
+    EXPECT_EQ(navigation.action, BML_MOD_MENU_PAGE_PUSH);
+    EXPECT_EQ(navigation.targetPageId, "child.page");
+    EXPECT_EQ(pages.Draw(key, navigation), BML_ERROR_NOT_FOUND);
+    EXPECT_EQ(slot->RetireAll(), BML_OK);
+    EXPECT_TRUE(slot->CanDestroy());
+
+    BML::Mod::Detail::ModSlotMap::Instance().Remove(101, slot.get(), slotGen);
+}
+
 TEST(ModMenuPagesTest, RejectsNavigationWithoutATerminatedTarget) {
     ModMenuPages pages;
     CallbackState state;

@@ -1,11 +1,7 @@
 #include <BML/Mod.hpp>
 #include <BML/Engine.hpp>
 #include <cstdio>
-#include <BML/Gameplay.h>
 #include <BML/Time.hpp>
-#include <BML/Scene.h>
-#include <BML/Speedrun.h>
-#include <BML/UI.h>
 
 #include "smoke_native_imc.hpp"
 
@@ -34,6 +30,10 @@ public:
     }
     void OnLoad(const BML::Mod::Context &context) override {
         m_Context=context;
+        (void)m_Context.Events().OnExitGame([this] {
+            Log("BML native IMC smoke exit callback: received=true passed=%s",
+                              Text(m_Passed));
+        });
         m_StateClockPassed = CheckStateAndClock();
         m_UiPassed = CheckUi();
         m_SpeedrunPassed = CheckSpeedrun();
@@ -59,12 +59,7 @@ public:
 
         Log("BML native IMC smoke requesting exit");
         m_ExitRequested = true;
-        BML::Gameplay::ExitGame(m_Context);
-    }
-
-    void OnExitGame(const BML::Mod::Context &context) override {
-        Log("BML native IMC smoke exit callback: received=true passed=%s",
-                          Text(m_Passed));
+        (void)m_Context.Gameplay().ExitGame();
     }
 
     void OnUnload(const BML::Mod::Context &context) override {
@@ -76,37 +71,42 @@ public:
 
 private:
     BML::Mod::Context m_Context;
-    template<class... Args>void Log(const char *format,Args... args){char text[2048];std::snprintf(text,sizeof text,format,args...);(void)m_Context.LogInfo(text);}
+    void Log(const char *message) { m_Context.Log().Info(message); }
+    template <class... Args>
+        requires (sizeof...(Args) > 0)
+    void Log(const char *format, Args... args) {
+        char text[2048];
+        std::snprintf(text, sizeof text, format, args...);
+        m_Context.Log().Info(text);
+    }
     static const char *Text(bool value) { return value ? "true" : "false"; }
 
     bool CheckStateAndClock() {
-        BML::Time::Clock clock{};
-        bool cheatEnabled = false;
-        if (BML::Time::ReadClock(clock) != BML_OK ||
-            BML::Gameplay::ReadCheatEnabled(cheatEnabled) != BML_OK) {
+        auto clock = m_Context.Time().Clock();
+        auto cheatEnabled = m_Context.Gameplay().CheatEnabled();
+        if (!clock || !cheatEnabled) {
             return false;
         }
 
-        if (!std::isfinite(clock.TimeMs) || !std::isfinite(clock.AbsoluteMs) ||
-            !std::isfinite(clock.DeltaMs)) {
+        if (!std::isfinite(clock.Value().TimeMs) || !std::isfinite(clock.Value().AbsoluteMs) ||
+            !std::isfinite(clock.Value().DeltaMs)) {
             return false;
         }
 
-        int highScore = 0;
-        const int scoreStatus = BML::Gameplay::ReadHighScore(highScore);
-        BML::Gameplay::State state{};
-        if(BML::Gameplay::ReadState(state)!=BML_OK)return false;
-        if (state.Playing || state.Paused) {
-            if (scoreStatus != BML_OK || highScore < 0)
+        auto score = m_Context.Gameplay().HighScore();
+        auto state = m_Context.Gameplay().ReadState();
+        if(!state)return false;
+        if (state.Value().Playing || state.Value().Paused) {
+            if (!score || score.Value() < 0)
                 return false;
-        } else if (scoreStatus != BML_ERROR_UNAVAILABLE) {
+        } else if (score.Code() != BML_ERROR_UNAVAILABLE) {
             return false;
         }
 
         constexpr int sampleCount = 5000;
         const auto start = std::chrono::steady_clock::now();
         for (int sample = 0; sample < sampleCount; ++sample) {
-            if (BML::Gameplay::ReadCheatEnabled(cheatEnabled) != BML_OK)
+            if (!m_Context.Gameplay().CheatEnabled())
                 return false;
         }
         const auto elapsed = std::chrono::steady_clock::now() - start;
@@ -117,17 +117,16 @@ private:
     }
 
     bool CheckScene() {
-        if (BML::Scene::RequireApi() != BML_OK)
+        auto scene = m_Context.Scene();
+        if (!scene.IsValid())
             return false;
 
-        BML::Scene::ObjectRef missing{};
-        if (BML::Scene::FindObject("__bml_native_imc_smoke_missing__", missing) != BML_OK ||
-            !IsNull(missing)) {
+        auto missing = scene.FindObject("__bml_native_imc_smoke_missing__");
+        if (!missing || !IsNull(missing.Value())) {
             return false;
         }
 
-        BML::Scene::ObjectInfo invalidInfo{};
-        if (BML::Scene::ReadObject({}, invalidInfo) != BML_ERROR_OBJECT_INVALID)
+        if (scene.ReadObject({}).Code() != BML_ERROR_OBJECT_INVALID)
             return false;
 
         CKContext *context = BML::Engine::BorrowContext(m_Context).Value();
@@ -139,48 +138,47 @@ private:
             if (!expected)
                 continue;
 
-            BML::Scene::ObjectRef reference{};
-            BML::Scene::ObjectInfo info{};
-            BML::Scene::ObjectRef typedReference{};
-            return BML::Scene::FindObject(name, reference) == BML_OK && !IsNull(reference) &&
-                   BML::Scene::ReadObject(reference, info) == BML_OK && info.Id == expected->GetID() &&
-                   BML::Scene::FindObject(name, expected->GetClassID(), typedReference) == BML_OK &&
-                   typedReference.Domain == reference.Domain && typedReference.Slot == reference.Slot &&
-                   typedReference.Generation == reference.Generation;
+            auto reference = scene.FindObject(name);
+            auto info = reference ? scene.ReadObject(reference.Value())
+                                  : BML::Result<BML::Scene::ObjectInfo>::Failure(reference.Code(), reference.Error());
+            auto typedReference = scene.FindObject(name, expected->GetClassID());
+            return reference && !IsNull(reference.Value()) &&
+                   info && info.Value().Id == expected->GetID() &&
+                   typedReference &&
+                   typedReference.Value().Domain == reference.Value().Domain &&
+                   typedReference.Value().Slot == reference.Value().Slot &&
+                   typedReference.Value().Generation == reference.Value().Generation;
         }
 
         return true;
     }
 
     bool CheckGameplay() {
-        if (BML::Gameplay::RequireApi() != BML_OK)
+        auto gameplay = m_Context.Gameplay();
+        if (!gameplay.IsValid())
             return false;
 
-        BML::Gameplay::LevelState level{};
-        BML::Gameplay::EnergyState energy{};
-        std::vector<BML::Gameplay::CatalogEntry> catalog;
-        std::vector<BML::Gameplay::Checkpoint> checkpoints;
-        std::vector<BML::Gameplay::Resetpoint> resetpoints;
-        const int levelStatus = BML::Gameplay::ReadLevel(level);
-        const int energyStatus = BML::Gameplay::ReadEnergy(energy);
-        const int catalogStatus = BML::Gameplay::ReadCatalog(catalog);
-        const int checkpointsStatus = BML::Gameplay::ReadCheckpoints(checkpoints);
-        const int resetpointsStatus = BML::Gameplay::ReadResetpoints(resetpoints);
+        auto level = gameplay.Level();
+        auto energy = gameplay.Energy();
+        auto catalog = gameplay.Catalog();
+        auto checkpoints = gameplay.Checkpoints();
+        auto resetpoints = gameplay.Resetpoints();
         Log(
             "BML native IMC smoke gameplay: level=%d energy=%d catalog=%d checkpoints=%d resetpoints=%d",
-            levelStatus, energyStatus, catalogStatus, checkpointsStatus, resetpointsStatus);
-        if (levelStatus == BML_ERROR_UNAVAILABLE)
+            level.Code(), energy.Code(), catalog.Code(), checkpoints.Code(), resetpoints.Code());
+        if (level.Code() == BML_ERROR_UNAVAILABLE)
             LogArraySchema("CurrentLevel");
-        if (catalogStatus == BML_ERROR_UNAVAILABLE)
+        if (catalog.Code() == BML_ERROR_UNAVAILABLE)
             LogArraySchema("AllLevel");
-        const bool catalogValues = catalogStatus == BML_ERROR_UNAVAILABLE ||
-                                   (catalogStatus == BML_OK && catalog.size() == 13 &&
-                                    catalog.front().File == "Level_01.nmo" &&
-                                    catalog.front().StartBall == "Ball_Wood" &&
-                                    catalog.front().Bonus == 100 && catalog.front().Music == 1);
-        return IsOkOrUnavailable(levelStatus) && IsOkOrUnavailable(energyStatus) &&
-               catalogValues && IsOkOrUnavailable(checkpointsStatus) &&
-               IsOkOrUnavailable(resetpointsStatus);
+        const bool catalogValues = catalog.Code() == BML_ERROR_UNAVAILABLE ||
+                                   (catalog && catalog.Value().size() == 13 &&
+                                    catalog.Value().front().File == "Level_01.nmo" &&
+                                    catalog.Value().front().StartBall == "Ball_Wood" &&
+                                    catalog.Value().front().Bonus == 100 &&
+                                    catalog.Value().front().Music == 1);
+        return IsOkOrUnavailable(level.Code()) && IsOkOrUnavailable(energy.Code()) &&
+               catalogValues && IsOkOrUnavailable(checkpoints.Code()) &&
+               IsOkOrUnavailable(resetpoints.Code());
     }
 
     void LogArraySchema(const char *name) {
@@ -202,14 +200,12 @@ private:
     }
 
     bool CheckUi() {
-        BML::UI::HUDState state{};
-        return BML::UI::ReadHUDState(state) == BML_OK;
+        return static_cast<bool>(m_Context.HUD().Mode());
     }
 
     bool CheckSpeedrun() {
-        BML::Speedrun::TimerState state{};
-        return BML::Speedrun::ReadTimerState(state) == BML_OK &&
-               std::isfinite(state.ElapsedTime) && state.ElapsedTime >= 0.0f;
+        auto elapsed = m_Context.Speedrun().Elapsed();
+        return elapsed && std::isfinite(elapsed.Value()) && elapsed.Value() >= 0.0f;
     }
 
     // The loader publishes no .imc interface of its own, so the only way a native

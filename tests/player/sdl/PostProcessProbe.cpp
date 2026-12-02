@@ -1,10 +1,10 @@
-#include "../GameplayTimerCheck.hpp"
 #include <BML/BMLAll.h>
 #include <BML/Behavior.hpp>
 #include <BML/Engine.hpp>
 #include <BML/Guids/TT_Toolbox_RT.h>
 #include <BML/ImGui.hpp>
 #include <BML/Time.hpp>
+#include "../GameplayTimerCheck.hpp"
 #include <SDL3/SDL.h>
 #include <imgui_internal.h>
 
@@ -28,8 +28,8 @@ public:
     static BML::Mod::Definition Define(){return {"SdlPostProcessProbe","SDL PostProcess regression","1.0.0","BML tests","Checks the shipped loader frame ordering and input edges",BML_VERSION,{}};}
     void OnLoad(const BML::Mod::Context &context) override {
         m_Context=context;
-        Require(context.FindMod("BML").Take().Read().Take().Definition.Id == "BML" &&
-                context.FindMod("NewBallType").Take().Read().Take().Definition.Id == "NewBallType",
+        Require(context.Mods().Find("BML").Take().Read().Take().Definition.Id == "BML" &&
+                context.Mods().Find("NewBallType").Take().Read().Take().Definition.Id == "NewBallType",
                 "Loader-owned built-in registrations");
 #ifdef BML_TEST_SCRIPT_REFLECTION
         if (const char *dump = std::getenv("BML_SCRIPT_API_DUMP"))
@@ -38,46 +38,42 @@ public:
 
         if (const char *path = std::getenv("BML_POSTPROCESS_RESULT"))
             m_ResultPath = path;
+
+        (void)context.Events().OnPostStartMenu([this] { m_MenuReady = true; });
+        (void)context.Events().OnPreCommand([this](const BML::Mod::CommandEvent &event) {
+            if (event.Name != "bml_probe_command")
+                return;
+            CheckCommandEvent(event, BML::CommandEventPhase::Pre);
+            m_CommandEvents.push_back(1);
+            if (m_RemoveBeforeExecute)
+                m_ProbeCommand.Unregister().Take();
+            Require(!m_CommandLease.expired(), "command state retained through pre callback");
+        });
+        (void)context.Events().OnPostCommand([this](const BML::Mod::CommandEvent &event) {
+            if (event.Name != "bml_probe_command")
+                return;
+            CheckCommandEvent(event, BML::CommandEventPhase::Post);
+            Require(!m_CommandLease.expired(), "command state retained through post callback");
+            m_CommandEvents.push_back(3);
+        });
+        (void)context.Events().OnConfigChanged([this](const BML::Mod::ConfigEvent &event) {
+            if (event.Category != "Contract")
+                return;
+            Require(event.ModId == "SdlPostProcessProbe" && event.Property != 0,
+                    "configuration notification owner and property");
+            if (event.Key == "Count") {
+                Require(event.Type == BML_CONFIG_TYPE_INTEGER, "configuration notification type");
+                ++m_CountNotifications;
+            } else if (event.Key == "Text") {
+                Require(event.Type == BML_CONFIG_TYPE_STRING, "text notification type");
+                ++m_TextNotifications;
+            }
+        });
     }
-    void OnPostStartMenu(const BML::Mod::Context &) override { m_MenuReady = true; }
     void OnRender(const BML::Mod::Context &,const BML::Mod::RenderEvent &) override { ++m_Renders; }
     void OnUnload(const BML::Mod::Context &) override {
         (void)m_Block.Release().Code();
         Write(m_ResultPath + ".unloaded", "unloaded\n");
-    }
-
-    void OnPreCommandExecute(const BML::Mod::Context &,
-                             const BML::Mod::CommandEvent &event) override {
-        if (event.Name != "bml_probe_command")
-            return;
-        CheckCommandEvent(event, BML_COMMAND_EVENT_PRE);
-        m_CommandEvents.push_back(1);
-        if (m_RemoveBeforeExecute)
-            m_ProbeCommand.Unregister().Take();
-        Require(!m_CommandLease.expired(), "command state retained through pre callback");
-    }
-
-    void OnPostCommandExecute(const BML::Mod::Context &,
-                              const BML::Mod::CommandEvent &event) override {
-        if (event.Name != "bml_probe_command")
-            return;
-        CheckCommandEvent(event, BML_COMMAND_EVENT_POST);
-        Require(!m_CommandLease.expired(), "command state retained through post callback");
-        m_CommandEvents.push_back(3);
-    }
-
-    void OnModifyConfig(const BML::Mod::Context &, const BML::Mod::ConfigEvent &event) override {
-        if (event.Category != "Contract")
-            return;
-        Require(event.ModId == "SdlPostProcessProbe" && event.Property != 0,
-                "configuration notification owner and property");
-        if (event.Key == "Count") {
-            Require(event.Type == BML_CONFIG_TYPE_INTEGER, "configuration notification type");
-            ++m_CountNotifications;
-        } else if (event.Key == "Text") {
-            Require(event.Type == BML_CONFIG_TYPE_STRING, "text notification type");
-            ++m_TextNotifications;
-        }
     }
 
     void OnProcess(const BML::Mod::Context &) override {
@@ -94,16 +90,30 @@ public:
         auto *physics = context->GetManagerByGuid(CKGUID(0x6bed328b, 0x141f5148));
         auto *loader = context->GetManagerByGuid(CKGUID(0x32a40332, 0x3bf12a51));
         auto *native = static_cast<CKInputManager *>(context->GetManagerByGuid(INPUT_MANAGER_GUID));
-        auto input = m_Context.Input();
-        const auto firstFiltered = input.ReadKeyboard().Value();
-        const auto raw = input.ReadKeyboard(BML_INPUT_RAW).Value();
-        const auto filtered = input.ReadKeyboard().Value();
-        if (firstFiltered.Keys.data() != filtered.Keys.data() ||
-            firstFiltered.Events.data() != filtered.Events.data()) {
+        const auto *inputApi = []() -> const BML_InputInterface * {
+            const void *rawPtr = nullptr;
+            return BML_GetInterface(BML_INPUT_INTERFACE_ID, 1, &rawPtr) == BML_OK
+                       ? static_cast<const BML_InputInterface *>(rawPtr)
+                       : nullptr;
+        }();
+        BML_InputKeyboardState firstFilteredRaw{}, rawC{}, filteredC{}, repeatedC{};
+        firstFilteredRaw.StructSize = sizeof(firstFilteredRaw);
+        rawC.StructSize = sizeof(rawC);
+        filteredC.StructSize = sizeof(filteredC);
+        repeatedC.StructSize = sizeof(repeatedC);
+        if (!inputApi ||
+            inputApi->ReadKeyboard(m_Context.Handle(), 0, &firstFilteredRaw) != BML_OK ||
+            inputApi->ReadKeyboard(m_Context.Handle(), BML_INPUT_RAW, &rawC) != BML_OK ||
+            inputApi->ReadKeyboard(m_Context.Handle(), 0, &filteredC) != BML_OK ||
+            firstFilteredRaw.Keys != filteredC.Keys ||
+            firstFilteredRaw.Events != filteredC.Events) {
             Finish(false, "filtered-snapshot-invalidated-by-raw-read");
             return;
         }
-        const auto mouse = input.ReadMouse(BML_INPUT_RAW).Value();
+        auto input = m_Context.Input();
+        const auto raw = input.Keyboard(BML::Input::ReadFlags::Raw).Value();
+        const auto filtered = input.Keyboard().Value();
+        const auto mouse = input.Mouse(BML::Input::ReadFlags::Raw).Value();
         if (!physics || !loader || !native) {
             Finish(false, "missing-manager");
             return;
@@ -140,8 +150,11 @@ public:
             return;
         }
 
-        const auto repeated=input.ReadKeyboard(BML_INPUT_RAW).Value();
-        if(raw.Keys.data()!=repeated.Keys.data() || raw.Events.data()!=repeated.Events.data()) {Finish(false,"unstable-input-snapshot");return;}
+        if (inputApi->ReadKeyboard(m_Context.Handle(), BML_INPUT_RAW, &repeatedC) != BML_OK ||
+            rawC.Keys != repeatedC.Keys || rawC.Events != repeatedC.Events) {
+            Finish(false, "unstable-input-snapshot");
+            return;
+        }
         bool passed = true;
         switch (m_Phase) {
         case 0:
@@ -150,32 +163,32 @@ public:
             passed = Inject(context, true);
             break;
         case 1:
-            passed = raw.IsKeyPressed(CKKEY_A) && native->IsKeyDown(CKKEY_A) &&
+            passed = raw.IsKeyPressed(BML::Key::A) && native->IsKeyDown(CKKEY_A) &&
                      (mouse.ClickedMask & 1u) && Inject(context, false);
             break;
         case 2:
-            passed = raw.IsKeyReleased(CKKEY_A) && filtered.IsKeyReleased(CKKEY_A) &&
+            passed = raw.IsKeyReleased(BML::Key::A) && filtered.IsKeyReleased(BML::Key::A) &&
                      native->IsKeyToggled(CKKEY_A) && native->IsMouseToggled(CK_MOUSEBUTTON_LEFT);
             break;
         case 3:
-            passed = !raw.IsKeyReleased(CKKEY_A) && !native->IsKeyDown(CKKEY_A) &&
+            passed = !raw.IsKeyReleased(BML::Key::A) && !native->IsKeyDown(CKKEY_A) &&
                      !native->IsMouseToggled(CK_MOUSEBUTTON_LEFT);
-            m_Block = input.AcquireBlock(BML_INPUT_BLOCK_KEYBOARD | BML_INPUT_BLOCK_MOUSE).Take();
+            m_Block = input.AcquireBlock(BML::InputMask::Keyboard | BML::InputMask::Mouse).Take();
             passed = passed && m_Block.IsValid() && Inject(context, true);
             break;
         case 4:
-            passed = raw.IsKeyPressed(CKKEY_A) && !native->IsKeyDown(CKKEY_A) &&
+            passed = raw.IsKeyPressed(BML::Key::A) && !native->IsKeyDown(CKKEY_A) &&
                      (mouse.ClickedMask & 1u) &&
                      !native->IsMouseButtonDown(CK_MOUSEBUTTON_LEFT) && Inject(context, false);
             break;
         case 5:
-            passed = raw.IsKeyReleased(CKKEY_A) && !filtered.IsKeyReleased(CKKEY_A) &&
+            passed = raw.IsKeyReleased(BML::Key::A) && !filtered.IsKeyReleased(BML::Key::A) &&
                      !native->IsKeyToggled(CKKEY_A) && (mouse.ToggledMask & 1u) &&
                      !native->IsMouseToggled(CK_MOUSEBUTTON_LEFT);
             passed = passed && m_Block.Release().Code()==BML_OK;
             break;
         case 6:
-            passed = !raw.IsKeyReleased(CKKEY_A) && !native->IsKeyDown(CKKEY_A) &&
+            passed = !raw.IsKeyReleased(BML::Key::A) && !native->IsKeyDown(CKKEY_A) &&
                      !native->IsMouseToggled(CK_MOUSEBUTTON_LEFT);
             break;
         default:
@@ -247,63 +260,63 @@ private:
 
 
     void CheckSpeedrunTimer(CKContext &engine) {
-        namespace Speedrun = BML::Speedrun;
+        auto speedrun = m_Context.Speedrun();
+        auto time = m_Context.Time();
         if (m_SpeedrunPhase == 6)
             return;
-        BML::Time::Clock clock{};
-        Speedrun::TimerState timer{};
-        Require(BML::Time::ReadClock(clock) == BML_OK &&
-                Speedrun::ReadTimerState(timer) == BML_OK, "cannot read game clock or speedrun timer");
+        auto clock = time.Clock();
+        auto timer = speedrun.Elapsed();
+        Require(clock && timer, "cannot read game clock or speedrun timer");
         switch (m_SpeedrunPhase) {
         case 0:
-            Require(Speedrun::ResetTimer() == BML_OK && Speedrun::SetTimerVisible(true) == BML_OK,
+            Require(speedrun.Reset().Code() == BML_OK && speedrun.SetVisible(true).Code() == BML_OK,
                     "cannot reset and show speedrun timer");
             // CK tick timers run before the built-in HUD processes the tick.
-            m_SpeedrunStart = m_Context.Timers().SetTimeoutTicks(1, [this] {
-                BML::Time::Clock start{};
-                Require(BML::Time::ReadClock(start) == BML_OK && Speedrun::StartTimer() == BML_OK,
+            m_SpeedrunStart = m_Context.Timers().AfterTicks(1, [this] {
+                auto start = m_Context.Time().Clock();
+                Require(start && m_Context.Speedrun().Start().Code() == BML_OK,
                         "cannot start speedrun timer before HUD update");
-                m_SpeedrunPlayTick = start.MainTickCount;
+                m_SpeedrunPlayTick = start.Value().MainTickCount;
             }).Take();
             break;
         case 1:
             if (!m_SpeedrunPlayTick)
                 return;
-            Require(clock.MainTickCount == *m_SpeedrunPlayTick && timer.ElapsedTime == 0.0f,
+            Require(clock.Value().MainTickCount == *m_SpeedrunPlayTick && timer.Value() == 0.0f,
                     "Play tick was counted");
-            Require(HudShowsTime(timer.ElapsedTime), "HUD did not draw zero on the Play tick");
+            Require(HudShowsTime(timer.Value()), "HUD did not draw zero on the Play tick");
             break;
         case 2:
-            m_SpeedrunExpected = clock.DeltaMs;
-            Require(timer.ElapsedTime == m_SpeedrunExpected && HudShowsTime(timer.ElapsedTime),
+            m_SpeedrunExpected = clock.Value().DeltaMs;
+            Require(timer.Value() == m_SpeedrunExpected && HudShowsTime(timer.Value()),
                     "first counted tick differs from the clock or HUD");
-            Require(Speedrun::SetTimerVisible(false) == BML_OK, "cannot hide speedrun timer");
+            Require(speedrun.SetVisible(false).Code() == BML_OK, "cannot hide speedrun timer");
             break;
         case 3:
-            m_SpeedrunExpected += clock.DeltaMs;
-            Require(timer.ElapsedTime == m_SpeedrunExpected, "hidden timer did not count the tick");
-            Require(Speedrun::PauseTimer() == BML_OK && Speedrun::SetTimerVisible(true) == BML_OK,
+            m_SpeedrunExpected += clock.Value().DeltaMs;
+            Require(timer.Value() == m_SpeedrunExpected, "hidden timer did not count the tick");
+            Require(speedrun.Pause().Code() == BML_OK && speedrun.SetVisible(true).Code() == BML_OK,
                     "cannot pause and show speedrun timer");
             break;
         case 4:
-            Require(timer.ElapsedTime == m_SpeedrunExpected && HudShowsTime(timer.ElapsedTime),
+            Require(timer.Value() == m_SpeedrunExpected && HudShowsTime(timer.Value()),
                     "shown HUD kept stale time after being paused while hidden");
-            Require(Speedrun::StartTimer() == BML_OK, "cannot resume speedrun timer after HUD update");
+            Require(speedrun.Start().Code() == BML_OK, "cannot resume speedrun timer after HUD update");
             break;
         case 5:
-            m_SpeedrunExpected += clock.DeltaMs;
-            Require(timer.ElapsedTime == m_SpeedrunExpected && HudShowsTime(timer.ElapsedTime),
+            m_SpeedrunExpected += clock.Value().DeltaMs;
+            Require(timer.Value() == m_SpeedrunExpected && HudShowsTime(timer.Value()),
                     "resume after HUD update skipped the next tick or drew the wrong time");
-            Require(Speedrun::ResetTimer() == BML_OK && Speedrun::SetTimerVisible(false) == BML_OK,
+            Require(speedrun.Reset().Code() == BML_OK && speedrun.SetVisible(false).Code() == BML_OK,
                     "cannot restore speedrun timer");
-            (void)m_Context.LogInfo("SRTimer PASS Play tick, API/HUD agreement, and hidden HUD refresh");
+            m_Context.Log().Info("SRTimer PASS Play tick, API/HUD agreement, and hidden HUD refresh");
             CheckNativeGameplayTimer(m_Context, engine);
             break;
         }
         ++m_SpeedrunPhase;
     }
 
-    void CheckCommandEvent(const BML::Mod::CommandEvent &event, uint32_t phase) {
+    void CheckCommandEvent(const BML::Mod::CommandEvent &event, BML::CommandEventPhase phase) {
         Require(event.Phase == phase && event.InvokedAs == "bpcheck" && !event.Cheat,
                 "command event identity");
         Require(event.Arguments.size() == 2 && std::string_view(event.Arguments[0]) == "one" &&
@@ -312,7 +325,7 @@ private:
     }
 
     int ExecuteCommand(std::string_view line, int &out) {
-        auto result = m_Context.Commands().ExecuteLine(line);
+        auto result = m_Context.Commands().Execute(line);
         if (result) out = result.Value();
         return result.Code();
     }
@@ -326,7 +339,7 @@ private:
             Require(session.Inspect(m_SurvivingGraph, View::Live).Take()
                         .FindAll("__BML_Batch_Child").size() == 1,
                     "deleting a graph retired its graph-owned sibling edit");
-            (void)m_Context.LogInfo("Behavior installations PASS graph-owned target lifetime");
+            m_Context.Log().Info("Behavior installations PASS graph-owned target lifetime");
             m_SurvivingGraph = {};
             return true;
         }
@@ -431,7 +444,7 @@ private:
             Require(std::get<int32_t>(receipt.Read(local).Take().Data) == 31,
                     "SetInput missed an installation of the same Edit");
         }
-        (void)m_Context.LogInfo("Behavior installations PASS repeated Edit SetInput");
+        m_Context.Log().Info("Behavior installations PASS repeated Edit SetInput");
         Require(batch.Close().Take() == CloseState::Closed, "batch ownership transfer");
         auto target = BML::Engine::BorrowObject<CKBehavior>(m_Context, first).Value();
         Require(target->GetCKContext()->DestroyObject(target) == CK_OK, "delete first target");
@@ -450,7 +463,7 @@ private:
                 conflict.ApplyFailure.Error == Error::None, "close conflict diagnostic lost");
         Require(dependent.Close().Take() == CloseState::Closed, "release dependent edit");
         Require(owner.Close().Take() == CloseState::Closed, "retry close after releasing dependency");
-        (void)m_Context.LogInfo("Behavior installations PASS close conflict query and retry");
+        m_Context.Log().Info("Behavior installations PASS close conflict query and retry");
     }
 
     bool CheckScriptRuntime() {
@@ -464,7 +477,7 @@ private:
             Require(marker("bml_probe_command_contracts"), "script command validation and event fields");
             Require(marker("bml_probe_combined_event") && marker("bml_probe_individual_event") &&
                     marker("bml_probe_combined_command") && marker("bml_probe_individual_command"), "event dispatch once");
-            m_ScriptPath = m_Context.GetDirectory(BML_DIR_GAME).Take() + "/ModLoader/Mods/ScriptRuntimeProbe.mod.as";
+            m_ScriptPath = m_Context.Resources().Directory(BML::Directory::Game).Take() + "/ModLoader/Mods/ScriptRuntimeProbe.mod.as";
             size_t length = 0;
             auto *data = SDL_LoadFile(m_ScriptPath.c_str(), &length);
             Require(data != nullptr, "read staged script");
@@ -474,7 +487,7 @@ private:
             Require(at != std::string::npos, "candidate source marker");
             candidate.replace(at, std::string("bool FailCandidate = false;").size(), "bool FailCandidate = true;");
             Require(Write(m_ScriptPath, candidate), "write failing candidate");
-            Require(m_Context.Commands().ExecuteLine("script reload SdlRuntimeProbe").Take() == 0,
+            Require(m_Context.Commands().Execute("script reload SdlRuntimeProbe").Take() == 0,
                     "queue failing candidate");
             ++m_ReloadStep;
         } else if (m_ReloadStep == 1 && marker("bml_probe_rollback_scope")) {
@@ -484,11 +497,11 @@ private:
             at = candidate.find("definition.DefaultValue = BML::ConfigValue(false);");
             candidate.replace(at, std::string("definition.DefaultValue = BML::ConfigValue(false);").size(), "definition.DefaultValue = BML::ConfigValue(2);");
             Require(Write(m_ScriptPath, candidate), "write valid candidate");
-            Require(m_Context.Commands().ExecuteLine("script reload SdlRuntimeProbe").Take() == 0,
+            Require(m_Context.Commands().Execute("script reload SdlRuntimeProbe").Take() == 0,
                     "queue valid candidate");
             ++m_ReloadStep;
         } else if (m_ReloadStep == 2 && marker("bml_probe_new_scope")) {
-            Require(m_Context.Commands().ExecuteLine("bml_probe_fail_provider").Take() != 0,
+            Require(m_Context.Commands().Execute("bml_probe_fail_provider").Take() != 0,
                     "provider callback reports command failure");
             ++m_ReloadStep;
         } else if (m_ReloadStep == 3 && marker("bml_probe_dependency_failed")) {
@@ -506,10 +519,10 @@ private:
         m_ProbeCommand =
             m_Context.Commands()
                 .Register({"bml_probe_command", "bpcheck", "Retained command invocation"},
-                          [this, retained](const BML::Command::Invocation &invocation) {
-                              Require(*retained == 7 && invocation.InvokedAs() == "bpcheck" &&
-                                          invocation.Argument(0) == "one" &&
-                                          invocation.Argument(1) == "two words",
+                          [this, retained](const BML::Command::Call &call) {
+                              Require(*retained == 7 && call.InvokedAs() == "bpcheck" &&
+                                          call.Arg(0) == "one" &&
+                                          call.Arg(1) == "two words",
                                       "command execute after registration removal");
                               m_CommandEvents.push_back(2);
                               if (!m_RemoveBeforeExecute)
@@ -553,17 +566,17 @@ private:
             return;
         auto input = m_Context.Input();
         const auto directory = MeasureApi(
-            [&] { return m_Context.GetDirectory(BML_MOD_DIRECTORY_ROOT).Value().size(); });
-        const auto keyName = MeasureApi([&] { return input.GetKeyName(CKKEY_A).Value().size(); });
-        auto block = input.AcquireBlock(BML_INPUT_BLOCK_KEYBOARD).Take();
+            [&] { return m_Context.Resources().Directory(BML::Directory::ModRoot).Value().size(); });
+        const auto keyName = MeasureApi([&] { return input.KeyName(BML::Key::A).Value().size(); });
+        auto block = input.AcquireBlock(BML::InputMask::Keyboard).Take();
         const auto filtered = MeasureApi([&] {
-            const auto keyboard = input.ReadKeyboard().Value();
-            Require(!keyboard.IsKeyDown(CKKEY_A) && keyboard.Events.empty(),
+            const auto keyboard = input.Keyboard().Value();
+            Require(!keyboard.IsKeyDown(BML::Key::A) && keyboard.Events.empty(),
                     "blocked benchmark keyboard");
             return keyboard.Keys.size();
         });
         const auto raw =
-            MeasureApi([&] { return input.ReadKeyboard(BML_INPUT_RAW).Value().Keys.size(); });
+            MeasureApi([&] { return input.Keyboard(BML::Input::ReadFlags::Raw).Value().Keys.size(); });
         block.Release().Take();
         std::ostringstream values;
         values << ",\"api_benchmark_ns\":{\"directory\":" << directory
@@ -574,7 +587,7 @@ private:
     }
 
     void CheckScriptAccess(CKContext *engine) {
-        auto helper = m_Context.FindMod("SdlScriptAccessProbe");
+        auto helper = m_Context.Mods().Find("SdlScriptAccessProbe");
         BML::Command::Info info;
         Require(helper && helper.Value().Read().Value().State == BML_MOD_STATE_LOADED &&
                     m_Context.Commands().Find("bml_probe_script_access").Code() == BML_OK,
@@ -606,7 +619,7 @@ private:
             std::string("\xed\xa0\x80"), std::string("\xf4\x90\x80\x80"),
             std::string(1, '\0')};
         auto commands = m_Context.Commands();
-        const auto execute = [](const BML::Command::Invocation &) { return 0; };
+        const auto execute = [](const BML::Command::Call &) { return 0; };
         for (const auto &text : invalid) {
             for (unsigned field = 0; field < 3; ++field) {
                 BML::Command::Definition definition;
@@ -638,13 +651,13 @@ private:
             std::istringstream ids(expected);
             for (std::string id; std::getline(ids, id, ',');) {
                 if (id.empty()) continue;
-                auto found = m_Context.FindMod(id);
+                auto found = m_Context.Mods().Find(id);
                 Require(found && found.Value().Read().Value().State == BML_MOD_STATE_LOADED,
                         ("Mod did not load: " + id).c_str());
             }
         }
         if (const char *scripts = std::getenv("BML_EXPECT_SCRIPTS"); scripts && *scripts == '1') {
-            auto helper = m_Context.FindMod("SdlDependencyProbe");
+            auto helper = m_Context.Mods().Find("SdlDependencyProbe");
             BML::Command::Info info;
             Require(helper && helper.Value().Read().Value().State == BML_MOD_STATE_LOADED &&
                         m_Context.Commands().Find("bml_probe_dependencies").Code() == BML_OK,
@@ -681,25 +694,27 @@ private:
         Require(read == BML_OK && visitor.Preserved && text.Get<std::string>() == std::string(128, 'y'), "reentrant configuration borrow");
 
         auto retained = std::make_shared<int>(7); m_SelfLease = retained;
-        m_Self = m_Context.Timers().SetIntervalTicks(1,
-            [this, retained](const auto &, const auto &) {
+        m_Self = m_Context.Timers().EveryTicks(1,
+            [this, retained] {
                 ++m_SelfCalls;
                 Require(m_Self.Cancel().Code() == BML_OK, "self cancellation");
-                return true;
             }).Take();
-        m_NoArgs = m_Context.Timers().SetTimeoutTicks(1, [this] { ++m_NoArgCalls; }).Take();
-        m_VoidLoop = m_Context.Timers().SetIntervalTicks(1, [this] {
+        m_NoArgs = m_Context.Timers().AfterTicks(1, [this] { ++m_NoArgCalls; }).Take();
+        m_VoidLoop = m_Context.Timers().EveryTicks(1, [this] {
             if (++m_VoidCalls == 2) Require(m_VoidLoop.Cancel().Code() == BML_OK, "void interval cancellation");
         }).Take();
         std::function<void()> empty;
-        Require(m_Context.Timers().SetTimeoutTicks(1, empty).Code() == BML_ERROR_INVALID_PARAMETER, "empty timer callback");
+        Require(m_Context.Timers().AfterTicks(1, empty).Code() == BML_ERROR_INVALID_PARAMETER, "empty timer callback");
         BML::Timer::Definition repeat;
         repeat.Type = BML_TIMER_REPEAT; repeat.TimeBase = BML_TIMER_TIMEBASE_TICK;
         repeat.DelayTicks = 1; repeat.RepeatCount = 3;
-        m_Repeat = m_Context.Timers().Register(repeat, [this](const auto &, const auto &event) {
-            Require(event.CompletedIterations == uint64_t(m_RepeatCalls), "timer event count");
-            ++m_RepeatCalls; return true;
-        }).Take();
+        m_Repeat = m_Context.Timers().Register(
+            repeat,
+            [this](const BML::Context &, const BML::Timer::Event &event) {
+                Require(event.CompletedIterations == uint64_t(m_RepeatCalls), "timer event count");
+                ++m_RepeatCalls;
+                return true;
+            }).Take();
 
         Require(BML_GetInterface(BML_INPUT_INTERFACE_ID, 1, &raw) == BML_OK, "input C binding");
         const auto *input = static_cast<const BML_InputInterface *>(raw);
@@ -736,13 +751,13 @@ private:
             const int destroyed = gui->DestroyElement(m_Context.Handle(), object);
             Require(destroyed == BML_OK || (kind == BML_GUI_PANEL && destroyed == BML_ERROR_OBJECT_INVALID), "GUI destruction");
         }
-        struct Window : Bui::Window { using Bui::Window::Window; void OnDraw() override {} };
+        struct Window : BML::Bui::Window { using BML::Bui::Window::Window; void OnDraw() override {} };
         Window window(m_Context, "Native API contract");
         window.Show();
         if (window.Begin()) {
-            Require(Bui::At(m_Context, {.1f, .1f}, [] { return 73; }) == 73, "Bui value callback");
+            Require(BML::Bui::At(m_Context, {.1f, .1f}, [] { return 73; }) == 73, "Bui value callback");
             bool recovered = false;
-            try { Bui::At(m_Context, {.1f, .1f}, [] { throw std::runtime_error("local"); }); }
+            try { BML::Bui::At(m_Context, {.1f, .1f}, [] { throw std::runtime_error("local"); }); }
             catch (const std::runtime_error &) { recovered = true; }
             Require(recovered, "Bui local exception propagation");
         }
@@ -781,9 +796,10 @@ private:
                << ",\"renders\":" << m_Renders << ",\"input_phases\":" << m_Phase
                << ",\"bml_priority\":" << m_Priority << m_ApiBenchmark << "}\n";
         if (!Write(m_ResultPath, result.str()))
-            (void)m_Context.LogError(std::string("Cannot write PostProcess test result: ")+SDL_GetError());
-        (void)m_Context.LogInfo(std::string("PostProcess test: ")+result.str());
-        (void)BML::Gameplay::ExitGame(m_Context);
+            m_Context.Log().Error(std::string("Cannot write PostProcess test result: ") +
+                                  SDL_GetError());
+        m_Context.Log().Info(std::string("PostProcess test: ") + result.str());
+        (void)m_Context.Gameplay().ExitGame();
     }
 
     std::string m_ApiBenchmark;
@@ -798,14 +814,14 @@ private:
     BML_ObjectRef m_PreviousSymbolNode{};
     BML_ObjectRef m_SurvivingGraph{};
     bool m_CheckedPlanSymbols = false;
-    BML::Input::Block m_Block;
-    BML::Timer::Registration m_Self, m_Repeat, m_NoArgs, m_VoidLoop;
-    BML::Timer::Registration m_SpeedrunStart;
+    BML::Input::BlockHandle m_Block;
+    BML::Timer::Handle m_Self, m_Repeat, m_NoArgs, m_VoidLoop;
+    BML::Timer::Handle m_SpeedrunStart;
     std::optional<uint32_t> m_SpeedrunPlayTick;
     float m_SpeedrunExpected = 0.0f;
     int m_SpeedrunPhase = 0;
     std::weak_ptr<int> m_SelfLease;
-    BML::Command::Registration m_ProbeCommand;
+    BML::Command::Handle m_ProbeCommand;
     std::weak_ptr<int> m_CommandLease;
     std::vector<int> m_CommandEvents;
     bool m_RemoveBeforeExecute = false;

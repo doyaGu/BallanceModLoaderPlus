@@ -1,8 +1,6 @@
+#include <BML/Mod.hpp>
 #include <BML/Engine.hpp>
 #include <BML/Behavior.hpp>
-#include <BML/Gameplay.h>
-#include <BML/UI.h>
-#include <BML/Scene.h>
 #include <Windows.h>
 #undef GetObject
 
@@ -25,42 +23,33 @@ void Require(bool condition, const char *message) {
 class PlayerProbe final : public BML::Mod::Instance {
 public:
     void OnLoad(const BML::Mod::Context &ctx) override {
-        Require(ctx.FindMod("BML").Take().Read().Take().Definition.Id == "BML" &&
-                ctx.FindMod("NewBallType").Take().Read().Take().Definition.Id == "NewBallType",
+        Require(ctx.Mods().Find("BML").Take().Read().Take().Definition.Id == "BML" &&
+                ctx.Mods().Find("NewBallType").Take().Read().Take().Definition.Id == "NewBallType",
                 "Loader-owned built-in registrations are missing");
-        auto property = ctx.Config().DeclareProperty(
-            {"Test", "Chinese", std::string("initial")}).Take();
+        auto property = ctx.Config().String("Test", "Chinese", "initial");
         if (std::getenv("BML_PORT_CHECK_CONFIG")) {
-            Require(property.Get<std::string>() == "配置可读", "configuration did not reload");
-            (void)ctx.LogInfo("Win32 config reload PASS");
+            Require(property.Get() == "配置可读", "configuration did not reload");
+            ctx.Log().Info("Win32 config reload PASS");
         } else {
-            Require(static_cast<bool>(property.Set(std::string("配置可读"))), "configuration write failed");
-            (void)ctx.LogInfo("Win32 config write PASS");
+            Require(static_cast<bool>(property.Set("配置可读")), "configuration write failed");
+            ctx.Log().Info("Win32 config write PASS");
         }
+        (void)ctx.Events().OnPostStartMenu([this, ctx] {
+            ctx.Log().Info("Win32 menu PASS");
+            m_Menu = Clock::now();
+        });
+        (void)ctx.Events().OnStartLevel([this, ctx] {
+            ctx.Log().Info("Win32 level start PASS");
+            m_Level = Clock::now();
+        });
+        (void)ctx.Events().OnPauseLevel([ctx] { ctx.Log().Info("Win32 pause PASS"); });
+        (void)ctx.Events().OnUnpauseLevel([ctx] { ctx.Log().Info("Win32 resume PASS"); });
+        (void)ctx.Events().OnPostResetLevel([ctx] { ctx.Log().Info("Win32 restart PASS"); });
         m_Begin = Clock::now();
     }
 
-    void OnPostStartMenu(const BML::Mod::Context &ctx) override {
-        (void)ctx.LogInfo("Win32 menu PASS");
-        m_Menu = Clock::now();
-    }
-
-    void OnStartLevel(const BML::Mod::Context &ctx) override {
-        (void)ctx.LogInfo("Win32 level start PASS");
-        m_Level = Clock::now();
-    }
-
-    void OnPauseLevel(const BML::Mod::Context &ctx) override {
-        (void)ctx.LogInfo("Win32 pause PASS");
-    }
-    void OnUnpauseLevel(const BML::Mod::Context &ctx) override {
-        (void)ctx.LogInfo("Win32 resume PASS");
-    }
-    void OnPostResetLevel(const BML::Mod::Context &ctx) override {
-        (void)ctx.LogInfo("Win32 restart PASS");
-    }
     void OnUnload(const BML::Mod::Context &ctx) override {
-        (void)ctx.LogInfo("Win32 unload PASS");
+        ctx.Log().Info("Win32 unload PASS");
     }
 
     void OnProcess(const BML::Mod::Context &ctx) override {
@@ -94,7 +83,7 @@ public:
                 Require(level->SetElementValue(0, 0, &number) != FALSE, "cannot choose level 1");
                 CheckBehavior(ctx, *handler);
                 if (std::getenv("BML_PORT_CHECK_MAP")) {
-                    Require(ctx.Commands().ExecuteLine("map load \"中文地图.nmo\"").Take() == 0,
+                    Require(ctx.Commands().Execute("map load \"中文地图.nmo\"").Take() == 0,
                             "Chinese map command failed");
                 } else {
                     // The first Send Message sends Load Level, then the stock graph hides the menu and exits.
@@ -108,7 +97,7 @@ public:
                         !MenuButtonVisible(*engine, "M_Start_But_01") &&
                         !MenuButtonVisible(*engine, "M_Start_But_Back"),
                         "menu buttons remained after level start");
-                (void)ctx.LogInfo("Win32 menu exit PASS");
+                ctx.Log().Info("Win32 menu exit PASS");
                 m_CheckedMenuExit = true;
             }
             if (m_Level != Clock::time_point{} && !m_CheckedTweaks && std::getenv("BML_PORT_CHECK_TWEAKS")) {
@@ -135,14 +124,14 @@ public:
                     for (double frame : m_Intervals)
                         output << frame << '\n';
                 }
-                (void)ctx.LogInfo("Win32 gameplay probe PASS");
+                ctx.Log().Info("Win32 gameplay probe PASS");
                 m_Done = true;
-                (void)BML::Gameplay::ExitGame(ctx);
+                (void)ctx.Gameplay().ExitGame();
             }
         } catch (const std::exception &error) {
-            (void)ctx.LogError(error.what());
+            ctx.Log().Error(error.what());
             m_Done = true;
-            (void)BML::Gameplay::ExitGame(ctx);
+            (void)ctx.Gameplay().ExitGame();
         }
     }
 
@@ -200,31 +189,31 @@ private:
         Require(utf8, "no non-ASCII probe name fits the active code page");
         auto *object = engine.CreateObject(CKCID_GROUP, native);
         Require(object, "cannot create native name probe");
-        BML_ObjectRef byName{}, byClass{};
-        Require(BML::Scene::FindObject(utf8, byName) == BML_OK &&
-                BML::Scene::FindObject(utf8, CKCID_GROUP, byClass) == BML_OK &&
-                byName.Domain != 0 && byName.Domain == byClass.Domain &&
+        auto scene = ctx.Scene();
+        auto byName = scene.FindObject(utf8).Take();
+        auto byClass = scene.FindObject(utf8, CKCID_GROUP).Take();
+        Require(byName.Domain != 0 && byName.Domain == byClass.Domain &&
                 byName.Slot == byClass.Slot && byName.Generation == byClass.Generation,
                 "Scene could not find the original code-page name from UTF-8");
-        BML::Scene::ObjectInfo info{};
-        Require(BML::Scene::ReadObject(byName, info) == BML_OK && info.Name == utf8,
+        auto info = scene.ReadObject(byName).Take();
+        Require(info.Name == utf8,
                 "Scene did not return the original code-page name as UTF-8");
         engine.DestroyObject(object);
-        (void)ctx.LogInfo("Win32 Scene UTF-8 name round trip PASS");
+        ctx.Log().Info("Win32 Scene UTF-8 name round trip PASS");
     }
 
     void CheckSkippedFrames(const BML::Mod::Context &ctx) {
         constexpr unsigned frames = 60;
         if (m_RenderFrame == 0) {
-            Require(BML::UI::ShowFPS(true) == BML_OK, "cannot show HUD FPS");
+            Require(ctx.HUD().ShowFPS(true).Code() == BML_OK, "cannot show HUD FPS");
             m_LastRenderCount = m_Renders;
         }
         if (m_RenderFrame < frames && m_RenderFrame % 2 == 0)
-            Require(BML::UI::SkipNextRender(ctx) == BML_OK, "cannot request Win32 render skip");
+            Require(ctx.HUD().SkipNextRender().Code() == BML_OK, "cannot request Win32 render skip");
         if (m_RenderFrame == frames) {
             Require(m_Renders - m_LastRenderCount == frames / 2,
                     "render callbacks included skipped frames or missed rendered frames");
-            (void)ctx.LogInfo("Win32 render skipping PASS, 30 rendered frames in 60 updates");
+            ctx.Log().Info("Win32 render skipping PASS, 30 rendered frames in 60 updates");
         }
         ++m_RenderFrame;
     }
@@ -235,14 +224,14 @@ private:
         auto *energy = CKBehavior::Cast(engine.GetObjectByNameAndClass("Gameplay_Energy", CKCID_BEHAVIOR));
         auto *ingame = CKBehavior::Cast(engine.GetObjectByNameAndClass("Gameplay_Ingame", CKCID_BEHAVIOR));
         Require(level && energy && ingame, "missing retail gameplay scripts");
-        auto session = Session::Open().Take();
+        auto session = Session::Open(ctx).Take();
         auto levelGraph = session.Inspect(level, View::Live).Take();
         auto mapping = levelGraph.Inspect(levelGraph.Find(Unique("set Mapping and Textures")).Take()).Take();
         auto lantern = mapping.Inspect(mapping.Find(Unique("Set Mat Laterne")).Take()).Take();
         auto alpha = lantern.Find(Unique("Set Alpha Test")).Take();
         const auto alphaValue = lantern.Read(alpha.Pin(At(0))).Take();
         Require(std::get<bool>(alphaValue.Data), "lantern alpha test was not applied");
-        (void)ctx.LogInfo("Win32 lantern alpha test PASS");
+        ctx.Log().Info("Win32 lantern alpha test PASS");
 
         auto energyGraph = session.Inspect(energy, View::Live).Take();
         auto delay = energyGraph.Find(Unique("Delayer")).Take();
@@ -260,7 +249,7 @@ private:
         auto physicalize = newBall.Find(Unique("physicalize new Ball")).Take();
         Require(newBall.Incoming(physicalize).size() == (enabled ? 2u : 1u),
                 "Overclock did not configure the retail spawn path");
-        (void)ctx.LogInfo(enabled ? "Win32 Overclock enabled PASS" : "Win32 Overclock disabled PASS");
+        ctx.Log().Info(enabled ? "Win32 Overclock enabled PASS" : "Win32 Overclock disabled PASS");
     }
 
     static void SendLevelEvent(CKContext &engine, int slot) {
@@ -302,7 +291,7 @@ private:
         Require(std::get<int32_t>(receipt.Read(local).Take().Data) == 42, "Behavior write failed");
         Require(applied.Close().Take() == CloseState::Closed, "cannot close graph edit");
         Require(!receipt.Read(local), "retired receipt remained valid");
-        (void)ctx.LogInfo("Win32 Behavior Inspect, Apply, parameter and rollback PASS");
+        ctx.Log().Info("Win32 Behavior Inspect, Apply, parameter and rollback PASS");
         CheckNativeRuns(ctx, session, target);
         CheckHook(ctx, session, target);
         StartPlanReplacement(session, target, object);
@@ -317,18 +306,18 @@ private:
         auto call = block.Call(At(0), Latest()).Take();
         Require(!call.TakeFrames().Take().Empty(), "native Call produced no frame");
         (void)call.Close().Take();
-        (void)ctx.LogInfo("Win32 Behavior Call PASS");
+        ctx.Log().Info("Win32 Behavior Call PASS");
 
         auto task = block.Start(At(0), Latest()).Take();
         Require(!task.TakeFrames().Take().Empty(), "native Start produced no initial frame");
         (void)task.Close().Take();
-        (void)ctx.LogInfo("Win32 Behavior Start PASS");
+        ctx.Log().Info("Win32 Behavior Start PASS");
 
         auto instance = block.Spawn(Latest()).Take();
         (void)instance.Pulse(At(0)).Take();
         Require(!instance.TakeFrames().Take().Empty(), "native Spawn pulse produced no frame");
         (void)instance.Close().Take();
-        (void)ctx.LogInfo("Win32 Behavior Spawn PASS");
+        ctx.Log().Info("Win32 Behavior Spawn PASS");
 
         Edit body;
         auto root = body.Root();
@@ -338,7 +327,7 @@ private:
         Require(!script.Info().Take().Active, "new graph script should start inactive");
         Require(static_cast<bool>(session.Inspect(script.Object())), "cannot inspect newly created script");
         (void)script.Close().Take();
-        (void)ctx.LogInfo("Win32 Behavior CreateScript PASS");
+        ctx.Log().Info("Win32 Behavior CreateScript PASS");
     }
 
     static void CheckHook(const BML::Mod::Context &ctx, BML::Behavior::Session &session,
@@ -353,7 +342,7 @@ private:
         (void)hooked.Pulse(At(0)).Take();
         Require(calls == 1, "native Hook did not dispatch once");
         (void)hooked.Close().Take();
-        (void)ctx.LogInfo("Win32 Behavior Hook PASS");
+        ctx.Log().Info("Win32 Behavior Hook PASS");
     }
 
     void StartPlanReplacement(BML::Behavior::Session &session, CKBehavior &target,
@@ -402,7 +391,7 @@ private:
             Require(read() == 91, "failed replacement lost the definition on the next enable");
             (void)plan.Close().Take();
             m_Plan.reset();
-            (void)ctx.LogInfo("Win32 Behavior Plan enable, disable and failed replacement PASS");
+            ctx.Log().Info("Win32 Behavior Plan enable, disable and failed replacement PASS");
             break;
         }
     }
@@ -422,7 +411,7 @@ private:
         const auto after = session.Layout(type).Take().PrototypeRef;
         Require(after.Generation != before.Generation && !session.Layout(before),
                 "same-version prototype reload reused the retired identity");
-        (void)ctx.LogInfo("Win32 same-version prototype reload PASS");
+        ctx.Log().Info("Win32 same-version prototype reload PASS");
     }
 
     static void CheckObjectRetirement(const BML::Mod::Context &ctx, CKContext &engine) {
@@ -450,8 +439,8 @@ private:
             }
             Require(engine.DestroyObject(next) == CK_OK, "cannot delete replacement fixture");
         }
-        (void)ctx.LogInfo(reused ? "Win32 object deletion and ID reuse PASS"
-                                : "Win32 object deletion PASS, CK ID was not reused");
+        ctx.Log().Info(reused ? "Win32 object deletion and ID reuse PASS"
+                              : "Win32 object deletion PASS, CK ID was not reused");
     }
 
     Clock::time_point m_Begin{}, m_Menu{}, m_Level{}, m_LastRender{};

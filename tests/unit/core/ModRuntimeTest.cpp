@@ -531,15 +531,17 @@ TEST(ModRuntime, EventBusReallocSelfCancelNestedDispatchExceptionAndReclaim) {
     mod.TargetB = std::move(hB).Value();
 
     // Also verify OnAnyGameEvent & Pre/Post command phase filtering.
+    static_assert(std::is_same_v<decltype(BML::Mod::CommandEvent::Phase), BML::CommandEventPhase>);
     std::vector<BML::GameEvent> anySeen;
-    std::vector<uint32_t> cmdPhases;
+    std::vector<BML::CommandEventPhase> cmdPhases;
     auto hAny = mod.CtxCopy.Events().OnAnyGameEvent(
         [&](const BML::Context &, BML::GameEvent ev) { anySeen.push_back(ev); });
     auto hPre = mod.CtxCopy.Events().OnPreCommand(
         [&](const BML::Context &, const BML::Mod::CommandEvent &ev) { cmdPhases.push_back(ev.Phase); });
     auto hPost = mod.CtxCopy.Events().OnPostCommand(
         [&](const BML::Context &, const BML::Mod::CommandEvent &ev) {
-            cmdPhases.push_back(10u + ev.Phase);
+            EXPECT_EQ(ev.Phase, BML::CommandEventPhase::Post);
+            cmdPhases.push_back(ev.Phase);
         });
     ASSERT_TRUE(hAny && hPre && hPost);
 
@@ -579,8 +581,8 @@ TEST(ModRuntime, EventBusReallocSelfCancelNestedDispatchExceptionAndReclaim) {
     EXPECT_EQ(BML::Mod::Detail::Export<BusMod>::OnCommandEvent(instance, 401, &cmdPre), BML_OK);
     EXPECT_EQ(BML::Mod::Detail::Export<BusMod>::OnCommandEvent(instance, 401, &cmdPost), BML_OK);
     ASSERT_EQ(cmdPhases.size(), 2u);
-    EXPECT_EQ(cmdPhases[0], BML_COMMAND_EVENT_PRE);
-    EXPECT_EQ(cmdPhases[1], 10u + BML_COMMAND_EVENT_POST);
+    EXPECT_EQ(cmdPhases[0], BML::CommandEventPhase::Pre);
+    EXPECT_EQ(cmdPhases[1], BML::CommandEventPhase::Post);
 
     // Verify Scoped<EventHandle> cancels on destruction.
     {
@@ -753,8 +755,12 @@ TEST(ModRuntime, LogModsAndResourcesContracts) {
     EXPECT_FALSE(depsOk.Value()); // 1.3.0-alpha.2 < 1.3.0 -> not satisfied
 
     // Resources
-    EXPECT_TRUE(ctx.Resources().Exists("ok.txt"));
-    EXPECT_FALSE(ctx.Resources().Exists("missing.txt"));
+    auto existsOk = ctx.Resources().Exists("ok.txt");
+    ASSERT_TRUE(existsOk);
+    EXPECT_TRUE(existsOk.Value());
+    auto existsMissing = ctx.Resources().Exists("missing.txt");
+    ASSERT_TRUE(existsMissing);
+    EXPECT_FALSE(existsMissing.Value());
     g_Host.ResourceText.clear();
     auto emptyText = ctx.Resources().ReadText("empty.txt");
     ASSERT_TRUE(emptyText);
@@ -764,9 +770,9 @@ TEST(ModRuntime, LogModsAndResourcesContracts) {
     auto errText = ctx.Resources().ReadText("missing.txt");
     EXPECT_FALSE(errText);
     EXPECT_EQ(errText.Code(), BML_ERROR_RESOURCE_PERMISSION);
-    auto tryEx = ctx.Resources().TryExists("missing.txt");
-    EXPECT_FALSE(tryEx);
-    EXPECT_EQ(tryEx.Code(), BML_ERROR_RESOURCE_PERMISSION);
+    auto errExists = ctx.Resources().Exists("missing.txt");
+    EXPECT_FALSE(errExists);
+    EXPECT_EQ(errExists.Code(), BML_ERROR_RESOURCE_PERMISSION);
 
     // Log (always available unformatted + conditional formatted fallback)
     ctx.Log().Info("plain line");
@@ -1010,146 +1016,114 @@ TEST(ModRuntime, NoexceptPathsDoNotCopyCallablesOrTerminateOnFailure) {
     BML::Mod::Detail::Export<FaultMod>::Destroy(instance);
 }
 
+template <class Inst, class Ctx>
+concept HasLegacyOnStartLevel = requires(Inst &inst, const Ctx &ctx) { inst.OnStartLevel(ctx); };
+
+template <class Inst, class Ctx>
+concept HasLegacyOnGameEvent = requires(Inst &inst, const Ctx &ctx) {
+    inst.OnGameEvent(ctx, BML_GAME_EVENT_START_LEVEL);
+};
+
+template <class Inst, class Ctx>
+concept HasLegacyOnModifyConfig = requires(Inst &inst, const Ctx &ctx,
+                                           const BML::Mod::ConfigEvent &ev) {
+    inst.OnModifyConfig(ctx, ev);
+};
+
+template <class Inst, class Ctx>
+concept HasLegacyOnPreCommandExecute = requires(Inst &inst, const Ctx &ctx,
+                                                const BML::Mod::CommandEvent &ev) {
+    inst.OnPreCommandExecute(ctx, ev);
+};
+
+template <class Ctx> concept HasTransitionalLogInfo = requires(const Ctx &ctx) { ctx.LogInfo("x"); };
+template <class Ctx> concept HasTransitionalOwner = requires(const Ctx &ctx) { ctx.Owner(); };
+template <class Ctx>
+concept HasTransitionalFindMod = requires(const Ctx &ctx) { ctx.FindMod("BML"); };
+template <class Ctx>
+concept HasTransitionalGetDir = requires(const Ctx &ctx) { ctx.GetDirectory(BML_DIR_GAME); };
+
 TEST(ModRuntime, EventBusAndLegacyOverridesNeverDoubleDispatch) {
     g_Host.Reset();
 
-    // 1. Legacy-only overrides still receive every event once.
+    // 1. Mod::Instance has converged to 4 virtuals and Context has dropped transitional helpers.
+    static_assert(!HasLegacyOnStartLevel<BML::Mod::Instance, BML::Context>);
+    static_assert(!HasLegacyOnGameEvent<BML::Mod::Instance, BML::Context>);
+    static_assert(!HasLegacyOnModifyConfig<BML::Mod::Instance, BML::Context>);
+    static_assert(!HasLegacyOnPreCommandExecute<BML::Mod::Instance, BML::Context>);
+    static_assert(!HasTransitionalLogInfo<BML::Context>);
+    static_assert(!HasTransitionalOwner<BML::Context>);
+    static_assert(!HasTransitionalFindMod<BML::Context>);
+    static_assert(!HasTransitionalGetDir<BML::Context>);
+
+    // 2. EventBus dispatches all structured and game events cleanly once per listener.
     {
-        struct LegacyOnlyMod final : BML::Mod::Instance {
-            int Start = 0, Pause = 0, Cheat = 0, LoadObj = 0, PreCmd = 0, PostCmd = 0;
-            void OnStartLevel(const BML::Context &) override { ++Start; }
-            void OnPauseLevel(const BML::Context &) override { ++Pause; }
-            void OnCheatEnabled(const BML::Context &, const BML::Mod::CheatEvent &) override { ++Cheat; }
-            void OnLoadObject(const BML::Context &, const BML::Mod::LoadObjectEvent &) override { ++LoadObj; }
-            void OnPreCommandExecute(const BML::Context &, const BML::Mod::CommandEvent &) override {
-                ++PreCmd;
-            }
-            void OnPostCommandExecute(const BML::Context &, const BML::Mod::CommandEvent &) override {
-                ++PostCmd;
+        struct EventMod final : BML::Mod::Instance {
+            int Start = 0, Cheat = 0, LoadObj = 0, PreCmd = 0, PostCmd = 0, AnyGame = 0;
+            BML::EventHandle HStart;
+
+            void OnLoad(const BML::Context &ctx) override {
+                auto hs = ctx.Events().OnStartLevel([this] { ++Start; });
+                ASSERT_TRUE(hs);
+                HStart = std::move(hs).Value();
+                ASSERT_TRUE(ctx.Events().OnCheatChanged([this](const BML::Mod::CheatEvent &ev) {
+                    if (ev.Enabled)
+                        ++Cheat;
+                }));
+                ASSERT_TRUE(ctx.Events().OnLoadObject([this](const BML::Mod::LoadObjectEvent &) {
+                    ++LoadObj;
+                }));
+                ASSERT_TRUE(ctx.Events().OnPreCommand(
+                    [this](const BML::Mod::CommandEvent &) { ++PreCmd; }));
+                ASSERT_TRUE(ctx.Events().OnPostCommand(
+                    [this](const BML::Mod::CommandEvent &) { ++PostCmd; }));
             }
         };
 
         void *inst = nullptr;
-        ASSERT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::CreateWithOwner(531, "legacy.only", &inst),
+        ASSERT_EQ(BML::Mod::Detail::Export<EventMod>::CreateWithOwner(532, "event.mod", &inst),
                   BML_OK);
-        auto &mod = static_cast<BML::Mod::Detail::ModSlot<LegacyOnlyMod> *>(inst)->ModInstance;
+        auto *slot = static_cast<BML::Mod::Detail::ModSlot<EventMod> *>(inst);
+        auto &mod = slot->ModInstance;
+        ASSERT_EQ(BML::Mod::Detail::Export<EventMod>::OnLoad(inst, 532), BML_OK);
 
-        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnGameEvent(inst, 531,
-                                                                       BML_GAME_EVENT_START_LEVEL),
+        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnGameEvent(inst, 532,
+                                                                  BML_GAME_EVENT_START_LEVEL),
                   BML_OK);
-        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnGameEvent(inst, 531,
-                                                                       BML_GAME_EVENT_PAUSE_LEVEL),
+        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnGameEvent(inst, 532,
+                                                                  BML_GAME_EVENT_PAUSE_LEVEL),
                   BML_OK);
         BML_CheatEvent cheat{sizeof(BML_CheatEvent), 1};
-        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnCheatEnabled(inst, 531, &cheat), BML_OK);
+        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnCheatEnabled(inst, 532, &cheat), BML_OK);
         BML_LoadObjectEvent loadObj{sizeof(BML_LoadObjectEvent), "a.nmo", 0, "m", 0, 1, 1, 1, 0,
                                     nullptr, 0, 0};
-        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnLoadObject(inst, 531, &loadObj), BML_OK);
-        const char *args[] = {"a"};
+        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnLoadObject(inst, 532, &loadObj), BML_OK);
+        const char *args[] = {"x"};
         BML_CommandEvent pre{sizeof(BML_CommandEvent), BML_COMMAND_EVENT_PRE, "c", "c", args, 1, 0};
         BML_CommandEvent post{sizeof(BML_CommandEvent), BML_COMMAND_EVENT_POST, "c", "c", args, 1, 0};
-        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnCommandEvent(inst, 531, &pre), BML_OK);
-        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnCommandEvent(inst, 531, &post), BML_OK);
+        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnCommandEvent(inst, 532, &pre), BML_OK);
+        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnCommandEvent(inst, 532, &post), BML_OK);
 
         EXPECT_EQ(mod.Start, 1);
-        EXPECT_EQ(mod.Pause, 1);
         EXPECT_EQ(mod.Cheat, 1);
         EXPECT_EQ(mod.LoadObj, 1);
         EXPECT_EQ(mod.PreCmd, 1);
         EXPECT_EQ(mod.PostCmd, 1);
 
-        EXPECT_EQ(BML::Mod::Detail::Export<LegacyOnlyMod>::OnUnload(inst, 531), BML_OK);
-        BML::Mod::Detail::Export<LegacyOnlyMod>::Destroy(inst);
-    }
-
-    // 2. Hybrid migration: migrating StartLevel, CheatChanged, and PreCommand suppresses ONLY those
-    // legacy virtuals while unmigrated PauseLevel and PostCommandExecute still fire cleanly.
-    {
-        struct HybridMod final : BML::Mod::Instance {
-            int LegacyStart = 0, LegacyPause = 0, LegacyCheat = 0, LegacyLoadObj = 0;
-            int LegacyPreCmd = 0, LegacyPostCmd = 0;
-            int NewStart = 0, NewCheat = 0, NewPreCmd = 0, NewAnyGame = 0;
-            BML::EventHandle HStart;
-
-            void OnLoad(const BML::Context &ctx) override {
-                auto hs = ctx.Events().OnStartLevel([this] { ++NewStart; });
-                ASSERT_TRUE(hs);
-                HStart = std::move(hs).Value();
-                ASSERT_TRUE(ctx.Events().OnCheatChanged(
-                    [this](const BML::Mod::CheatEvent &ev) {
-                        if (ev.Enabled)
-                            ++NewCheat;
-                    }));
-                ASSERT_TRUE(ctx.Events().OnPreCommand(
-                    [this](const BML::Mod::CommandEvent &) { ++NewPreCmd; }));
-            }
-
-            void OnStartLevel(const BML::Context &) override { ++LegacyStart; }
-            void OnPauseLevel(const BML::Context &) override { ++LegacyPause; }
-            void OnCheatEnabled(const BML::Context &, const BML::Mod::CheatEvent &) override {
-                ++LegacyCheat;
-            }
-            void OnLoadObject(const BML::Context &, const BML::Mod::LoadObjectEvent &) override {
-                ++LegacyLoadObj;
-            }
-            void OnPreCommandExecute(const BML::Context &, const BML::Mod::CommandEvent &) override {
-                ++LegacyPreCmd;
-            }
-            void OnPostCommandExecute(const BML::Context &, const BML::Mod::CommandEvent &) override {
-                ++LegacyPostCmd;
-            }
-        };
-
-        void *inst = nullptr;
-        ASSERT_EQ(BML::Mod::Detail::Export<HybridMod>::CreateWithOwner(532, "hybrid.mod", &inst),
-                  BML_OK);
-        auto *slot = static_cast<BML::Mod::Detail::ModSlot<HybridMod> *>(inst);
-        auto &mod = slot->ModInstance;
-        ASSERT_EQ(BML::Mod::Detail::Export<HybridMod>::OnLoad(inst, 532), BML_OK);
-
-        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnGameEvent(inst, 532,
-                                                                   BML_GAME_EVENT_START_LEVEL),
-                  BML_OK);
-        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnGameEvent(inst, 532,
-                                                                   BML_GAME_EVENT_PAUSE_LEVEL),
-                  BML_OK);
-        BML_CheatEvent cheat{sizeof(BML_CheatEvent), 1};
-        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnCheatEnabled(inst, 532, &cheat), BML_OK);
-        BML_LoadObjectEvent loadObj{sizeof(BML_LoadObjectEvent), "a.nmo", 0, "m", 0, 1, 1, 1, 0,
-                                    nullptr, 0, 0};
-        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnLoadObject(inst, 532, &loadObj), BML_OK);
-        const char *args[] = {"x"};
-        BML_CommandEvent pre{sizeof(BML_CommandEvent), BML_COMMAND_EVENT_PRE, "c", "c", args, 1, 0};
-        BML_CommandEvent post{sizeof(BML_CommandEvent), BML_COMMAND_EVENT_POST, "c", "c", args, 1, 0};
-        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnCommandEvent(inst, 532, &pre), BML_OK);
-        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnCommandEvent(inst, 532, &post), BML_OK);
-
-        EXPECT_EQ(mod.NewStart, 1);
-        EXPECT_EQ(mod.LegacyStart, 0);   // suppressed by EventBus subscriber
-        EXPECT_EQ(mod.LegacyPause, 1);   // untouched event still routes to legacy override
-        EXPECT_EQ(mod.NewCheat, 1);
-        EXPECT_EQ(mod.LegacyCheat, 0);
-        EXPECT_EQ(mod.LegacyLoadObj, 1);
-        EXPECT_EQ(mod.NewPreCmd, 1);
-        EXPECT_EQ(mod.LegacyPreCmd, 0);
-        EXPECT_EQ(mod.LegacyPostCmd, 1); // unmigrated POST still runs cleanly
-
-        // Wildcard OnAnyGameEvent also prevents legacy OnGameEvent/OnStartLevel double-dispatch.
         ASSERT_TRUE(mod.HStart.Cancel());
         const BML::Context ctx = BML::Mod::Detail::ContextAccess::Make(532, slot->Base.Generation);
-        ASSERT_TRUE(ctx.Events().OnAnyGameEvent([&](BML::GameEvent) { ++mod.NewAnyGame; }));
-        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnGameEvent(inst, 532,
-                                                                   BML_GAME_EVENT_START_LEVEL),
+        ASSERT_TRUE(ctx.Events().OnAnyGameEvent([&](BML::GameEvent) { ++mod.AnyGame; }));
+        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnGameEvent(inst, 532,
+                                                                  BML_GAME_EVENT_START_LEVEL),
                   BML_OK);
-        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnGameEvent(inst, 532,
-                                                                   BML_GAME_EVENT_PAUSE_LEVEL),
+        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnGameEvent(inst, 532,
+                                                                  BML_GAME_EVENT_PAUSE_LEVEL),
                   BML_OK);
-        EXPECT_EQ(mod.NewAnyGame, 2);
-        EXPECT_EQ(mod.LegacyStart, 0);
-        EXPECT_EQ(mod.LegacyPause, 1);
+        EXPECT_EQ(mod.AnyGame, 2);
+        EXPECT_EQ(mod.Start, 1);
 
-        EXPECT_EQ(BML::Mod::Detail::Export<HybridMod>::OnUnload(inst, 532), BML_OK);
-        BML::Mod::Detail::Export<HybridMod>::Destroy(inst);
+        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnUnload(inst, 532), BML_OK);
+        BML::Mod::Detail::Export<EventMod>::Destroy(inst);
     }
 }
 

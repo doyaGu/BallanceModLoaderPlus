@@ -1,13 +1,13 @@
 #pragma once
 
+#include <BML/Mod.hpp>
 #include <BML/Engine.hpp>
 #include <BML/Guids/TT_Toolbox_RT.h>
-#include <BML/Speedrun.h>
 #include <bit>
 #include <stdexcept>
 
 inline void CheckNativeGameplayTimer(const BML::Mod::Context &ctx, CKContext &engine) {
-    namespace Speedrun = BML::Speedrun;
+    auto speedrun = ctx.Speedrun();
     auto *script = CKBehavior::Cast(engine.GetObjectByNameAndClass(
         const_cast<char *>("Gameplay_Energy"), CKCID_BEHAVIOR));
     if (!script) throw std::runtime_error("Gameplay_Energy missing");
@@ -38,13 +38,12 @@ inline void CheckNativeGameplayTimer(const BML::Mod::Context &ctx, CKContext &en
         timer->GetFunction()(timerFrame);
         reader->GetFunction()(readFrame);
         float nativeTime = 0.0f;
-        Speedrun::TimerState actual{};
-        if (reader->GetOutputParameterValue(0, &nativeTime) != CK_OK ||
-            Speedrun::ReadTimerState(actual) != BML_OK ||
-            std::bit_cast<uint32_t>(actual.ElapsedTime) != std::bit_cast<uint32_t>(nativeTime)) {
+        auto actual = speedrun.Elapsed();
+        if (reader->GetOutputParameterValue(0, &nativeTime) != CK_OK || !actual ||
+            std::bit_cast<uint32_t>(actual.Value()) != std::bit_cast<uint32_t>(nativeTime)) {
             throw std::runtime_error("TT_GetTime mismatch for input " + std::to_string(inputs) +
                                      " at " + std::to_string(nativeTime) + " ms, BML " +
-                                     std::to_string(actual.ElapsedTime) + " ms");
+                                     std::to_string(actual.ValueOr(0.0f)) + " ms");
         }
     };
     step(1u | 2u, 500.0f);  // On/Reset and Pause
@@ -62,5 +61,5 @@ inline void CheckNativeGameplayTimer(const BML::Mod::Context &ctx, CKContext &en
     for (int index = 0; index < 4; ++index)
         timer->ActivateOutput(index, FALSE);
     engine.DestroyObject(reader);
-    (void)ctx.LogInfo("SRTimer PASS 36009 native TT_GetTime comparisons");
+    ctx.Log().Info("SRTimer PASS 36009 native TT_GetTime comparisons");
 }

@@ -11,7 +11,7 @@
 // Reflect the loaded runtime, rather than teaching a source parser another
 // registration spelling. The plugin and borrowed engine remain host-owned.
 inline std::string DumpBmlScriptApi(const BML::Mod::Context &context) {
-    std::string file = context.GetDirectory(BML_DIR_GAME).Take() + "/BuildingBlocks/";
+    std::string file = context.Resources().Directory(BML::Directory::Game).Take() + "/BuildingBlocks/";
 #if defined(_WIN32)
     file += "AngelScript.dll";
 #elif defined(__APPLE__)

@@ -70,6 +70,45 @@ add_bml_test(ModRuntimeNoFormatTest
 )
 target_compile_definitions(ModRuntimeNoFormatTest PRIVATE BML_NO_STD_FORMAT=1)
 
+add_bml_test(Phase2ServicesTest
+        SOURCES
+        Phase2ServicesTest.cpp
+)
+target_compile_definitions(Phase2ServicesTest PRIVATE BML_EXPORTS)
+
+add_bml_test(InputApiSteadyStateTest
+        SOURCES
+        InputApiSteadyStateTest.cpp
+        ${BML_SOURCE_DIR}/Api/InputApi.cpp
+        ${BML_SOURCE_DIR}/Loader/ModInvocationGate.cpp
+        DEPENDENCIES CK2 VxMath
+)
+target_compile_definitions(InputApiSteadyStateTest PRIVATE BML_EXPORTS)
+
+add_bml_test(DebugUtilitiesBehaviorTest
+        SOURCES
+        DebugUtilitiesBehaviorTest.cpp
+        ${PROJECT_SOURCE_DIR}/mods/DebugUtilities/DebugUtilities.cpp
+        ${PROJECT_SOURCE_DIR}/mods/DebugUtilities/DebugCommands.cpp
+        DEPENDENCIES BML::Behavior CK2 VxMath
+)
+target_include_directories(DebugUtilitiesBehaviorTest PRIVATE
+        "${PROJECT_SOURCE_DIR}/mods/DebugUtilities")
+target_compile_definitions(DebugUtilitiesBehaviorTest PRIVATE BML_EXPORTS)
+
+add_bml_test(SegmentCommandBehaviorTest
+        SOURCES
+        SegmentCommandBehaviorTest.cpp
+        ${PROJECT_SOURCE_DIR}/mods/Segment/CommandSeg.cpp
+        ${PROJECT_SOURCE_DIR}/mods/Segment/Segment.cpp
+        ${PROJECT_SOURCE_DIR}/mods/Segment/PerLevelSegmentState.cpp
+        DEPENDENCIES CK2 VxMath
+)
+target_include_directories(SegmentCommandBehaviorTest PRIVATE
+        "${PROJECT_SOURCE_DIR}/mods/Segment"
+        "${PROJECT_SOURCE_DIR}/deps/imgui")
+target_compile_definitions(SegmentCommandBehaviorTest PRIVATE BML_EXPORTS)
+
 add_bml_test(NativeModTest
     SOURCES NativeModTest.cpp
         ${BML_SOURCE_DIR}/Loader/NativeMod.cpp

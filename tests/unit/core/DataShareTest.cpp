@@ -222,28 +222,19 @@ TEST_F(DataShareTest, RequestCanBeCancelledExactlyOnce) {
     BML_DataShare_Release(share);
 }
 
-TEST_F(DataShareTest, CppFacadeOwnsHandlesAndPendingRequests) {
-    RequestProbe probe;
-    DataShare share("cpp-facade");
+TEST_F(DataShareTest, CppStoreOwnsHandles) {
+    DataShare::Store share("cpp-facade");
     ASSERT_TRUE(share);
 
-    DataShare copy = share;
+    DataShare::Store copy = share;
     const char value[] = "value";
     ASSERT_TRUE(copy.Set("present", value, sizeof(value)));
     EXPECT_TRUE(share.Has("present"));
-
-    DataShareRequest request = share.Request(
-        "pending", &RecordRequest, &probe, &RecordCleanup);
-    ASSERT_TRUE(request);
-    EXPECT_TRUE(request.Cancel());
-    EXPECT_FALSE(request);
-    EXPECT_EQ(probe.callbacks, 0);
-    EXPECT_EQ(probe.cleanups, 1);
 }
 
 TEST_F(DataShareTest, EmptyNameUsesTheLoaderDataShare) {
-    DataShare defaultShare;
-    DataShare emptyNameShare("");
+    DataShare::Store defaultShare;
+    DataShare::Store emptyNameShare("");
     ASSERT_TRUE(defaultShare);
     ASSERT_TRUE(emptyNameShare);
 
@@ -253,7 +244,7 @@ TEST_F(DataShareTest, EmptyNameUsesTheLoaderDataShare) {
 }
 
 TEST_F(DataShareTest, EmptyValueRemainsPresentButReadsAsNull) {
-    DataShare share("empty-value");
+    DataShare::Store share("empty-value");
     ASSERT_TRUE(share);
     ASSERT_TRUE(share.Set("key", nullptr, 0));
 
@@ -265,16 +256,16 @@ TEST_F(DataShareTest, EmptyValueRemainsPresentButReadsAsNull) {
     EXPECT_TRUE(share.Copy("key", nullptr, 0));
 }
 
-TEST_F(DataShareTest, CppFacadeDoesNotKeepAnImmediateRequest) {
-    DataShare share("cpp-facade-immediate");
+TEST_F(DataShareTest, CRequestDoesNotKeepAnImmediateRequest) {
+    DataShare::Store share("cpp-facade-immediate");
     ASSERT_TRUE(share);
     const char value[] = "ready";
     ASSERT_TRUE(share.Set("present", value, sizeof(value)));
 
     RequestProbe probe;
-    DataShareRequest request = share.Request(
-        "present", &RecordRequest, &probe, &RecordCleanup);
-    EXPECT_FALSE(request);
+    const BML_DataShareRequest request =
+        BML_DataShare_Request(share.Get(), "present", &RecordRequest, &probe, &RecordCleanup);
+    EXPECT_EQ(request, BML_DATASHARE_INVALID_REQUEST);
     EXPECT_EQ(probe.callbacks, 1);
     EXPECT_EQ(probe.cleanups, 1);
     EXPECT_EQ(probe.value, "ready");
@@ -487,6 +478,28 @@ TEST_F(DataShareTest, CustomMapLoadProtocolRoundTripsAttemptIdentityAndOutcome) 
     ASSERT_TRUE(CustomMapLoad::ReadResult(share, result));
     EXPECT_EQ(result.Attempt, request.Attempt);
     EXPECT_EQ(result.Value, CustomMapLoad::Outcome::Failed);
+
+    BML_DataShare_Release(share);
+}
+
+TEST_F(DataShareTest, CopyExDistinguishesAbsentZeroByteAndNonEmptySingleCall) {
+    BML_DataShare *share = BML_GetDataShare("copyex-atomic-presence");
+    ASSERT_NE(nullptr, share);
+
+    std::size_t fullSize = 99;
+    EXPECT_EQ(BML_DataShare_CopyEx(share, "missing", nullptr, 0, &fullSize), 0);
+    EXPECT_EQ(fullSize, 0u);
+
+    ASSERT_EQ(BML_DataShare_Set(share, "zero", nullptr, 0), 1);
+    fullSize = 99;
+    EXPECT_EQ(BML_DataShare_CopyEx(share, "zero", nullptr, 0, &fullSize), 1);
+    EXPECT_EQ(fullSize, 0u);
+
+    const std::uint8_t payload[] = {1, 2, 3, 4, 5};
+    ASSERT_EQ(BML_DataShare_Set(share, "bytes", payload, sizeof(payload)), 1);
+    fullSize = 0;
+    EXPECT_EQ(BML_DataShare_CopyEx(share, "bytes", nullptr, 0, &fullSize), -5);
+    EXPECT_EQ(fullSize, 5u);
 
     BML_DataShare_Release(share);
 }

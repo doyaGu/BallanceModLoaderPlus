@@ -14,13 +14,15 @@ class SampleMod final : public BML::Mod::Instance {
         ++constructors;
     }
     ~SampleMod() noexcept override { ++destructors; }
+    void OnLoad(const BML::Mod::Context &ctx) override {
+        ASSERT_TRUE(ctx.Events().OnStartLevel([this] { ++starts; }));
+    }
     void OnProcess(const BML::Mod::Context &ctx) override {
         EXPECT_TRUE(ctx.IsValid());
         if (failProcess)
             throw std::runtime_error("business failure");
         ++processes;
     }
-    void OnStartLevel(const BML::Mod::Context &) override { ++starts; }
 };
 BML::Mod::Definition Define() {
     ++factories;
@@ -104,7 +106,7 @@ TEST(ModProtocol, QueryMetadataAndModuleLocalTrampolines) {
     EXPECT_STREQ(api->Definition->Dependencies[0].Id, "base");
     EXPECT_STREQ(api->Definition->Dependencies[0].MinimumVersion, "1.2.3");
     EXPECT_EQ(api->Definition->Dependencies[1].Optional, 1u);
-    EXPECT_EQ(api->Callbacks->OnLoad, nullptr);
+    EXPECT_NE(api->Callbacks->OnLoad, nullptr);
     EXPECT_NE(api->Callbacks->OnUnload, nullptr);
     EXPECT_EQ(api->Callbacks->OnRender, nullptr);
     EXPECT_NE(api->Callbacks->OnProcess, nullptr);
@@ -120,6 +122,7 @@ TEST(ModProtocol, QueryMetadataAndModuleLocalTrampolines) {
     ASSERT_EQ(api->Create(123, &instance), BML_OK);
     ASSERT_NE(instance, nullptr);
     EXPECT_EQ(constructors, 1);
+    EXPECT_EQ(api->Callbacks->OnLoad(instance, 123), BML_OK);
     EXPECT_EQ(api->Callbacks->OnProcess(instance, 123), BML_OK);
     EXPECT_EQ(processes, 1);
     failProcess = true;
@@ -129,6 +132,7 @@ TEST(ModProtocol, QueryMetadataAndModuleLocalTrampolines) {
     EXPECT_EQ(starts, 1);
     EXPECT_EQ(api->Callbacks->OnGameEvent(instance, 123, UINT32_MAX), BML_OK);
     EXPECT_EQ(starts, 1);
+    EXPECT_EQ(api->Callbacks->OnUnload(instance, 123), BML_OK);
     api->Destroy(instance);
     EXPECT_EQ(destructors, 1);
 }

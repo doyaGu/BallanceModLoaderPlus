@@ -5,8 +5,8 @@
 #include <msctf.h>
 #include <wrl/client.h>
 
+#include <BML/Mod.hpp>
 #include <BML/Engine.hpp>
-#include <BML/Gameplay.h>
 #include <BML/ImGui.hpp>
 
 #include <chrono>
@@ -19,9 +19,11 @@ using Microsoft::WRL::ComPtr;
 
 class ImeProbe final : public BML::Mod::Instance {
 public:
-    void OnPostStartMenu(const BML::Mod::Context &) override {
-        stage = 1;
-        when = Clock::now();
+    void OnLoad(const BML::Mod::Context &ctx) override {
+        (void)ctx.Events().OnPostStartMenu([this] {
+            stage = 1;
+            when = Clock::now();
+        });
     }
 
     void OnProcess(const BML::Mod::Context &ctx) override {
@@ -55,7 +57,8 @@ public:
             constexpr GUID pinyinProfile = {0xfa550b04, 0x5ad7, 0x411f, {0xa5,0xac,0xca,0x03,0x8e,0xc5,0x15,0xd7}};
             const HRESULT activated = profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, 0x0804,
                 pinyinService, pinyinProfile, nullptr, TF_IPPMF_FORPROCESS);
-            (void)ctx.LogInfo("Win32 Pinyin activation HRESULT=" + std::to_string(static_cast<long>(activated)));
+            ctx.Log().Info("Win32 Pinyin activation HRESULT=" +
+                           std::to_string(static_cast<long>(activated)));
             if (activated != S_OK) {
                 Finish(ctx, "Win32 Pinyin smoke could not activate the profile in this process");
                 return;
@@ -77,7 +80,7 @@ public:
                 }
             }
         } else if (stage == 3) {
-            (void)ctx.LogInfo("IME preedit messages=" + std::to_string(preedit) + " buffer=" + buffer);
+            ctx.Log().Info("IME preedit messages=" + std::to_string(preedit) + " buffer=" + buffer);
             if (preedit == 0 || commit != 0 || buffer[0] != '\0' || !Press(VK_ESCAPE)) {
                 Finish(ctx, "Win32 Pinyin preedit could not be cancelled");
                 return;
@@ -88,8 +91,8 @@ public:
                 return;
             }
         } else {
-            (void)ctx.LogInfo("IME messages: preedit=" + std::to_string(preedit) + " commit=" +
-                              std::to_string(commit) + " end=" + std::to_string(end) + " text=" + buffer);
+            ctx.Log().Info("IME messages: preedit=" + std::to_string(preedit) + " commit=" +
+                           std::to_string(commit) + " end=" + std::to_string(end) + " text=" + buffer);
             const std::string_view text(buffer);
             Finish(ctx, preedit >= 2 && end >= 2 && commit == 1 && text == "你好"
                               ? "Win32 Pinyin composition, cancellation and commit PASS"
@@ -137,8 +140,8 @@ private:
 
     void Finish(const BML::Mod::Context &ctx, const char *result) {
         stage = 0;
-        (void)ctx.LogInfo(result);
-        (void)BML::Gameplay::ExitGame(ctx);
+        ctx.Log().Info(result);
+        (void)ctx.Gameplay().ExitGame();
     }
 
     Clock::time_point when{};

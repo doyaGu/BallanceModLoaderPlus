@@ -16,7 +16,9 @@ class InlineMod final : public BML::Mod::Instance {
   public:
     InlineMod() { ++constructions; }
     ~InlineMod() noexcept override { ++destructions; }
-    void OnStartLevel(const BML::Mod::Context &) override { ++starts; }
+    void OnLoad(const BML::Context &ctx) override {
+        ASSERT_TRUE(ctx.Events().OnStartLevel([this] { ++starts; }));
+    }
 };
 } // namespace
 
@@ -66,7 +68,7 @@ TEST(ModDefinition, InlineFieldsAreLazyOwnedAndUseTheExistingProtocol) {
     EXPECT_STREQ(definition.Dependencies[0].MinimumVersion, "2.0.0");
     EXPECT_EQ(definition.Dependencies[0].Optional, 0u);
     EXPECT_EQ(definition.Dependencies[1].Optional, 1u);
-    EXPECT_EQ(api->Callbacks->OnLoad, nullptr);
+    EXPECT_NE(api->Callbacks->OnLoad, nullptr);
     EXPECT_NE(api->Callbacks->OnUnload, nullptr);
     EXPECT_EQ(api->Callbacks->OnProcess, nullptr);
     EXPECT_EQ(api->Callbacks->OnRender, nullptr);
@@ -76,6 +78,7 @@ TEST(ModDefinition, InlineFieldsAreLazyOwnedAndUseTheExistingProtocol) {
     ASSERT_EQ(api->Create(123, &instance), BML_OK);
     ASSERT_NE(instance, nullptr);
     EXPECT_EQ(constructions, 1);
+    EXPECT_EQ(api->Callbacks->OnLoad(instance, 123), BML_OK);
     EXPECT_EQ(api->Callbacks->OnGameEvent(instance, 123, BML_GAME_EVENT_START_LEVEL), BML_OK);
     EXPECT_EQ(starts, 1);
     EXPECT_EQ(api->Callbacks->OnUnload(instance, 123), BML_OK);

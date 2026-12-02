@@ -1,25 +1,24 @@
 #include "BML/DataShare.hpp"
 
+#include <cstdint>
+#include <span>
 #include <utility>
-
-namespace {
-void BML_CDECL ReceiveValue(
-    const char *, const void *, std::size_t, void *) {}
-
-void BML_CDECL ReleaseValue(const char *, void *) {}
-}
 
 int BML_TestDataShareCppFacade() {
     const char value[] = "value";
-    BML::DataShare share("cpp-facade");
-    BML::DataShare copy = share;
-    BML::DataShare moved = std::move(copy);
+    BML::DataShare::Store store("cpp-facade");
+    BML::DataShare::Store copy = store;
+    BML::DataShare::Store moved = std::move(copy);
     if (!moved.Set("key", value, sizeof(value)))
         return 0;
 
-    BML::DataShareRequest request = moved.Request(
-        "pending", &ReceiveValue, nullptr, &ReleaseValue);
-    BML::DataShareRequest movedRequest = std::move(request);
-    (void) movedRequest.Cancel();
     return moved.Has("key") ? 1 : 0;
+}
+
+int BML_TestDataShareContextView(const BML::Mod::Context &ctx) {
+    auto share = ctx.DataShare("cpp-facade");
+    if (!share.SetString("key", "value"))
+        return 0;
+    auto got = share.GetString("key");
+    return got && got.Value() == "value" ? 1 : 0;
 }
