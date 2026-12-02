@@ -320,12 +320,15 @@ class WorkflowTest(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "POSIX process discovery")
     def test_running_player_is_detected_by_real_process(self):
         player = self.root / "Player"
-        shutil.copy("/bin/sleep", player)
+        sleep_bin = shutil.which("sleep") or "/bin/sleep"
+        player.symlink_to(sleep_bin)
         process = subprocess.Popen([str(player), "20"])
         try:
+            self.assertIsNone(process.poll(), "Dummy Player process exited unexpectedly")
             self.assertTrue(cli.player_is_running())
         finally:
-            process.terminate()
+            if process.poll() is None:
+                process.terminate()
             process.wait(timeout=5)
         with patch.object(cli, "run_checked", return_value="/tmp/OtherPlayer\n/tmp/PlayerHelper\n"):
             self.assertFalse(cli.player_is_running())
