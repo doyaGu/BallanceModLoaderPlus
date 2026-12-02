@@ -13,9 +13,9 @@
 ```angelscript
 [bml.mod id="hello.script" name="Hello Mod" version="1.0.0" author="Tutorial" bml="0.4.0" description="Minimal tutorial script mod"]
 class HelloMod {
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
-        BML::UI::AddMessage("Hello from your first script mod!");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Log().Info("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
+        ctx.HUD().ShowMessage("Hello from your first script mod!");
     }
 }
 ```
@@ -84,7 +84,7 @@ BML 要求每个脚本 Mod 恰好有一个带 `[bml.mod ...]` 的入口类。文
 ### OnLoad 回调
 
 ```angelscript
-void OnLoad(const BML::ModContext &in ctx) {
+void OnLoad(const BML::Context &in ctx) {
     ...
 }
 ```
@@ -92,28 +92,28 @@ void OnLoad(const BML::ModContext &in ctx) {
 `OnLoad` 是 BML 定义的生命周期回调。每次成功装载脚本运行实例时调用一次；
 热重载成功后，新实例也会收到一次 `OnLoad`。
 
-参数 `ctx` 的类型是 `BML::ModContext`，它是脚本与 BML 交互的入口。通过 `ctx` 可以获取日志、输入、游戏对象等各种服务。
+参数 `ctx` 的类型是 `BML::Context`，它是脚本与 BML 交互的入口。通过 `ctx` 可以获取日志、输入、游戏对象等各种服务。
 
 关于签名里的几个符号：
 
 - `const`  --  表示这个参数是只读的。脚本不能修改 ctx 对象本身。
 - `&in`  --  表示参数以引用方式传入（避免拷贝），并且是输入参数。这是 AngelScript 的参数传递语法，`&in` 表示"引用传入"，`&out` 表示"引用传出"。
-- 合起来 `const BML::ModContext &in ctx` 的意思是：接收一个 `BML::ModContext` 的只读引用，叫做 `ctx`。
+- 合起来 `const BML::Context &in ctx` 的意思是：接收一个 `BML::Context` 的只读引用，叫做 `ctx`。
 
 现在不需要完全理解这些修饰符的底层机制，先按这个格式写。第 5 章讲命令回调时会再次遇到函数签名，第 6 章会完整整理回调规则。
 
 ### 记录日志和显示消息
 
 ```angelscript
-ctx.LogInfo("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
-BML::UI::AddMessage("Hello from your first script mod!");
+ctx.Log().Info("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
+ctx.HUD().ShowMessage("Hello from your first script mod!");
 ```
 
-`ctx.LogInfo(...)` 把消息写入 `ModLoader/ModLoader.log`，并自动使用当前 Mod 的
-日志前缀。对应的警告和错误方法是 `LogWarn`、`LogError`。普通日志不需要获取
+`ctx.Log().Info(...)` 把消息写入 `ModLoader/ModLoader.log`，并自动使用当前 Mod 的
+日志前缀。对应的警告和错误方法是 `Warn`、`Error`。普通日志不需要保存额外的
 Logger 句柄。
 
-`BML::UI::AddMessage(...)` 在游戏画面中显示短消息，让第一次成功不必只靠翻日志
+`ctx.HUD().ShowMessage(...)` 在游戏画面中显示短消息，让第一次成功不必只靠翻日志
 确认。下一章会继续解释日志、游戏内消息和输入。
 
 ## BML 的加载流程
@@ -141,7 +141,7 @@ Logger 句柄。
 2. **改 id**：把 `id="hello.script"` 改成 `id="my.test"`。身份变化不能热重载，
    需要重启后观察日志前缀是否变成 `[my.test/INFO]`。
 3. **故意写错 OnLoad 签名**：比如写成 `void onLoad(...)` 或
-   `void OnLoad(BML::ModContext ctx)`，观察 `script diag <id>` 和日志中的错误，随后
+   `void OnLoad(BML::Context ctx)`，观察 `script diag <id>` 和日志中的错误，随后
    恢复正确签名。
 
 ## 加载失败时的排查

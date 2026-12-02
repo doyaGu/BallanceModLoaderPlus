@@ -30,25 +30,23 @@ Ballance 的物理参数不是写死在代码里的。它们存储在名为 `Phy
 先写一个脚本，在关卡开始时读取 `Physicalize_Balls` 表的内容。这让我们看到"配方"本身：
 
 ```angelscript
-void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-    if (event == BML::GAME_EVENT_START_LEVEL) {
-        CKDataArray@ physBalls;
-        BML::ObjectRef physBallsRef;
-        CKObject@ physBallsObject;
-                if (BML::Scene::FindObject("Physicalize_Balls", CKCID_DATAARRAY, physBallsRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, physBallsRef, CKCID_DATAARRAY, physBallsObject) == BML::ERROR_OK)
-            @physBalls = cast<CKDataArray>(physBallsObject);
-        if (physBalls !is null) {
-            int rows = BML::CK::GetRowCount(physBalls);
-            for (int i = 0; i < rows; i++) {
-                string name = BML::CK::GetString(physBalls, i, 0, "?");
-                float friction = BML::CK::GetFloat(physBalls, i, 1, 0.0f);
-                float elasticity = BML::CK::GetFloat(physBalls, i, 2, 0.0f);
-                float mass = BML::CK::GetFloat(physBalls, i, 3, 0.0f);
-                ctx.LogInfo(name + " friction=" + friction
-                             + " elasticity=" + elasticity
-                             + " mass=" + mass);
-            }
+void HandleStartLevel(const BML::Context &in ctx) {
+    CKDataArray@ physBalls;
+    BML::ObjectRef physBallsRef;
+    CKObject@ physBallsObject;
+    if (ctx.Scene().FindObject("Physicalize_Balls", CKCID_DATAARRAY, physBallsRef) == BML::ERROR_OK &&
+        BML::Engine::BorrowObject(ctx, physBallsRef, CKCID_DATAARRAY, physBallsObject) == BML::ERROR_OK)
+        @physBalls = cast<CKDataArray>(physBallsObject);
+    if (physBalls !is null) {
+        int rows = BML::CK::GetRowCount(physBalls);
+        for (int i = 0; i < rows; i++) {
+            string name = BML::CK::GetString(physBalls, i, 0, "?");
+            float friction = BML::CK::GetFloat(physBalls, i, 1, 0.0f);
+            float elasticity = BML::CK::GetFloat(physBalls, i, 2, 0.0f);
+            float mass = BML::CK::GetFloat(physBalls, i, 3, 0.0f);
+            ctx.Log().Info(name + " friction=" + friction
+                         + " elasticity=" + elasticity
+                         + " mass=" + mass);
         }
     }
 }
@@ -68,15 +66,15 @@ P_Ball_Stone friction=0.7 elasticity=0.1 mass=10
 
 ## 第二步：观察物理化事件
 
-读表只是看到了"配方"。真正的物理化发生在什么时候？BML 提供了 `OnPhysicalize` 回调函数。每当游戏中有对象被物理引擎接管时，BML 会调用这个函数，并传入一个 `PhysicalizeEvent` 对象。
+读表只是看到了"配方"。真正的物理化发生在什么时候？BML 通过 `ctx.Events().OnPhysicalize(...)` 提供物理化事件订阅。每当游戏中有对象被物理引擎接管时，BML 会调用注册的回调，并传入一个 `PhysicalizeEvent` 对象。
 
 ```angelscript
-void OnPhysicalize(const BML::ModContext &in ctx,
-                   const BML::PhysicalizeEvent &in event) {
-    ctx.LogInfo("Physicalize: " + event.TargetName +
-                 " friction=" + event.Friction +
-                 " elasticity=" + event.Elasticity +
-                 " mass=" + event.Mass);
+void HandlePhysicalize(const BML::Context &in ctx,
+                       const BML::PhysicalizeEvent &in event) {
+    ctx.Log().Info("Physicalize: " + event.TargetName +
+                   " friction=" + event.Friction +
+                   " elasticity=" + event.Elasticity +
+                   " mass=" + event.Mass);
 }
 ```
 
@@ -127,19 +125,19 @@ void OnPhysicalize(const BML::ModContext &in ctx,
 class PhysObserve {
     private int eventCount = 0;
 
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("PhysObserve loaded");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+        ctx.Events().OnPhysicalize(BML::PhysicalizeEventCallback(this.HandlePhysicalize));
+        ctx.Log().Info("PhysObserve loaded");
     }
 
-    void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-        if (event == BML::GAME_EVENT_START_LEVEL) {
-            ReadPhysTable(ctx);
-            ctx.LogInfo("Total physicalize events so far: " + eventCount);
-        }
+    private void HandleStartLevel(const BML::Context &in ctx) {
+        ReadPhysTable(ctx);
+        ctx.Log().Info("Total physicalize events so far: " + eventCount);
     }
 
-    void OnPhysicalize(const BML::ModContext &in ctx,
-                       const BML::PhysicalizeEvent &in event) {
+    private void HandlePhysicalize(const BML::Context &in ctx,
+                                   const BML::PhysicalizeEvent &in event) {
         eventCount++;
         string info = "#" + eventCount + " " + event.TargetName +
                       " friction=" + event.Friction +
@@ -150,30 +148,30 @@ class PhysObserve {
             info += " radius=" + event.GetSphereRadius(0);
         }
 
-        ctx.LogInfo(info);
+        ctx.Log().Info(info);
     }
 
-    private void ReadPhysTable(const BML::ModContext &in ctx) {
+    private void ReadPhysTable(const BML::Context &in ctx) {
         CKDataArray@ physBalls;
         BML::ObjectRef physBallsRef;
         CKObject@ physBallsObject;
-                if (BML::Scene::FindObject("Physicalize_Balls", CKCID_DATAARRAY, physBallsRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject("Physicalize_Balls", CKCID_DATAARRAY, physBallsRef) == BML::ERROR_OK &&
             BML::Engine::BorrowObject(ctx, physBallsRef, CKCID_DATAARRAY, physBallsObject) == BML::ERROR_OK)
             @physBalls = cast<CKDataArray>(physBallsObject);
         if (physBalls is null) {
-            ctx.LogInfo("Physicalize_Balls not found");
+            ctx.Log().Info("Physicalize_Balls not found");
             return;
         }
 
         int rows = BML::CK::GetRowCount(physBalls);
-        ctx.LogInfo("Physicalize_Balls rows=" + rows);
+        ctx.Log().Info("Physicalize_Balls rows=" + rows);
 
         for (int i = 0; i < rows; i++) {
             string name = BML::CK::GetString(physBalls, i, 0, "?");
             float friction = BML::CK::GetFloat(physBalls, i, 1, 0.0f);
             float elasticity = BML::CK::GetFloat(physBalls, i, 2, 0.0f);
             float mass = BML::CK::GetFloat(physBalls, i, 3, 0.0f);
-            ctx.LogInfo(name + " friction=" + friction + " elasticity=" + elasticity + " mass=" + mass);
+            ctx.Log().Info(name + " friction=" + friction + " elasticity=" + elasticity + " mass=" + mass);
         }
     }
 
@@ -217,8 +215,8 @@ class PhysObserve {
 | 现象 | 可能原因 | 解决方法 |
 | --- | --- | --- |
 | 脚本不加载 | 文件名不是 `.mod.as` 结尾 | 改为 `PhysObserve.mod.as` |
-| 表为 null | 拼写错误或关卡未完全加载 | 检查 `Physicalize_Balls` 拼写，确认在 `GAME_EVENT_START_LEVEL` 时读取 |
-| 事件数为 0 | `OnPhysicalize` 函数签名不正确 | 确认参数类型完全匹配：`const BML::ModContext &in ctx, const BML::PhysicalizeEvent &in event` |
+| 表为 null | 拼写错误或关卡未完全加载 | 检查 `Physicalize_Balls` 拼写，确认在 `OnStartLevel` 回调时读取 |
+| 事件数为 0 | `OnPhysicalize` 回调签名或注册不正确 | 确认通过 `ctx.Events().OnPhysicalize(...)` 注册，且签名为 `const BML::Context &in ctx, const BML::PhysicalizeEvent &in event` |
 | 看到事件但没有 radius | 某些对象不用球形碰撞体 | 正常现象，检查 `SphereCount` 是否为 0 |
 | 日志中表数据和事件参数不一致 | 可能有自定义行为图修改了参数 | 对于原版关卡，两者应该一致 |
 
@@ -226,7 +224,7 @@ class PhysObserve {
 
 - 3D 对象不会自动参与物理仿真。它必须经过"物理化"才能响应重力、碰撞、推力
 - `Physicalize_Balls` 等 DataArray 是物理参数的"配方表"
-- `OnPhysicalize` 回调让你观察到物理化发生的瞬间和具体参数
+- `ctx.Events().OnPhysicalize(...)` 回调让你观察到物理化发生的瞬间和具体参数
 - 一个关卡加载后，多个对象会依次被物理化
 - 观察回调只是被动接收信息，不改变任何游戏状态，适合用来理解系统运作方式
 - 日志比 UI 更适合记录这种密集的事件流

@@ -3,6 +3,7 @@
 #include <angelscript.h>
 #include <CKAll.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -65,6 +66,61 @@ void CompilePositiveRepoScript(CKContext *ckContext, const fs::path &relPath, in
     EXPECT_TRUE(runtime.Release(ckContext, &diag)) << relPath.string() << ": " << diag.Message;
 }
 
+void CompileTutorialStagedScripts(CKContext *ckContext) {
+    const fs::path tutorialDir = fs::path(BML_TEST_REPO_ROOT) / "docs/zh-CN/script-mod-tutorial";
+    ASSERT_TRUE(fs::exists(tutorialDir)) << "Missing tutorial directory: " << tutorialDir.string();
+
+    std::vector<fs::path> markdownFiles;
+    for (const auto &entry : fs::directory_iterator(tutorialDir)) {
+        if (!entry.is_regular_file())
+            continue;
+        const std::string name = entry.path().filename().string();
+        if (name.rfind("tutorial-", 0) == 0 && entry.path().extension() == ".md")
+            markdownFiles.push_back(entry.path());
+    }
+    std::sort(markdownFiles.begin(), markdownFiles.end());
+
+    size_t stagedCount = 0;
+    for (const fs::path &mdPath : markdownFiles) {
+        const std::string content = ReadTextFileUtf8(mdPath);
+        size_t pos = 0;
+        size_t blockIndex = 0;
+        const std::string fenceStart = "```angelscript\n";
+        while ((pos = content.find(fenceStart, pos)) != std::string::npos) {
+            const size_t bodyStart = pos + fenceStart.size();
+            const size_t bodyEnd = content.find("```", bodyStart);
+            if (bodyEnd == std::string::npos)
+                break;
+            std::string block = content.substr(bodyStart, bodyEnd - bodyStart);
+            pos = bodyEnd + 3;
+
+            const size_t currentIndex = blockIndex++;
+            size_t lineCount = 0;
+            for (char ch : block) {
+                if (ch == '\n')
+                    ++lineCount;
+            }
+            if (!block.empty() && block.back() != '\n')
+                ++lineCount;
+
+            if (block.find("[bml.mod") == std::string::npos ||
+                block.find("class ") == std::string::npos || lineCount < 5) {
+                continue;
+            }
+
+            const std::string identity =
+                "docs.api." + mdPath.stem().string() + "." + std::to_string(currentIndex);
+            ScriptModRuntime runtime("bml.test." + identity);
+            ScriptDiagnostic diag;
+            const bool loaded = runtime.LoadModuleFromCode(ckContext, block, identity + ".mod.as", diag);
+            EXPECT_TRUE(loaded) << identity << ": " << diag.Message << "\n" << diag.RawMessage;
+            EXPECT_TRUE(runtime.Release(ckContext, &diag)) << identity << ": " << diag.Message;
+            ++stagedCount;
+        }
+    }
+    EXPECT_GE(stagedCount, 13u);
+}
+
 void ExpectNegativeScriptFails(CKContext *ckContext, const char *name, const char *code) {
     ScriptModRuntime runtime(std::string("bml.test.negative.") + name);
     ScriptDiagnostic diag;
@@ -116,6 +172,7 @@ TEST(ScriptExtensionLifecycleTest, RegistersCompilesDumpsUnregistersAndReRegiste
             "examples/script-mod/game-state/GameState.mod.as",
             "examples/script-mod/input-ui/InputUi.mod.as",
             "templates/script-mod-template/HelloScript.mod.as",
+            "docs/zh-CN/script-mod-tutorial/assets/CompleteMod.mod.as",
             "tests/player/sdl/DependencyProbe.mod.as",
             "tests/player/sdl/ScriptCommandContractProbe.mod.as",
             "tests/player/sdl/ScriptEventProbe.mod.as",
@@ -137,6 +194,7 @@ TEST(ScriptExtensionLifecycleTest, RegistersCompilesDumpsUnregistersAndReRegiste
         for (size_t i = 0; i < positiveScripts.size(); ++i) {
             CompilePositiveRepoScript(ckContext1, positiveScripts[i], static_cast<int>(i));
         }
+        CompileTutorialStagedScripts(ckContext1);
 
         // Inline vNext coverage script exercising Context, all 15 views, non-template lists,
         // typed config views, command/timer overloads, 3 DataShare.RequestOnce overloads, and IMC bridge.

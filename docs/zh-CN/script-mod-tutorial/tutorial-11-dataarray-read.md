@@ -10,7 +10,7 @@ DataArray 就是游戏内的电子表格。它有行有列，每个单元格可�
 
 ```text
 第一步：按名字获取表的句柄
-  -> BML::Scene::FindObject("表名", CKCID_DATAARRAY, out) -> Engine::BorrowObject
+  -> ctx.Scene().FindObject("表名", CKCID_DATAARRAY, out) -> BML::Engine::BorrowObject
   -> 返回 CKDataArray@ 或 null
 
 第二步：确认表存在且有数据
@@ -55,32 +55,30 @@ DataArray 就是游戏内的电子表格。它有行有列，每个单元格可�
 ### 最小读取代码
 
 ```angelscript
-void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-    if (event == BML::GAME_EVENT_START_LEVEL) {
-        CKDataArray@ table;
-        BML::ObjectRef tableRef;
-        CKObject@ tableObject;
-                if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
-            @table = cast<CKDataArray>(tableObject);
-        if (table is null) {
-            ctx.LogInfo("CurrentLevel not found");
-            return;
-        }
-
-        int rows = BML::CK::GetRowCount(table);
-        if (rows < 1) {
-            ctx.LogInfo("CurrentLevel has no rows");
-            return;
-        }
-
-        // 用列号直接读取
-        int levelId = BML::CK::GetInt(table, 0, 0, -1);
-        string ball = BML::CK::GetString(table, 0, 1, "?");
-        int points = BML::CK::GetInt(table, 0, 5, 0);
-
-        ctx.LogInfo("Level=" + levelId + " Ball=" + ball + " Points=" + points);
+void HandleStartLevel(const BML::Context &in ctx) {
+    CKDataArray@ table;
+    BML::ObjectRef tableRef;
+    CKObject@ tableObject;
+    if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
+        BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
+        @table = cast<CKDataArray>(tableObject);
+    if (table is null) {
+        ctx.Log().Info("CurrentLevel not found");
+        return;
     }
+
+    int rows = BML::CK::GetRowCount(table);
+    if (rows < 1) {
+        ctx.Log().Info("CurrentLevel has no rows");
+        return;
+    }
+
+    // 用列号直接读取
+    int levelId = BML::CK::GetInt(table, 0, 0, -1);
+    string ball = BML::CK::GetString(table, 0, 1, "?");
+    int points = BML::CK::GetInt(table, 0, 5, 0);
+
+    ctx.Log().Info("Level=" + levelId + " Ball=" + ball + " Points=" + points);
 }
 ```
 
@@ -103,7 +101,7 @@ int colPoints = BML::CK::FindColumn(table, "Points");
 
 // FindColumn 找不到时返回 -1
 if (colLevelId < 0 || colBall < 0 || colPoints < 0) {
-    ctx.LogInfo("Column not found in CurrentLevel");
+    ctx.Log().Info("Column not found in CurrentLevel");
     return;
 }
 
@@ -126,23 +124,28 @@ class DataReadMod {
     private CKDataArray@ currentLevel = null;
     private bool showWindow = true;
 
-    void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-        if (event == BML::GAME_EVENT_START_LEVEL) {
-            BML::ObjectRef currentLevelRef;
-            CKObject@ currentLevelObject;
-            @currentLevel = null;
-            if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-                BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
-                @currentLevel = cast<CKDataArray>(currentLevelObject);
-            if (currentLevel !is null) {
-                ctx.LogInfo("CurrentLevel found, rows=" + BML::CK::GetRowCount(currentLevel));
-            }
-        } else if (event == BML::GAME_EVENT_PRE_EXIT_LEVEL) {
-            @currentLevel = null;
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+        ctx.Events().OnPreExitLevel(BML::EventCallback(this.HandlePreExitLevel));
+    }
+
+    private void HandleStartLevel(const BML::Context &in ctx) {
+        BML::ObjectRef currentLevelRef;
+        CKObject@ currentLevelObject;
+        @currentLevel = null;
+        if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
+            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+            @currentLevel = cast<CKDataArray>(currentLevelObject);
+        if (currentLevel !is null) {
+            ctx.Log().Info("CurrentLevel found, rows=" + BML::CK::GetRowCount(currentLevel));
         }
     }
 
-    void OnProcess(const BML::ModContext &in ctx) {
+    private void HandlePreExitLevel(const BML::Context &in ctx) {
+        @currentLevel = null;
+    }
+
+    void OnProcess(const BML::Context &in ctx) {
         if (!showWindow || currentLevel is null) return;
 
         ImGui::SetNextWindowPos(ImVec2(10.0f, 60.0f), ImGuiCond_Once);
@@ -223,7 +226,7 @@ class DataReadMod {
 CKDataArray@ allLevel;
 BML::ObjectRef allLevelRef;
 CKObject@ allLevelObject;
-if (BML::Scene::FindObject("AllLevel", CKCID_DATAARRAY, allLevelRef) == BML::ERROR_OK &&
+if (ctx.Scene().FindObject("AllLevel", CKCID_DATAARRAY, allLevelRef) == BML::ERROR_OK &&
     BML::Engine::BorrowObject(ctx, allLevelRef, CKCID_DATAARRAY, allLevelObject) == BML::ERROR_OK)
     @allLevel = cast<CKDataArray>(allLevelObject);
 if (allLevel !is null) {
@@ -232,7 +235,7 @@ if (allLevel !is null) {
         string file = BML::CK::GetString(allLevel, row, 0, "?");
         string ball = BML::CK::GetString(allLevel, row, 1, "?");
         int bonus = BML::CK::GetInt(allLevel, row, 6, 0);
-        ctx.LogInfo("Level " + (row + 1) + ": " + file + " ball=" + ball + " bonus=" + bonus);
+        ctx.Log().Info("Level " + (row + 1) + ": " + file + " ball=" + ball + " bonus=" + bonus);
     }
 }
 ```
@@ -257,18 +260,18 @@ if (allLevel !is null) {
 // 成员变量
 private CKDataArray@ currentLevel = null;
 
-// 进入关卡时获取
-if (event == BML::GAME_EVENT_START_LEVEL) {
+// 进入关卡时在 OnStartLevel 回调中获取
+private void HandleStartLevel(const BML::Context &in ctx) {
     BML::ObjectRef currentLevelRef;
     CKObject@ currentLevelObject;
     @currentLevel = null;
-    if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
+    if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
         BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
         @currentLevel = cast<CKDataArray>(currentLevelObject);
 }
 
-// 退出关卡时清空
-if (event == BML::GAME_EVENT_PRE_EXIT_LEVEL) {
+// 退出关卡时在 OnPreExitLevel 回调中清空
+private void HandlePreExitLevel(const BML::Context &in ctx) {
     @currentLevel = null;
 }
 ```
@@ -295,10 +298,10 @@ int cols = BML::CK::GetColumnCount(table);
 
 ## 常见问题
 
-**"BorrowDataArrayByName 返回 null"**
+**"FindObject + BorrowObject 返回 null"**
 
 表可能尚未装入、名字不符或当前世界没有该资源。基础 DataArray 可能在菜单中已存在，
-但当前关卡的数据还未就绪。关卡相关读取放在 `GAME_EVENT_START_LEVEL` 之后，
+但当前关卡的数据还未就绪。关卡相关读取放在 `ctx.Events().OnStartLevel(...)` 回调里，
 并分别检查对象、行列和列类型。
 
 **"读出来的值是默认值（-1 或 '?'）"**
@@ -309,7 +312,7 @@ int cols = BML::CK::GetColumnCount(table);
 
 **"表名拼错了怎么办？"**
 
-`BorrowDataArrayByName` 返回 null，但不会报错。如果你不确定表名，先在 `GAME_EVENT_START_LEVEL` 里把查找结果打日志，确认成功后再写后续逻辑。
+`ctx.Scene().FindObject` 会写回空 `ObjectRef`，但不会报错。如果你不确定表名，先在 `OnStartLevel` 回调里把查找结果打日志，确认成功后再写后续逻辑。
 
 **"能写入 DataArray 吗？"**
 

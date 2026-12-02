@@ -15,7 +15,7 @@ ImGui 是「即时模式」UI：每一帧你都要重新描述这一帧想显示
 先确认窗口能出现。把 `OnProcess` 改成：
 
 ```angelscript
-void OnProcess(const BML::ModContext &in ctx) {
+void OnProcess(const BML::Context &in ctx) {
     DrawWindow();
 }
 
@@ -80,7 +80,7 @@ private void UpdateFps() {
 把 `OnProcess` 改成：
 
 ```angelscript
-void OnProcess(const BML::ModContext &in ctx) {
+void OnProcess(const BML::Context &in ctx) {
     UpdateFps();
     DrawWindow();
 }
@@ -105,28 +105,23 @@ ImGui::End();
 ```angelscript
 private bool showWindow = true;
 
-private void HandleWindowToggle(const BML::ModContext &in ctx) {
-    BML::KeyboardState@ input;
-    if (ctx.Input().ReadKeyboard(input) != BML::ERROR_OK) return;
-    if (input is null || !input.IsKeyPressed(CKKEY_F9)) {
-        return;
+private void HandleWindowToggle(const BML::Context &in ctx) {
+    if (ctx.Input().IsKeyPressed(BML::Key::F9)) {
+        showWindow = !showWindow;
     }
-    showWindow = !showWindow;
 }
 ```
 
-### 读取键盘快照 和 IsKeyPressed
+### IsKeyPressed 边沿检测
 
-`ctx.Input().ReadKeyboard(input)` 捕获当前键盘状态，成功才使用 out 快照。句柄拥有该捕获，后续读取不会改写它。
-
-`IsKeyPressed(CKKEY_F9)` 检测 F9 键是否在这一帧被「按下」。注意区分「按下」和「按住」：`IsKeyPressed` 在按键从未按到按下的那一帧返回 `true`，后续持续按住的帧返回 `false`。这样按一次 F9 只触发一次切换，不会出现快速反复切换的情况。
+`ctx.Input().IsKeyPressed(BML::Key::F9)` 检测 F9 键是否在这一帧被「按下」。注意区分「按下」和「按住」：`IsKeyPressed` 在按键从未按到按下的那一帧返回 `true`，后续持续按住的帧返回 `false`。这样按一次 F9 只触发一次切换，不会出现快速反复切换的情况。
 
 `showWindow = !showWindow` 将布尔值取反。`true` 变 `false`，`false` 变 `true`。
 
 把 `OnProcess` 改成：
 
 ```angelscript
-void OnProcess(const BML::ModContext &in ctx) {
+void OnProcess(const BML::Context &in ctx) {
     HandleWindowToggle(ctx);
     UpdateFps();
     DrawWindow();
@@ -159,10 +154,10 @@ private void DrawWindow() {
 
 | 现象 | 可能原因 | 处理方法 |
 |------|----------|----------|
-| 窗口不出现，日志无报错 | `OnProcess` 拼写错误或签名不对 | 确认方法签名为 `void OnProcess(const BML::ModContext &in ctx)` |
+| 窗口不出现，日志无报错 | `OnProcess` 拼写错误或签名不对 | 确认方法签名为 `void OnProcess(const BML::Context &in ctx)` |
 | 窗口闪烁后消失 | `DrawWindow` 没有每帧被调用 | 确认 `DrawWindow()` 在 `OnProcess` 内部，没有被条件跳过 |
 | 窗口出现但无法拖动 | 使用了 `ImGuiCond_Always` 而不是 `ImGuiCond_Once` | 检查 `SetNextWindowPos` 的第二个参数 |
-| F9 无反应 | `HandleWindowToggle` 没有被调用，或 ReadKeyboard 失败 | 在 `HandleWindowToggle` 开头加日志确认是否执行到 |
+| F9 无反应 | `HandleWindowToggle` 没有被调用，或输入检测未执行 | 在 `HandleWindowToggle` 开头加日志确认是否执行到 |
 | FPS 一直显示 0 | `UpdateFps` 没有被调用，或 `ImGui::GetIO()` 返回 null | 确认 `UpdateFps()` 在 `OnProcess` 中，且在 `DrawWindow()` 之前 |
 | 折叠窗口后崩溃 | `End()` 被放在了 `if (Begin(...))` 内部 | 将 `End()` 移到 `if` 语句外面 |
 
@@ -174,25 +169,23 @@ class HelloMod {
     private bool showWindow = true;
     private float fps = 0.0f;
 
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
-        BML::UI::AddMessage("HelloMod loaded.");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Log().Info("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
+        ctx.HUD().ShowMessage("HelloMod loaded.");
     }
 
-    void OnProcess(const BML::ModContext &in ctx) {
+    void OnProcess(const BML::Context &in ctx) {
         HandleWindowToggle(ctx);
         UpdateFps();
         DrawWindow();
     }
 
-    private void HandleWindowToggle(const BML::ModContext &in ctx) {
-        BML::KeyboardState@ input;
-        if (ctx.Input().ReadKeyboard(input) != BML::ERROR_OK) return;
-        if (input is null || !input.IsKeyPressed(CKKEY_F9)) {
+    private void HandleWindowToggle(const BML::Context &in ctx) {
+        if (!ctx.Input().IsKeyPressed(BML::Key::F9)) {
             return;
         }
         showWindow = !showWindow;
-        BML::UI::AddMessage("HelloMod window toggled.");
+        ctx.HUD().ShowMessage("HelloMod window toggled.");
     }
 
     private void UpdateFps() {

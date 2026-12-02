@@ -147,10 +147,10 @@ Gameplay_SectorManager: 检测到 Activation Phase? == TRUE
 | Cam Nav On | Gameplay_Ingame | 相机导航 | 恢复相机跟随 |
 | Cam Nav Off | Gameplay_Ingame | 相机导航 | 锁定相机 |
 
-`BML::GameEvent` 提供关卡开始、死亡、过关等常用生命周期通知。需要直接处理
+`ctx.Events()` 提供关卡开始、死亡、过关等常用生命周期订阅。需要直接处理
 Virtools 消息时，可以通过 `BML::Engine::BorrowMessageManager(ctx, out)` 使用 CKAngelScript 公开的
 `CKMessageManager` 接口；这是高级引擎集成，必须明确消息类型、接收对象和生命周期。
-GameEvent 与 Virtools 消息并不是一一对应关系。
+关卡事件与 Virtools 消息并不是一一对应关系。
 
 ## 实践：监控 Gameplay 状态面板
 
@@ -163,35 +163,37 @@ class GameplayMonitor {
     private CKDataArray@ currentLevel = null;
     private bool showWindow = true;
 
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("GameplayMonitor loaded");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+        ctx.Events().OnPreExitLevel(BML::EventCallback(this.HandlePreExitLevel));
+        ctx.Log().Info("GameplayMonitor loaded");
     }
 
-    void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-        if (event == BML::GAME_EVENT_START_LEVEL) {
-            BML::ObjectRef ingameParamRef;
-            CKObject@ ingameParamObject;
-            @ingameParam = null;
-            if (BML::Scene::FindObject("IngameParameter", CKCID_DATAARRAY, ingameParamRef) == BML::ERROR_OK &&
-                BML::Engine::BorrowObject(ctx, ingameParamRef, CKCID_DATAARRAY, ingameParamObject) == BML::ERROR_OK)
-                @ingameParam = cast<CKDataArray>(ingameParamObject);
-            BML::ObjectRef currentLevelRef;
-            CKObject@ currentLevelObject;
-            @currentLevel = null;
-            if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-                BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
-                @currentLevel = cast<CKDataArray>(currentLevelObject);
+    private void HandleStartLevel(const BML::Context &in ctx) {
+        BML::ObjectRef ingameParamRef;
+        CKObject@ ingameParamObject;
+        @ingameParam = null;
+        if (ctx.Scene().FindObject("IngameParameter", CKCID_DATAARRAY, ingameParamRef) == BML::ERROR_OK &&
+            BML::Engine::BorrowObject(ctx, ingameParamRef, CKCID_DATAARRAY, ingameParamObject) == BML::ERROR_OK)
+            @ingameParam = cast<CKDataArray>(ingameParamObject);
+        BML::ObjectRef currentLevelRef;
+        CKObject@ currentLevelObject;
+        @currentLevel = null;
+        if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
+            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+            @currentLevel = cast<CKDataArray>(currentLevelObject);
 
-            string ipStatus = (ingameParam is null) ? "not found" : "ok";
-            string clStatus = (currentLevel is null) ? "not found" : "ok";
-            ctx.LogInfo("IngameParameter=" + ipStatus + " CurrentLevel=" + clStatus);
-        } else if (event == BML::GAME_EVENT_PRE_EXIT_LEVEL) {
-            @ingameParam = null;
-            @currentLevel = null;
-        }
+        string ipStatus = (ingameParam is null) ? "not found" : "ok";
+        string clStatus = (currentLevel is null) ? "not found" : "ok";
+        ctx.Log().Info("IngameParameter=" + ipStatus + " CurrentLevel=" + clStatus);
     }
 
-    void OnProcess(const BML::ModContext &in ctx) {
+    private void HandlePreExitLevel(const BML::Context &in ctx) {
+        @ingameParam = null;
+        @currentLevel = null;
+    }
+
+    void OnProcess(const BML::Context &in ctx) {
         if (!showWindow) return;
         if (ingameParam is null && currentLevel is null) return;
 
@@ -294,9 +296,9 @@ class GameplayMonitor {
 
 这个脚本的结构和第 11、12 章的模式一致：
 
-1. `GAME_EVENT_START_LEVEL` 时获取两张表的句柄
+1. `OnStartLevel` 回调触发时获取两张表的句柄
 2. `OnProcess` 每帧读取并绘制 ImGui
-3. `GAME_EVENT_PRE_EXIT_LEVEL` 时清空句柄
+3. `OnPreExitLevel` 回调触发时清空句柄
 
 新内容在于同时读两张表，把 Gameplay 的控制状态（IngameParameter）和游戏状态（CurrentLevel）放在一起观察。当你看到 `Activate Sector` 和 `Activation Phase?` 同时变化时，就是 SectorManager 正在工作。
 
@@ -337,20 +339,25 @@ private CKDataArray@ currentLevel = null;
 private int oldPoints = 0;
 private bool pointsChanged = false;
 
-void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-    if (event == BML::GAME_EVENT_START_LEVEL) {
-        BML::ObjectRef currentLevelRef;
-        CKObject@ currentLevelObject;
-        @currentLevel = null;
-        if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
-            @currentLevel = cast<CKDataArray>(currentLevelObject);
-        pointsChanged = false;
-    } else if (event == BML::GAME_EVENT_PRE_EXIT_LEVEL ||
-               event == BML::GAME_EVENT_PRE_LOAD_LEVEL) {
-        RestorePoints();
-        @currentLevel = null;
-    }
+void OnLoad(const BML::Context &in ctx) {
+    ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+    ctx.Events().OnPreExitLevel(BML::EventCallback(this.HandleCleanup));
+    ctx.Events().OnPreLoadLevel(BML::EventCallback(this.HandleCleanup));
+}
+
+private void HandleStartLevel(const BML::Context &in ctx) {
+    BML::ObjectRef currentLevelRef;
+    CKObject@ currentLevelObject;
+    @currentLevel = null;
+    if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
+        BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+        @currentLevel = cast<CKDataArray>(currentLevelObject);
+    pointsChanged = false;
+}
+
+private void HandleCleanup(const BML::Context &in ctx) {
+    RestorePoints();
+    @currentLevel = null;
 }
 
 private void AddDebugPoints() {
@@ -397,8 +404,8 @@ Sector 切换只在球到达检查点时发生。如果你在第一个 Sector �
 **“脚本能处理 Virtools 消息吗？”**
 
 可以通过借用的 `CKMessageManager` 发送消息或为行为注册等待条件，但这属于高级
-CKAngelScript/CK2 接口。只需要响应关卡生命周期时，优先使用类型明确、生命周期
-清晰的 `BML::GameEvent`。
+CKAngelScript/CK2 接口。只需要响应关卡生命周期时，优先使用通过 `ctx.Events()` 订阅的
+类型安全事件回调。
 
 ## 实验建议
 

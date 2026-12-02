@@ -3,11 +3,11 @@ class CompleteMod {
     // ---- 配置 ----
     private bool showWindow = true;
     private bool autoSpawn = false;
-    private BML::ConfigProperty@ showWindowProp;
-    private BML::ConfigProperty@ autoSpawnProp;
+    private BML::ConfigBool@ showWindowProp;
+    private BML::ConfigBool@ autoSpawnProp;
 
     // ---- 命令 ----
-    private BML::CommandRef@ commandRef;
+    private BML::CommandHandle@ commandHandle;
 
     // ---- 物理对象 ----
     private CK3dEntity@ ball = null;
@@ -20,33 +20,35 @@ class CompleteMod {
 
     // ==== 生命周期 ====
 
-    void OnLoad(const BML::ModContext &in ctx) {
+    void OnLoad(const BML::Context &in ctx) {
         LoadConfig(ctx);
         RegisterCommand(ctx);
-        ctx.LogInfo("CompleteMod loaded");
+        ctx.Events().OnPreExitLevel(BML::EventCallback(this.HandleLevelCleanup));
+        ctx.Events().OnPreLoadLevel(BML::EventCallback(this.HandleLevelCleanup));
+        ctx.Events().OnExitGame(BML::EventCallback(this.HandleLevelCleanup));
+        ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+        ctx.Log().Info("CompleteMod loaded");
     }
 
-    void OnUnload(const BML::ModContext &in ctx) {
+    void OnUnload(const BML::Context &in ctx) {
         CleanupBall(ctx, "unload");
-        if (commandRef !is null && commandRef.IsValid()) {
-            commandRef.Unregister();
+        if (commandHandle !is null && commandHandle.IsValid()) {
+            commandHandle.Cancel();
         }
-        ctx.LogInfo("CompleteMod unloaded");
+        ctx.Log().Info("CompleteMod unloaded");
     }
 
-    void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-        if (event == BML::GAME_EVENT_PRE_EXIT_LEVEL ||
-            event == BML::GAME_EVENT_PRE_LOAD_LEVEL ||
-            event == BML::GAME_EVENT_EXIT_GAME) {
-            CleanupBall(ctx, "game-event");
-        }
+    private void HandleLevelCleanup(const BML::Context &in ctx) {
+        CleanupBall(ctx, "game-event");
+    }
 
-        if (event == BML::GAME_EVENT_START_LEVEL && autoSpawn && ball is null) {
+    private void HandleStartLevel(const BML::Context &in ctx) {
+        if (autoSpawn && ball is null) {
             SpawnBall(ctx, "auto");
         }
     }
 
-    void OnProcess(const BML::ModContext &in ctx) {
+    void OnProcess(const BML::Context &in ctx) {
         HandleInput(ctx);
         TickForce(ctx);
         if (showWindow) {
@@ -56,32 +58,24 @@ class CompleteMod {
 
     // ==== 配置 ====
 
-    private void LoadConfig(const BML::ModContext &in ctx) {
-        BML::Config@ config = ctx.Config();
+    private void LoadConfig(const BML::Context &in ctx) {
+        auto config = ctx.Config();
         if (config is null) return;
 
         config.SetCategoryComment("CompleteMod", "Complete Mod settings");
 
-        BML::ConfigPropertyDefinition showWindowDefinition;
-        showWindowDefinition.Category = "CompleteMod";
-        showWindowDefinition.Key = "ShowWindow";
-        showWindowDefinition.DefaultValue = BML::ConfigValue(true);
-        showWindowDefinition.Comment = "Show the status window.";
-        if (config.DeclareProperty(showWindowDefinition, showWindowProp) == BML::ERROR_OK)
-            showWindow = showWindowProp.GetBoolean(true);
+        @showWindowProp = config.Bool("CompleteMod", "ShowWindow", true, "Show the status window.");
+        if (showWindowProp !is null && showWindowProp.IsValid())
+            showWindow = showWindowProp.Get();
 
-        BML::ConfigPropertyDefinition autoSpawnDefinition;
-        autoSpawnDefinition.Category = "CompleteMod";
-        autoSpawnDefinition.Key = "AutoSpawn";
-        autoSpawnDefinition.DefaultValue = BML::ConfigValue(false);
-        autoSpawnDefinition.Comment = "Spawn ball automatically on level start.";
-        if (config.DeclareProperty(autoSpawnDefinition, autoSpawnProp) == BML::ERROR_OK)
-            autoSpawn = autoSpawnProp.GetBoolean(false);
+        @autoSpawnProp = config.Bool("CompleteMod", "AutoSpawn", false, "Spawn ball automatically on level start.");
+        if (autoSpawnProp !is null && autoSpawnProp.IsValid())
+            autoSpawn = autoSpawnProp.Get();
     }
 
     // ==== 命令 ====
 
-    private void RegisterCommand(const BML::ModContext &in ctx) {
+    private void RegisterCommand(const BML::Context &in ctx) {
         BML::CommandDefinition def;
         def.Name = "cmod";
         def.Alias = "cm";
@@ -90,15 +84,20 @@ class CompleteMod {
         def.Category = "Tutorial";
         def.Enabled = true;
 
-        BML::CommandExecute@ execute = BML::CommandExecute(this.OnCommand);
-        BML::CommandComplete@ complete = BML::CommandComplete(this.CompleteCommand);
-        ctx.Commands().Register(def, execute, commandRef, complete);
+        ctx.Commands().Register(
+            def,
+            BML::CommandHandler(this.OnCommand),
+            commandHandle,
+            BML::CommandComplete(this.CompleteCommand));
     }
 
-    private int OnCommand(const BML::ModContext &in ctx, const BML::CommandInvocation &in event) {
+    private int OnCommand(const BML::CommandCall &in call) {
+        BML::Context ctx;
+        if (!call.BorrowContext(ctx)) return 1;
+
         string action = "status";
-        if (event.ArgumentCount > 0) {
-            event.ReadArgument(0, action);
+        if (call.ArgumentCount > 0) {
+            call.ReadArgument(0, action);
         }
 
         if (action == "spawn") {
@@ -109,7 +108,9 @@ class CompleteMod {
             PushBall(ctx);
         } else if (action == "window") {
             showWindow = !showWindow;
-            SaveBoolean(showWindowProp, showWindow);
+            if (showWindowProp !is null && showWindowProp.IsValid()) {
+                showWindowProp.Set(showWindow);
+            }
             SetLast(ctx, "window=" + BoolText(showWindow));
         } else {
             SetLast(ctx, "status ball=" + BoolText(ball !is null) +
@@ -117,11 +118,11 @@ class CompleteMod {
                          " force=" + BoolText(forceActive));
         }
         return 0;
-  }
+    }
 
-    private int CompleteCommand(const BML::ModContext &in ctx,
-                                  const BML::CommandCompletionRequest &in event,
-                                  const BML::CommandCompletion &in completions) {
+    private int CompleteCommand(const BML::Context &in ctx,
+                                const BML::CommandCompletionRequest &in event,
+                                const BML::CommandCompletion &in completions) {
         completions.Add("spawn");
         completions.Add("despawn");
         completions.Add("push");
@@ -131,14 +132,14 @@ class CompleteMod {
 
     // ==== ImGui 窗口 ====
 
-    private void DrawWindow(const BML::ModContext &in ctx) {
+    private void DrawWindow(const BML::Context &in ctx) {
         ImGui::SetNextWindowSize(ImVec2(350.0f, 180.0f), ImGuiCond_Once);
 
         if (ImGui::Begin("Complete Mod", showWindow)) {
             BML::Gameplay::State state;
-            if (BML::Gameplay::ReadState(state) == BML::ERROR_OK)
+            if (ctx.Gameplay().ReadState(state) == BML::ERROR_OK)
                 ImGui::TextUnformatted("Game: inLevel=" + BoolText(state.Playing || state.Paused) +
-                                      " playing=" + BoolText(state.Playing));
+                                       " playing=" + BoolText(state.Playing));
             ImGui::TextUnformatted("Ball: exists=" + BoolText(ball !is null) +
                                    " physical=" + BoolText(ballPhysical));
             ImGui::TextUnformatted("Force: active=" + BoolText(forceActive) +
@@ -162,31 +163,28 @@ class CompleteMod {
 
     // ==== 输入 ====
 
-    private void HandleInput(const BML::ModContext &in ctx) {
-        BML::KeyboardState@ input;
-        if (ctx.Input().ReadKeyboard(input) != BML::ERROR_OK) return;
-
-        if (input.IsKeyPressed(CKKEY_J)) {
+    private void HandleInput(const BML::Context &in ctx) {
+        if (ctx.Input().IsKeyPressed(BML::Key::J)) {
             SpawnBall(ctx, "key");
         }
-        if (input.IsKeyPressed(CKKEY_K)) {
+        if (ctx.Input().IsKeyPressed(BML::Key::K)) {
             CleanupBall(ctx, "key");
         }
-        if (input.IsKeyPressed(CKKEY_I)) {
+        if (ctx.Input().IsKeyPressed(BML::Key::I)) {
             PushBall(ctx);
         }
     }
 
     // ==== 物理对象管理 ====
 
-    private void SpawnBall(const BML::ModContext &in ctx, const string &in reason) {
+    private void SpawnBall(const BML::Context &in ctx, const string &in reason) {
         if (ball !is null) {
             CleanupBall(ctx, "respawn");
         }
 
         string relativePath = "3D Entities/PH/P_Ball_Wood.nmo";
         string gameDirectory;
-        if (ctx.GetDirectory(BML::DIR_GAME, gameDirectory) != BML::ERROR_OK) return;
+        if (ctx.Resources().GetDirectory(BML::DIR_GAME, gameDirectory) != BML::ERROR_OK) return;
         string resourcePath = BML::Path::Combine(gameDirectory, relativePath);
         if (!BML::Path::IsFile(resourcePath)) {
             SetLast(ctx, "resource missing");
@@ -239,7 +237,7 @@ class CompleteMod {
         SetLast(ctx, "spawned by " + reason + " physical=" + BoolText(ballPhysical));
     }
 
-    private void PushBall(const BML::ModContext &in ctx) {
+    private void PushBall(const BML::Context &in ctx) {
         if (ball is null || !BML::CK::IsValid(ball)) {
             SetLast(ctx, "no ball to push");
             return;
@@ -255,7 +253,7 @@ class CompleteMod {
         SetLast(ctx, "push ok=" + BoolText(ok));
     }
 
-    private void CleanupBall(const BML::ModContext &in ctx, const string &in reason) {
+    private void CleanupBall(const BML::Context &in ctx, const string &in reason) {
         ClearBallForce(ctx);
 
         if (ball is null) return;
@@ -274,7 +272,7 @@ class CompleteMod {
 
     // ==== 持续力 ====
 
-    private void TickForce(const BML::ModContext &in ctx) {
+    private void TickForce(const BML::Context &in ctx) {
         if (!forceActive) return;
         forceFramesLeft--;
         if (forceFramesLeft <= 0) {
@@ -282,7 +280,7 @@ class CompleteMod {
         }
     }
 
-    private void ClearBallForce(const BML::ModContext &in ctx) {
+    private void ClearBallForce(const BML::Context &in ctx) {
         if (!forceActive) return;
         if (ball !is null && BML::CK::IsValid(ball)) {
             BML::Physics::ClearForce(ball);
@@ -293,9 +291,9 @@ class CompleteMod {
 
     // ==== 工具函数 ====
 
-    private CK3dEntity@ BorrowActiveBall(const BML::ModContext &in ctx) {
+    private CK3dEntity@ BorrowActiveBall(const BML::Context &in ctx) {
         BML::Gameplay::LevelState level;
-        if (BML::Gameplay::ReadLevel(level) != BML::ERROR_OK) return null;
+        if (ctx.Gameplay().ReadLevel(level) != BML::ERROR_OK) return null;
         return cast<CK3dEntity>(level.BorrowActiveBall());
     }
 
@@ -314,10 +312,10 @@ class CompleteMod {
         }
     }
 
-    private void SetLast(const BML::ModContext &in ctx, const string &in text) {
+    private void SetLast(const BML::Context &in ctx, const string &in text) {
         lastAction = text;
-        ctx.LogInfo(text);
-        BML::UI::AddMessage("CompleteMod: " + text);
+        ctx.Log().Info(text);
+        ctx.HUD().ShowMessage("CompleteMod: " + text);
     }
 
     private string BoolText(bool value) {

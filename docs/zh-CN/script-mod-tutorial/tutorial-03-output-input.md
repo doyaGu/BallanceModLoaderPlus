@@ -10,8 +10,8 @@
 
 | 方式 | 输出位置 | 什么时候看到 |
 | --- | --- | --- |
-| `ctx.LogInfo(...)` | `ModLoader/ModLoader.log` 文件 | 打开日志文件时 |
-| `BML::UI::AddMessage(...)` | 游戏画面左下方的 BML 短消息区域 | 消息发出的瞬间，在画面里 |
+| `ctx.Log().Info(...)` | `ModLoader/ModLoader.log` 文件 | 打开日志文件时 |
+| `ctx.HUD().ShowMessage(...)` | 游戏画面左下方的 BML 短消息区域 | 消息发出的瞬间，在画面里 |
 
 日志适合记录"之后回头查"的信息，比如初始化步骤、错误原因、调试数据。它不会打扰游戏画面，也不会因为消息太快而看不清。
 
@@ -24,28 +24,28 @@
 把 `HelloMod.mod.as` 的 `OnLoad` 改成：
 
 ```angelscript
-void OnLoad(const BML::ModContext &in ctx) {
-    BML::UI::AddMessage("HelloMod loaded.");
-    ctx.LogInfo("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
+void OnLoad(const BML::Context &in ctx) {
+    ctx.HUD().ShowMessage("HelloMod loaded.");
+    ctx.Log().Info("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
 }
 ```
 
 保存后，已加载的脚本会自动热重载，游戏画面上会出现 `HelloMod loaded.` 的消息，
 日志文件里也有对应记录。
 
-`BML::UI::AddMessage(...)` 接收一个字符串参数，直接显示在画面里。不需要获取句柄，也不需要 null 检查；调用一次就添加一条消息。
+`ctx.HUD().ShowMessage(...)` 接收一个字符串参数，直接显示在画面里。
 
-## 直接记录日志
+## 记录日志
 
-`ModContext` 直接提供三个带当前 Mod 前缀的日志方法：
+`ctx.Log()` 提供三个带当前 Mod 前缀的日志方法：
 
 ```angelscript
-ctx.LogInfo("normal information");
-ctx.LogWarn("recoverable problem");
-ctx.LogError("operation failed");
+ctx.Log().Info("normal information");
+ctx.Log().Warn("recoverable problem");
+ctx.Log().Error("operation failed");
 ```
 
-这些方法返回错误码，成功是 BML::ERROR_OK；没有单独的 Logger wrapper。
+这些方法直接写出格式化或纯文本日志，使用简洁的流式服务视图。
 
 ## 键盘输入：OnProcess 回调
 
@@ -54,16 +54,10 @@ ctx.LogError("operation failed");
 在 `HelloMod` 类里加一个新方法：
 
 ```angelscript
-void OnProcess(const BML::ModContext &in ctx) {
-    BML::KeyboardState@ input;
-    if (ctx.Input().ReadKeyboard(input) != BML::ERROR_OK) return;
-    if (input is null) {
-        return;
-    }
-
-    if (input.IsKeyPressed(CKKEY_F9)) {
-        BML::UI::AddMessage("F9 pressed!");
-        ctx.LogInfo("F9 pressed");
+void OnProcess(const BML::Context &in ctx) {
+    if (ctx.Input().IsKeyPressed(BML::Key::F9)) {
+        ctx.HUD().ShowMessage("F9 pressed!");
+        ctx.Log().Info("F9 pressed");
     }
 }
 ```
@@ -124,30 +118,30 @@ IsKeyDown:     true  true  true  true  true  ... true  false
 把代码改成 `IsKeyDown`：
 
 ```angelscript
-if (input.IsKeyDown(CKKEY_F9)) {
-    BML::UI::AddMessage("F9 is held!");
+if (ctx.Input().IsKeyDown(BML::Key::F9)) {
+    ctx.HUD().ShowMessage("F9 is held!");
 }
 ```
 
-保存并等待热重载后按住 F9 不放，会看到消息连续出现。这就是 `IsKeyDown` 在每帧
+保存并等待热重载后按 F9 不放，会看到消息连续出现。这就是 `IsKeyDown` 在每帧
 触发的效果。改回 `IsKeyPressed` 后，同样按住 F9，消息只出现一次。
 
 ## 按键常量
 
-BML 使用 Virtools 的键盘常量命名。常用的几个：
+常见按键使用 `BML::Key` 命名空间常量（底层键盘快照也兼容 `CKKEY_*` 常量）：
 
 ```text
-CKKEY_F1 ~ CKKEY_F12     功能键
-CKKEY_A ~ CKKEY_Z        字母键
-CKKEY_0 ~ CKKEY_9        数字键（主键盘）
-CKKEY_SPACE              空格
-CKKEY_RETURN             回车
-CKKEY_ESCAPE             Esc
-CKKEY_LSHIFT             左 Shift
-CKKEY_LCONTROL           左 Ctrl
+BML::Key::F1 ~ BML::Key::F12   功能键
+BML::Key::A ~ BML::Key::Z      字母键
+BML::Key::Key0 ~ BML::Key::Key9 数字键
+BML::Key::Space                空格
+BML::Key::Return               回车
+BML::Key::Escape               Esc
+BML::Key::LShift               左 Shift
+BML::Key::LControl             左 Ctrl
 ```
 
-这些常量定义在 `as.predefined` 里，编辑器能识别和补全。如果输入 `CKKEY_` 后没有补全提示，检查 `as.predefined` 文件是否在工作区里。
+这些常量定义在 `as.predefined` 里，编辑器能识别和补全。如果需要读取整帧原始键盘快照，也可以用 `ctx.Input().ReadKeyboard(input)` 获取 `KeyboardState@`。
 
 ## 当前完整代码
 
@@ -156,21 +150,15 @@ CKKEY_LCONTROL           左 Ctrl
 ```angelscript
 [bml.mod id="hello.script" name="Hello Mod" version="1.0.0" author="Tutorial" bml="0.4.0" description="Minimal tutorial script mod"]
 class HelloMod {
-    void OnLoad(const BML::ModContext &in ctx) {
-        BML::UI::AddMessage("HelloMod loaded.");
-        ctx.LogInfo("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.HUD().ShowMessage("HelloMod loaded.");
+        ctx.Log().Info("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
     }
 
-    void OnProcess(const BML::ModContext &in ctx) {
-        BML::KeyboardState@ input;
-        if (ctx.Input().ReadKeyboard(input) != BML::ERROR_OK) return;
-        if (input is null) {
-            return;
-        }
-
-        if (input.IsKeyPressed(CKKEY_F9)) {
-            BML::UI::AddMessage("F9 pressed!");
-            ctx.LogInfo("F9 pressed");
+    void OnProcess(const BML::Context &in ctx) {
+        if (ctx.Input().IsKeyPressed(BML::Key::F9)) {
+            ctx.HUD().ShowMessage("F9 pressed!");
+            ctx.Log().Info("F9 pressed");
         }
     }
 }
@@ -183,11 +171,11 @@ class HelloMod {
 | 游戏画面里没有消息 | `OnLoad` 有没有执行（看日志）；热重载是否成功 |
 | 按 F9 没反应 | `OnProcess` 是否在 class 内部；方法签名是否正确 |
 | 一按键消息刷很多条 | 是否错用了 `IsKeyDown`，应该换成 `IsKeyPressed` |
-| 编译提示找不到 `CKKEY_F9` | `as.predefined` 是否在 VS Code 工作区里（编辑器报错）；实际运行中这个常量由 BML 注入，不会找不到 |
-| 编译提示 ReadKeyboard 不存在 | 检查 `as.predefined` 版本是否和 BML 版本匹配 |
+| 编译提示找不到 `BML::Key::F9` | `as.predefined` 是否在 VS Code 工作区里（编辑器报错）；实际运行中这个常量由 BML 注入，不会找不到 |
+| 编译提示 IsKeyPressed 不存在 | 检查 `as.predefined` 版本是否和 BML 版本匹配 |
 
 ## 完成状态
 
-脚本能在游戏画面显示消息（`BML::UI::AddMessage`），能写日志（`Logger.Info`），并能响应键盘按键（`IsKeyPressed`）。已经掌握了两种输出方式的区别和两种按键检测的区别。
+脚本能在游戏画面显示消息（`ctx.HUD().ShowMessage`），能写日志（`ctx.Log().Info`），并能响应键盘按键（`ctx.Input().IsKeyPressed`）。已经掌握了两种输出方式的区别和两种按键检测的区别。
 
 -> 下一节：[04 ImGui 窗口](tutorial-04-imgui-window.md)

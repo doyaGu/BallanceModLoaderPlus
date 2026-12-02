@@ -20,8 +20,8 @@
 
 **怎么切换？** 用按键（F10）控制窗口显示和隐藏。
 
-这四个问题分别对应前面学过的：`OnGameEvent` 关卡事件、稳定数据源缓存、
-`OnProcess` + ImGui、Input.ReadKeyboard 快照输入检测。
+这四个问题分别对应前面学过的：`ctx.Events()` 关卡事件、稳定数据源缓存、
+`OnProcess` + ImGui、`ctx.Input().IsKeyPressed(...)` 输入检测。
 
 ---
 
@@ -65,36 +65,38 @@ class CoordMod {
     private int activeBallColumn = -1;
     private bool showWindow = true;
 
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("CoordMod loaded");
-        BML::UI::AddMessage("CoordMod loaded. Enter a level to see coordinates.");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Log().Info("CoordMod loaded");
+        ctx.HUD().ShowMessage("CoordMod loaded. Enter a level to see coordinates.");
+        ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+        ctx.Events().OnPreExitLevel(BML::EventCallback(this.HandlePreExitLevel));
     }
 
-    void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-        if (event == BML::GAME_EVENT_START_LEVEL) {
-            BML::ObjectRef currentLevelRef;
-            CKObject@ currentLevelObject;
-            @currentLevel = null;
-            if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-                BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
-                @currentLevel = cast<CKDataArray>(currentLevelObject);
-            activeBallColumn = currentLevel is null
-                ? -1
-                : BML::CK::FindColumn(currentLevel, "ActiveBall");
+    private void HandleStartLevel(const BML::Context &in ctx) {
+        BML::ObjectRef currentLevelRef;
+        CKObject@ currentLevelObject;
+        @currentLevel = null;
+        if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
+            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+            @currentLevel = cast<CKDataArray>(currentLevelObject);
+        activeBallColumn = currentLevel is null
+            ? -1
+            : BML::CK::FindColumn(currentLevel, "ActiveBall");
 
-            CK3dEntity@ ball = BorrowActiveBall();
-            if (ball !is null) {
-                ctx.LogInfo("ActiveBall ready: " + BML::CK::GetName(ball));
-            } else {
-                ctx.LogInfo("CurrentLevel.ActiveBall is unavailable");
-            }
-        } else if (event == BML::GAME_EVENT_PRE_EXIT_LEVEL) {
-            @currentLevel = null;
-            activeBallColumn = -1;
+        CK3dEntity@ ball = BorrowActiveBall();
+        if (ball !is null) {
+            ctx.Log().Info("ActiveBall ready: " + BML::CK::GetName(ball));
+        } else {
+            ctx.Log().Info("CurrentLevel.ActiveBall is unavailable");
         }
     }
 
-    void OnProcess(const BML::ModContext &in ctx) {
+    private void HandlePreExitLevel(const BML::Context &in ctx) {
+        @currentLevel = null;
+        activeBallColumn = -1;
+    }
+
+    void OnProcess(const BML::Context &in ctx) {
         HandleInput(ctx);
 
         if (!showWindow) return;
@@ -114,10 +116,8 @@ class CoordMod {
         ImGui::End();
     }
 
-    private void HandleInput(const BML::ModContext &in ctx) {
-        BML::KeyboardState@ input;
-        if (ctx.Input().ReadKeyboard(input) != BML::ERROR_OK) return;
-        if (input !is null && input.IsKeyPressed(CKKEY_F10)) {
+    private void HandleInput(const BML::Context &in ctx) {
+        if (ctx.Input().IsKeyPressed(BML::Key::F10)) {
             showWindow = !showWindow;
         }
     }
@@ -148,21 +148,21 @@ private int activeBallColumn = -1;
 生命周期仍由关卡事件管理：
 
 ```angelscript
-void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-    if (event == BML::GAME_EVENT_START_LEVEL) {
-        BML::ObjectRef currentLevelRef;
-        CKObject@ currentLevelObject;
-        @currentLevel = null;
-        if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
-            @currentLevel = cast<CKDataArray>(currentLevelObject);
-        activeBallColumn = currentLevel is null
-            ? -1
-            : BML::CK::FindColumn(currentLevel, "ActiveBall");
-    } else if (event == BML::GAME_EVENT_PRE_EXIT_LEVEL) {
-        @currentLevel = null;
-        activeBallColumn = -1;
-    }
+private void HandleStartLevel(const BML::Context &in ctx) {
+    BML::ObjectRef currentLevelRef;
+    CKObject@ currentLevelObject;
+    @currentLevel = null;
+    if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
+        BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+        @currentLevel = cast<CKDataArray>(currentLevelObject);
+    activeBallColumn = currentLevel is null
+        ? -1
+        : BML::CK::FindColumn(currentLevel, "ActiveBall");
+}
+
+private void HandlePreExitLevel(const BML::Context &in ctx) {
+    @currentLevel = null;
+    activeBallColumn = -1;
 }
 ```
 
@@ -185,7 +185,7 @@ Ballance 运行时会在 `CurrentLevel` 表的 `ActiveBall` 列记录当前玩�
 ### 每帧读取位置
 
 ```angelscript
-void OnProcess(const BML::ModContext &in ctx) {
+void OnProcess(const BML::Context &in ctx) {
     HandleInput(ctx);
 
     if (!showWindow) return;
@@ -220,10 +220,8 @@ void OnProcess(const BML::ModContext &in ctx) {
 ### 按键切换
 
 ```angelscript
-private void HandleInput(const BML::ModContext &in ctx) {
-    BML::KeyboardState@ input;
-    if (ctx.Input().ReadKeyboard(input) != BML::ERROR_OK) return;
-    if (input !is null && input.IsKeyPressed(CKKEY_F10)) {
+private void HandleInput(const BML::Context &in ctx) {
+    if (ctx.Input().IsKeyPressed(BML::Key::F10)) {
         showWindow = !showWindow;
     }
 }
@@ -272,9 +270,9 @@ Z: 3.78901
 | 窗口完全不出现 | 多种可能 | 先检查日志有没有 `CoordMod loaded`。没有则 mod 文件名或路径不对 |
 | 日志有 `loaded` 但窗口不出现 | 没进关卡，或 `CurrentLevel.ActiveBall` 尚不可用 | 检查日志中的 `CurrentLevel.ActiveBall is unavailable`，并确认已进入正在游玩的关卡 |
 | 变球后坐标不更新 | 错误地把活动球保存成了成员变量 | 保持 `ball` 为 `OnProcess` 内的局部借用句柄，每帧重新读取单元格 |
-| 进入第二关后崩溃 | 漏掉了退出关卡前的清理 | 确认 `GAME_EVENT_PRE_EXIT_LEVEL` 中清空 `currentLevel` 并重置列号 |
+| 进入第二关后崩溃 | 漏掉了退出关卡前的清理 | 确认 `OnPreExitLevel` 回调中清空 `currentLevel` 并重置列号 |
 | 编译报 `VxVector` 未定义 | 极少见，一般是 BML 版本太旧 | 确认 bml 版本属性写的是 `0.4.0` 或更高 |
-| F10 按了没反应 | `input is null` | 确认 ReadKeyboard 调用成功，且快照查询正确 |
+| F10 按了没反应 | `HandleInput` 未被调用或按键常量错误 | 确认在 `OnProcess` 中调用了 `ctx.Input().IsKeyPressed(BML::Key::F10)` |
 
 ---
 
@@ -287,7 +285,7 @@ Z: 3.78901
 | `OnLoad` 初始化 | 02 - Hello Mod |
 | ImGui 窗口 | 04 - ImGui 窗口 |
 | `OnProcess` 每帧更新 | 03 - 输出与输入 |
-| `OnGameEvent` 关卡事件 | 06 - 回调模型 |
+| `ctx.Events()` 关卡事件 | 06 - 回调模型 |
 | 按键检测 | 03 - 输出与输入 |
 | 对象查找和借用句柄 | 08 - 查找对象 |
 

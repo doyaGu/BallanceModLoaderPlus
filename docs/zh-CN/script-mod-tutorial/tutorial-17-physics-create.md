@@ -119,7 +119,7 @@ BML::CK::Show(spawnedBall, CKSHOW, true);
 正确清理顺序：
 
 ```angelscript
-private void CleanupBall(const BML::ModContext &in ctx) {
+private void CleanupBall(const BML::Context &in ctx) {
     if (spawnedBall is null) return;
     if (BML::CK::IsValid(spawnedBall)) {
         BML::Physics::Unphysicalize(spawnedBall);   // 1. 从物理引擎移除
@@ -142,39 +142,33 @@ private void CleanupBall(const BML::ModContext &in ctx) {
 class SpawnBall {
     private CK3dEntity@ spawnedBall = null;
 
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("SpawnBall loaded");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+        ctx.Events().OnPreExitLevel(BML::EventCallback(this.CleanupBall));
+        ctx.Events().OnPreLoadLevel(BML::EventCallback(this.CleanupBall));
+        ctx.Events().OnExitGame(BML::EventCallback(this.CleanupBall));
+        ctx.Log().Info("SpawnBall loaded");
     }
 
-    void OnUnload(const BML::ModContext &in ctx) {
+    void OnUnload(const BML::Context &in ctx) {
         CleanupBall(ctx);
     }
 
-    void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-        if (event == BML::GAME_EVENT_START_LEVEL) {
+    private void HandleStartLevel(const BML::Context &in ctx) {
+        SpawnNewBall(ctx);
+    }
+
+    void OnProcess(const BML::Context &in ctx) {
+        if (ctx.Input().IsKeyPressed(BML::Key::J)) {
             SpawnNewBall(ctx);
-        } else if (event == BML::GAME_EVENT_PRE_EXIT_LEVEL ||
-                   event == BML::GAME_EVENT_PRE_LOAD_LEVEL ||
-                   event == BML::GAME_EVENT_EXIT_GAME) {
+        }
+        if (ctx.Input().IsKeyPressed(BML::Key::K)) {
             CleanupBall(ctx);
+            ctx.HUD().ShowMessage("Ball cleaned up.");
         }
     }
 
-    void OnProcess(const BML::ModContext &in ctx) {
-        BML::KeyboardState@ input;
-        if (ctx.Input().ReadKeyboard(input) != BML::ERROR_OK) return;
-        if (input is null) return;
-
-        if (input.IsKeyPressed(CKKEY_J)) {
-            SpawnNewBall(ctx);
-        }
-        if (input.IsKeyPressed(CKKEY_K)) {
-            CleanupBall(ctx);
-            BML::UI::AddMessage("Ball cleaned up.");
-        }
-    }
-
-    private void SpawnNewBall(const BML::ModContext &in ctx) {
+    private void SpawnNewBall(const BML::Context &in ctx) {
         if (spawnedBall !is null) {
             CleanupBall(ctx);
         }
@@ -182,10 +176,10 @@ class SpawnBall {
         // 1. 加载资源
         string relativePath = "3D Entities/PH/P_Ball_Wood.nmo";
         string game;
-        if (ctx.GetDirectory(BML::DIR_GAME, game) != BML::ERROR_OK) return;
+        if (ctx.Resources().GetDirectory(BML::DIR_GAME, game) != BML::ERROR_OK) return;
         string resourcePath = BML::Path::Combine(game, relativePath);
         if (!BML::Path::IsFile(resourcePath)) {
-            ctx.LogWarn("Resource missing: " + relativePath);
+            ctx.Log().Warn("Resource missing: " + relativePath);
             return;
         }
 
@@ -200,13 +194,13 @@ class SpawnBall {
 
         BML::ObjectLoadResult@ result = BML::CK::LoadObject(options);
         if (result is null || !result.Success || result.Count <= 0) {
-            ctx.LogWarn("Load failed");
+            ctx.Log().Warn("Load failed");
             return;
         }
 
         @spawnedBall = FindFirstEntity(result);
         if (spawnedBall is null) {
-            ctx.LogWarn("No entity in loaded result");
+            ctx.Log().Warn("No entity in loaded result");
             return;
         }
 
@@ -239,11 +233,11 @@ class SpawnBall {
         BML::CK::Show(spawnedBall, CKSHOW, true);
 
         string name = BML::CK::GetName(spawnedBall);
-        ctx.LogInfo("Spawned: " + name + " physical=" + BoolText(physical));
-        BML::UI::AddMessage("Ball spawned above player.");
+        ctx.Log().Info("Spawned: " + name + " physical=" + BoolText(physical));
+        ctx.HUD().ShowMessage("Ball spawned above player.");
     }
 
-    private void CleanupBall(const BML::ModContext &in ctx) {
+    private void CleanupBall(const BML::Context &in ctx) {
         if (spawnedBall is null) return;
 
         if (BML::CK::IsValid(spawnedBall)) {
@@ -252,14 +246,14 @@ class SpawnBall {
         }
 
         @spawnedBall = null;
-        ctx.LogInfo("Ball cleaned up");
+        ctx.Log().Info("Ball cleaned up");
     }
 
-    private CK3dEntity@ BorrowActiveBall(const BML::ModContext &in ctx) {
+    private CK3dEntity@ BorrowActiveBall(const BML::Context &in ctx) {
         CKDataArray@ currentLevel;
         BML::ObjectRef currentLevelRef;
         CKObject@ currentLevelObject;
-                if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
             BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
             @currentLevel = cast<CKDataArray>(currentLevelObject);
         if (currentLevel is null) return null;
@@ -315,7 +309,7 @@ class SpawnBall {
 | `physical=false` | CollisionSurface 不存在 | 确认 `P_Ball_Wood_Mesh` 随 .nmo 一起加载了 |
 | 球出现了但不落下 | `Fixed = true` | 确认 `physics.Fixed = false` |
 | 球落下了但看不见 | Show 没调用 | 检查日志确认四个步骤都执行了 |
-| 关卡切换时崩溃 | 没清理 | 确认 `OnGameEvent` 处理了退出事件 |
+| 关卡切换时崩溃 | 没清理 | 确认通过 `ctx.Events()` 订阅并处理了退出/切关事件 |
 
 ## 参数练习
 

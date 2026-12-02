@@ -108,57 +108,48 @@ class ControlBall {
     private bool forceActive = false;
     private int forceFramesLeft = 0;
 
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("ControlBall loaded. J=spawn K=cleanup U=wake I/H=impulse F=force C=clear");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Events().OnPreExitLevel(BML::EventCallback(this.CleanupBall));
+        ctx.Events().OnPreLoadLevel(BML::EventCallback(this.CleanupBall));
+        ctx.Events().OnExitGame(BML::EventCallback(this.CleanupBall));
+        ctx.Log().Info("ControlBall loaded. J=spawn K=cleanup U=wake I/H=impulse F=force C=clear");
     }
 
-    void OnUnload(const BML::ModContext &in ctx) {
+    void OnUnload(const BML::Context &in ctx) {
         CleanupBall(ctx);
     }
 
-    void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-        if (event == BML::GAME_EVENT_PRE_EXIT_LEVEL ||
-            event == BML::GAME_EVENT_PRE_LOAD_LEVEL ||
-            event == BML::GAME_EVENT_EXIT_GAME) {
-            CleanupBall(ctx);
-        }
-    }
-
-    void OnProcess(const BML::ModContext &in ctx) {
+    void OnProcess(const BML::Context &in ctx) {
         HandleInput(ctx);
         TickForce(ctx);
     }
 
-    private void HandleInput(const BML::ModContext &in ctx) {
-        BML::KeyboardState@ input;
-        if (ctx.Input().ReadKeyboard(input) != BML::ERROR_OK) return;
-        if (input is null) return;
-
-        if (input.IsKeyPressed(CKKEY_J)) {
+    private void HandleInput(const BML::Context &in ctx) {
+        if (ctx.Input().IsKeyPressed(BML::Key::J)) {
             SpawnBall(ctx);
         }
-        if (input.IsKeyPressed(CKKEY_K)) {
+        if (ctx.Input().IsKeyPressed(BML::Key::K)) {
             CleanupBall(ctx);
-            BML::UI::AddMessage("Ball cleaned.");
+            ctx.HUD().ShowMessage("Ball cleaned.");
         }
-        if (input.IsKeyPressed(CKKEY_U)) {
+        if (ctx.Input().IsKeyPressed(BML::Key::U)) {
             WakeBall(ctx);
         }
-        if (input.IsKeyPressed(CKKEY_I)) {
+        if (ctx.Input().IsKeyPressed(BML::Key::I)) {
             ImpulseBall(ctx, VxVector(3.0f, 0, 0));
         }
-        if (input.IsKeyPressed(CKKEY_H)) {
+        if (ctx.Input().IsKeyPressed(BML::Key::H)) {
             ImpulseBall(ctx, VxVector(-3.0f, 0, 0));
         }
-        if (input.IsKeyPressed(CKKEY_F)) {
+        if (ctx.Input().IsKeyPressed(BML::Key::F)) {
             SetBallForce(ctx);
         }
-        if (input.IsKeyPressed(CKKEY_C)) {
+        if (ctx.Input().IsKeyPressed(BML::Key::C)) {
             ClearBallForce(ctx, "key");
         }
     }
 
-    private void TickForce(const BML::ModContext &in ctx) {
+    private void TickForce(const BML::Context &in ctx) {
         if (!forceActive) return;
 
         forceFramesLeft--;
@@ -169,19 +160,19 @@ class ControlBall {
 
     // ---- 物理操作 ----
 
-    private void WakeBall(const BML::ModContext &in ctx) {
+    private void WakeBall(const BML::Context &in ctx) {
         if (spawnedBall is null) {
-            BML::UI::AddMessage("No ball. Press J first.");
+            ctx.HUD().ShowMessage("No ball. Press J first.");
             return;
         }
 
         bool ok = BML::Physics::WakeUp(spawnedBall);
-        ctx.LogInfo("WakeUp ok=" + BoolText(ok));
+        ctx.Log().Info("WakeUp ok=" + BoolText(ok));
     }
 
-    private void ImpulseBall(const BML::ModContext &in ctx, VxVector direction) {
+    private void ImpulseBall(const BML::Context &in ctx, VxVector direction) {
         if (spawnedBall is null) {
-            BML::UI::AddMessage("No ball. Press J first.");
+            ctx.HUD().ShowMessage("No ball. Press J first.");
             return;
         }
 
@@ -192,13 +183,13 @@ class ControlBall {
             direction, null,
             1.5f);
 
-        ctx.LogInfo("Impulse direction=(" + direction.x + "," + direction.y + "," + direction.z + ") ok=" + BoolText(ok));
-        BML::UI::AddMessage("Impulse sent.");
+        ctx.Log().Info("Impulse direction=(" + direction.x + "," + direction.y + "," + direction.z + ") ok=" + BoolText(ok));
+        ctx.HUD().ShowMessage("Impulse sent.");
     }
 
-    private void SetBallForce(const BML::ModContext &in ctx) {
+    private void SetBallForce(const BML::Context &in ctx) {
         if (spawnedBall is null) {
-            BML::UI::AddMessage("No ball. Press J first.");
+            ctx.HUD().ShowMessage("No ball. Press J first.");
             return;
         }
 
@@ -215,11 +206,11 @@ class ControlBall {
             forceFramesLeft = 90;
         }
 
-        ctx.LogInfo("SetForce ok=" + BoolText(ok) + " frames=90");
-        BML::UI::AddMessage("Force applied for ~90 frames.");
+        ctx.Log().Info("SetForce ok=" + BoolText(ok) + " frames=90");
+        ctx.HUD().ShowMessage("Force applied for ~90 frames.");
     }
 
-    private void ClearBallForce(const BML::ModContext &in ctx, const string &in reason) {
+    private void ClearBallForce(const BML::Context &in ctx, const string &in reason) {
         if (!forceActive) return;
 
         if (spawnedBall !is null && BML::CK::IsValid(spawnedBall)) {
@@ -228,21 +219,21 @@ class ControlBall {
 
         forceActive = false;
         forceFramesLeft = 0;
-        ctx.LogInfo("ClearForce reason=" + reason);
+        ctx.Log().Info("ClearForce reason=" + reason);
     }
 
     // ---- 生成和清理（与上一章相同，区别是 CleanupBall 先调 ClearBallForce）----
 
-    private void SpawnBall(const BML::ModContext &in ctx) {
+    private void SpawnBall(const BML::Context &in ctx) {
         if (spawnedBall !is null) {
             CleanupBall(ctx);
         }
 
         string relativePath = "3D Entities/PH/P_Ball_Wood.nmo";
         string game;
-        if (ctx.GetDirectory(BML::DIR_GAME, game) != BML::ERROR_OK) return;
+        if (ctx.Resources().GetDirectory(BML::DIR_GAME, game) != BML::ERROR_OK) return;
         string resourcePath = BML::Path::Combine(game, relativePath);
-        if (!BML::Path::IsFile(resourcePath)) { ctx.LogWarn("Resource missing"); return; }
+        if (!BML::Path::IsFile(resourcePath)) { ctx.Log().Warn("Resource missing"); return; }
 
         BML::ObjectLoadOptions options;
         options.File = resourcePath;  options.Rename = true;
@@ -250,7 +241,7 @@ class ControlBall {
         options.ReuseMeshes = true;  options.ReuseMaterials = true;  options.Dynamic = true;
 
         BML::ObjectLoadResult@ result = BML::CK::LoadObject(options);
-        if (result is null || !result.Success || result.Count <= 0) { ctx.LogWarn("Load failed"); return; }
+        if (result is null || !result.Success || result.Count <= 0) { ctx.Log().Warn("Load failed"); return; }
         @spawnedBall = FindFirstEntity(result);
         if (spawnedBall is null) return;
 
@@ -267,10 +258,10 @@ class ControlBall {
         physics.CollisionSurface = "P_Ball_Wood_Mesh";
         BML::Physics::PhysicalizeBall(spawnedBall, physics, VxVector(0.0f, 0.0f, 0.0f), 2.0f);
         BML::CK::Show(spawnedBall, CKSHOW, true);
-        BML::UI::AddMessage("Ball spawned.");
+        ctx.HUD().ShowMessage("Ball spawned.");
     }
 
-    private void CleanupBall(const BML::ModContext &in ctx) {
+    private void CleanupBall(const BML::Context &in ctx) {
         ClearBallForce(ctx, "cleanup");
         if (spawnedBall is null) return;
         if (BML::CK::IsValid(spawnedBall)) {
@@ -280,11 +271,11 @@ class ControlBall {
         @spawnedBall = null;
     }
 
-    private CK3dEntity@ BorrowActiveBall(const BML::ModContext &in ctx) {
+    private CK3dEntity@ BorrowActiveBall(const BML::Context &in ctx) {
         CKDataArray@ currentLevel;
         BML::ObjectRef currentLevelRef;
         CKObject@ currentLevelObject;
-                if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
             BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
             @currentLevel = cast<CKDataArray>(currentLevelObject);
         if (currentLevel is null) return null;
@@ -349,7 +340,7 @@ class ControlBall {
 | WakeUp 返回 false | 对象未物理化或已无效 | 先按 K 再按 J 重新生成 |
 | SetForce 后球一直加速不停 | TickForce 没在 OnProcess 里调用 | 确认 `OnProcess` 里有 `TickForce(ctx)` |
 | 按 C 但球还在动 | ClearForce 只停止加力，不停止已有速度 | 这是正确行为，球在惯性作用下继续滑行直到摩擦让它停下 |
-| 关卡切换后崩溃 | 清理逻辑有遗漏 | 确认 `OnGameEvent` 处理了三种退出事件 |
+| 关卡切换后崩溃 | 清理逻辑有遗漏 | 确认通过 `ctx.Events()` 订阅了三种退出/切关事件 |
 | 按 F 后日志显示 ok=false | 对象可能已在物理化过程中出问题 | 检查生成时 `physical=true` |
 
 ## 本章要点

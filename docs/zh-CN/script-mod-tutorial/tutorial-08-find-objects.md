@@ -47,7 +47,7 @@ Ballance 的关卡文件里，对象名有固定的前缀规律：
 
 关键点：**对象只在关卡运行期间存在**。在菜单阶段或 `OnLoad` 回调里查找关卡对象，结果一定是 `null`。原因很简单：对象还没有被创建出来。
 
-正确的时机是监听 `OnGameEvent` 回调里的 `GAME_EVENT_START_LEVEL` 事件。BML 在关卡内容完全加载后才触发这个事件，此时所有对象已经就位。
+正确的时机是监听 `ctx.Events().OnStartLevel(...)` 订阅的关卡启动事件。BML 在关卡内容完全加载后才触发这个事件，此时所有对象已经就位。
 
 ---
 
@@ -59,24 +59,24 @@ Ballance 的关卡文件里，对象名有固定的前缀规律：
 CK3dEntity@ entity;
 BML::ObjectRef entityRef;
 CKObject@ entityObject;
-if (BML::Scene::FindObject("P_Extra_Point_01", CKCID_3DENTITY, entityRef) == BML::ERROR_OK &&
+if (ctx.Scene().FindObject("P_Extra_Point_01", CKCID_3DENTITY, entityRef) == BML::ERROR_OK &&
     BML::Engine::BorrowObject(ctx, entityRef, CKCID_3DENTITY, entityObject) == BML::ERROR_OK)
     @entity = cast<CK3dEntity>(entityObject);
 CKGroup@ group;
 BML::ObjectRef groupRef;
 CKObject@ groupObject;
-if (BML::Scene::FindObject("PC_Checkpoints", CKCID_GROUP, groupRef) == BML::ERROR_OK &&
+if (ctx.Scene().FindObject("PC_Checkpoints", CKCID_GROUP, groupRef) == BML::ERROR_OK &&
     BML::Engine::BorrowObject(ctx, groupRef, CKCID_GROUP, groupObject) == BML::ERROR_OK)
     @group = cast<CKGroup>(groupObject);
 ```
 
-找不到时返回 `null`。这是正常情况（比如还没进关卡），不是错误。使用前必须判空。
+找不到时返回空句柄或写回空 `ObjectRef`。这是正常情况（比如还没进关卡），不是错误。使用前必须判空。
 
-注意类型和函数要匹配：
+注意类型编号与转换目标要匹配：
 
-- 单个分数球是 `CK3dEntity`，用 `Borrow3dEntityByName` 查
-- `PC_Checkpoints` 是 `CKGroup`，用 `BorrowGroupByName` 查
-- 用错了函数（比如对组名用 `Borrow3dEntityByName`）会得到 `null`
+- 单个分数球是 `CK3dEntity`，传 `CKCID_3DENTITY` 后用 `cast<CK3dEntity>`
+- `PC_Checkpoints` 是 `CKGroup`，传 `CKCID_GROUP` 后用 `cast<CKGroup>`
+- 用错了类型编号（比如对组名传 `CKCID_3DENTITY`）会找不到或转型为 `null`
 
 ---
 
@@ -87,30 +87,32 @@ if (BML::Scene::FindObject("PC_Checkpoints", CKCID_GROUP, groupRef) == BML::ERRO
 ```angelscript
 [bml.mod id="find.demo" name="Find Demo" version="1.0.0" author="Tutorial" bml="0.4.0" description="Find objects demo"]
 class FindDemo {
-    void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-        if (event == BML::GAME_EVENT_START_LEVEL) {
-            FindBall(ctx);
-            FindGroup(ctx);
-        }
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
     }
 
-    private void FindBall(const BML::ModContext &in ctx) {
+    private void HandleStartLevel(const BML::Context &in ctx) {
+        FindBall(ctx);
+        FindGroup(ctx);
+    }
+
+    private void FindBall(const BML::Context &in ctx) {
         CK3dEntity@ ball = BorrowActiveBall(ctx);
         if (ball is null) {
-            ctx.LogInfo("ActiveBall not found");
+            ctx.Log().Info("ActiveBall not found");
             return;
         }
 
         string name = BML::CK::GetName(ball);
         int id = BML::CK::GetId(ball);
-        ctx.LogInfo("ActiveBall: " + name + " id=" + id);
+        ctx.Log().Info("ActiveBall: " + name + " id=" + id);
     }
 
-    private CK3dEntity@ BorrowActiveBall(const BML::ModContext &in ctx) {
+    private CK3dEntity@ BorrowActiveBall(const BML::Context &in ctx) {
         CKDataArray@ currentLevel;
         BML::ObjectRef currentLevelRef;
         CKObject@ currentLevelObject;
-                if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
             BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
             @currentLevel = cast<CKDataArray>(currentLevelObject);
         if (currentLevel is null) return null;
@@ -122,25 +124,25 @@ class FindDemo {
         return cast<CK3dEntity>(object);
     }
 
-    private void FindGroup(const BML::ModContext &in ctx) {
+    private void FindGroup(const BML::Context &in ctx) {
         CKGroup@ checkpoints;
         BML::ObjectRef checkpointsRef;
         CKObject@ checkpointsObject;
-                if (BML::Scene::FindObject("PC_Checkpoints", CKCID_GROUP, checkpointsRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject("PC_Checkpoints", CKCID_GROUP, checkpointsRef) == BML::ERROR_OK &&
             BML::Engine::BorrowObject(ctx, checkpointsRef, CKCID_GROUP, checkpointsObject) == BML::ERROR_OK)
             @checkpoints = cast<CKGroup>(checkpointsObject);
         if (checkpoints is null) {
-            ctx.LogInfo("PC_Checkpoints not found");
+            ctx.Log().Info("PC_Checkpoints not found");
             return;
         }
 
         int count = checkpoints.GetObjectCount();
-        ctx.LogInfo("PC_Checkpoints has " + count + " members");
+        ctx.Log().Info("PC_Checkpoints has " + count + " members");
 
         for (int i = 0; i < count; i++) {
             CKBeObject@ member = checkpoints.GetObject(i);
             if (member !is null) {
-                ctx.LogInfo("  [" + i + "] " + BML::CK::GetName(member));
+                ctx.Log().Info("  [" + i + "] " + BML::CK::GetName(member));
             }
         }
     }
@@ -150,11 +152,11 @@ class FindDemo {
 
 ### 代码逐段解读
 
-**OnGameEvent**：BML 在关卡开始、退出、重生等事件发生时调用此回调。我们只关心 `GAME_EVENT_START_LEVEL`，此时关卡对象已经全部加载完毕。
+**HandleStartLevel**：通过 `ctx.Events().OnStartLevel(...)` 注册的回调。BML 在关卡内容加载完毕后调用它，此时关卡对象已经全部就位。
 
 **FindBall**：从 `CurrentLevel` 表里取 `ActiveBall` 列。Ballance 的玩家球会在木球、纸球、石球之间切换，实际对象名可能是 `Ball_Wood`、`Ball_Paper` 或 `Ball_Stone`。不要写死其中一个名字；运行时表里记录的才是当前正在控制的球。
 
-**BorrowActiveBall**：Scene::FindObject 和 Engine::BorrowObject 取得当前关卡状态表；`FindColumn(..., "ActiveBall")` 找到活动球所在列；`GetElementObject(0, col)` 读取这一格里的 CK 对象；最后用 `cast<CK3dEntity>` 转成 3D 实体。
+**BorrowActiveBall**：通过 `ctx.Scene().FindObject` 和 `BML::Engine::BorrowObject` 取得当前关卡状态表；`FindColumn(..., "ActiveBall")` 找到活动球所在列；`GetElementObject(0, col)` 读取这一格里的 CK 对象；最后用 `cast<CK3dEntity>` 转成 3D 实体。
 
 **FindGroup**：`PC_Checkpoints` 是 Ballance 里包含检查点标记的组。`checkpoints.GetObjectCount()` 返回成员数量，`checkpoints.GetObject(i)` 按索引取出第 i 个成员。
 
@@ -272,8 +274,8 @@ if (entity !is null) {
 
 | 现象 | 原因 | 解决 |
 | --- | --- | --- |
-| 所有查找都返回 `null` | 在 `OnLoad` 或菜单阶段调用了查找 | 把查找代码移到 `OnGameEvent` 的 `GAME_EVENT_START_LEVEL` 分支里 |
-| 名字确认正确但仍然 `null` | 用错了查找函数（对组名用了 `Borrow3dEntityByName`） | 确认对象类型和函数匹配 |
+| 所有查找都返回 `null` | 在 `OnLoad` 或菜单阶段调用了查找 | 把查找代码移到 `ctx.Events().OnStartLevel(...)` 的回调里 |
+| 名字确认正确但仍然 `null` | 用错了 `CKCID_*` 类型编号 | 确认对象类型和类常量匹配（如 `CKCID_3DENTITY` vs `CKCID_GROUP`） |
 | 编译报 `GetObjectCount` 不存在 | 变量类型声明错误，不是 `CKGroup@` | 检查变量声明 |
 | 组遍历时部分 `member` 是 `null` | 正常现象，组里可能有空槽位 | 在循环里判空后再使用 |
 | 名字大小写拼错 | Ballance 对象名大小写敏感 | 用日志遍历组成员，从输出里复制准确的名字 |

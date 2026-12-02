@@ -2,7 +2,7 @@
 
 上一章做了状态面板，从 CurrentLevel 表读取关卡号、球名、分数。但这些数据是哪里来的？第 10 章提到 Levelinit 负责"整理对象、创建组和运行时表"，当时只是一句话带过。这一节看 Levelinit 的核心流程：Process Placeholder（处理占位符），看看它如何把关卡文件里的原始对象变成运行时可用的状态。
 
-理解这个流程之后，你就能回答："PC_Checkpoints 组是怎么进入运行时的？""PH_Groups 表里那些数字是什么意思？""为什么 GAME_EVENT_START_LEVEL 的时候一切都已经就绪了？"
+理解这个流程之后，你就能回答："PC_Checkpoints 组是怎么进入运行时的？""PH_Groups 表里那些数字是什么意思？""为什么 `OnStartLevel` 回调时一切都已经就绪了？"
 
 ## Levelinit_build 的整体流程
 
@@ -141,33 +141,32 @@ Checkpoints 表的结构：
 [bml.mod id="phgroups.script" name="PH Groups Reader" version="1.0.0" author="Tutorial" bml="0.4.0" description="Read PH_Groups table"]
 class PHGroupsMod {
 
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("PHGroupsMod loaded");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+        ctx.Log().Info("PHGroupsMod loaded");
     }
 
-    void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-        if (event == BML::GAME_EVENT_START_LEVEL) {
-            ReadPHGroups(ctx);
-            ReadCheckpoints(ctx);
-            ReadResetPoints(ctx);
-        }
+    private void HandleStartLevel(const BML::Context &in ctx) {
+        ReadPHGroups(ctx);
+        ReadCheckpoints(ctx);
+        ReadResetPoints(ctx);
     }
 
-    private void ReadPHGroups(const BML::ModContext &in ctx) {
+    private void ReadPHGroups(const BML::Context &in ctx) {
         CKDataArray@ table;
         BML::ObjectRef tableRef;
         CKObject@ tableObject;
-                if (BML::Scene::FindObject("PH_Groups", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject("PH_Groups", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
             BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
             @table = cast<CKDataArray>(tableObject);
         if (table is null) {
-            ctx.LogInfo("PH_Groups not found");
+            ctx.Log().Info("PH_Groups not found");
             return;
         }
 
         int rows = BML::CK::GetRowCount(table);
         int cols = BML::CK::GetColumnCount(table);
-        ctx.LogInfo("PH_Groups: rows=" + rows + " columns=" + cols);
+        ctx.Log().Info("PH_Groups: rows=" + rows + " columns=" + cols);
 
         int colName = BML::CK::FindColumn(table, "Group Names");
         int colAmount = BML::CK::FindColumn(table, "Amount");
@@ -175,7 +174,7 @@ class PHGroupsMod {
         int colReset = BML::CK::FindColumn(table, "Reset");
 
         if (colName < 0 || colAmount < 0 || colActivation < 0 || colReset < 0) {
-            ctx.LogInfo("PH_Groups: column not found");
+            ctx.Log().Info("PH_Groups: column not found");
             return;
         }
 
@@ -185,43 +184,43 @@ class PHGroupsMod {
             int activation = BML::CK::GetInt(table, i, colActivation, 0);
             int reset = BML::CK::GetInt(table, i, colReset, 0);
 
-            ctx.LogInfo("  " + name
+            ctx.Log().Info("  " + name
                 + " amount=" + amount
                 + " activation=" + activation
                 + " reset=" + reset);
         }
     }
 
-    private void ReadCheckpoints(const BML::ModContext &in ctx) {
+    private void ReadCheckpoints(const BML::Context &in ctx) {
         CKDataArray@ table;
         BML::ObjectRef tableRef;
         CKObject@ tableObject;
-                if (BML::Scene::FindObject("Checkpoints", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject("Checkpoints", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
             BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
             @table = cast<CKDataArray>(tableObject);
         if (table is null) {
-            ctx.LogInfo("Checkpoints not found");
+            ctx.Log().Info("Checkpoints not found");
             return;
         }
 
         int rows = BML::CK::GetRowCount(table);
-        ctx.LogInfo("Checkpoints: rows=" + rows);
+        ctx.Log().Info("Checkpoints: rows=" + rows);
     }
 
-    private void ReadResetPoints(const BML::ModContext &in ctx) {
+    private void ReadResetPoints(const BML::Context &in ctx) {
         CKDataArray@ table;
         BML::ObjectRef tableRef;
         CKObject@ tableObject;
-                if (BML::Scene::FindObject("ResetPoints", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject("ResetPoints", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
             BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
             @table = cast<CKDataArray>(tableObject);
         if (table is null) {
-            ctx.LogInfo("ResetPoints not found");
+            ctx.Log().Info("ResetPoints not found");
             return;
         }
 
         int rows = BML::CK::GetRowCount(table);
-        ctx.LogInfo("ResetPoints: rows=" + rows);
+        ctx.Log().Info("ResetPoints: rows=" + rows);
     }
 
 }
@@ -299,7 +298,7 @@ Gameplay.nmo 启动
   |  执行球的物理控制、碰撞检测、计分
   |
   v
-BML 发出 GAME_EVENT_START_LEVEL
+BML 发出 `OnStartLevel` 事件
   |
   v
 你的脚本开始工作
@@ -310,7 +309,7 @@ BML 发出 GAME_EVENT_START_LEVEL
 
 理解 Process Placeholder 后，你就明白了几个关键问题：
 
-**为什么 GAME_EVENT_START_LEVEL 时一切已经就绪？**
+**为什么 `OnStartLevel` 回调时一切已经就绪？**
 
 因为 Levelinit 在你的脚本收到事件之前就完成了全部初始化。PH_Groups、Checkpoints、ResetPoints 都已经有了正确数据。
 
@@ -346,7 +345,7 @@ Reset=0 表示死亡时不需要复位这类对象。变球器（P_Trafo_*）就
 
 **"我修改了 Activation 列的值会怎样？"**
 
-如果在 GAME_EVENT_START_LEVEL 之后修改，Gameplay 已经按原值设置了处理逻辑，修改不会追溯生效。如果用 hook 在 Levelinit 执行过程中修改（BML C++ mod 才能做到），有可能影响后续处理，但这超出了脚本 mod 的范围。
+如果在 `OnStartLevel` 回调之后修改，Gameplay 已经按原值设置了处理逻辑，修改不会追溯生效。如果用 hook 在 Levelinit 执行过程中修改（BML C++ mod 才能做到），有可能影响后续处理，但这超出了脚本 mod 的范围。
 
 ---
 

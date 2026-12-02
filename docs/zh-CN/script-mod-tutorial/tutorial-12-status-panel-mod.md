@@ -32,10 +32,10 @@
 ### 生命周期管理
 
 ```text
-OnLoad              -> 注册 panel 命令，打印加载消息
-GAME_EVENT_START    -> 获取 CurrentLevel 句柄
-OnProcess           -> 计算 FPS，读取数据，绘制 ImGui 面板
-GAME_EVENT_EXIT     -> 清空句柄
+OnLoad                     -> 注册 panel 命令与事件回调，打印加载消息
+ctx.Events().OnStartLevel  -> 获取 CurrentLevel 句柄
+OnProcess                  -> 计算 FPS，读取数据，绘制 ImGui 面板
+ctx.Events().OnPreExitLevel-> 清空句柄
 ```
 
 这个模式和坐标显示器完全一致。唯一的新内容是命令注册，让用户能通过输入 `panel show/hide` 控制面板显示。
@@ -63,26 +63,28 @@ class PanelMod {
     private bool showPanel = true;
     private float fps = 0.0f;
 
-    void OnLoad(const BML::ModContext &in ctx) {
+    void OnLoad(const BML::Context &in ctx) {
         RegisterCommand(ctx);
-        ctx.LogInfo("PanelMod loaded");
-        BML::UI::AddMessage("PanelMod loaded. Command: panel show/hide");
+        ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+        ctx.Events().OnPreExitLevel(BML::EventCallback(this.HandlePreExitLevel));
+        ctx.Log().Info("PanelMod loaded");
+        ctx.HUD().ShowMessage("PanelMod loaded. Command: panel show/hide");
     }
 
-    void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-        if (event == BML::GAME_EVENT_START_LEVEL) {
-            BML::ObjectRef currentLevelRef;
-            CKObject@ currentLevelObject;
-            @currentLevel = null;
-            if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-                BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
-                @currentLevel = cast<CKDataArray>(currentLevelObject);
-        } else if (event == BML::GAME_EVENT_PRE_EXIT_LEVEL) {
-            @currentLevel = null;
-        }
+    private void HandleStartLevel(const BML::Context &in ctx) {
+        BML::ObjectRef currentLevelRef;
+        CKObject@ currentLevelObject;
+        @currentLevel = null;
+        if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
+            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+            @currentLevel = cast<CKDataArray>(currentLevelObject);
     }
 
-    void OnProcess(const BML::ModContext &in ctx) {
+    private void HandlePreExitLevel(const BML::Context &in ctx) {
+        @currentLevel = null;
+    }
+
+    void OnProcess(const BML::Context &in ctx) {
         UpdateFps();
         if (showPanel) {
             DrawPanel(ctx);
@@ -96,7 +98,7 @@ class PanelMod {
         }
     }
 
-    private void DrawPanel(const BML::ModContext &in ctx) {
+    private void DrawPanel(const BML::Context &in ctx) {
         ImGui::SetNextWindowPos(ImVec2(10.0f, 60.0f), ImGuiCond_Once);
         ImGui::SetNextWindowSize(ImVec2(300.0f, 0.0f), ImGuiCond_Once);
 
@@ -128,7 +130,7 @@ class PanelMod {
 
     // --- 命令 ---
 
-    private void RegisterCommand(const BML::ModContext &in ctx) {
+    private void RegisterCommand(const BML::Context &in ctx) {
         BML::CommandDefinition def;
         def.Name = "panel";
         def.Description = "Toggle status panel";
@@ -136,42 +138,44 @@ class PanelMod {
         def.Category = "Tutorial";
         def.Enabled = true;
 
-        BML::CommandExecute@ execute = BML::CommandExecute(this.OnPanelCommand);
+        BML::CommandHandler@ execute = BML::CommandHandler(this.OnPanelCommand);
         BML::CommandComplete@ complete = BML::CommandComplete(this.CompletePanelCommand);
 
-        BML::CommandRef@ commandRef;
-        int code = ctx.Commands().Register(def, execute, commandRef, complete);
+        BML::CommandHandle@ commandHandle;
+        int code = ctx.Commands().Register(def, execute, commandHandle, complete);
         if (code != BML::ERROR_OK) {
-            ctx.LogInfo("panel command registration failed");
+            ctx.Log().Info("panel command registration failed");
         }
     }
 
-    private int OnPanelCommand(const BML::ModContext &in ctx,
-                                const BML::CommandInvocation &in event) {
+    private int OnPanelCommand(const BML::CommandCall &in call) {
+        BML::Context ctx;
+        if (!call.BorrowContext(ctx)) return 1;
+
         string action = "toggle";
-        if (event.ArgumentCount > 0) {
-            event.ReadArgument(0, action);
+        if (call.ArgumentCount > 0) {
+            call.ReadArgument(0, action);
         }
 
         if (action == "show") {
             showPanel = true;
-            BML::UI::AddMessage("Panel shown.");
+            ctx.HUD().ShowMessage("Panel shown.");
         } else if (action == "hide") {
             showPanel = false;
-            BML::UI::AddMessage("Panel hidden.");
+            ctx.HUD().ShowMessage("Panel hidden.");
         } else if (action == "toggle") {
             showPanel = !showPanel;
-            BML::UI::AddMessage(showPanel ? "Panel shown." : "Panel hidden.");
+            ctx.HUD().ShowMessage(showPanel ? "Panel shown." : "Panel hidden.");
         } else {
-            BML::UI::AddMessage("Usage: panel [show|hide|toggle]");
+            ctx.HUD().ShowMessage("Usage: panel [show|hide|toggle]");
             return 1;
         }
         return 0;
     }
 
-    private int CompletePanelCommand(const BML::ModContext &in ctx,
-                                      const BML::CommandCompletionRequest &in event,
-                                      const BML::CommandCompletion &in completions) {
+    private int CompletePanelCommand(const BML::Context &in ctx,
+                                     const BML::CommandCompletionRequest &in event,
+                                     const BML::CommandCompletion &in completions) {
         completions.Add("show");
         completions.Add("hide");
         return completions.Add("toggle");
@@ -245,14 +249,16 @@ private void UpdateFps() {
 ### 关卡事件处理
 
 ```angelscript
-if (event == BML::GAME_EVENT_START_LEVEL) {
+private void HandleStartLevel(const BML::Context &in ctx) {
     BML::ObjectRef currentLevelRef;
     CKObject@ currentLevelObject;
     @currentLevel = null;
-    if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
+    if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
         BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
         @currentLevel = cast<CKDataArray>(currentLevelObject);
-} else if (event == BML::GAME_EVENT_PRE_EXIT_LEVEL) {
+}
+
+private void HandlePreExitLevel(const BML::Context &in ctx) {
     @currentLevel = null;
 }
 ```
@@ -290,8 +296,8 @@ if (event == BML::GAME_EVENT_START_LEVEL) {
 | ImGui 窗口 | 第 4 章 | `Begin/End`、`TextUnformatted`、`Separator` |
 | FPS 计算 | 第 4 章 | `ImGui::GetIO().DeltaTime` |
 | 命令注册 | 第 5 章 | `RegisterCommand`、回调、Tab 补全 |
-| 游戏事件 | 第 6 章 | `OnGameEvent` 管理句柄生命周期 |
-| DataArray 读取 | 第 11 章 | `BorrowDataArrayByName`、`GetInt`、`GetString` |
+| 游戏事件 | 第 6 章 | `ctx.Events()` 管理句柄生命周期 |
+| DataArray 读取 | 第 11 章 | `ctx.Scene().FindObject`、`GetInt`、`GetString` |
 | 句柄缓存 | 第 8-9 章 | 进入时获取、退出时清空 |
 
 如果你对某个部分感到不确定，回头翻对应的章节复习。面板 mod 是这些技术的综合练习。
@@ -304,7 +310,7 @@ if (event == BML::GAME_EVENT_START_LEVEL) {
 
 **"退出关卡后面板崩溃了"**
 
-检查是否在 `GAME_EVENT_PRE_EXIT_LEVEL` 里把 `@currentLevel` 设为 null。如果没有，`DrawPanel` 会尝试读取已销毁的表。
+检查是否在 `OnPreExitLevel` 回调里把 `@currentLevel` 设为 null。如果没有，`DrawPanel` 会尝试读取已销毁的表。
 
 **"面板命令不响应"**
 
@@ -322,8 +328,8 @@ if (event == BML::GAME_EVENT_START_LEVEL) {
 
 这个面板是你的开发工具。后续章节可以继续往里面加东西：
 
-- **球坐标**：结合第 9 章，用 `BML::Scene::FindObject` 和 `BML::Engine::BorrowObject` 获取球，`BML::CK::GetPosition` 取坐标，在面板里多显示一行 XYZ
-- **关卡计时**：在 `GAME_EVENT_START_LEVEL` 重置一个 `elapsed` 变量，`OnProcess` 里累加 `DeltaTime`，显示经过的秒数
+- **球坐标**：结合第 9 章，用 `ctx.Scene().FindObject` 和 `BML::Engine::BorrowObject` 获取球，`BML::CK::GetPosition` 取坐标，在面板里多显示一行 XYZ
+- **关卡计时**：在 `OnStartLevel` 回调中重置一个 `elapsed` 变量，`OnProcess` 里累加 `DeltaTime`，显示经过的秒数
 - **Sector 信息**：根据球的位置判断当前在哪个小节
 - **调试入口**：每次开发新 mod 时，先在面板里加一行显示相关数据，确认值正确后再写正式逻辑
 

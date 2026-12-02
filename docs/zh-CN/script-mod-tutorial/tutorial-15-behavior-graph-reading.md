@@ -362,23 +362,22 @@ class BGWatcher {
     private int lastSector = 0;
     private int lastCheckpointIndex = -1;
 
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("BGWatcher loaded");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+        ctx.Log().Info("BGWatcher loaded");
     }
 
-    void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-        if (event == BML::GAME_EVENT_START_LEVEL) {
-            lastSector = 0;
-            lastCheckpointIndex = -1;
-            SnapshotState(ctx, "level_start");
-        }
+    private void HandleStartLevel(const BML::Context &in ctx) {
+        lastSector = 0;
+        lastCheckpointIndex = -1;
+        SnapshotState(ctx, "level_start");
     }
 
-    void OnProcess(const BML::ModContext &in ctx) {
+    void OnProcess(const BML::Context &in ctx) {
         CKDataArray@ ingame;
         BML::ObjectRef ingameRef;
         CKObject@ ingameObject;
-                if (BML::Scene::FindObject("IngameParameter", CKCID_DATAARRAY, ingameRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject("IngameParameter", CKCID_DATAARRAY, ingameRef) == BML::ERROR_OK &&
             BML::Engine::BorrowObject(ctx, ingameRef, CKCID_DATAARRAY, ingameObject) == BML::ERROR_OK)
             @ingame = cast<CKDataArray>(ingameObject);
         if (ingame is null) return;
@@ -389,21 +388,21 @@ class BGWatcher {
         int currentSector = BML::CK::GetInt(ingame, 0, colSector, 0);
         if (currentSector != lastSector) {
             lastSector = currentSector;
-            ctx.LogInfo("Sector changed -> " + currentSector
+            ctx.Log().Info("Sector changed -> " + currentSector
                          + " (SectorManager activated a new sector)");
         }
     }
 
-    private void SnapshotState(const BML::ModContext &in ctx,
+    private void SnapshotState(const BML::Context &in ctx,
                                const string &in reason) {
         CKDataArray@ ingame;
         BML::ObjectRef ingameRef;
         CKObject@ ingameObject;
-                if (BML::Scene::FindObject("IngameParameter", CKCID_DATAARRAY, ingameRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject("IngameParameter", CKCID_DATAARRAY, ingameRef) == BML::ERROR_OK &&
             BML::Engine::BorrowObject(ctx, ingameRef, CKCID_DATAARRAY, ingameObject) == BML::ERROR_OK)
             @ingame = cast<CKDataArray>(ingameObject);
         if (ingame is null) {
-            ctx.LogInfo("IngameParameter not available at " + reason);
+            ctx.Log().Info("IngameParameter not available at " + reason);
             return;
         }
 
@@ -413,7 +412,7 @@ class BGWatcher {
         if (colActivate >= 0 && colDeactivate >= 0) {
             int activate = BML::CK::GetInt(ingame, 0, colActivate, 0);
             int deactivate = BML::CK::GetInt(ingame, 0, colDeactivate, 0);
-            ctx.LogInfo("Snapshot[" + reason + "] Activate Sector="
+            ctx.Log().Info("Snapshot[" + reason + "] Activate Sector="
                          + activate + " Deactivate Sector=" + deactivate);
         }
     }
