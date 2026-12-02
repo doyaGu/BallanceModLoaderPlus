@@ -40,5 +40,5 @@ BML_DEFINE_MOD(HelloMod, {
     .Author = "__MOD_AUTHOR_CPP__",
     .Description = "__MOD_DESCRIPTION_CPP__",
     .MinimumLoaderVersion = BML_VERSION,
-    .Dependencies = {{"BML"}, {BML___PROVIDER_SYMBOL___PROVIDER_ID, std::to_string(BML___PROVIDER_SYMBOL___PROVIDER_VERSION_MAJOR) + "." + std::to_string(BML___PROVIDER_SYMBOL___PROVIDER_VERSION_MINOR) + "." + std::to_string(BML___PROVIDER_SYMBOL___PROVIDER_VERSION_PATCH), false}},
+    .Dependencies = {{BML___PROVIDER_SYMBOL___PROVIDER_ID, std::to_string(BML___PROVIDER_SYMBOL___PROVIDER_VERSION_MAJOR) + "." + std::to_string(BML___PROVIDER_SYMBOL___PROVIDER_VERSION_MINOR) + "." + std::to_string(BML___PROVIDER_SYMBOL___PROVIDER_VERSION_PATCH), false}},
 })

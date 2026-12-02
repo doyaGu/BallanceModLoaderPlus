@@ -26,7 +26,7 @@ bool IsOkOrUnavailable(int status) {
 class BMLNativeImcSmoke final : public BML::Mod::Instance {
 public:
     static BML::Mod::Definition Define(){
-        return {"BMLNativeImcSmoke","BML Native IMC Smoke","1.0.0","BML","Validates BML native IMC interfaces in Player",BML_VERSION,{{"BML","",false},{"BMLNativeOptionalDependencySmoke","",true}}};
+        return {"BMLNativeImcSmoke","BML Native IMC Smoke","1.0.0","BML","Validates BML native IMC interfaces in Player",BML_VERSION,{{"BMLNativeOptionalDependencySmoke","",true}}};
     }
     void OnLoad(const BML::Context &context) override {
         m_Context=context;

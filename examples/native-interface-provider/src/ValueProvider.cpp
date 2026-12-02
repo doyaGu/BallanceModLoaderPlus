@@ -46,5 +46,4 @@ BML_DEFINE_MOD(ValueProvider, {
     .Author = "BML",
     .Description = "Publishes the example.value native interface",
     .MinimumLoaderVersion = BML_VERSION,
-    .Dependencies = {{"BML", "", false}},
 })

@@ -47,5 +47,4 @@ BML_DEFINE_MOD(HelloMod, {
     .Author = "__MOD_AUTHOR_CPP__",
     .Description = "__MOD_DESCRIPTION_CPP__",
     .MinimumLoaderVersion = BML_VERSION,
-    .Dependencies = {{"BML"}},
 })

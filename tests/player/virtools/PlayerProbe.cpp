@@ -23,9 +23,10 @@ void Require(bool condition, const char *message) {
 class PlayerProbe final : public BML::Mod::Instance {
 public:
     void OnLoad(const BML::Mod::Context &ctx) override {
-        Require(ctx.Mods().Find("BML").Value().Read().Value().Definition.Id == "BML" &&
-                ctx.Mods().Find("NewBallType").Value().Read().Value().Definition.Id == "NewBallType",
-                "Loader-owned built-in registrations are missing");
+        Require(ctx.Mods().Find("BML").Code() == BML_ERROR_NOT_FOUND &&
+                ctx.Mods().Find("NewBallType").Code() == BML_ERROR_NOT_FOUND &&
+                ctx.Mods().Self().Value().Definition.Id == "acceptance.virtools",
+                "Legacy built-in pseudo-mods must not be registered");
         auto property = ctx.Config().String("Test", "Chinese", "initial");
         if (std::getenv("BML_PORT_CHECK_CONFIG")) {
             Require(property.Get() == "配置可读", "configuration did not reload");

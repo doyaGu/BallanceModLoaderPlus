@@ -182,7 +182,7 @@ endif()
         shutil.copy2(module, load_module)
         assert load_module.read_bytes() == module.read_bytes()
         run(*probe_command, "metadata", str(load_module), manifest["id"], manifest["name"],
-            manifest["version"], "SDK Test", "2" if profile == "interface-consumer" else "1")
+            manifest["version"], "SDK Test", "1" if profile == "interface-consumer" else "0")
 
     # The installed pure C example has no C++ compiler or engine requirement.
     c_build = work / "pure-c-build"

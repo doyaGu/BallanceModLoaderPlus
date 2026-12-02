@@ -61,7 +61,6 @@ string CheckDataArrayText(CKContext@ host) {
 }
 
 [bml.mod id="bml.bindings.smoke" name="BML Bindings Smoke" version="1.0.0" author="BML+" bml="0.4.0" reload="auto" description="Smoke test for BML's built-in AngelScript capability APIs."]
-[bml.require id="BML" version="0.4.0"]
 class BMLBindingsSmokeMod {
   bool loggedGameplay = false;
   bool loggedImGuiDraw = false;

@@ -28,9 +28,10 @@ public:
     static BML::Mod::Definition Define(){return {"SdlPostProcessProbe","SDL PostProcess regression","1.0.0","BML tests","Checks the shipped loader frame ordering and input edges",BML_VERSION,{}};}
     void OnLoad(const BML::Context &context) override {
         m_Context=context;
-        Require(context.Mods().Find("BML").Value().Read().Value().Definition.Id == "BML" &&
-                context.Mods().Find("NewBallType").Value().Read().Value().Definition.Id == "NewBallType",
-                "Loader-owned built-in registrations");
+        Require(context.Mods().Find("BML").Code() == BML_ERROR_NOT_FOUND &&
+                context.Mods().Find("NewBallType").Code() == BML_ERROR_NOT_FOUND &&
+                context.Mods().Self().Value().Definition.Id == "SdlPostProcessProbe",
+                "Legacy built-in pseudo-mods must not be registered");
 #ifdef BML_TEST_SCRIPT_REFLECTION
         if (const char *dump = std::getenv("BML_SCRIPT_API_DUMP"))
             Write(dump, DumpBmlScriptApi(context));

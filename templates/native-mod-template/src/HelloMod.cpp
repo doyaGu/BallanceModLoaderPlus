@@ -32,5 +32,4 @@ BML_DEFINE_MOD(HelloMod, {
     .Author = "Template",
     .Description = "Minimal example mod for BML+",
     .MinimumLoaderVersion = BML_VERSION,
-    .Dependencies = {{"BML"}},
 })
