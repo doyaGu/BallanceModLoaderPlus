@@ -6,7 +6,7 @@
 #include <bit>
 #include <stdexcept>
 
-inline void CheckNativeGameplayTimer(const BML::Mod::Context &ctx, CKContext &engine) {
+inline void CheckNativeGameplayTimer(const BML::Context &ctx, CKContext &engine) {
     auto speedrun = ctx.Speedrun();
     auto *script = CKBehavior::Cast(engine.GetObjectByNameAndClass(
         const_cast<char *>("Gameplay_Energy"), CKCID_BEHAVIOR));

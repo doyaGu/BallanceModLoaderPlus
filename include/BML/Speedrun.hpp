@@ -30,7 +30,7 @@ inline const BML_SpeedrunInterface *Api() noexcept {
 // Game-thread loader speedrun HUD timer view. Elapsed values are in milliseconds.
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
-    explicit View(const Mod::Context &context) noexcept
+    explicit View(const BML::Context &context) noexcept
         : m_Context(context), m_Api(Detail::Api()) {}
 
     [[nodiscard]] bool IsValid() const noexcept { return m_Api && m_Context.IsValid(); }
@@ -73,7 +73,7 @@ public:
     }
 
 private:
-    Mod::Context m_Context;
+    BML::Context m_Context;
     const BML_SpeedrunInterface *m_Api = nullptr;
 };
 

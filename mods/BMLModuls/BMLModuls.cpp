@@ -11,9 +11,9 @@ BML_DEFINE_MOD(BMLModuls, {
 
 void BMLModuls::OnLoad(const BML::Context &ctx) {
     auto gameplay = ctx.Gameplay();
-    gameplay.RegisterModule({"P_Rotboard_Wood"}).Value();
-    gameplay.RegisterModule({"P_Rotboard_Wood_Inv"}).Value();
-    gameplay.RegisterModule({"P_Dropboard_Wood"}).Value();
+    gameplay.RegisterModul({"P_Rotboard_Wood"}).Value();
+    gameplay.RegisterModul({"P_Rotboard_Wood_Inv"}).Value();
+    gameplay.RegisterModul({"P_Dropboard_Wood"}).Value();
 
     gameplay.RegisterFloorType({"Phys_Floors_F0", 0.0f, 0.3f, 1.0f, "Floor", true}).Value();
     gameplay.RegisterFloorType({"Phys_Floors_E80", 0.7f, 24.0f, 1.0f, "Floor", true}).Value();

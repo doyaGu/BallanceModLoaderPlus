@@ -15,7 +15,7 @@ int BML_TestDataShareCppFacade() {
     return moved.Has("key") ? 1 : 0;
 }
 
-int BML_TestDataShareContextView(const BML::Mod::Context &ctx) {
+int BML_TestDataShareContextView(const BML::Context &ctx) {
     auto share = ctx.DataShare("cpp-facade");
     if (!share.SetString("key", "value"))
         return 0;

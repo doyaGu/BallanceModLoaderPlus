@@ -71,7 +71,7 @@ namespace BML::Imc {
 #if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
     (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
 namespace Detail {
-inline int ResolveOwnerId(const Mod::Context &ctx, std::string &storage) noexcept {
+inline int ResolveOwnerId(const BML::Context &ctx, std::string &storage) noexcept {
     try {
         const std::string_view cached = ctx.Mods().Id();
         if (!cached.empty()) {
@@ -111,7 +111,7 @@ public:
 
 #if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
     (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
-    [[nodiscard]] int EnsureOpen(const Mod::Context &ctx) noexcept {
+    [[nodiscard]] int EnsureOpen(const BML::Context &ctx) noexcept {
         std::string ownerId;
         const int ownerStatus = Detail::ResolveOwnerId(ctx, ownerId);
         if (ownerStatus != BML_OK)
@@ -497,7 +497,7 @@ public:
 
 #if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
     (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
-    [[nodiscard]] int Open(const Mod::Context &ctx) noexcept {
+    [[nodiscard]] int Open(const BML::Context &ctx) noexcept {
         std::string ownerId;
         const int ownerStatus = Detail::ResolveOwnerId(ctx, ownerId);
         if (ownerStatus != BML_OK)
@@ -505,7 +505,7 @@ public:
         return Open(ownerId.c_str());
     }
 
-    [[nodiscard]] int EnsureOpen(const Mod::Context &ctx) noexcept {
+    [[nodiscard]] int EnsureOpen(const BML::Context &ctx) noexcept {
         std::string ownerId;
         const int ownerStatus = Detail::ResolveOwnerId(ctx, ownerId);
         if (ownerStatus != BML_OK)

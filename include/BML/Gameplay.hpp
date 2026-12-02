@@ -59,7 +59,7 @@ struct FloorTypeDefinition {
     bool EnableCollision = true;
 };
 
-struct ModuleBallDefinition {
+struct ModulBallDefinition {
     std::string Name;
     bool Fixed = false;
     float Friction = 0.0f;
@@ -74,7 +74,7 @@ struct ModuleBallDefinition {
     float Radius = 0.0f;
 };
 
-struct ModuleConvexDefinition {
+struct ModulConvexDefinition {
     std::string Name;
     bool Fixed = false;
     float Friction = 0.0f;
@@ -92,7 +92,7 @@ struct TrafoDefinition {
     std::string Name;
 };
 
-struct ModuleDefinition {
+struct ModulDefinition {
     std::string Name;
 };
 
@@ -151,7 +151,7 @@ inline const BML_GameplayInterface *Api() noexcept {
 // Game-thread Ballance gameplay state and irreversible gameplay registration view.
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
-    explicit View(const Mod::Context &context) noexcept
+    explicit View(const BML::Context &context) noexcept
         : m_Context(context), m_Api(Detail::Api()) {}
 
     [[nodiscard]] bool IsValid() const noexcept { return m_Api && m_Context.IsValid(); }
@@ -313,33 +313,33 @@ public:
                 : BML_ERROR_UNAVAILABLE);
     }
 
-    [[nodiscard]] Result<void> RegisterModuleBall(
-        const ModuleBallDefinition &value) const noexcept {
+    [[nodiscard]] Result<void> RegisterModulBall(
+        const ModulBallDefinition &value) const noexcept {
         if (!BML::Detail::IsText(value.Name) || !BML::Detail::IsText(value.CollisionGroup))
             return BML::Detail::ToResult(BML_ERROR_INVALID_PARAMETER);
-        const BML_ModuleBallDefinition record{
-            sizeof(BML_ModuleBallDefinition), value.Name.c_str(), value.Fixed ? 1u : 0u,
+        const BML_ModulBallDefinition record{
+            sizeof(BML_ModulBallDefinition), value.Name.c_str(), value.Fixed ? 1u : 0u,
             value.Friction, value.Elasticity, value.Mass, value.CollisionGroup.c_str(),
             value.StartFrozen ? 1u : 0u, value.EnableCollision ? 1u : 0u,
             value.CalcMassCenter ? 1u : 0u, value.LinearDamp, value.RotDamp, value.Radius};
         return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_GameplayInterface, RegisterModuleBall))
-                ? m_Api->RegisterModuleBall(m_Context.Handle(), &record)
+            (m_Api && BML_IFACE_HAS(m_Api, BML_GameplayInterface, RegisterModulBall))
+                ? m_Api->RegisterModulBall(m_Context.Handle(), &record)
                 : BML_ERROR_UNAVAILABLE);
     }
 
-    [[nodiscard]] Result<void> RegisterModuleConvex(
-        const ModuleConvexDefinition &value) const noexcept {
+    [[nodiscard]] Result<void> RegisterModulConvex(
+        const ModulConvexDefinition &value) const noexcept {
         if (!BML::Detail::IsText(value.Name) || !BML::Detail::IsText(value.CollisionGroup))
             return BML::Detail::ToResult(BML_ERROR_INVALID_PARAMETER);
-        const BML_ModuleConvexDefinition record{
-            sizeof(BML_ModuleConvexDefinition), value.Name.c_str(), value.Fixed ? 1u : 0u,
+        const BML_ModulConvexDefinition record{
+            sizeof(BML_ModulConvexDefinition), value.Name.c_str(), value.Fixed ? 1u : 0u,
             value.Friction, value.Elasticity, value.Mass, value.CollisionGroup.c_str(),
             value.StartFrozen ? 1u : 0u, value.EnableCollision ? 1u : 0u,
             value.CalcMassCenter ? 1u : 0u, value.LinearDamp, value.RotDamp};
         return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_GameplayInterface, RegisterModuleConvex))
-                ? m_Api->RegisterModuleConvex(m_Context.Handle(), &record)
+            (m_Api && BML_IFACE_HAS(m_Api, BML_GameplayInterface, RegisterModulConvex))
+                ? m_Api->RegisterModulConvex(m_Context.Handle(), &record)
                 : BML_ERROR_UNAVAILABLE);
     }
 
@@ -353,13 +353,13 @@ public:
                 : BML_ERROR_UNAVAILABLE);
     }
 
-    [[nodiscard]] Result<void> RegisterModule(const ModuleDefinition &value) const noexcept {
+    [[nodiscard]] Result<void> RegisterModul(const ModulDefinition &value) const noexcept {
         if (!BML::Detail::IsText(value.Name))
             return BML::Detail::ToResult(BML_ERROR_INVALID_PARAMETER);
-        const BML_ModuleDefinition record{sizeof(BML_ModuleDefinition), value.Name.c_str()};
+        const BML_ModulDefinition record{sizeof(BML_ModulDefinition), value.Name.c_str()};
         return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_GameplayInterface, RegisterModule))
-                ? m_Api->RegisterModule(m_Context.Handle(), &record)
+            (m_Api && BML_IFACE_HAS(m_Api, BML_GameplayInterface, RegisterModul))
+                ? m_Api->RegisterModul(m_Context.Handle(), &record)
                 : BML_ERROR_UNAVAILABLE);
     }
 
@@ -371,7 +371,7 @@ public:
     }
 
 private:
-    Mod::Context m_Context;
+    BML::Context m_Context;
     const BML_GameplayInterface *m_Api = nullptr;
 };
 

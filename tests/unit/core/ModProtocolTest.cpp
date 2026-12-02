@@ -14,10 +14,10 @@ class SampleMod final : public BML::Mod::Instance {
         ++constructors;
     }
     ~SampleMod() noexcept override { ++destructors; }
-    void OnLoad(const BML::Mod::Context &ctx) override {
+    void OnLoad(const BML::Context &ctx) override {
         ASSERT_TRUE(ctx.Events().OnStartLevel([this] { ++starts; }));
     }
-    void OnProcess(const BML::Mod::Context &ctx) override {
+    void OnProcess(const BML::Context &ctx) override {
         EXPECT_TRUE(ctx.IsValid());
         if (failProcess)
             throw std::runtime_error("business failure");
@@ -163,7 +163,7 @@ TEST(ModProtocol, BorrowedEventConversionDoesNotOwnOrCopyPayload) {
         const char *Expected = nullptr;
         int Received = 0;
 
-        void OnLoad(const BML::Mod::Context &ctx) override {
+        void OnLoad(const BML::Context &ctx) override {
             ASSERT_TRUE(ctx.Events().OnLoadObject(
                 [this](const BML::Context &, const BML::Mod::LoadObjectEvent &event) {
                     ++Received;

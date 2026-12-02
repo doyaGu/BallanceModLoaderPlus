@@ -1,6 +1,6 @@
 #include "BML/Command.hpp"
 
-int BML_TestCommandCppFacade(const BML::Mod::Context &ctx) {
+int BML_TestCommandCppFacade(const BML::Context &ctx) {
     BML::Command::Definition definition;
     definition.Name = "cpp-command";
 

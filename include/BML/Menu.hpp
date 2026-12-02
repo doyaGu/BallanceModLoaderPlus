@@ -37,7 +37,7 @@ class View;
 
 class BML_DETAIL_MODULE_LOCAL PageContext final {
 public:
-    [[nodiscard]] const Mod::Context &Context() const noexcept { return m_Context; }
+    [[nodiscard]] const BML::Context &Context() const noexcept { return m_Context; }
 
     void Push(std::string_view targetPageId) noexcept {
         SetTargetAction(BML_MOD_MENU_PAGE_PUSH, targetPageId);
@@ -72,7 +72,7 @@ public:
 private:
     friend class View;
 
-    PageContext(const Mod::Context &context, BML_ModMenuPageFrame *frame) noexcept
+    PageContext(const BML::Context &context, BML_ModMenuPageFrame *frame) noexcept
         : m_Context(context), m_Frame(frame) {}
 
     void SetTargetAction(BML_ModMenuPageAction action, std::string_view targetPageId) noexcept {
@@ -87,7 +87,7 @@ private:
         m_Status = BML_OK;
     }
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
     BML_ModMenuPageFrame *m_Frame = nullptr;
     int m_Status = BML_OK;
 };
@@ -98,8 +98,8 @@ struct BML_DETAIL_MODULE_LOCAL Definition {
     std::string Description;
     bool Hidden = false;
     std::function<void(PageContext &)> OnDraw;
-    std::function<void(const Mod::Context &, EnterReason)> OnEnter;
-    std::function<void(const Mod::Context &, LeaveReason)> OnLeave;
+    std::function<void(const BML::Context &, EnterReason)> OnEnter;
+    std::function<void(const BML::Context &, LeaveReason)> OnLeave;
 };
 
 namespace Detail {
@@ -117,8 +117,8 @@ inline const BML_ModMenuInterface *Api() noexcept {
 
 struct BML_DETAIL_MODULE_LOCAL MenuControlState {
     std::function<void(PageContext &)> OnDraw;
-    std::function<void(const Mod::Context &, EnterReason)> OnEnter;
-    std::function<void(const Mod::Context &, LeaveReason)> OnLeave;
+    std::function<void(const BML::Context &, EnterReason)> OnEnter;
+    std::function<void(const BML::Context &, LeaveReason)> OnLeave;
     const BML_ModMenuInterface *Api = nullptr;
     BML_ModContextHandle ContextHandle = 0;
     uint64_t SlotGeneration = 0;
@@ -176,7 +176,7 @@ private:
 // Game-thread Mod menu page registration view backed by ModSlot OwnedRegistry.
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
-    explicit View(const Mod::Context &context) noexcept : m_Context(context) {}
+    explicit View(const BML::Context &context) noexcept : m_Context(context) {}
 
     [[nodiscard]] Result<Handle> Register(Definition definition) const try {
         if (definition.Id.empty() || definition.Id.size() >= BML_MOD_MENU_PAGE_ID_CAPACITY ||
@@ -262,7 +262,7 @@ private:
             return BML_ERROR_NOT_FOUND;
         const auto &state = control->StateRef();
         return Mod::Detail::GuardCallback(state.ContextHandle, [&] {
-            const Mod::Context ctx =
+            const BML::Context ctx =
                 Mod::Detail::ContextAccess::Make(state.ContextHandle, state.SlotGeneration);
             PageContext pageContext(ctx, frame);
             if (!state.OnDraw)
@@ -281,7 +281,7 @@ private:
             return BML_ERROR_NOT_FOUND;
         const auto &state = control->StateRef();
         return Mod::Detail::GuardCallback(state.ContextHandle, [&] {
-            const Mod::Context ctx =
+            const BML::Context ctx =
                 Mod::Detail::ContextAccess::Make(state.ContextHandle, state.SlotGeneration);
             if (state.OnEnter)
                 state.OnEnter(ctx, static_cast<EnterReason>(reason));
@@ -298,7 +298,7 @@ private:
             return BML_ERROR_NOT_FOUND;
         const auto &state = control->StateRef();
         return Mod::Detail::GuardCallback(state.ContextHandle, [&] {
-            const Mod::Context ctx =
+            const BML::Context ctx =
                 Mod::Detail::ContextAccess::Make(state.ContextHandle, state.SlotGeneration);
             if (state.OnLeave)
                 state.OnLeave(ctx, static_cast<LeaveReason>(reason));
@@ -311,7 +311,7 @@ private:
             static_cast<Detail::MenuControl *>(userData)->OnHostRelease();
     }
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
 };
 
 } // namespace BML::Menu

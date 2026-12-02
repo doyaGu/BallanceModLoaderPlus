@@ -67,7 +67,7 @@ private:
 // Borrowed execution context valid only for the current Execute invocation.
 class BML_DETAIL_MODULE_LOCAL Call final {
 public:
-    [[nodiscard]] const Mod::Context &Context() const noexcept { return m_Context; }
+    [[nodiscard]] const BML::Context &Context() const noexcept { return m_Context; }
 
     [[nodiscard]] std::string_view Name() const noexcept {
         return m_Value && m_Value->Name ? m_Value->Name : "";
@@ -122,17 +122,17 @@ public:
 private:
     friend class View;
 
-    Call(const Mod::Context &context, const BML_CommandInvocation *value) noexcept
+    Call(const BML::Context &context, const BML_CommandInvocation *value) noexcept
         : m_Context(context), m_Value(value) {}
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
     const BML_CommandInvocation *m_Value = nullptr;
 };
 
 // Borrowed completion context valid only for the current Complete invocation.
 class BML_DETAIL_MODULE_LOCAL CompleteContext final {
 public:
-    [[nodiscard]] const Mod::Context &Context() const noexcept { return m_Context; }
+    [[nodiscard]] const BML::Context &Context() const noexcept { return m_Context; }
 
     [[nodiscard]] std::string_view Name() const noexcept {
         return m_Request && m_Request->Name ? m_Request->Name : "";
@@ -173,11 +173,11 @@ public:
 private:
     friend class View;
 
-    CompleteContext(const Mod::Context &context, const BML_CommandCompletionRequest *request,
+    CompleteContext(const BML::Context &context, const BML_CommandCompletionRequest *request,
                     const BML_CommandCompletion *completion) noexcept
         : m_Context(context), m_Request(request), m_Completion(completion) {}
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
     const BML_CommandCompletionRequest *m_Request = nullptr;
     const BML_CommandCompletion *m_Completion = nullptr;
 };
@@ -298,7 +298,7 @@ private:
 // Game-thread command authoring and shell execution view.
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
-    explicit View(const Mod::Context &context) noexcept : m_Context(context) {}
+    explicit View(const BML::Context &context) noexcept : m_Context(context) {}
 
     template <class ExecFn>
     [[nodiscard]] Result<Handle> Register(const Definition &definition, ExecFn &&exec) const try {
@@ -484,7 +484,7 @@ private:
         const auto &state = control->StateRef();
         const int status = Mod::Detail::GuardCommandCallback(
             state.ContextHandle, BML_COMMAND_STATUS_FAILURE, [&] {
-                const Mod::Context ctx =
+                const BML::Context ctx =
                     Mod::Detail::ContextAccess::Make(state.ContextHandle, state.SlotGeneration);
                 return state.Execute ? state.Execute(Call(ctx, invocation))
                                      : BML_COMMAND_STATUS_FAILURE;
@@ -505,7 +505,7 @@ private:
             return BML_ERROR_INVALID_HANDLE;
         const auto &state = control->StateRef();
         return Mod::Detail::GuardCallback(state.ContextHandle, [&] {
-            const Mod::Context ctx =
+            const BML::Context ctx =
                 Mod::Detail::ContextAccess::Make(state.ContextHandle, state.SlotGeneration);
             return state.Complete ? state.Complete(CompleteContext(ctx, request, completion))
                                   : BML_OK;
@@ -596,7 +596,7 @@ private:
                               : Result<Handle>::Failure(code);
     }
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
 };
 
 } // namespace BML::Command

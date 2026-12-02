@@ -64,8 +64,8 @@ int BML_CDECL RegisterFloorType(BML_ModContextHandle h, const BML_FloorTypeDefin
     });
 }
 
-int BML_CDECL RegisterModuleBall(BML_ModContextHandle h, const BML_ModuleBallDefinition *d) {
-    if (!d || d->StructSize < BML_MODULE_BALL_DEFINITION_1_0_SIZE || !d->Name || !*d->Name ||
+int BML_CDECL RegisterModulBall(BML_ModContextHandle h, const BML_ModulBallDefinition *d) {
+    if (!d || d->StructSize < BML_MODUL_BALL_DEFINITION_1_0_SIZE || !d->Name || !*d->Name ||
         !d->CollisionGroup || d->Fixed > 1 || d->StartFrozen > 1 || d->EnableCollision > 1 ||
         d->CalcMassCenter > 1 ||
         !Finite(d->Friction, d->Elasticity, d->Mass, d->LinearDamp, d->RotDamp, d->Radius))
@@ -77,8 +77,8 @@ int BML_CDECL RegisterModuleBall(BML_ModContextHandle h, const BML_ModuleBallDef
     });
 }
 
-int BML_CDECL RegisterModuleConvex(BML_ModContextHandle h, const BML_ModuleConvexDefinition *d) {
-    if (!d || d->StructSize < BML_MODULE_CONVEX_DEFINITION_1_0_SIZE || !d->Name || !*d->Name ||
+int BML_CDECL RegisterModulConvex(BML_ModContextHandle h, const BML_ModulConvexDefinition *d) {
+    if (!d || d->StructSize < BML_MODUL_CONVEX_DEFINITION_1_0_SIZE || !d->Name || !*d->Name ||
         !d->CollisionGroup || d->Fixed > 1 || d->StartFrozen > 1 || d->EnableCollision > 1 ||
         d->CalcMassCenter > 1 ||
         !Finite(d->Friction, d->Elasticity, d->Mass, d->LinearDamp, d->RotDamp))
@@ -96,8 +96,8 @@ int BML_CDECL RegisterTrafo(BML_ModContextHandle h, const BML_TrafoDefinition *d
     return Register(h, [&](ModContext &ctx) { ctx.RegisterTrafo(d->Name); });
 }
 
-int BML_CDECL RegisterModule(BML_ModContextHandle h, const BML_ModuleDefinition *d) {
-    if (!d || d->StructSize < BML_MODULE_DEFINITION_1_0_SIZE || !d->Name || !*d->Name)
+int BML_CDECL RegisterModul(BML_ModContextHandle h, const BML_ModulDefinition *d) {
+    if (!d || d->StructSize < BML_MODUL_DEFINITION_1_0_SIZE || !d->Name || !*d->Name)
         return BML_ERROR_INVALID_PARAMETER;
     return Register(h, [&](ModContext &ctx) { ctx.RegisterModul(d->Name); });
 }

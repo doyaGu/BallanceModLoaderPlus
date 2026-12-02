@@ -81,7 +81,7 @@ private:
     BML_ObjectRef m_Raw{};
 };
 
-[[nodiscard]] inline Result<CKContext *> BorrowContext(const Mod::Context &ctx) try {
+[[nodiscard]] inline Result<CKContext *> BorrowContext(const BML::Context &ctx) try {
     void *value = nullptr;
     const auto *api = Detail::Api();
     const int code = api ? api->BorrowContext(ctx.Handle(), &value) : BML_ERROR_UNAVAILABLE;
@@ -93,7 +93,7 @@ private:
     return Result<CKContext *>::Failure(BML_ERROR_FAIL);
 }
 
-[[nodiscard]] inline Result<CKRenderContext *> BorrowRenderContext(const Mod::Context &ctx) try {
+[[nodiscard]] inline Result<CKRenderContext *> BorrowRenderContext(const BML::Context &ctx) try {
     auto context = BorrowContext(ctx);
     if (!context)
         return Result<CKRenderContext *>::Failure(context.Code());
@@ -106,7 +106,7 @@ private:
     return Result<CKRenderContext *>::Failure(BML_ERROR_FAIL);
 }
 
-[[nodiscard]] inline Result<BML_ObjectRef> ReferenceObject(const Mod::Context &ctx,
+[[nodiscard]] inline Result<BML_ObjectRef> ReferenceObject(const BML::Context &ctx,
                                                            const CKObject *object) try {
     BML_ObjectRef value{};
     const auto *api = Detail::Api();
@@ -123,7 +123,7 @@ private:
 // Resolves a raw BML_ObjectRef into a typed CK pointer. Borrowing does NOT extend the object's
 // lifetime; callers must revalidate via Borrow() or ObjectRef after scene changes or deletion.
 template <class T>
-[[nodiscard]] Result<T *> BorrowObject(const Mod::Context &ctx, BML_ObjectRef object) noexcept {
+[[nodiscard]] Result<T *> BorrowObject(const BML::Context &ctx, BML_ObjectRef object) noexcept {
     static_assert(std::is_base_of_v<CKObject, T>);
     void *value = nullptr;
     const auto *api = Detail::Api();
@@ -136,7 +136,7 @@ template <class T>
 // Resolves a typed ObjectRef<T>. Borrowing does NOT extend object lifetime and becomes invalid
 // across scene changes or object deletion, after which the pointer must be revalidated.
 template <class T>
-[[nodiscard]] Result<T *> Borrow(const Mod::Context &ctx, ObjectRef<T> ref) noexcept {
+[[nodiscard]] Result<T *> Borrow(const BML::Context &ctx, ObjectRef<T> ref) noexcept {
     return BorrowObject<T>(ctx, ref.Raw());
 }
 
@@ -153,7 +153,7 @@ template <class T>
 // Looks up a typed engine object by name through ctx. The returned pointer is borrowed and
 // does NOT extend object lifetime; revalidate across scene changes or deletion.
 template <class T>
-[[nodiscard]] Result<T *> Find(const Mod::Context &ctx, std::string_view name) try {
+[[nodiscard]] Result<T *> Find(const BML::Context &ctx, std::string_view name) try {
     static_assert(std::is_base_of_v<CKObject, T>);
     if (!BML::Detail::IsText(name) || name.empty())
         return Result<T *>::Failure(BML_ERROR_INVALID_PARAMETER);
@@ -170,13 +170,13 @@ template <class T>
 }
 
 template <class T>
-[[nodiscard]] T *TryFind(const Mod::Context &ctx, std::string_view name) noexcept {
+[[nodiscard]] T *TryFind(const BML::Context &ctx, std::string_view name) noexcept {
     auto result = Find<T>(ctx, name);
     return result ? result.Value() : nullptr;
 }
 
 template <class T>
-[[nodiscard]] Result<ObjectRef<T>> FindRef(const Mod::Context &ctx, std::string_view name) try {
+[[nodiscard]] Result<ObjectRef<T>> FindRef(const BML::Context &ctx, std::string_view name) try {
     auto found = Find<T>(ctx, name);
     if (!found)
         return Result<ObjectRef<T>>::Failure(found.Code(), found.Error());
@@ -190,7 +190,7 @@ template <class T>
     return Result<ObjectRef<T>>::Failure(BML_ERROR_FAIL);
 }
 
-[[nodiscard]] inline Result<void> SetIC(const Mod::Context &ctx, CKBeObject *object,
+[[nodiscard]] inline Result<void> SetIC(const BML::Context &ctx, CKBeObject *object,
                                         bool hierarchy = false) noexcept {
     auto ref = ReferenceObject(ctx, object);
     if (!ref)
@@ -198,7 +198,7 @@ template <class T>
     return ctx.Scene().SetIC(ref.Value(), hierarchy);
 }
 
-[[nodiscard]] inline Result<void> RestoreIC(const Mod::Context &ctx, CKBeObject *object,
+[[nodiscard]] inline Result<void> RestoreIC(const BML::Context &ctx, CKBeObject *object,
                                             bool hierarchy = false) noexcept {
     auto ref = ReferenceObject(ctx, object);
     if (!ref)
@@ -206,7 +206,7 @@ template <class T>
     return ctx.Scene().RestoreIC(ref.Value(), hierarchy);
 }
 
-[[nodiscard]] inline Result<void> Show(const Mod::Context &ctx, CKBeObject *object,
+[[nodiscard]] inline Result<void> Show(const BML::Context &ctx, CKBeObject *object,
                                        BML::ShowOption option, bool hierarchy = false) noexcept {
     auto ref = ReferenceObject(ctx, object);
     if (!ref)

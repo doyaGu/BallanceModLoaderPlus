@@ -1288,7 +1288,7 @@ bool ScriptMod::RegisterScriptModulBall(const std::string &modulName,
                                         float radius) {
     if (!m_InLoadCallback || !m_Context || modulName.empty())
         return false;
-    if (!NoteHostRegistration("module-ball", MakeHostRegistrationKey(modulName, fixed, friction, elasticity, mass,
+    if (!NoteHostRegistration("modul-ball", MakeHostRegistrationKey(modulName, fixed, friction, elasticity, mass,
                                                                      collGroup, frozen, enableColl, calcMassCenter,
                                                                      linearDamp, rotDamp, radius)))
         return false;
@@ -1312,7 +1312,7 @@ bool ScriptMod::RegisterScriptModulConvex(const std::string &modulName,
                                           float rotDamp) {
     if (!m_InLoadCallback || !m_Context || modulName.empty())
         return false;
-    if (!NoteHostRegistration("module-convex", MakeHostRegistrationKey(modulName, fixed, friction, elasticity, mass,
+    if (!NoteHostRegistration("modul-convex", MakeHostRegistrationKey(modulName, fixed, friction, elasticity, mass,
                                                                        collGroup, frozen, enableColl, calcMassCenter,
                                                                        linearDamp, rotDamp)))
         return false;
@@ -1337,7 +1337,7 @@ bool ScriptMod::RegisterScriptTrafo(const std::string &modulName) {
 bool ScriptMod::RegisterScriptModul(const std::string &modulName) {
     if (!m_InLoadCallback || !m_Context || modulName.empty())
         return false;
-    if (!NoteHostRegistration("module", MakeHostRegistrationKey(modulName)))
+    if (!NoteHostRegistration("modul", MakeHostRegistrationKey(modulName)))
         return false;
     if (m_HostRegistrationMode == HostRegistrationMode::Validate)
         return true;

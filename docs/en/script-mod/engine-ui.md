@@ -91,8 +91,8 @@ void OnLoad(const BML::Context &in ctx) {
 
 ## Content registration
 
-`ctx.Gameplay().RegisterBallType`, `RegisterFloorType`, `RegisterModuleBall`,
-`RegisterModuleConvex`, `RegisterTrafo` and `RegisterModule` expose common
+`ctx.Gameplay().RegisterBallType`, `RegisterFloorType`, `RegisterModulBall`,
+`RegisterModulConvex`, `RegisterTrafo` and `RegisterModul` expose common
 Ballance content registration. Call them from `OnLoad`; late registration
 returns `ERROR_ACCESS_DENIED`.
 

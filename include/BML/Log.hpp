@@ -14,7 +14,7 @@ namespace BML::Log {
 // thread and discards off-thread calls.
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
-    explicit View(const Mod::Context &context) noexcept : m_Context(context) {}
+    explicit View(const BML::Context &context) noexcept : m_Context(context) {}
 
     void Info(std::string_view message) const noexcept {
         (void)Mod::Detail::ContextAccess::WriteLog(m_Context, BML_LOG_INFO, message);
@@ -52,7 +52,7 @@ public:
 #endif
 
 private:
-    Mod::Context m_Context;
+    BML::Context m_Context;
 };
 
 } // namespace BML::Log

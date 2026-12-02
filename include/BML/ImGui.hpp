@@ -26,7 +26,7 @@ inline const BML_ImGuiInterface *Api() noexcept {
 // (returns BML_ERROR_UNAVAILABLE when no ImGui context exists; does not enforce
 // active frame scope — drawing helpers such as AddButtonImage separately enforce
 // WithinFrameScope and return BML_ERROR_FROZEN outside a frame).
-[[nodiscard]] inline Result<ImGuiContext *> BorrowContext(const Mod::Context &ctx) try {
+[[nodiscard]] inline Result<ImGuiContext *> BorrowContext(const BML::Context &ctx) try {
     void *value = nullptr;
     const auto *api = Detail::Api();
     const int code = api ? api->BorrowContext(ctx.Handle(), &value) : BML_ERROR_UNAVAILABLE;
@@ -40,7 +40,7 @@ inline const BML_ImGuiInterface *Api() noexcept {
 
 // Renders a loader-styled button background into `list`. Enforces active host
 // ImGui frame scope (`BML_ERROR_FROZEN` outside a frame).
-[[nodiscard]] inline Result<void> AddButtonImage(const Mod::Context &ctx, ImDrawList *list,
+[[nodiscard]] inline Result<void> AddButtonImage(const BML::Context &ctx, ImDrawList *list,
                                                  BML_Vec2 position, uint32_t kind, int32_t state,
                                                  std::string_view text,
                                                  BML_Vec2 alignment) try {

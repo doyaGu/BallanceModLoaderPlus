@@ -29,7 +29,7 @@ inline const BML_TimeInterface *Api() noexcept {
 // Game-thread CKTimeManager clock view. Millisecond units; MainTickCount wraps at 2^32.
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
-    explicit View(const Mod::Context &context) noexcept
+    explicit View(const BML::Context &context) noexcept
         : m_Context(context), m_Api(Detail::Api()) {}
 
     [[nodiscard]] bool IsValid() const noexcept { return m_Api && m_Context.IsValid(); }
@@ -44,7 +44,7 @@ public:
     }
 
 private:
-    Mod::Context m_Context;
+    BML::Context m_Context;
     const BML_TimeInterface *m_Api = nullptr;
 };
 

@@ -87,10 +87,16 @@ class ModRef { int CheckDependencies(bool &out satisfied) const; }
             self.assertIn("class CatalogList {", text)
             self.assertIn("class CheckpointList {", text)
             self.assertIn("class ResetpointList {", text)
+            self.assertIn("int RegisterModul(const BML::ModulDefinition&in definition) const;", text)
+            self.assertIn("class ModulBallDefinition {", text)
+            self.assertIn("class ModulConvexDefinition {", text)
+            self.assertIn("class ModulDefinition {", text)
             self.assertNotIn("namespace UI {", text)
             self.assertNotIn("BML::UI::HUDState", text)
             self.assertNotIn("class GameplayService {", text)
             self.assertNotIn("enum HudFlag {", text)
+            self.assertNotIn("class ModuleDefinition {", text)
+            self.assertNotIn("RegisterModule(", text)
 
 
 if __name__ == "__main__":

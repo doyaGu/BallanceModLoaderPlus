@@ -10,7 +10,7 @@ Mod 必须重新编译；独立原 Windows 分支的 ABI 不在本次迁移范�
 | GetID/GetName/GetVersion/GetAuthor/GetDescription/GetBMLVersion | BML_DEFINE_MOD 的命名字段（或 Mod::Definition 工厂） |
 | BMLEntry/BMLExit | BML_DEFINE_MOD(Type, Factory)，或 Mod.h 中的纯 C 表 |
 | RegisterDependency/RegisterOptionalDependency | Create 前的 Definition.Dependencies |
-| OnLoad/OnUnload/OnProcess/OnRender | 名称保留，增加 const Mod::Context & |
+| OnLoad/OnUnload/OnProcess/OnRender | 名称保留，增加 const BML::Context & |
 | 各游戏事件 override | 通过 `ctx.Events().On*`（`Events.hpp`）订阅，返回受 `ModSlot` 管理的 `Events::Handle` |
 | 引擎事件的裸 CK 参数 | 具名记录、ObjectRef、借用 span |
 | GetLogger()->Info/Warn/Error | `ctx.Log().Info/Warn/Error`，UTF-8 文本 |

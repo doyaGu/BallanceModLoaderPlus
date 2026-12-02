@@ -36,14 +36,14 @@ BML_BEGIN_CDECLS
 #define BML_BALL_TYPE_DEFINITION_INIT { .StructSize = sizeof(BML_BallTypeDefinition) }
 #define BML_FLOOR_TYPE_DEFINITION_1_0_SIZE (offsetof(BML_FloorTypeDefinition, EnableCollision) + sizeof(((BML_FloorTypeDefinition *)0)->EnableCollision))
 #define BML_FLOOR_TYPE_DEFINITION_INIT { .StructSize = sizeof(BML_FloorTypeDefinition) }
-#define BML_MODULE_BALL_DEFINITION_1_0_SIZE (offsetof(BML_ModuleBallDefinition, Radius) + sizeof(((BML_ModuleBallDefinition *)0)->Radius))
-#define BML_MODULE_BALL_DEFINITION_INIT { .StructSize = sizeof(BML_ModuleBallDefinition) }
-#define BML_MODULE_CONVEX_DEFINITION_1_0_SIZE (offsetof(BML_ModuleConvexDefinition, RotDamp) + sizeof(((BML_ModuleConvexDefinition *)0)->RotDamp))
-#define BML_MODULE_CONVEX_DEFINITION_INIT { .StructSize = sizeof(BML_ModuleConvexDefinition) }
+#define BML_MODUL_BALL_DEFINITION_1_0_SIZE (offsetof(BML_ModulBallDefinition, Radius) + sizeof(((BML_ModulBallDefinition *)0)->Radius))
+#define BML_MODUL_BALL_DEFINITION_INIT { .StructSize = sizeof(BML_ModulBallDefinition) }
+#define BML_MODUL_CONVEX_DEFINITION_1_0_SIZE (offsetof(BML_ModulConvexDefinition, RotDamp) + sizeof(((BML_ModulConvexDefinition *)0)->RotDamp))
+#define BML_MODUL_CONVEX_DEFINITION_INIT { .StructSize = sizeof(BML_ModulConvexDefinition) }
 #define BML_TRAFO_DEFINITION_1_0_SIZE (offsetof(BML_TrafoDefinition, Name) + sizeof(((BML_TrafoDefinition *)0)->Name))
 #define BML_TRAFO_DEFINITION_INIT { .StructSize = sizeof(BML_TrafoDefinition) }
-#define BML_MODULE_DEFINITION_1_0_SIZE (offsetof(BML_ModuleDefinition, Name) + sizeof(((BML_ModuleDefinition *)0)->Name))
-#define BML_MODULE_DEFINITION_INIT { .StructSize = sizeof(BML_ModuleDefinition) }
+#define BML_MODUL_DEFINITION_1_0_SIZE (offsetof(BML_ModulDefinition, Name) + sizeof(((BML_ModulDefinition *)0)->Name))
+#define BML_MODUL_DEFINITION_INIT { .StructSize = sizeof(BML_ModulDefinition) }
 #define BML_GAMEPLAY_STATE_1_0_SIZE (offsetof(BML_GameplayState, Playing) + sizeof(((BML_GameplayState *)0)->Playing))
 #define BML_GAMEPLAY_STATE_INIT { .StructSize = sizeof(BML_GameplayState) }
 
@@ -122,7 +122,7 @@ typedef struct BML_FloorTypeDefinition {
     const char *CollisionGroup;
     uint32_t EnableCollision;
 } BML_FloorTypeDefinition;
-typedef struct BML_ModuleBallDefinition {
+typedef struct BML_ModulBallDefinition {
     size_t StructSize;
     const char *Name;
     uint32_t Fixed;
@@ -130,8 +130,8 @@ typedef struct BML_ModuleBallDefinition {
     const char *CollisionGroup;
     uint32_t StartFrozen, EnableCollision, CalcMassCenter;
     float LinearDamp, RotDamp, Radius;
-} BML_ModuleBallDefinition;
-typedef struct BML_ModuleConvexDefinition {
+} BML_ModulBallDefinition;
+typedef struct BML_ModulConvexDefinition {
     size_t StructSize;
     const char *Name;
     uint32_t Fixed;
@@ -139,15 +139,15 @@ typedef struct BML_ModuleConvexDefinition {
     const char *CollisionGroup;
     uint32_t StartFrozen, EnableCollision, CalcMassCenter;
     float LinearDamp, RotDamp;
-} BML_ModuleConvexDefinition;
+} BML_ModulConvexDefinition;
 typedef struct BML_TrafoDefinition {
     size_t StructSize;
     const char *Name;
 } BML_TrafoDefinition;
-typedef struct BML_ModuleDefinition {
+typedef struct BML_ModulDefinition {
     size_t StructSize;
     const char *Name;
-} BML_ModuleDefinition;
+} BML_ModulDefinition;
 typedef struct BML_GameplayState {
     size_t StructSize;
     uint32_t Ingame, Paused, Playing;
@@ -178,10 +178,10 @@ typedef struct BML_GameplayInterface {
     int (BML_CDECL *ReadCheatEnabled)(int *out);
     int (BML_CDECL *RegisterBallType)(BML_ModContextHandle, const BML_BallTypeDefinition *);
     int (BML_CDECL *RegisterFloorType)(BML_ModContextHandle, const BML_FloorTypeDefinition *);
-    int (BML_CDECL *RegisterModuleBall)(BML_ModContextHandle, const BML_ModuleBallDefinition *);
-    int (BML_CDECL *RegisterModuleConvex)(BML_ModContextHandle, const BML_ModuleConvexDefinition *);
+    int (BML_CDECL *RegisterModulBall)(BML_ModContextHandle, const BML_ModulBallDefinition *);
+    int (BML_CDECL *RegisterModulConvex)(BML_ModContextHandle, const BML_ModulConvexDefinition *);
     int (BML_CDECL *RegisterTrafo)(BML_ModContextHandle, const BML_TrafoDefinition *);
-    int (BML_CDECL *RegisterModule)(BML_ModContextHandle, const BML_ModuleDefinition *);
+    int (BML_CDECL *RegisterModul)(BML_ModContextHandle, const BML_ModulDefinition *);
     int (BML_CDECL *ReadState)(BML_GameplayState *out);
     int (BML_CDECL *EnableCheat)(BML_ModContextHandle, uint32_t enabled);
     int (BML_CDECL *ExitGame)(BML_ModContextHandle);

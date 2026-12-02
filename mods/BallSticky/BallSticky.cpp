@@ -19,7 +19,7 @@ void BallSticky::OnLoad(const BML::Context &ctx) {
     gameplay.RegisterBallType({"Ball_Sticky.nmo", "sticky", "Sticky", "Ball_Sticky", 10.0f, 0.0f,
                                1.4f, "Ball", 1.0f, 7.0f, 0.15f, 2.0f})
         .Value();
-    gameplay.RegisterModuleBall({"P_Ball_Sticky", false, 10.0f, 0.0f, 1.4f, "", false, true,
+    gameplay.RegisterModulBall({"P_Ball_Sticky", false, 10.0f, 0.0f, 1.4f, "", false, true,
                                  false, 0.8f, 7.0f, 2.0f})
         .Value();
     gameplay.RegisterTrafo({"P_Trafo_Sticky"}).Value();

@@ -59,7 +59,7 @@ public:
 
 #if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
     (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
-    [[nodiscard]] static Result<Session> Open(const BML::Mod::Context &ctx) {
+    [[nodiscard]] static Result<Session> Open(const BML::Context &ctx) {
         const std::string_view cached = ctx.Mods().Id();
         if (!cached.empty())
             return Open(cached);

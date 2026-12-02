@@ -49,7 +49,7 @@ private:
 
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
-    explicit View(const Mod::Context &context) noexcept : m_Context(context) {}
+    explicit View(const BML::Context &context) noexcept : m_Context(context) {}
 
     template <class Fn>
     [[nodiscard]] Result<Handle> On(BML::GameEvent event, Fn &&fn) const try {
@@ -233,46 +233,46 @@ public:
 
 private:
     template <class Fn>
-    static std::function<void(const Mod::Context &, BML::GameEvent)> WrapGameCallback(Fn &&fn) {
+    static std::function<void(const BML::Context &, BML::GameEvent)> WrapGameCallback(Fn &&fn) {
         using Decayed = std::decay_t<Fn>;
-        if constexpr (std::is_invocable_v<Decayed &, const Mod::Context &>) {
-            return [cb = std::forward<Fn>(fn)](const Mod::Context &ctx, BML::GameEvent) mutable {
+        if constexpr (std::is_invocable_v<Decayed &, const BML::Context &>) {
+            return [cb = std::forward<Fn>(fn)](const BML::Context &ctx, BML::GameEvent) mutable {
                 std::invoke(cb, ctx);
             };
         } else {
             static_assert(std::is_invocable_v<Decayed &>,
                           "Game event callback must take () or (const BML::Context &)");
-            return [cb = std::forward<Fn>(fn)](const Mod::Context &, BML::GameEvent) mutable {
+            return [cb = std::forward<Fn>(fn)](const BML::Context &, BML::GameEvent) mutable {
                 std::invoke(cb);
             };
         }
     }
 
     template <class Fn>
-    static std::function<void(const Mod::Context &, BML::GameEvent)> WrapAnyGameCallback(Fn &&fn) {
+    static std::function<void(const BML::Context &, BML::GameEvent)> WrapAnyGameCallback(Fn &&fn) {
         using Decayed = std::decay_t<Fn>;
-        if constexpr (std::is_invocable_v<Decayed &, const Mod::Context &, BML::GameEvent>) {
-            return std::function<void(const Mod::Context &, BML::GameEvent)>(std::forward<Fn>(fn));
+        if constexpr (std::is_invocable_v<Decayed &, const BML::Context &, BML::GameEvent>) {
+            return std::function<void(const BML::Context &, BML::GameEvent)>(std::forward<Fn>(fn));
         } else {
             static_assert(std::is_invocable_v<Decayed &, BML::GameEvent>,
                           "AnyGameEvent callback must take (const BML::Context &, BML::GameEvent) "
                           "or (BML::GameEvent)");
-            return [cb = std::forward<Fn>(fn)](const Mod::Context &, BML::GameEvent ev) mutable {
+            return [cb = std::forward<Fn>(fn)](const BML::Context &, BML::GameEvent ev) mutable {
                 std::invoke(cb, ev);
             };
         }
     }
 
     template <class Event, class Fn>
-    static std::function<void(const Mod::Context &, const Event &)> WrapPayloadCallback(Fn &&fn) {
+    static std::function<void(const BML::Context &, const Event &)> WrapPayloadCallback(Fn &&fn) {
         using Decayed = std::decay_t<Fn>;
-        if constexpr (std::is_invocable_v<Decayed &, const Mod::Context &, const Event &>) {
-            return std::function<void(const Mod::Context &, const Event &)>(std::forward<Fn>(fn));
+        if constexpr (std::is_invocable_v<Decayed &, const BML::Context &, const Event &>) {
+            return std::function<void(const BML::Context &, const Event &)>(std::forward<Fn>(fn));
         } else {
             static_assert(std::is_invocable_v<Decayed &, const Event &>,
                           "Structured event callback must take (const BML::Context &, const Event &) "
                           "or (const Event &)");
-            return [cb = std::forward<Fn>(fn)](const Mod::Context &, const Event &ev) mutable {
+            return [cb = std::forward<Fn>(fn)](const BML::Context &, const Event &ev) mutable {
                 std::invoke(cb, ev);
             };
         }
@@ -298,7 +298,7 @@ private:
                                 : Result<Handle>::Failure(status);
     }
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
 };
 
 } // namespace BML::Events

@@ -114,11 +114,11 @@ private:
     friend class View;
     friend class ScopedBlock;
 
-    BlockHandle(Mod::Context ctx, const BML_InputInterface *api,
+    BlockHandle(BML::Context ctx, const BML_InputInterface *api,
                 BML_InputBlockHandle handle) noexcept
         : m_Context(ctx), m_Api(api), m_Handle(handle) {}
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
     const BML_InputInterface *m_Api = nullptr;
     BML_InputBlockHandle m_Handle = 0;
 };
@@ -155,7 +155,7 @@ private:
 
 class BML_DETAIL_MODULE_LOCAL View {
 public:
-    explicit View(const Mod::Context &context) noexcept
+    explicit View(const BML::Context &context) noexcept
         : m_Context(context),
           m_Api(BML::Detail::Bind<BML_InputInterface>(
               BML_INPUT_INTERFACE_ID, 1, BML_INPUT_INTERFACE_1_0_SIZE,
@@ -366,7 +366,7 @@ private:
                BML_OK;
     }
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
     const BML_InputInterface *m_Api;
 };
 

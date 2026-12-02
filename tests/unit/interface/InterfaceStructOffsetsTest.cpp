@@ -310,10 +310,10 @@ TEST(InterfaceStructOffsets, GameplayInterface) {
     EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, ReadCheatEnabled, 48, 96);
     EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, RegisterBallType, 52, 104);
     EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, RegisterFloorType, 56, 112);
-    EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, RegisterModuleBall, 60, 120);
-    EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, RegisterModuleConvex, 64, 128);
+    EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, RegisterModulBall, 60, 120);
+    EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, RegisterModulConvex, 64, 128);
     EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, RegisterTrafo, 68, 136);
-    EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, RegisterModule, 72, 144);
+    EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, RegisterModul, 72, 144);
     EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, ReadState, 76, 152);
     EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, EnableCheat, 80, 160);
     EXPECT_GOLDEN_OFFSET(BML_GameplayInterface, ExitGame, 84, 168);

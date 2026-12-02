@@ -17,7 +17,7 @@ namespace BML::Mods {
 // and the module-local ModSlot cache.
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
-    explicit View(const Mod::Context &context) noexcept : m_Context(context) {}
+    explicit View(const BML::Context &context) noexcept : m_Context(context) {}
 
     // Borrows OwnerId from the module-local ModSlotBase (lifetime matches the Mod instance).
     // Returns empty string_view when called on a slot-less Context or off the game thread.
@@ -109,7 +109,7 @@ public:
     }
 
 private:
-    Mod::Context m_Context;
+    BML::Context m_Context;
 };
 
 } // namespace BML::Mods

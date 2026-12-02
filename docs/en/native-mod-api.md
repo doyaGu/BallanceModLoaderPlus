@@ -71,7 +71,7 @@ notifications are subscribed dynamically through `ctx.Events()` (`Events.hpp`):
 - the existing menu, level, checkpoint, ball, navigation, counter, and life
   events, including `OnStartLevel`, `OnDead`, `OnPauseLevel`, and `OnUnpauseLevel`.
 
-Each handler receives `const Mod::Context &` and its typed event record (for
+Each handler receives `const BML::Context &` and its typed event record (for
 example `LoadObjectEvent`, `ConfigEvent`, `CommandEvent`, or an empty game-event
 view). Engine notifications use checked ObjectRefs and borrowed spans/string_views,
 while all registrations are tracked as `ModSlot`-managed `Events::Handle` values

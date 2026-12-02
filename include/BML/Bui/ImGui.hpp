@@ -442,20 +442,20 @@ struct ColorPickerArea {
     ImVec2 minimum{}, maximum{};
 };
 
-inline ImVec2 ButtonSize(const BML::Mod::Context &c, ButtonType kind) {
+inline ImVec2 ButtonSize(const BML::Context &c, ButtonType kind) {
     auto s = BML::Bui::GetButtonSize(c, kind);
     return {s.x, s.y};
 }
 
-inline float ButtonIndent(const BML::Mod::Context &c, ButtonType kind) {
+inline float ButtonIndent(const BML::Context &c, ButtonType kind) {
     return BML::Bui::GetButtonIndent(c, kind);
 }
 
-inline void ClickSound(const BML::Mod::Context &c) {
+inline void ClickSound(const BML::Context &c) {
     BML::Bui::PlayMenuClickSound(c);
 }
 
-inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const ImRect &bb,
+inline void AddButtonImage(const BML::Context &c, ImDrawList *list, const ImRect &bb,
                            ButtonType kind, int state) {
     auto *api = BML::ImGui::Detail::Api();
     if (api)
@@ -463,12 +463,12 @@ inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const I
                                                    state, "", {.5f, .5f}));
 }
 
-inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const ImRect &bb,
+inline void AddButtonImage(const BML::Context &c, ImDrawList *list, const ImRect &bb,
                            ButtonType kind, bool selected) {
     AddButtonImage(c, list, bb, kind, selected ? 1 : 0);
 }
 
-inline bool KeyChordToString(const BML::Mod::Context &context, ImGuiKeyChord keyChord, char *buffer,
+inline bool KeyChordToString(const BML::Context &context, ImGuiKeyChord keyChord, char *buffer,
                              std::size_t bufferSize) {
     if (!buffer || bufferSize == 0)
         return false;
@@ -498,7 +498,7 @@ inline bool KeyChordToString(const BML::Mod::Context &context, ImGuiKeyChord key
     return true;
 }
 
-inline bool SetKeyChordFromIO(const BML::Mod::Context &context, ImGuiKeyChord *keyChord) {
+inline bool SetKeyChordFromIO(const BML::Context &context, ImGuiKeyChord *keyChord) {
     if (!keyChord)
         return false;
 
@@ -546,19 +546,19 @@ enum TextOverflowMode {
     TextOverflowMarqueeWhenActive,
 };
 
-static TextOverflowMode GetButtonTextOverflowMode(const BML::Mod::Context &context,
+static TextOverflowMode GetButtonTextOverflowMode(const BML::Context &context,
                                                   ButtonType type) {
     return type == BUTTON_MAIN || type == BUTTON_LEVEL ? TextOverflowMarqueeWhenActive
                                                        : TextOverflowEllipsis;
 }
 
-static ImRect GetButtonTextRect(const BML::Mod::Context &context, const ImRect &bb,
+static ImRect GetButtonTextRect(const BML::Context &context, const ImRect &bb,
                                 ButtonType type) {
     const float indent = ButtonIndent(context, type);
     return ImRect(ImVec2(bb.Min.x + indent, bb.Min.y), ImVec2(bb.Max.x - indent, bb.Max.y));
 }
 
-static ImRect GetButtonOverflowTextRect(const BML::Mod::Context &context, const ImRect &bb,
+static ImRect GetButtonOverflowTextRect(const BML::Context &context, const ImRect &bb,
                                         ButtonType type) {
     ImRect textRect = GetButtonTextRect(context, bb, type);
 
@@ -571,7 +571,7 @@ static ImRect GetButtonOverflowTextRect(const BML::Mod::Context &context, const 
     return textRect;
 }
 
-static void RenderEllipsisText(const BML::Mod::Context &context, ImDrawList *drawList,
+static void RenderEllipsisText(const BML::Context &context, ImDrawList *drawList,
                                const ImVec2 &textMin, const ImVec2 &textMax, const char *text,
                                const ImVec2 *textSize, const ImVec2 &textAlign,
                                const ImRect *clipRect) {
@@ -592,7 +592,7 @@ static void RenderEllipsisText(const BML::Mod::Context &context, ImDrawList *dra
                               textMax.x, text, nullptr, textSize);
 }
 
-static void RenderMarqueeText(const BML::Mod::Context &context, ImDrawList *drawList,
+static void RenderMarqueeText(const BML::Context &context, ImDrawList *drawList,
                               const ImVec2 &textMin, const ImVec2 &textMax, const char *text,
                               const ImVec2 *textSize, bool selected, float selectedTimer,
                               const ImRect *clipRect) {
@@ -630,7 +630,7 @@ static void RenderMarqueeText(const BML::Mod::Context &context, ImDrawList *draw
     drawList->PopClipRect();
 }
 
-static void RenderButtonText(const BML::Mod::Context &context, ImDrawList *drawList,
+static void RenderButtonText(const BML::Context &context, ImDrawList *drawList,
                              const ImRect &bb, ButtonType type, const char *text,
                              const ImVec2 &textAlign, bool selected, float selectedTimer) {
     if (!text || text[0] == '\0')
@@ -655,7 +655,7 @@ static void RenderButtonText(const BML::Mod::Context &context, ImDrawList *drawL
                        &textSize, textAlign, &overflowTextRect);
 }
 
-static bool TextImageButton(const BML::Mod::Context &context, const char *label, const char *text,
+static bool TextImageButton(const BML::Context &context, const char *label, const char *text,
                             ButtonType type, ImGuiButtonFlags flags = 0) {
     if (!label || !text || type < 0 || type >= BUTTON_COUNT)
         return false;
@@ -691,7 +691,7 @@ static bool TextImageButton(const BML::Mod::Context &context, const char *label,
     return pressed;
 }
 
-static bool SelectableTextImageButton(const BML::Mod::Context &context, const char *label,
+static bool SelectableTextImageButton(const BML::Context &context, const char *label,
                                       const char *text, ButtonType type, bool *selected,
                                       ImGuiButtonFlags flags = 0) {
     if (!label || !text || type < 0 || type >= BUTTON_COUNT)
@@ -737,7 +737,7 @@ static bool SelectableTextImageButton(const BML::Mod::Context &context, const ch
     return pressed;
 }
 
-static bool ImageButton(const BML::Mod::Context &context, const char *label, ButtonType type,
+static bool ImageButton(const BML::Context &context, const char *label, ButtonType type,
                         ImGuiButtonFlags flags = 0) {
     if (!label || type < 0 || type >= BUTTON_COUNT)
         return false;
@@ -767,7 +767,7 @@ static bool ImageButton(const BML::Mod::Context &context, const char *label, But
     return pressed;
 }
 
-inline bool KeyButton(const BML::Mod::Context &context, const char *label, bool *listening,
+inline bool KeyButton(const BML::Context &context, const char *label, bool *listening,
                       ImGuiKeyChord *keyChord) {
     constexpr float LabelLeftInsetRatio = 0.1055f;
     constexpr float LabelRightInsetRatio = 0.5195f;
@@ -883,7 +883,7 @@ struct OptionRow {
     float activeTimer = 0.0f;
 };
 
-static bool BeginOptionRow(const BML::Mod::Context &context, const char *label, OptionRow &row,
+static bool BeginOptionRow(const BML::Context &context, const char *label, OptionRow &row,
                            bool navigation = true) {
     if (!label)
         return false;
@@ -934,13 +934,13 @@ static bool BeginOptionRow(const BML::Mod::Context &context, const char *label, 
     return true;
 }
 
-static void ReportOptionRow(const BML::Mod::Context &context, const OptionRow &row,
+static void ReportOptionRow(const BML::Context &context, const OptionRow &row,
                             ImGuiItemStatusFlags extraStatus = 0) {
     ImGuiContext &g = *GImGui;
     IMGUI_TEST_ENGINE_ITEM_INFO(row.id, row.label, g.LastItemData.StatusFlags | extraStatus);
 }
 
-static ImGuiItemStatusFlags CheckableStatus(const BML::Mod::Context &context, bool checked) {
+static ImGuiItemStatusFlags CheckableStatus(const BML::Context &context, bool checked) {
 #ifdef IMGUI_ENABLE_TEST_ENGINE
     return ImGuiItemStatusFlags_Checkable | (checked ? ImGuiItemStatusFlags_Checked : 0);
 #else
@@ -949,7 +949,7 @@ static ImGuiItemStatusFlags CheckableStatus(const BML::Mod::Context &context, bo
 #endif
 }
 
-static ImGuiItemStatusFlags InputableStatus(const BML::Mod::Context &context) {
+static ImGuiItemStatusFlags InputableStatus(const BML::Context &context) {
 #ifdef IMGUI_ENABLE_TEST_ENGINE
     return ImGuiItemStatusFlags_Inputable;
 #else
@@ -957,14 +957,14 @@ static ImGuiItemStatusFlags InputableStatus(const BML::Mod::Context &context) {
 #endif
 }
 
-static void EndOptionRow(const BML::Mod::Context &context, const OptionRow &row) {
+static void EndOptionRow(const BML::Context &context, const OptionRow &row) {
     ::ImGui::SetCursorScreenPos(row.restoreCursor);
     ::ImGui::Dummy(ImVec2(0.0f, 0.0f));
     ::ImGui::PopFocusScope();
     ::ImGui::EndGroup();
 }
 
-static void BeginOptionInput(const BML::Mod::Context &context, const OptionRow &row) {
+static void BeginOptionInput(const BML::Context &context, const OptionRow &row) {
     ::ImGui::SetCursorScreenPos(
         ImVec2(row.position.x + row.size.x * 0.24f, row.position.y + row.size.y * 0.45f));
     ::ImGui::SetNextItemWidth(row.size.x * 0.6f);
@@ -972,13 +972,13 @@ static void BeginOptionInput(const BML::Mod::Context &context, const OptionRow &
     ::ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32(0, 0, 0, 0));
 }
 
-static void EndOptionInput(const BML::Mod::Context &context, const OptionRow &row) {
+static void EndOptionInput(const BML::Context &context, const OptionRow &row) {
     ::ImGui::PopStyleColor();
     ::ImGui::PopID();
     EndOptionRow(context, row);
 }
 
-inline bool InputTextButton(const BML::Mod::Context &context, const char *label, char *buffer,
+inline bool InputTextButton(const BML::Context &context, const char *label, char *buffer,
                             std::size_t bufferSize, ImGuiInputTextFlags flags,
                             ImGuiInputTextCallback callback, void *userData) {
     if (!buffer || bufferSize == 0)
@@ -998,7 +998,7 @@ inline bool InputTextButton(const BML::Mod::Context &context, const char *label,
     return changed;
 }
 
-inline bool InputFloatButton(const BML::Mod::Context &context, const char *label, float *value,
+inline bool InputFloatButton(const BML::Context &context, const char *label, float *value,
                              float step, float stepFast, const char *format,
                              ImGuiInputTextFlags flags) {
     if (!value || !format)
@@ -1017,7 +1017,7 @@ inline bool InputFloatButton(const BML::Mod::Context &context, const char *label
     return changed;
 }
 
-inline bool InputIntButton(const BML::Mod::Context &context, const char *label, int *value,
+inline bool InputIntButton(const BML::Context &context, const char *label, int *value,
                            int step, int stepFast, ImGuiInputTextFlags flags) {
     if (!value)
         return false;
@@ -1048,7 +1048,7 @@ constexpr ImGuiColorEditFlags DefaultColorEditFlags =
     ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_Uint8 | ImGuiColorEditFlags_PickerHueBar |
     ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf;
 
-static ColorPickerLayout FitColorPicker(const BML::Mod::Context &context, const ImRect &anchor,
+static ColorPickerLayout FitColorPicker(const BML::Context &context, const ImRect &anchor,
                                         ImGuiColorEditFlags flags,
                                         const ColorPickerArea *pickerArea) {
     const ImGuiViewport *viewport = ::ImGui::GetMainViewport();
@@ -1122,7 +1122,7 @@ static ColorPickerLayout FitColorPicker(const BML::Mod::Context &context, const 
     return layout;
 }
 
-static bool DrawColorButton(const BML::Mod::Context &context, const char *label, ImVec4 *color,
+static bool DrawColorButton(const BML::Context &context, const char *label, ImVec4 *color,
                             ImGuiColorEditFlags flags, const ColorPickerArea *pickerArea) {
     if (!color)
         return false;
@@ -1195,90 +1195,90 @@ static bool DrawColorButton(const BML::Mod::Context &context, const char *label,
     return changed;
 }
 
-inline bool ColorButton(const BML::Mod::Context &context, const char *label, ImVec4 *color,
+inline bool ColorButton(const BML::Context &context, const char *label, ImVec4 *color,
                         ImGuiColorEditFlags flags) {
     return DrawColorButton(context, label, color, flags, nullptr);
 }
 
 } // namespace ImGuiDetail
 
-inline bool KeyChordToString(const BML::Mod::Context &c, ImGuiKeyChord chord, char *b, size_t n) {
+inline bool KeyChordToString(const BML::Context &c, ImGuiKeyChord chord, char *b, size_t n) {
     return ImGuiDetail::KeyChordToString(c, chord, b, n);
 }
 
-inline bool SetKeyChordFromIO(const BML::Mod::Context &c, ImGuiKeyChord *chord) {
+inline bool SetKeyChordFromIO(const BML::Context &c, ImGuiKeyChord *chord) {
     return ImGuiDetail::SetKeyChordFromIO(c, chord);
 }
 
-inline bool KeyButton(const BML::Mod::Context &c, const char *label, bool *listening,
+inline bool KeyButton(const BML::Context &c, const char *label, bool *listening,
                       ImGuiKeyChord *chord) {
     return ImGuiDetail::KeyButton(c, label, listening, chord);
 }
 
-inline bool MainButton(const BML::Mod::Context &c, const char *label, ImGuiButtonFlags flags) {
+inline bool MainButton(const BML::Context &c, const char *label, ImGuiButtonFlags flags) {
     return ImGuiDetail::TextImageButton(c, label, label, BUTTON_MAIN, flags);
 }
 
-inline bool OkButton(const BML::Mod::Context &c, const char *label, ImGuiButtonFlags flags) {
+inline bool OkButton(const BML::Context &c, const char *label, ImGuiButtonFlags flags) {
     return ImGuiDetail::TextImageButton(c, label, "OK", BUTTON_BACK, flags);
 }
 
-inline bool BackButton(const BML::Mod::Context &c, const char *label, ImGuiButtonFlags flags) {
+inline bool BackButton(const BML::Context &c, const char *label, ImGuiButtonFlags flags) {
     return ImGuiDetail::TextImageButton(c, label, "Back", BUTTON_BACK, flags);
 }
 
-inline bool OptionButton(const BML::Mod::Context &c, const char *label, ImGuiButtonFlags flags) {
+inline bool OptionButton(const BML::Context &c, const char *label, ImGuiButtonFlags flags) {
     return ImGuiDetail::TextImageButton(c, label, label, BUTTON_OPTION, flags);
 }
 
-inline bool LevelButton(const BML::Mod::Context &c, const char *label, bool *selected,
+inline bool LevelButton(const BML::Context &c, const char *label, bool *selected,
                         ImGuiButtonFlags flags) {
     return ImGuiDetail::SelectableTextImageButton(c, label, label, BUTTON_LEVEL, selected, flags);
 }
 
-inline bool SmallButton(const BML::Mod::Context &c, const char *label, bool *selected,
+inline bool SmallButton(const BML::Context &c, const char *label, bool *selected,
                         ImGuiButtonFlags flags) {
     return ImGuiDetail::SelectableTextImageButton(c, label, label, BUTTON_SMALL, selected, flags);
 }
 
-inline bool LeftButton(const BML::Mod::Context &c, const char *label, ImGuiButtonFlags flags) {
+inline bool LeftButton(const BML::Context &c, const char *label, ImGuiButtonFlags flags) {
     return ImGuiDetail::ImageButton(c, label, BUTTON_LEFT, flags);
 }
 
-inline bool RightButton(const BML::Mod::Context &c, const char *label, ImGuiButtonFlags flags) {
+inline bool RightButton(const BML::Context &c, const char *label, ImGuiButtonFlags flags) {
     return ImGuiDetail::ImageButton(c, label, BUTTON_RIGHT, flags);
 }
 
-inline bool PlusButton(const BML::Mod::Context &c, const char *label, ImGuiButtonFlags flags) {
+inline bool PlusButton(const BML::Context &c, const char *label, ImGuiButtonFlags flags) {
     return ImGuiDetail::ImageButton(c, label, BUTTON_PLUS, flags);
 }
 
-inline bool MinusButton(const BML::Mod::Context &c, const char *label, ImGuiButtonFlags flags) {
+inline bool MinusButton(const BML::Context &c, const char *label, ImGuiButtonFlags flags) {
     return ImGuiDetail::ImageButton(c, label, BUTTON_MINUS, flags);
 }
 
-inline bool InputTextButton(const BML::Mod::Context &c, const char *label, char *b, size_t n,
+inline bool InputTextButton(const BML::Context &c, const char *label, char *b, size_t n,
                             ImGuiInputTextFlags flags, ImGuiInputTextCallback callback = nullptr,
                             void *userdata = nullptr) {
     return ImGuiDetail::InputTextButton(c, label, b, n, flags, callback, userdata);
 }
 
-inline bool InputFloatButton(const BML::Mod::Context &c, const char *label, float *v, float step,
+inline bool InputFloatButton(const BML::Context &c, const char *label, float *v, float step,
                              float fast, const char *format, ImGuiInputTextFlags flags) {
     return ImGuiDetail::InputFloatButton(c, label, v, step, fast, format, flags);
 }
 
-inline bool InputIntButton(const BML::Mod::Context &c, const char *label, int *v, int step,
+inline bool InputIntButton(const BML::Context &c, const char *label, int *v, int step,
                            int fast, ImGuiInputTextFlags flags) {
     return ImGuiDetail::InputIntButton(c, label, v, step, fast, flags);
 }
 
-inline bool ColorButton(const BML::Mod::Context &c, const char *label, ImVec4 *v,
+inline bool ColorButton(const BML::Context &c, const char *label, ImVec4 *v,
                         ImGuiColorEditFlags flags = ImGuiDetail::DefaultColorEditFlags) {
     return ImGuiDetail::ColorButton(c, label, v, flags);
 }
 
-inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const ImVec2 &p,
+inline void AddButtonImage(const BML::Context &c, ImDrawList *list, const ImVec2 &p,
                            ButtonType t, int state, const char *text, const ImVec2 &align) {
     auto *api = BML::ImGui::Detail::Api();
     if (api)
@@ -1286,34 +1286,34 @@ inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const I
                                                    text ? text : "", {align.x, align.y}));
 }
 
-inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const ImVec2 &p,
+inline void AddButtonImage(const BML::Context &c, ImDrawList *list, const ImVec2 &p,
                            ButtonType t, int state, const char *text) {
     AddButtonImage(c, list, p, t, state, text, ::ImGui::GetStyle().ButtonTextAlign);
 }
 
-inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const ImVec2 &p,
+inline void AddButtonImage(const BML::Context &c, ImDrawList *list, const ImVec2 &p,
                            ButtonType t, int state) {
     AddButtonImage(c, list, p, t, state, "");
 }
 
-inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const ImVec2 &p,
+inline void AddButtonImage(const BML::Context &c, ImDrawList *list, const ImVec2 &p,
                            ButtonType t, bool selected) {
     AddButtonImage(c, list, p, t, selected ? 1 : 0);
 }
 
-inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const ImVec2 &p,
+inline void AddButtonImage(const BML::Context &c, ImDrawList *list, const ImVec2 &p,
                            ButtonType t, bool selected, const char *text) {
     AddButtonImage(c, list, p, t, selected ? 1 : 0, text);
 }
 
-inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const ImVec2 &p,
+inline void AddButtonImage(const BML::Context &c, ImDrawList *list, const ImVec2 &p,
                            ButtonType t, bool selected, const char *text, const ImVec2 &align) {
     AddButtonImage(c, list, p, t, selected ? 1 : 0, text, align);
 }
 
 class ImGuiContextScope {
 public:
-    explicit ImGuiContextScope(const BML::Mod::Context &c, ImGuiContext *context = nullptr)
+    explicit ImGuiContextScope(const BML::Context &c, ImGuiContext *context = nullptr)
         : m_Previous(::ImGui::GetCurrentContext()) {
         auto r = BML::ImGui::BorrowContext(c);
         ::ImGui::SetCurrentContext(context ? context : r ? r.Value() : nullptr);

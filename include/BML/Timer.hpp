@@ -55,7 +55,7 @@ struct Info {
     float Progress = 0.0f;
 };
 
-using Callback = std::function<bool(const Mod::Context &, const Event &)>;
+using Callback = std::function<bool(const BML::Context &, const Event &)>;
 
 namespace Detail {
 
@@ -102,7 +102,7 @@ BML_DETAIL_MODULE_LOCAL inline int BML_CDECL InvokeTimer(void *userData,
         return BML_OK;
     }
     return Mod::Detail::GuardCallback(contextHandle, [&] {
-        const Mod::Context ctx =
+        const BML::Context ctx =
             Mod::Detail::ContextAccess::Make(contextHandle, control->StateRef().SlotGeneration);
         const Event event{record->Handle,
                           record->Name ? record->Name : "",
@@ -236,7 +236,7 @@ private:
 // Game-thread managed timer service view backed by ModSlot OwnedRegistry.
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
-    explicit View(const Mod::Context &context) noexcept : m_Context(context) {}
+    explicit View(const BML::Context &context) noexcept : m_Context(context) {}
 
     template <class Fn>
     [[nodiscard]] Result<Handle> Register(const Definition &definition, Fn &&fn) const try {
@@ -343,10 +343,10 @@ public:
 
 private:
     template <class Fn>
-    static decltype(auto) InvokeFn(Fn &fn, const Mod::Context &ctx, const Event &event) {
-        if constexpr (std::is_invocable_v<Fn &, const Mod::Context &, const Event &>) {
+    static decltype(auto) InvokeFn(Fn &fn, const BML::Context &ctx, const Event &event) {
+        if constexpr (std::is_invocable_v<Fn &, const BML::Context &, const Event &>) {
             return std::invoke(fn, ctx, event);
-        } else if constexpr (std::is_invocable_v<Fn &, const Mod::Context &>) {
+        } else if constexpr (std::is_invocable_v<Fn &, const BML::Context &>) {
             return std::invoke(fn, ctx);
         } else {
             static_assert(std::is_invocable_v<Fn &>,
@@ -356,7 +356,7 @@ private:
     }
 
     template <class Fn> static Callback AdaptOnce(Fn &&fn) {
-        return [callback = std::forward<Fn>(fn)](const Mod::Context &ctx,
+        return [callback = std::forward<Fn>(fn)](const BML::Context &ctx,
                                                  const Event &event) mutable {
             (void)InvokeFn(callback, ctx, event);
             return false;
@@ -364,7 +364,7 @@ private:
     }
 
     template <class Fn> static Callback AdaptLoop(Fn &&fn) {
-        return [callback = std::forward<Fn>(fn)](const Mod::Context &ctx,
+        return [callback = std::forward<Fn>(fn)](const BML::Context &ctx,
                                                  const Event &event) mutable {
             using Return = decltype(InvokeFn(callback, ctx, event));
             if constexpr (std::is_void_v<Return>) {
@@ -436,7 +436,7 @@ private:
                               : Result<Handle>::Failure(code);
     }
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
 };
 
 } // namespace BML::Timer

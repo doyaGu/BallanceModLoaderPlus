@@ -19,14 +19,14 @@ using Microsoft::WRL::ComPtr;
 
 class ImeProbe final : public BML::Mod::Instance {
 public:
-    void OnLoad(const BML::Mod::Context &ctx) override {
+    void OnLoad(const BML::Context &ctx) override {
         (void)ctx.Events().OnPostStartMenu([this] {
             stage = 1;
             when = Clock::now();
         });
     }
 
-    void OnProcess(const BML::Mod::Context &ctx) override {
+    void OnProcess(const BML::Context &ctx) override {
         if (stage == 0)
             return;
         ImGui::Begin("Virtools Unicode input acceptance");
@@ -102,7 +102,7 @@ public:
         ++stage;
     }
 
-    void OnUnload(const BML::Mod::Context &) override {
+    void OnUnload(const BML::Context &) override {
         if (window)
             RemoveWindowSubclass(window, Observe, 1);
         if (profileBefore && profileChanged && profiles) {
@@ -138,7 +138,7 @@ private:
         return SendInput(2, pair, sizeof(INPUT)) == 2;
     }
 
-    void Finish(const BML::Mod::Context &ctx, const char *result) {
+    void Finish(const BML::Context &ctx, const char *result) {
         stage = 0;
         ctx.Log().Info(result);
         (void)ctx.Gameplay().ExitGame();

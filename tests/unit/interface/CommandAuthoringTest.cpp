@@ -171,7 +171,7 @@ int BML_CDECL AddCandidate(void *context, const char *text, std::size_t length) 
     return BML_OK;
 }
 
-BML::Mod::Context Context() {
+BML::Context Context() {
     return BML::Mod::Detail::ContextAccess::Make(g_Host.ContextHandle, g_Host.SlotGeneration);
 }
 

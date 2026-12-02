@@ -111,16 +111,16 @@ const BML_GameplayInterface g_GameplayApi{
     BML::Detail::Cdecl<[](BML_ModContextHandle, const BML_FloorTypeDefinition *) -> int {
         return BML_OK;
     }>::Call,
-    BML::Detail::Cdecl<[](BML_ModContextHandle, const BML_ModuleBallDefinition *) -> int {
+    BML::Detail::Cdecl<[](BML_ModContextHandle, const BML_ModulBallDefinition *) -> int {
         return BML_OK;
     }>::Call,
-    BML::Detail::Cdecl<[](BML_ModContextHandle, const BML_ModuleConvexDefinition *) -> int {
+    BML::Detail::Cdecl<[](BML_ModContextHandle, const BML_ModulConvexDefinition *) -> int {
         return BML_OK;
     }>::Call,
     BML::Detail::Cdecl<[](BML_ModContextHandle, const BML_TrafoDefinition *) -> int {
         return BML_OK;
     }>::Call,
-    BML::Detail::Cdecl<[](BML_ModContextHandle, const BML_ModuleDefinition *) -> int {
+    BML::Detail::Cdecl<[](BML_ModContextHandle, const BML_ModulDefinition *) -> int {
         return BML_OK;
     }>::Call,
     BML::Detail::Cdecl<[](BML_GameplayState *out) -> int {

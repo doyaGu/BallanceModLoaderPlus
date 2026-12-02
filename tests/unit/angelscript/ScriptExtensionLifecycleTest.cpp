@@ -310,6 +310,15 @@ class VNextCoverageMod {
             uint rlen = resetpoints.Length;
             bool rempty = resetpoints.IsEmpty;
         }
+        BML::ModulBallDefinition mbDef;
+        mbDef.Name = "P_Test_Ball";
+        gameplay.RegisterModulBall(mbDef);
+        BML::ModulConvexDefinition mcDef;
+        mcDef.Name = "P_Test_Convex";
+        gameplay.RegisterModulConvex(mcDef);
+        BML::ModulDefinition mDef;
+        mDef.Name = "P_Test_Modul";
+        gameplay.RegisterModul(mDef);
         BML::Scene::View@ scene = ctx.Scene();
         scene.IsValid();
         BML::Speedrun::View@ speedrun = ctx.Speedrun();
@@ -365,6 +374,7 @@ class VNextCoverageMod {
         ExpectNegativeScriptFails(ckContext1, "legacy_gameplay_service", "void f(BML::GameplayService@ g) {}");
         ExpectNegativeScriptFails(ckContext1, "legacy_hud_flag", "void f() { int x = BML::HudFlag::HUD_SR; }");
         ExpectNegativeScriptFails(ckContext1, "legacy_read_catalog_count", "void f(const BML::Context &in ctx) { int n = 0; ctx.Gameplay().ReadCatalogCount(n); }");
+        ExpectNegativeScriptFails(ckContext1, "legacy_module_definition", "void f(const BML::ModuleDefinition &in d) {}");
 
         // Verify DiagnoseLegacyEventMethods distinguishes exact legacy signature from overloaded methods.
         {

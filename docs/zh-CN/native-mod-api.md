@@ -60,7 +60,7 @@ Id、Name、Version 必填，Author、Description 可为空。Mod 版本与依�
 - 原有菜单、关卡、检查点、球、导航、计数器和生命事件，包括 `OnStartLevel`、`OnDead`、
   `OnPauseLevel`、`OnUnpauseLevel`。
 
-各事件处理函数接收 `const Mod::Context &` 及对应的类型化事件记录（如 `LoadObjectEvent`、
+各事件处理函数接收 `const BML::Context &` 及对应的类型化事件记录（如 `LoadObjectEvent`、
 `ConfigEvent`、`CommandEvent` 或空游戏事件视图）；引擎对象用 `ObjectRef` 标识，字符串和数组用借用视图表示。
 所有事件订阅都返回受 `ModSlot` 管理的 `Events::Handle`（配合 `BML::Scoped<Events::Handle>` 可实现 RAII 取消）。
 

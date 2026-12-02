@@ -15,7 +15,7 @@ namespace BML::Resources {
 // Directory, resource path, and byte/text asset reading service view.
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
-    explicit View(const Mod::Context &context) noexcept : m_Context(context) {}
+    explicit View(const BML::Context &context) noexcept : m_Context(context) {}
 
     [[nodiscard]] Result<std::string> Directory(BML::Directory directory) const {
         return Mod::Detail::ContextAccess::GetDirectory(m_Context,
@@ -50,7 +50,7 @@ public:
     }
 
 private:
-    Mod::Context m_Context;
+    BML::Context m_Context;
 };
 
 } // namespace BML::Resources

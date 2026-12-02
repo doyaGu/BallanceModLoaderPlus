@@ -47,7 +47,7 @@ inline const BML_SceneInterface *Api() noexcept {
 // Game-thread scene query and object manipulation view.
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
-    explicit View(const Mod::Context &context) noexcept
+    explicit View(const BML::Context &context) noexcept
         : m_Context(context), m_Api(Detail::Api()) {}
 
     [[nodiscard]] bool IsValid() const noexcept { return m_Api && m_Context.IsValid(); }
@@ -140,7 +140,7 @@ public:
     }
 
 private:
-    Mod::Context m_Context;
+    BML::Context m_Context;
     const BML_SceneInterface *m_Api = nullptr;
 };
 

@@ -22,7 +22,7 @@ void Require(bool condition, const char *message) {
 
 class PlayerProbe final : public BML::Mod::Instance {
 public:
-    void OnLoad(const BML::Mod::Context &ctx) override {
+    void OnLoad(const BML::Context &ctx) override {
         Require(ctx.Mods().Find("BML").Code() == BML_ERROR_NOT_FOUND &&
                 ctx.Mods().Find("NewBallType").Code() == BML_ERROR_NOT_FOUND &&
                 ctx.Mods().Self().Value().Definition.Id == "acceptance.virtools",
@@ -49,11 +49,11 @@ public:
         m_Begin = Clock::now();
     }
 
-    void OnUnload(const BML::Mod::Context &ctx) override {
+    void OnUnload(const BML::Context &ctx) override {
         ctx.Log().Info("Win32 unload PASS");
     }
 
-    void OnProcess(const BML::Mod::Context &ctx) override {
+    void OnProcess(const BML::Context &ctx) override {
         if (m_Done)
             return;
         auto *engine = BML::Engine::BorrowContext(ctx).Value();
@@ -136,7 +136,7 @@ public:
         }
     }
 
-    void OnRender(const BML::Mod::Context &, const BML::Mod::RenderEvent &) override {
+    void OnRender(const BML::Context &, const BML::Mod::RenderEvent &) override {
         const auto now = Clock::now();
         ++m_Renders;
         if (m_Level != Clock::time_point{} && now - m_Level >= std::chrono::seconds(2))
@@ -151,7 +151,7 @@ private:
         return button->IsVisible() == CKSHOW;
     }
 
-    static void ActivateMenuAction(const BML::Mod::Context &ctx, CKContext &engine,
+    static void ActivateMenuAction(const BML::Context &ctx, CKContext &engine,
                                    const char *scriptName, const char *actionName) {
         using namespace BML::Behavior;
         auto *script = CKBehavior::Cast(engine.GetObjectByNameAndClass(const_cast<CKSTRING>(scriptName), CKCID_BEHAVIOR));
@@ -165,7 +165,7 @@ private:
         node->Activate();
     }
 
-    static void CheckSceneNames(const BML::Mod::Context &ctx, CKContext &engine) {
+    static void CheckSceneNames(const BML::Context &ctx, CKContext &engine) {
         struct Name {
             const wchar_t *Wide;
             const char *Utf8;
@@ -203,7 +203,7 @@ private:
         ctx.Log().Info("Win32 Scene UTF-8 name round trip PASS");
     }
 
-    void CheckSkippedFrames(const BML::Mod::Context &ctx) {
+    void CheckSkippedFrames(const BML::Context &ctx) {
         constexpr unsigned frames = 60;
         if (m_RenderFrame == 0) {
             Require(ctx.HUD().ShowFPS(true).Code() == BML_OK, "cannot show HUD FPS");
@@ -219,7 +219,7 @@ private:
         ++m_RenderFrame;
     }
 
-    static void CheckGameplayTweaks(const BML::Mod::Context &ctx, CKContext &engine) {
+    static void CheckGameplayTweaks(const BML::Context &ctx, CKContext &engine) {
         using namespace BML::Behavior;
         auto *level = CKBehavior::Cast(engine.GetObjectByNameAndClass("Levelinit_build", CKCID_BEHAVIOR));
         auto *energy = CKBehavior::Cast(engine.GetObjectByNameAndClass("Gameplay_Energy", CKCID_BEHAVIOR));
@@ -270,7 +270,7 @@ private:
         throw std::runtime_error("level dispatch not found");
     }
 
-    void CheckBehavior(const BML::Mod::Context &ctx, CKBehavior &target) {
+    void CheckBehavior(const BML::Context &ctx, CKBehavior &target) {
         using namespace BML::Behavior;
         auto session = Session::Open().Value();
         const auto object = BML::Engine::ReferenceObject(ctx, &target).Value();
@@ -300,7 +300,7 @@ private:
         CheckPrototypeRetirement(ctx, session);
     }
 
-    static void CheckNativeRuns(const BML::Mod::Context &ctx, BML::Behavior::Session &session,
+    static void CheckNativeRuns(const BML::Context &ctx, BML::Behavior::Session &session,
                                 CKBehavior &target) {
         using namespace BML::Behavior;
         auto block = session.Use(TT_TOOLBOX_RT_TT_GETTIME);
@@ -331,7 +331,7 @@ private:
         ctx.Log().Info("Win32 Behavior CreateScript PASS");
     }
 
-    static void CheckHook(const BML::Mod::Context &ctx, BML::Behavior::Session &session,
+    static void CheckHook(const BML::Context &ctx, BML::Behavior::Session &session,
                           CKBehavior &target) {
         using namespace BML::Behavior;
         int calls = 0;
@@ -359,7 +359,7 @@ private:
                                     On(Scripts::One(m_PlanScriptName), original)).Value());
     }
 
-    void CheckPlanReplacement(const BML::Mod::Context &ctx) {
+    void CheckPlanReplacement(const BML::Context &ctx) {
         using namespace BML::Behavior;
         auto &plan = *m_Plan;
         auto read = [&] {
@@ -397,7 +397,7 @@ private:
         }
     }
 
-    static void CheckPrototypeRetirement(const BML::Mod::Context &ctx,
+    static void CheckPrototypeRetirement(const BML::Context &ctx,
                                          BML::Behavior::Session &session) {
         using namespace BML::Behavior;
         const CKGUID type(0x63e4f18a, 0x16bfc0e4);
@@ -415,7 +415,7 @@ private:
         ctx.Log().Info("Win32 same-version prototype reload PASS");
     }
 
-    static void CheckObjectRetirement(const BML::Mod::Context &ctx, CKContext &engine) {
+    static void CheckObjectRetirement(const BML::Context &ctx, CKContext &engine) {
         auto *first = engine.CreateObject(CKCID_3DENTITY, const_cast<char *>("Win32 reference test"),
                                           CK_OBJECTCREATION_DYNAMIC);
         Require(first != nullptr, "cannot create object reference fixture");

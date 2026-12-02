@@ -13,7 +13,7 @@ privately. This migration changes how a Mod reaches them.
 | GetID/GetName/GetVersion/GetAuthor/GetDescription/GetBMLVersion | Named fields in `BML_DEFINE_MOD` (or a `Mod::Definition` factory) |
 | BMLEntry/BMLExit | `BML_DEFINE_MOD(Type, Factory)` or the C table in `Mod.h` |
 | RegisterDependency/RegisterOptionalDependency | `Definition::Dependencies` before Create |
-| OnLoad/OnUnload/OnProcess/OnRender | Same names with `const Mod::Context &` |
+| OnLoad/OnUnload/OnProcess/OnRender | Same names with `const BML::Context &` |
 | Game event overrides | `ctx.Events().On*` (`Events.hpp`), returning `ModSlot`-managed `Events::Handle` |
 | Raw CK arguments to engine events | Named event records with checked ObjectRefs and borrowed spans |
 | `GetLogger()->Info/Warn/Error` | `ctx.Log().Info/Warn/Error` with UTF-8 text |

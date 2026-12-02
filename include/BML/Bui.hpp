@@ -61,7 +61,7 @@ inline const BML_BuiInterface *Api() noexcept {
         });
 }
 
-inline int Report(const BML::Mod::Context &ctx, int code) noexcept {
+inline int Report(const BML::Context &ctx, int code) noexcept {
     if (code != BML_OK) {
         char message[96];
         std::snprintf(message, sizeof message, "Bui operation failed (%d)", code);
@@ -70,12 +70,12 @@ inline int Report(const BML::Mod::Context &ctx, int code) noexcept {
     return code;
 }
 
-template <class F> int Call(const BML::Mod::Context &ctx, F &&f) {
+template <class F> int Call(const BML::Context &ctx, F &&f) {
     auto *api = Api();
     return Report(ctx, api ? f(*api) : BML_ERROR_UNAVAILABLE);
 }
 
-template <class F> bool Changed(const BML::Mod::Context &ctx, F &&f) {
+template <class F> bool Changed(const BML::Context &ctx, F &&f) {
     uint32_t result = 0;
     return Call(ctx, [&](const auto &api) { return f(api, &result); }) == BML_OK && result != 0;
 }
@@ -102,7 +102,7 @@ struct Label {
     const char *Get() const { return Slots[Index].c_str(); }
 };
 
-inline bool Button(const BML::Mod::Context &ctx, ButtonType kind, const char *label, bool *selected,
+inline bool Button(const BML::Context &ctx, ButtonType kind, const char *label, bool *selected,
                    uint32_t flags) {
     uint32_t choice = selected && *selected;
     bool result = Changed(ctx, [&](const auto &api, uint32_t *clicked) {
@@ -172,7 +172,7 @@ template <class F> struct DrawResult<void, F, false> {
 };
 
 template <class F>
-auto At(const BML::Mod::Context &ctx, BML_Vec2 p, bool pixels, F &&f) -> std::invoke_result_t<F> {
+auto At(const BML::Context &ctx, BML_Vec2 p, bool pixels, F &&f) -> std::invoke_result_t<F> {
     using State = DrawResult<std::invoke_result_t<F>, std::remove_reference_t<F>>;
     State state{f};
     int code = Call(
@@ -185,28 +185,28 @@ auto At(const BML::Mod::Context &ctx, BML_Vec2 p, bool pixels, F &&f) -> std::in
 }
 } // namespace Detail
 
-inline BML_Vec2 GetMenuPos(const BML::Mod::Context &ctx) {
+inline BML_Vec2 GetMenuPos(const BML::Context &ctx) {
     BML_Vec2 p{}, s{};
     BML_Color c{};
     Detail::Call(ctx, [&](const auto &a) { return a.ReadMenuStyle(ctx.Handle(), &p, &s, &c); });
     return p;
 }
 
-inline BML_Vec2 GetMenuSize(const BML::Mod::Context &ctx) {
+inline BML_Vec2 GetMenuSize(const BML::Context &ctx) {
     BML_Vec2 p{}, s{};
     BML_Color c{};
     Detail::Call(ctx, [&](const auto &a) { return a.ReadMenuStyle(ctx.Handle(), &p, &s, &c); });
     return s;
 }
 
-inline BML_Color GetMenuColor(const BML::Mod::Context &ctx) {
+inline BML_Color GetMenuColor(const BML::Context &ctx) {
     BML_Vec2 p{}, s{};
     BML_Color c{};
     Detail::Call(ctx, [&](const auto &a) { return a.ReadMenuStyle(ctx.Handle(), &p, &s, &c); });
     return c;
 }
 
-inline BML_Vec2 GetButtonSize(const BML::Mod::Context &ctx, ButtonType t) {
+inline BML_Vec2 GetButtonSize(const BML::Context &ctx, ButtonType t) {
     BML_Vec2 s{};
     float indent = 0;
     Detail::Call(ctx,
@@ -214,7 +214,7 @@ inline BML_Vec2 GetButtonSize(const BML::Mod::Context &ctx, ButtonType t) {
     return s;
 }
 
-inline float GetButtonIndent(const BML::Mod::Context &ctx, ButtonType t) {
+inline float GetButtonIndent(const BML::Context &ctx, ButtonType t) {
     BML_Vec2 s{};
     float indent = 0;
     Detail::Call(ctx,
@@ -222,66 +222,66 @@ inline float GetButtonIndent(const BML::Mod::Context &ctx, ButtonType t) {
     return indent;
 }
 
-inline BML_Vec2 CoordToPixel(const BML::Mod::Context &ctx, BML_Vec2 p) {
+inline BML_Vec2 CoordToPixel(const BML::Context &ctx, BML_Vec2 p) {
     auto s = GetMenuSize(ctx);
     return {s.x * 2.5f * p.x, s.y * p.y};
 }
 
-inline BML_Vec2 GetButtonSizeInCoord(const BML::Mod::Context &ctx, ButtonType t) {
+inline BML_Vec2 GetButtonSizeInCoord(const BML::Context &ctx, ButtonType t) {
     auto s = GetButtonSize(ctx, t), vp = CoordToPixel(ctx, {1, 1});
     return {vp.x ? s.x / vp.x : 0, vp.y ? s.y / vp.y : 0};
 }
 
-inline float GetButtonIndentInCoord(const BML::Mod::Context &ctx, ButtonType t) {
+inline float GetButtonIndentInCoord(const BML::Context &ctx, ButtonType t) {
     auto vp = CoordToPixel(ctx, {1, 1});
     return vp.x ? GetButtonIndent(ctx, t) / vp.x : 0;
 }
 
-inline bool MainButton(const BML::Mod::Context &c, const char *l, uint32_t f = 0) {
+inline bool MainButton(const BML::Context &c, const char *l, uint32_t f = 0) {
     return Detail::Button(c, BUTTON_MAIN, l, nullptr, f);
 }
 
-inline bool OkButton(const BML::Mod::Context &c, const char *l, uint32_t f = 0) {
+inline bool OkButton(const BML::Context &c, const char *l, uint32_t f = 0) {
     Detail::Label label("OK", l);
     return Detail::Button(c, BUTTON_BACK, label.Get(), nullptr, f);
 }
 
-inline bool BackButton(const BML::Mod::Context &c, const char *l, uint32_t f = 0) {
+inline bool BackButton(const BML::Context &c, const char *l, uint32_t f = 0) {
     Detail::Label label("Back", l);
     return Detail::Button(c, BUTTON_BACK, label.Get(), nullptr, f);
 }
 
-inline bool OptionButton(const BML::Mod::Context &c, const char *l, uint32_t f = 0) {
+inline bool OptionButton(const BML::Context &c, const char *l, uint32_t f = 0) {
     return Detail::Button(c, BUTTON_OPTION, l, nullptr, f);
 }
 
-inline bool LevelButton(const BML::Mod::Context &c, const char *l, bool *v = nullptr,
+inline bool LevelButton(const BML::Context &c, const char *l, bool *v = nullptr,
                         uint32_t f = 0) {
     return Detail::Button(c, BUTTON_LEVEL, l, v, f);
 }
 
-inline bool SmallButton(const BML::Mod::Context &c, const char *l, bool *v = nullptr,
+inline bool SmallButton(const BML::Context &c, const char *l, bool *v = nullptr,
                         uint32_t f = 0) {
     return Detail::Button(c, BUTTON_SMALL, l, v, f);
 }
 
-inline bool LeftButton(const BML::Mod::Context &c, const char *l, uint32_t f = 0) {
+inline bool LeftButton(const BML::Context &c, const char *l, uint32_t f = 0) {
     return Detail::Button(c, BUTTON_LEFT, l, nullptr, f);
 }
 
-inline bool RightButton(const BML::Mod::Context &c, const char *l, uint32_t f = 0) {
+inline bool RightButton(const BML::Context &c, const char *l, uint32_t f = 0) {
     return Detail::Button(c, BUTTON_RIGHT, l, nullptr, f);
 }
 
-inline bool PlusButton(const BML::Mod::Context &c, const char *l, uint32_t f = 0) {
+inline bool PlusButton(const BML::Context &c, const char *l, uint32_t f = 0) {
     return Detail::Button(c, BUTTON_PLUS, l, nullptr, f);
 }
 
-inline bool MinusButton(const BML::Mod::Context &c, const char *l, uint32_t f = 0) {
+inline bool MinusButton(const BML::Context &c, const char *l, uint32_t f = 0) {
     return Detail::Button(c, BUTTON_MINUS, l, nullptr, f);
 }
 
-inline bool KeyButton(const BML::Mod::Context &c, const char *l, bool *v, BML_KeyChord *key) {
+inline bool KeyButton(const BML::Context &c, const char *l, bool *v, BML_KeyChord *key) {
     if (!v)
         return false;
     uint32_t active = *v;
@@ -292,7 +292,7 @@ inline bool KeyButton(const BML::Mod::Context &c, const char *l, bool *v, BML_Ke
     return changed;
 }
 
-inline bool YesNoButton(const BML::Mod::Context &c, const char *l, bool *v) {
+inline bool YesNoButton(const BML::Context &c, const char *l, bool *v) {
     if (!v)
         return false;
     uint32_t value = *v;
@@ -302,111 +302,111 @@ inline bool YesNoButton(const BML::Mod::Context &c, const char *l, bool *v) {
     return changed;
 }
 
-inline bool RadioButton(const BML::Mod::Context &c, const char *l, int32_t *v,
+inline bool RadioButton(const BML::Context &c, const char *l, int32_t *v,
                         const char *const *items, size_t n) {
     return Detail::Changed(c, [&](const auto &a, uint32_t *out) {
         return a.RadioButton(c.Handle(), l, v, items, n, out);
     });
 }
 
-inline bool InputTextButton(const BML::Mod::Context &c, const char *l, char *b, size_t n,
+inline bool InputTextButton(const BML::Context &c, const char *l, char *b, size_t n,
                             uint32_t f = 0) {
     return Detail::Changed(c, [&](const auto &a, uint32_t *out) {
         return a.InputTextButton(c.Handle(), l, b, n, f, out);
     });
 }
 
-inline bool InputFloatButton(const BML::Mod::Context &c, const char *l, float *v, float step = 0,
+inline bool InputFloatButton(const BML::Context &c, const char *l, float *v, float step = 0,
                              float fast = 0, const char *format = "%.3f", uint32_t f = 0) {
     return Detail::Changed(c, [&](const auto &a, uint32_t *out) {
         return a.InputFloatButton(c.Handle(), l, v, step, fast, format, f, out);
     });
 }
 
-inline bool InputIntButton(const BML::Mod::Context &c, const char *l, int32_t *v, int32_t step = 1,
+inline bool InputIntButton(const BML::Context &c, const char *l, int32_t *v, int32_t step = 1,
                            int32_t fast = 100, uint32_t f = 0) {
     return Detail::Changed(c, [&](const auto &a, uint32_t *out) {
         return a.InputIntButton(c.Handle(), l, v, step, fast, f, out);
     });
 }
 
-inline bool ColorButton(const BML::Mod::Context &c, const char *l, BML_Color *v, uint32_t f = 0) {
+inline bool ColorButton(const BML::Context &c, const char *l, BML_Color *v, uint32_t f = 0) {
     return Detail::Changed(
         c, [&](const auto &a, uint32_t *out) { return a.ColorButton(c.Handle(), l, v, f, out); });
 }
 
-inline void WrappedText(const BML::Mod::Context &c, const char *t, float w, float x = 0,
+inline void WrappedText(const BML::Context &c, const char *t, float w, float x = 0,
                         float s = 1) {
     Detail::Call(c, [&](const auto &a) { return a.WrappedText(c.Handle(), t, w, x, s); });
 }
 
-inline bool NavLeft(const BML::Mod::Context &c, float x = .36f, float y = .124f) {
+inline bool NavLeft(const BML::Context &c, float x = .36f, float y = .124f) {
     return Detail::Changed(c, [&](const auto &a, uint32_t *out) {
         return a.Navigate(c.Handle(), BUTTON_LEFT, {x, y}, out);
     });
 }
 
-inline bool NavRight(const BML::Mod::Context &c, float x = .6038f, float y = .124f) {
+inline bool NavRight(const BML::Context &c, float x = .6038f, float y = .124f) {
     return Detail::Changed(c, [&](const auto &a, uint32_t *out) {
         return a.Navigate(c.Handle(), BUTTON_RIGHT, {x, y}, out);
     });
 }
 
-inline bool NavBack(const BML::Mod::Context &c, float x = .4031f, float y = .85f) {
+inline bool NavBack(const BML::Context &c, float x = .4031f, float y = .85f) {
     return Detail::Changed(c, [&](const auto &a, uint32_t *out) {
         return a.Navigate(c.Handle(), BUTTON_BACK, {x, y}, out);
     });
 }
 
-inline void Title(const BML::Mod::Context &c, const char *t, float y = .13f, float s = 1.5f,
+inline void Title(const BML::Context &c, const char *t, float y = .13f, float s = 1.5f,
                   uint32_t color = 0xffffffffu) {
     Detail::Call(c, [&](const auto &a) { return a.Title(c.Handle(), t, y, s, color); });
 }
 
-inline bool SearchBar(const BML::Mod::Context &c, char *b, size_t n, float x = .4f, float y = .18f,
+inline bool SearchBar(const BML::Context &c, char *b, size_t n, float x = .4f, float y = .18f,
                       float w = .2f) {
     return Detail::Changed(c, [&](const auto &a, uint32_t *out) {
         return a.SearchBar(c.Handle(), b, n, {x, y}, w, out);
     });
 }
 
-inline void PlayMenuClickSound(const BML::Mod::Context &c) {
+inline void PlayMenuClickSound(const BML::Context &c) {
     Detail::Call(c, [&](const auto &a) { return a.PlayMenuClickSound(c.Handle()); });
 }
 
-inline void ActivateScript(const BML::Mod::Context &c, const char *n) {
+inline void ActivateScript(const BML::Context &c, const char *n) {
     Detail::Call(c, [&](const auto &a) { return a.ActivateScript(c.Handle(), n); });
 }
 
-inline void BlockKeyboardInput(const BML::Mod::Context &c) {
+inline void BlockKeyboardInput(const BML::Context &c) {
     Detail::Call(c, [&](const auto &a) { return a.BlockKeyboardInput(c.Handle()); });
 }
 
-inline void UnblockKeyboardAfterRelease(const BML::Mod::Context &c) {
+inline void UnblockKeyboardAfterRelease(const BML::Context &c) {
     Detail::Call(c, [&](const auto &a) { return a.UnblockKeyboardAfterRelease(c.Handle()); });
 }
 
-inline void TransitionToScriptAndUnblock(const BML::Mod::Context &c, const char *n) {
+inline void TransitionToScriptAndUnblock(const BML::Context &c, const char *n) {
     Detail::Call(c, [&](const auto &a) { return a.TransitionToScriptAndUnblock(c.Handle(), n); });
 }
 
 template <class F>
-auto AtPixel(const BML::Mod::Context &c, BML_Vec2 p, F &&f) -> std::invoke_result_t<F> {
+auto AtPixel(const BML::Context &c, BML_Vec2 p, F &&f) -> std::invoke_result_t<F> {
     return Detail::At(c, p, true, std::forward<F>(f));
 }
 
 template <class F>
-auto At(const BML::Mod::Context &c, BML_Vec2 p, F &&f) -> std::invoke_result_t<F> {
+auto At(const BML::Context &c, BML_Vec2 p, F &&f) -> std::invoke_result_t<F> {
     return Detail::At(c, p, false, std::forward<F>(f));
 }
 
 template <class F>
-auto At(const BML::Mod::Context &c, float x, float y, F &&f) -> std::invoke_result_t<F> {
+auto At(const BML::Context &c, float x, float y, F &&f) -> std::invoke_result_t<F> {
     return At(c, BML_Vec2{x, y}, std::forward<F>(f));
 }
 
 template <class F>
-void Entries(const BML::Mod::Context &c, F &&f, float x = .4031f, float y = .24f,
+void Entries(const BML::Context &c, F &&f, float x = .4031f, float y = .24f,
              float spacing = .06f, int maxCount = 10) {
     for (int i = 0; i < maxCount; ++i)
         if (!At(c, x, y + spacing * i, [&] { return f(i); }))
@@ -427,7 +427,7 @@ inline int CalcPageCount(int count, int size) {
 
 class Window {
 public:
-    explicit Window(const BML::Mod::Context &context, std::string name)
+    explicit Window(const BML::Context &context, std::string name)
         : m_Context(context), m_Name(std::move(name)) {}
 
     virtual ~Window() = default;
@@ -550,7 +550,7 @@ private:
     bool m_Begun = false;
 
 protected:
-    BML::Mod::Context m_Context;
+    BML::Context m_Context;
     std::string m_Name;
     bool m_Visible = true;
     bool m_ShouldHide = false;
@@ -705,7 +705,7 @@ class Menu final {
 public:
     using SessionCallback = std::function<void()>;
 
-    explicit Menu(const BML::Mod::Context &context, SessionCallback onOpen = {},
+    explicit Menu(const BML::Context &context, SessionCallback onOpen = {},
                   SessionCallback onClose = {})
         : m_Context(context),
           m_WindowId("##BuiMenu/" + std::to_string(reinterpret_cast<std::uintptr_t>(this))),
@@ -1021,7 +1021,7 @@ private:
         m_Pages.clear();
     }
 
-    BML::Mod::Context m_Context;
+    BML::Context m_Context;
     std::string m_DrawWindowId;
     std::string m_CurrentPage;
     std::string m_WindowId;

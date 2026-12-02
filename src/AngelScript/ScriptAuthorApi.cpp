@@ -54,7 +54,7 @@ bool Check(int code, const char *declaration, const char **error) {
     return false;
 }
 
-Mod::Context Native(const ScriptRuntimeAccess &access) {
+BML::Context Native(const ScriptRuntimeAccess &access) {
     return Mod::Detail::ContextAccess::Make(access.Handle());
 }
 
@@ -1494,7 +1494,7 @@ public:
     } catch (...) {
         return BML_ERROR_FAIL;
     }
-    int RegisterModuleBall(const Gameplay::ModuleBallDefinition &d) const try {
+    int RegisterModulBall(const Gameplay::ModulBallDefinition &d) const try {
         ScriptRuntimeAccess a(Ticket);
         if (a.Code() != BML_OK)
             return a.Code();
@@ -1515,7 +1515,7 @@ public:
     } catch (...) {
         return BML_ERROR_FAIL;
     }
-    int RegisterModuleConvex(const Gameplay::ModuleConvexDefinition &d) const try {
+    int RegisterModulConvex(const Gameplay::ModulConvexDefinition &d) const try {
         ScriptRuntimeAccess a(Ticket);
         if (a.Code() != BML_OK)
             return a.Code();
@@ -1550,7 +1550,7 @@ public:
     } catch (...) {
         return BML_ERROR_FAIL;
     }
-    int RegisterModule(const Gameplay::ModuleDefinition &d) const try {
+    int RegisterModul(const Gameplay::ModulDefinition &d) const try {
         ScriptRuntimeAccess a(Ticket);
         if (a.Code() != BML_OK)
             return a.Code();
@@ -4146,21 +4146,21 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterFloorType), asCALL_GENERIC),
             "Gameplay::View::int RegisterFloorType");
     REQUIRE(engine->RegisterObjectMethod(
-                "View", "int RegisterModuleBall(const BML::ModuleBallDefinition &in definition) const",
-                BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModuleBall), asCALL_GENERIC),
-            "Gameplay::View::int RegisterModuleBall");
+                "View", "int RegisterModulBall(const BML::ModulBallDefinition &in definition) const",
+                BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModulBall), asCALL_GENERIC),
+            "Gameplay::View::int RegisterModulBall");
     REQUIRE(engine->RegisterObjectMethod(
-                "View", "int RegisterModuleConvex(const BML::ModuleConvexDefinition &in definition) const",
-                BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModuleConvex), asCALL_GENERIC),
-            "Gameplay::View::int RegisterModuleConvex");
+                "View", "int RegisterModulConvex(const BML::ModulConvexDefinition &in definition) const",
+                BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModulConvex), asCALL_GENERIC),
+            "Gameplay::View::int RegisterModulConvex");
     REQUIRE(engine->RegisterObjectMethod(
                 "View", "int RegisterTrafo(const BML::TrafoDefinition &in definition) const",
                 BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterTrafo), asCALL_GENERIC),
             "Gameplay::View::int RegisterTrafo");
     REQUIRE(engine->RegisterObjectMethod(
-                "View", "int RegisterModule(const BML::ModuleDefinition &in definition) const",
-                BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModule), asCALL_GENERIC),
-            "Gameplay::View::int RegisterModule");
+                "View", "int RegisterModul(const BML::ModulDefinition &in definition) const",
+                BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModul), asCALL_GENERIC),
+            "Gameplay::View::int RegisterModul");
     REQUIRE(engine->SetDefaultNamespace("BML::Scene"), "BML::Scene");
     REQUIRE(engine->RegisterObjectMethod("View", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptSceneView::IsValid),

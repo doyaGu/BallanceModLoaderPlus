@@ -8,10 +8,10 @@
 namespace BML::Api {
 int BML_CDECL RegisterBallType(BML_ModContextHandle, const BML_BallTypeDefinition *);
 int BML_CDECL RegisterFloorType(BML_ModContextHandle, const BML_FloorTypeDefinition *);
-int BML_CDECL RegisterModuleBall(BML_ModContextHandle, const BML_ModuleBallDefinition *);
-int BML_CDECL RegisterModuleConvex(BML_ModContextHandle, const BML_ModuleConvexDefinition *);
+int BML_CDECL RegisterModulBall(BML_ModContextHandle, const BML_ModulBallDefinition *);
+int BML_CDECL RegisterModulConvex(BML_ModContextHandle, const BML_ModulConvexDefinition *);
 int BML_CDECL RegisterTrafo(BML_ModContextHandle, const BML_TrafoDefinition *);
-int BML_CDECL RegisterModule(BML_ModContextHandle, const BML_ModuleDefinition *);
+int BML_CDECL RegisterModul(BML_ModContextHandle, const BML_ModulDefinition *);
 int BML_CDECL ReadGameplayState(BML_GameplayState *);
 int BML_CDECL EnableCheat(BML_ModContextHandle, uint32_t);
 int BML_CDECL ExitGame(BML_ModContextHandle);

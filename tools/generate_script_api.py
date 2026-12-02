@@ -92,6 +92,9 @@ def prepare(export: str, root: Path) -> str:
         "class SpeedrunService",
         "class TimeService",
         "enum HudFlag ",
+        "class ModuleBallDefinition",
+        "class ModuleConvexDefinition",
+        "class ModuleDefinition",
     ):
         if obsolete in body:
             raise ValueError(f"Obsolete authoring declaration in runtime export: {obsolete}")

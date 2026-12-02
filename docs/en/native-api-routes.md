@@ -9,7 +9,7 @@ loader state and one set of host services shared with scripts.
 | --- | --- |
 | Identity, lifecycle, frame hooks | `Mod.h/.hpp`, `Instance` (`OnLoad`/`OnUnload`/`OnProcess`/`OnRender`), immutable `Definition` |
 | Game, engine, config, and command events | `Events.hpp` (`ctx.Events().On*`, returning `Events::Handle` / `BML::Scoped<Events::Handle>`) |
-| Log, directory, Mod query, packaged resource | Mod::Context |
+| Log, directory, Mod query, packaged resource | BML::Context |
 | Typed configuration and menu editor metadata | Config::View / Property |
 | One-shot/loop/finite timer | `Timer::Handle` / `BML::Scoped<Timer::Handle>`; explicit ms/ticks |
 | Keyboard, mouse, controller, counted blocking | `Input::View` / `Input::Block` (or `ScopedBlock`), RAW for original queries |

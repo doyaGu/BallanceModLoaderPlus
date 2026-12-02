@@ -113,7 +113,7 @@ inline const BML_ConfigInterface *Api() noexcept {
         });
 }
 
-BML_DETAIL_MODULE_LOCAL inline void LogDeclareFailure(const Mod::Context &ctx,
+BML_DETAIL_MODULE_LOCAL inline void LogDeclareFailure(const BML::Context &ctx,
                                                       std::string_view category,
                                                       std::string_view key, int code) noexcept {
     try {
@@ -419,10 +419,10 @@ public:
 private:
     friend class View;
 
-    Property(Mod::Context ctx, BML_ConfigPropertyHandle handle) noexcept
+    Property(BML::Context ctx, BML_ConfigPropertyHandle handle) noexcept
         : m_Context(ctx), m_Handle(handle), m_Api(Detail::Api()) {}
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
     BML_ConfigPropertyHandle m_Handle = 0;
     const BML_ConfigInterface *m_Api = nullptr;
 };
@@ -469,7 +469,7 @@ public:
 
 protected:
     TypedHandleBase() noexcept = default;
-    TypedHandleBase(Mod::Context ctx, const BML_ConfigInterface *api,
+    TypedHandleBase(BML::Context ctx, const BML_ConfigInterface *api,
                     BML_ConfigPropertyHandle handle, int status, T fallback) noexcept
         : m_Context(ctx),
           m_Api(api),
@@ -512,7 +512,7 @@ protected:
         return BML::Detail::ToResult(code);
     }
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
     const BML_ConfigInterface *m_Api = nullptr;
     BML_ConfigPropertyHandle m_Handle = 0;
     int m_Status = BML_ERROR_INVALID_HANDLE;
@@ -556,7 +556,7 @@ public:
 
 protected:
     TextHandleBase() noexcept = default;
-    TextHandleBase(Mod::Context ctx, const BML_ConfigInterface *api,
+    TextHandleBase(BML::Context ctx, const BML_ConfigInterface *api,
                    BML_ConfigPropertyHandle handle, int status, std::string fallback) noexcept
         : TypedHandleBase<Derived, std::string>(ctx, api, handle, status, std::move(fallback)) {}
 };
@@ -751,7 +751,7 @@ private:
 
 class BML_DETAIL_MODULE_LOCAL View {
 public:
-    explicit View(const Mod::Context &context) noexcept
+    explicit View(const BML::Context &context) noexcept
         : m_Context(context), m_Api(Detail::Api()) {}
 
     [[nodiscard]] bool IsValid() const noexcept { return m_Api && m_Context.IsValid(); }
@@ -1030,7 +1030,7 @@ private:
         return HandleType(m_Context, m_Api, handle, code, std::move(fallback));
     }
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
     const BML_ConfigInterface *m_Api;
 };
 

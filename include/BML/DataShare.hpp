@@ -226,7 +226,7 @@ struct RequestResult {
 // thread calling Set() or Remove() (off-thread callbacks must not call game-thread-only ctx.Log()).
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
-    explicit View(const Mod::Context &context, std::string_view scope = {}) noexcept
+    explicit View(const BML::Context &context, std::string_view scope = {}) noexcept
         : m_Context(context) {
         if (!BML::Detail::IsText(scope)) {
             m_InitError = BML_ERROR_INVALID_PARAMETER;
@@ -526,7 +526,7 @@ public:
 private:
     template <class Fn>
     Mod::Detail::DataShareRequestControl::CallbackFn AdaptCallback(Fn &&fn) const {
-        if constexpr (std::is_invocable_v<Fn &, const Mod::Context &, const RequestEvent &>) {
+        if constexpr (std::is_invocable_v<Fn &, const BML::Context &, const RequestEvent &>) {
             return [ctx = m_Context, callback = std::forward<Fn>(fn)](
                        const char *cbKey, const void *data, size_t size) mutable {
                 const RequestEvent event{
@@ -549,7 +549,7 @@ private:
         }
     }
 
-    Mod::Context m_Context;
+    BML::Context m_Context;
     Store m_Store;
     int m_InitError = BML_OK;
 };

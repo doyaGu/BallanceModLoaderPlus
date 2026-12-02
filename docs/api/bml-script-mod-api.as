@@ -553,9 +553,9 @@ class FloorTypeDefinition {
     BML::FloorTypeDefinition& opAssign(const BML::FloorTypeDefinition&in);
 }
 
-class ModuleBallDefinition {
-    ModuleBallDefinition();
-    ModuleBallDefinition(const BML::ModuleBallDefinition&in);
+class ModulBallDefinition {
+    ModulBallDefinition();
+    ModulBallDefinition(const BML::ModulBallDefinition&in);
     bool Fixed;
     float Friction;
     float Elasticity;
@@ -570,12 +570,12 @@ class ModuleBallDefinition {
     void set_Name(const string&in value);
     string get_CollisionGroup() const;
     void set_CollisionGroup(const string&in value);
-    BML::ModuleBallDefinition& opAssign(const BML::ModuleBallDefinition&in);
+    BML::ModulBallDefinition& opAssign(const BML::ModulBallDefinition&in);
 }
 
-class ModuleConvexDefinition {
-    ModuleConvexDefinition();
-    ModuleConvexDefinition(const BML::ModuleConvexDefinition&in);
+class ModulConvexDefinition {
+    ModulConvexDefinition();
+    ModulConvexDefinition(const BML::ModulConvexDefinition&in);
     bool Fixed;
     float Friction;
     float Elasticity;
@@ -589,7 +589,7 @@ class ModuleConvexDefinition {
     void set_Name(const string&in value);
     string get_CollisionGroup() const;
     void set_CollisionGroup(const string&in value);
-    BML::ModuleConvexDefinition& opAssign(const BML::ModuleConvexDefinition&in);
+    BML::ModulConvexDefinition& opAssign(const BML::ModulConvexDefinition&in);
 }
 
 class TrafoDefinition {
@@ -600,12 +600,12 @@ class TrafoDefinition {
     BML::TrafoDefinition& opAssign(const BML::TrafoDefinition&in);
 }
 
-class ModuleDefinition {
-    ModuleDefinition();
-    ModuleDefinition(const BML::ModuleDefinition&in);
+class ModulDefinition {
+    ModulDefinition();
+    ModulDefinition(const BML::ModulDefinition&in);
     string get_Name() const;
     void set_Name(const string&in value);
-    BML::ModuleDefinition& opAssign(const BML::ModuleDefinition&in);
+    BML::ModulDefinition& opAssign(const BML::ModulDefinition&in);
 }
 
 class EventHandle {
@@ -2833,10 +2833,10 @@ class View {
     int ExitGame() const;
     int RegisterBallType(const BML::BallTypeDefinition&in definition) const;
     int RegisterFloorType(const BML::FloorTypeDefinition&in definition) const;
-    int RegisterModuleBall(const BML::ModuleBallDefinition&in definition) const;
-    int RegisterModuleConvex(const BML::ModuleConvexDefinition&in definition) const;
+    int RegisterModulBall(const BML::ModulBallDefinition&in definition) const;
+    int RegisterModulConvex(const BML::ModulConvexDefinition&in definition) const;
     int RegisterTrafo(const BML::TrafoDefinition&in definition) const;
-    int RegisterModule(const BML::ModuleDefinition&in definition) const;
+    int RegisterModul(const BML::ModulDefinition&in definition) const;
     int ReadLevel(BML::Gameplay::LevelState&out state) const;
     int ReadEnergy(BML::Gameplay::EnergyState&out state) const;
     int ReadHighScore(int&out score) const;
