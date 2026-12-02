@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -15,13 +16,17 @@
 #include "AngelScript/CKAngelScriptAdapter.h"
 #include "AngelScript/ScriptCallbackDispatcher.h"
 #include "AngelScript/ScriptEventService.h"
+#include "AngelScript/ScriptMod.h"
 #include "AngelScript/ScriptModContextView.h"
 #include "AngelScript/ScriptModEntryScanner.h"
 #include "AngelScript/ScriptModRuntime.h"
 #include "AngelScript/ScriptSourceSnapshotBuilder.h"
 #include "AngelScript/ScriptStringInterop.h"
+#include "BML/DataShare.h"
+#include "BML/DataShare.hpp"
 #include "BML/Detail/Format.hpp"
 #include "Loader/ModContext.h"
+#include "Timer/TimerScheduler.h"
 #define BML_SCRIPT_API_DUMP_ENGINE_ONLY
 #include "ScriptApiDump.h"
 #include "Utils/PathUtils.h"
@@ -180,6 +185,7 @@ TEST(ScriptExtensionLifecycleTest, RegistersCompilesDumpsUnregistersAndReRegiste
             "tests/player/sdl/ScriptAccessProbe.mod.as",
             "tests/player/sdl/BehaviorInstallationsProbe.mod.as",
             "tests/ui/fixtures/mod-menu-reload/runtime.mod.as",
+            "tests/ui/fixtures/mod-menu-reload/runtime.v2.txt",
             "tests/smoke/AngelScript/BMLAngelScriptCompileErrorSmoke/runtime.recovery.txt",
             "tests/smoke/AngelScript/BMLAngelScriptRuntimeErrorSmoke/runtime.as",
             "tests/smoke/AngelScript/BMLAngelScriptShutdownSmoke/runtime.as",
@@ -227,6 +233,20 @@ class VNextCoverageMod {
 
         ctx.Events().OnStartLevel(BML::EventCallback(this.OnEvent), eventHandle);
         if (eventHandle !is null) eventHandle.IsValid();
+        BML::TimerDefinition timerOnceDef;
+        timerOnceDef.Name = "cov_once_action";
+        timerOnceDef.Type = BML::TIMER_ONCE;
+        timerOnceDef.TimeBase = BML::TIMER_TIMEBASE_TICK;
+        timerOnceDef.DelayTicks = 1;
+        ctx.Timers().Register(timerOnceDef, BML::TimerAction(this.OnTimerAction));
+        ctx.Timers().Register(timerOnceDef, BML::TimerCallback(this.OnTimerCallback), timerHandle);
+        BML::TimerDefinition timerLoopDef;
+        timerLoopDef.Name = "cov_loop_action";
+        timerLoopDef.Type = BML::TIMER_LOOP;
+        timerLoopDef.TimeBase = BML::TIMER_TIMEBASE_TICK;
+        timerLoopDef.DelayTicks = 1;
+        ctx.Timers().Register(timerLoopDef, BML::TimerLoopAction(this.OnTimerLoopAction));
+        ctx.Timers().Register(timerLoopDef, BML::TimerLoopCallback(this.OnTimerLoopCallback), timerHandle);
         ctx.Timers().After(100.0, BML::TimerAction(this.OnTimerAction));
         ctx.Timers().After(100.0, BML::TimerCallback(this.OnTimerCallback), timerHandle);
         ctx.Timers().Every(100.0, BML::TimerLoopAction(this.OnTimerLoopAction));
@@ -350,6 +370,137 @@ class LegacyEventClass {
             std::string rawNul;
             EXPECT_TRUE(ScriptStringInterop::ReadStringObject(engine, nulStr.Get(), rawNul));
             EXPECT_FALSE(BML::Detail::IsText(rawNul));
+        }
+
+        // Verify live ScriptMod::OnLoad() executes Timers::Register (ONCE / REPEAT / LOOP)
+        // and C <-> C++ <-> AngelScript DataShare UTF-8 string interop.
+        {
+            CKTimeManager *timeManager = ckContext1->GetTimeManager();
+            ASSERT_NE(nullptr, timeManager);
+            modContext1.SetTimeManagerForTest(timeManager);
+
+            BML_DataShare *rawStore = BML_GetDataShare(nullptr);
+            ASSERT_NE(nullptr, rawStore);
+            const BML::DataShare::Store cppStore(nullptr);
+            ASSERT_TRUE(static_cast<bool>(cppStore));
+
+            ASSERT_EQ(1, BML_DataShare_Set(rawStore, "interop.c", "hello_from_c", 13));
+            ASSERT_EQ(1, BML_DataShare_Set(rawStore, "interop.c_raw", "raw_from_c", 10));
+            ASSERT_TRUE(cppStore.Set("interop.cpp", "hello_from_cpp", 15));
+
+            const fs::path tempDir = fs::temp_directory_path() / "bml-as-live-interop-test";
+            std::error_code ec;
+            fs::remove_all(tempDir, ec);
+            ASSERT_TRUE(fs::create_directories(tempDir, ec)) << ec.message();
+            const fs::path scriptPath = tempDir / "LiveInterop.mod.as";
+            {
+                std::ofstream scriptFile(scriptPath, std::ios::binary | std::ios::trunc);
+                ASSERT_TRUE(scriptFile.good());
+                scriptFile << R"AS(
+[bml.mod id="bml.test.live_interop" name="Live Interop" version="1.0.0" author="Test"]
+class LiveInteropMod {
+    int m_OnceCount = 0;
+    int m_RepeatCount = 0;
+    int m_LoopCount = 0;
+
+    void OnLoad(const BML::Context &in ctx) {
+        string cStr;
+        string cRaw;
+        string cppStr;
+        const int cRc = ctx.DataShare().ReadString("interop.c", cStr);
+        const int rawRc = ctx.DataShare().ReadString("interop.c_raw", cRaw);
+        const int cppRc = ctx.DataShare().ReadString("interop.cpp", cppStr);
+        const bool ok = (cRc == BML::ERROR_OK && cStr == "hello_from_c" &&
+                         rawRc == BML::ERROR_OK && cRaw == "raw_from_c" &&
+                         cppRc == BML::ERROR_OK && cppStr == "hello_from_cpp");
+        ctx.DataShare().SetInt("interop.as_read_ok", ok ? 1 : 0);
+        ctx.DataShare().SetString("interop.as", "hello_from_as");
+
+        BML::TimerDefinition onceDef;
+        onceDef.Name = "live_once";
+        onceDef.Type = BML::TIMER_ONCE;
+        onceDef.TimeBase = BML::TIMER_TIMEBASE_TICK;
+        onceDef.DelayTicks = 1;
+        ctx.Timers().Register(onceDef, BML::TimerAction(this.OnOnce));
+
+        BML::TimerDefinition repeatDef;
+        repeatDef.Name = "live_repeat";
+        repeatDef.Type = BML::TIMER_REPEAT;
+        repeatDef.TimeBase = BML::TIMER_TIMEBASE_TICK;
+        repeatDef.DelayTicks = 1;
+        repeatDef.RepeatCount = 2;
+        ctx.Timers().Register(repeatDef, BML::TimerAction(this.OnRepeat));
+
+        BML::TimerDefinition loopDef;
+        loopDef.Name = "live_loop";
+        loopDef.Type = BML::TIMER_LOOP;
+        loopDef.TimeBase = BML::TIMER_TIMEBASE_TICK;
+        loopDef.DelayTicks = 1;
+        ctx.Timers().Register(loopDef, BML::TimerLoopCallback(this.OnLoop));
+    }
+
+    void OnOnce(const BML::Context &in ctx) {
+        ++m_OnceCount;
+        ctx.DataShare().SetInt("timer.once", m_OnceCount);
+    }
+
+    void OnRepeat(const BML::Context &in ctx) {
+        ++m_RepeatCount;
+        ctx.DataShare().SetInt("timer.repeat", m_RepeatCount);
+    }
+
+    bool OnLoop(const BML::Context &in ctx, const BML::TimerEvent &in ev) {
+        ++m_LoopCount;
+        ctx.DataShare().SetInt("timer.loop", m_LoopCount);
+        return m_LoopCount < 2;
+    }
+}
+)AS";
+                ASSERT_TRUE(scriptFile.good());
+            }
+
+            const ScriptModLoadCandidate candidate = MakeDirectoryScriptModCandidate(
+                utils::Utf8ToUtf16(tempDir.string()),
+                ScriptModEntrySourceKind::SingleFile,
+                utils::Utf8ToUtf16(scriptPath.string()));
+            ModRecord *liveMod = modContext1.GetModLoader().LoadScriptModForTest(candidate);
+            ASSERT_NE(nullptr, liveMod);
+            ASSERT_NE(nullptr, liveMod->Script);
+            ASSERT_FALSE(liveMod->Script->IsFailed()) << liveMod->Script->GetLastDiagnostic();
+
+            liveMod->Script->OnLoad();
+            ASSERT_TRUE(liveMod->Script->IsLoaded()) << liveMod->Script->GetLastDiagnostic();
+
+            const size_t baseTick = timeManager->GetMainTickCount();
+            for (size_t step = 0; step <= 6; ++step) {
+                BML::TimerScheduler::ProcessAll(baseTick + step, 0.0f);
+                modContext1.GetTimerApi().FinishProcess();
+            }
+
+            char asBuf[64] = {};
+            size_t fullSize = 0;
+            EXPECT_EQ(1, BML_DataShare_CopyEx(rawStore, "interop.as", asBuf, sizeof(asBuf), &fullSize));
+            ASSERT_EQ(std::strlen("hello_from_as") + 1, fullSize);
+            EXPECT_EQ('\0', asBuf[fullSize - 1]);
+            EXPECT_STREQ("hello_from_as", asBuf);
+
+            int32_t readOk = 0;
+            int32_t onceCount = 0;
+            int32_t repeatCount = 0;
+            int32_t loopCount = 0;
+            EXPECT_TRUE(cppStore.Copy("interop.as_read_ok", &readOk, sizeof(readOk)));
+            EXPECT_EQ(1, readOk);
+            EXPECT_TRUE(cppStore.Copy("timer.once", &onceCount, sizeof(onceCount)));
+            EXPECT_EQ(1, onceCount);
+            EXPECT_TRUE(cppStore.Copy("timer.repeat", &repeatCount, sizeof(repeatCount)));
+            EXPECT_EQ(2, repeatCount);
+            EXPECT_TRUE(cppStore.Copy("timer.loop", &loopCount, sizeof(loopCount)));
+            EXPECT_EQ(2, loopCount);
+
+            liveMod->Script->OnUnload();
+            modContext1.SetTimeManagerForTest(nullptr);
+            BML_DataShare_Release(rawStore);
+            fs::remove_all(tempDir, ec);
         }
 
         BML_UnregisterAngelScriptBindings(&modContext1);

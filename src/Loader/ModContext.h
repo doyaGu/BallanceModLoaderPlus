@@ -246,6 +246,9 @@ public:
     CKSoundManager *GetSoundManager() { return m_SoundManager; }
 
     CKTimeManager *GetTimeManager() { return m_TimeManager; }
+#ifdef BML_TEST
+    void SetTimeManagerForTest(CKTimeManager *tm) noexcept { m_TimeManager = tm; }
+#endif
 
     CKDataArray *GetArrayByName(const char *name) {
         return (CKDataArray *)m_CKContext->GetObjectByNameAndClass((CKSTRING) name, CKCID_DATAARRAY);

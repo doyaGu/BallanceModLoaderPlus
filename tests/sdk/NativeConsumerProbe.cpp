@@ -1,4 +1,5 @@
 #include <BML/BML.h>
+#include <BML/Gui.h>
 #include <BML/Mod.h>
 
 #include <filesystem>
@@ -131,6 +132,25 @@ namespace {
                 fields.MinimumLoaderVersion == release &&
                 fields.DependencyCount == std::stoul(args[4].string()), "Mod metadata does not match the project");
     }
+
+    void CheckCompatCMod(const Library &loader, const Path &module) {
+        const auto getInterface = loader.Get<decltype(&BML_GetInterface)>("BML_GetInterface");
+        const void *guiInterface = nullptr;
+        Require(getInterface(BML_GUI_INTERFACE_ID, 1, &guiInterface) == BML_OK && guiInterface != nullptr,
+                "Missing legacy GUI v1 C interface on Loader");
+
+        const Library compat(module);
+        const auto *mod = Query(compat);
+        Require(mod->Create && mod->Destroy && mod->Callbacks && mod->Callbacks->OnLoad,
+                "Compatibility C mod missing lifecycle callbacks");
+        void *instance = nullptr;
+        Require(mod->Create(0, &instance) == BML_OK && instance != nullptr,
+                "Compatibility C mod Create failed");
+        const int loadStatus = mod->Callbacks->OnLoad(instance, 0);
+        mod->Destroy(instance);
+        Require(loadStatus == BML_ERROR_FROZEN,
+                "Compatibility C mod OnLoad did not reach Loader context lookup");
+    }
 }
 
 #ifdef _WIN32
@@ -164,6 +184,9 @@ int main(int argc, char **argv) {
         } else if (command == "metadata") {
             Require(parameterCount == 6, "Expected metadata arguments");
             CheckMetadata(parameters[0], release, 5, parameters + 1);
+        } else if (command == "compat-c-mod") {
+            Require(parameterCount == 1, "Expected compatibility C mod path");
+            CheckCompatCMod(loader, parameters[0]);
         } else {
             throw std::runtime_error("Unknown native probe command");
         }

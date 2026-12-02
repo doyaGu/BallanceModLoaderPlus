@@ -2,6 +2,7 @@
 """Build all public workflow profiles against a relocated, installed SDL SDK."""
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -42,6 +43,8 @@ def main() -> int:
     parser.add_argument("--engine-prefix-path", default="")
     parser.add_argument("--package-dir", action="append", nargs=2, default=[], metavar=("NAME", "DIR"))
     parser.add_argument("--runtime-library", action="append", type=Path, default=[])
+    parser.add_argument("--compat-c-mod", type=Path)
+    parser.add_argument("--compat-c-mod-sha256", default="")
     args = parser.parse_args()
     args.work_root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="run-", dir=args.work_root)).resolve()
@@ -92,9 +95,10 @@ def main() -> int:
     assert f'set(PACKAGE_VERSION "{release}")' in package_version
     for name in ("IMod.h", "IBML.h", "IConfig.h", "ICommand.h", "ILogger.h",
                  "IMessageReceiver.h", "InputHook.h", "ExecuteBB.h", "ModInterface.hpp", "RefCount.h",
-                 "Gui.hpp", "Gui/Engine.hpp", "Gui/Gui.h", "ModMenu.hpp"):
+                 "Gui.hpp", "Gui/Engine.hpp", "Gui/Gui.h"):
         assert not (sdk / "include/BML" / name).exists(), name
     assert (sdk / "include/BML/Gui.h").exists()
+    assert (sdk / "include/BML/ModMenu.hpp").exists()
     assert (sdk / "include/BML/Menu.hpp").exists()
 
     # The inspection process is compiled for the SDK target. The orchestration
@@ -274,6 +278,21 @@ target_link_libraries(BehaviorOnly PRIVATE BML::Behavior)
         with zipfile.ZipFile(destination / "dist/ScriptMod.zip") as archive:
             assert "ScriptMod.mod.as" in archive.namelist()
             assert not {"bml", "bml.cmd", "bml.py"}.intersection(archive.namelist())
+    if args.compat_c_mod:
+        compat_source = args.compat_c_mod.resolve()
+        assert compat_source.is_file(), compat_source
+        if args.compat_c_mod_sha256:
+            digest = hashlib.sha256(compat_source.read_bytes()).hexdigest()
+            assert digest == args.compat_c_mod_sha256.lower(), f"{digest} != {args.compat_c_mod_sha256}"
+        if sys.platform == "darwin":
+            managers_dir = host / "Managers"
+            managers_dir.mkdir(exist_ok=True)
+            linked_loader = managers_dir / loader.name
+            if not linked_loader.exists():
+                linked_loader.symlink_to(loader)
+        compat_deployed = host_mods / ("Compat-" + compat_source.name)
+        shutil.copy2(compat_source, compat_deployed)
+        run(*probe_command, "compat-c-mod", str(compat_deployed))
     print("Installed SDL SDK: four native profiles and pure C compiled; shared C++ names remained isolated; transitive Engine/ImGui validated; script staging/packing checked when enabled.")
     return 0
 

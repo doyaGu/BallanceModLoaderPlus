@@ -1,10 +1,19 @@
 #include <gtest/gtest.h>
 
+#include <angelscript.h>
+#include <CKAll.h>
+
+#include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
+#include "AngelScript/CKAngelScriptAdapter.h"
 #include "AngelScript/ScriptMod.h"
+#include "AngelScript/ScriptModReloadCandidateInternal.h"
+#include "AngelScript/ScriptModReloadTransaction.h"
 #include "AngelScript/ScriptRuntimeScope.h"
+#include "Loader/ModContext.h"
 
 namespace BML {
 
@@ -25,6 +34,10 @@ struct ScriptModTestAccess {
         mod.m_Callbacks.Bind(nullptr, mod.m_Runtime, mod.m_ContextView);
     }
 
+    static void BindCallbacksToRuntime(ScriptMod &mod, ScriptModRuntime &runtime) {
+        mod.m_Callbacks.Bind(nullptr, runtime, mod.m_ContextView);
+    }
+
     static void SetMethodSlot(ScriptMod &mod, ScriptCallbackId id, CKAngelScriptMethod *method) {
         mod.m_Callbacks.m_Methods[id] = method;
     }
@@ -43,6 +56,37 @@ struct ScriptModTestAccess {
 
     static bool CanDispatchScriptCallback(ScriptMod &mod) {
         return mod.CanDispatchScriptCallback();
+    }
+
+    static size_t PendingReleaseRuntimeCount(const ScriptMod &mod) {
+        return mod.m_PendingReleaseRuntimes.size();
+    }
+
+    static const std::vector<ScriptModRuntime> &PendingReleaseRuntimes(const ScriptMod &mod) {
+        return mod.m_PendingReleaseRuntimes;
+    }
+
+    static std::unique_ptr<ScriptModReloadCandidate>
+    MakeCandidateForCommitTest(ScriptMod &mod, ScriptModRuntime &&candidateRuntime,
+                               const ScriptModDefinition &candidateDef) {
+        auto candidate = std::make_unique<ScriptModReloadCandidate>();
+        candidate->m_State->Owner = &mod;
+        candidate->m_State->CandidateDefinition = candidateDef;
+        candidate->m_State->CandidateRuntime = std::move(candidateRuntime);
+        candidate->m_State->Prepared = true;
+        candidate->m_State->OldVersion = mod.GetVersion();
+        candidate->m_State->Snapshot.CommitEntry = mod.m_Entry;
+        return candidate;
+    }
+
+    static std::unique_ptr<ScriptModReloadCandidate>
+    MakeCommittedCandidateWithRetainedOldRuntime(ScriptMod &mod, ScriptModRuntime &&oldRuntime) {
+        auto candidate = std::make_unique<ScriptModReloadCandidate>();
+        candidate->m_State->Owner = &mod;
+        candidate->m_State->Committed = true;
+        candidate->m_State->OldRuntimeRetained = true;
+        candidate->m_State->OldRuntime = std::move(oldRuntime);
+        return candidate;
     }
 };
 
@@ -172,6 +216,176 @@ TEST(ScriptReloadTransactionTest, RetryCleanupNonRetryableFailureEscalatesToRest
     // Subsequent retry returns false immediately even if cleared afterward.
     ScriptModTestAccess::SetMethodSlot(mod, ScriptCallbackOnLoad, nullptr);
     EXPECT_FALSE(mod.TryRetryPartialReleaseCleanup());
+}
+
+class ScriptReloadTransactionRuntimeTest : public ::testing::Test {
+protected:
+    static void SetUpTestSuite() {
+        ASSERT_EQ(CK_OK, CKStartUp());
+        CKPluginManager *plugins = CKGetPluginManager();
+        ASSERT_NE(nullptr, plugins);
+        const std::string pluginPath = BML_TEST_ANGELSCRIPT_PLUGIN_PATH;
+        ASSERT_TRUE(std::filesystem::exists(pluginPath)) << "Missing AngelScript plugin: " << pluginPath;
+        ASSERT_EQ(CK_OK, plugins->RegisterPlugin(const_cast<char *>(pluginPath.c_str())));
+    }
+
+    static void TearDownTestSuite() {
+        CKShutdown();
+    }
+
+    void SetUp() override {
+        ASSERT_EQ(CK_OK, CKCreateContext(&m_CKContext, nullptr, 0, 0));
+        ASSERT_NE(nullptr, m_CKContext);
+    }
+
+    void TearDown() override {
+        if (m_CKContext) {
+            EXPECT_EQ(CK_OK, CKCloseContext(m_CKContext));
+            m_CKContext = nullptr;
+        }
+    }
+
+    CKContext *m_CKContext = nullptr;
+};
+
+static bool HasPartialStateAndRestartAction(const std::vector<ScriptModReloadDiagnosticField> &fields) {
+    bool hasPartial = false;
+    bool hasRestart = false;
+    for (const auto &field : fields) {
+        if (field.Key == "state" && field.Value == "partially_released")
+            hasPartial = true;
+        if (field.Key == "action" && field.Value == "restart_required")
+            hasRestart = true;
+    }
+    return hasPartial && hasRestart;
+}
+
+TEST_F(ScriptReloadTransactionRuntimeTest,
+       InstallPreparedRuntimeForCommitFailsOnUnreleasedInputBlockPreservesRuntime) {
+    ModContext modContext(m_CKContext);
+    ScriptModRuntime oldRuntime("test.tx.inputblock.old");
+    ScriptDiagnostic diag;
+    ASSERT_TRUE(oldRuntime.LoadModuleFromCode(m_CKContext, "class OldMod {}\n", "old.as", diag))
+        << diag.Message;
+
+    ScriptMod mod(&modContext, MakeTestDefinition(), ScriptModEntry{}, std::move(oldRuntime));
+    ScriptModTestAccess::MarkLoaded(mod, true);
+
+    auto scope = std::make_shared<ScriptRuntimeScope>();
+    scope->Active = true;
+    scope->Accepting = true;
+    auto ticket = std::make_shared<ScriptControlTicket>(scope);
+    scope->Blocks.emplace_back(static_cast<BML_InputBlockHandle>(1), ticket);
+    ScriptModTestAccess::AuthorRuntime(mod) = scope;
+
+    ScriptModRuntime newRuntime("test.tx.inputblock.new");
+    ASSERT_TRUE(newRuntime.LoadModuleFromCode(m_CKContext, "class NewMod {}\n", "new.as", diag))
+        << diag.Message;
+    auto candidate = ScriptModTestAccess::MakeCandidateForCommitTest(
+        mod, std::move(newRuntime), MakeTestDefinition());
+
+    ScriptModReloadTransaction tx(mod, *candidate);
+    ScriptModReloadTransaction::Failure failure;
+    EXPECT_FALSE(tx.InstallPreparedRuntimeForCommit(failure));
+    EXPECT_TRUE(mod.IsPartiallyReleased());
+    EXPECT_TRUE(mod.IsDispatchDisabled());
+    EXPECT_EQ(ScriptRecoveryAction::RestartRequired, mod.GetRecoveryAction());
+    EXPECT_TRUE(HasPartialStateAndRestartAction(failure.Fields));
+    EXPECT_TRUE(ScriptModTestAccess::Runtime(mod).IsModuleLoaded());
+    EXPECT_TRUE(ScriptModTestAccess::Runtime(mod).IsDestructorReleaseSuppressed());
+
+    // CommitReloadCandidate entry guard must reject any subsequent commit attempt.
+    ScriptModReloadOptions options;
+    ScriptModReloadResult commitResult = mod.CommitReloadCandidate(*candidate, options);
+    EXPECT_FALSE(commitResult.Success);
+    EXPECT_TRUE(HasPartialStateAndRestartAction(commitResult.Fields));
+
+    scope->Blocks.clear();
+    candidate.reset();
+    EXPECT_TRUE(ScriptModTestAccess::Runtime(mod).Release(m_CKContext, &diag));
+}
+
+TEST_F(ScriptReloadTransactionRuntimeTest,
+       InstallPreparedRuntimeForCommitFailsOnStuckMethodHandlePreservesRuntime) {
+    ModContext modContext(m_CKContext);
+    ScriptModRuntime oldRuntime("test.tx.method.old");
+    ScriptDiagnostic diag;
+    ASSERT_TRUE(oldRuntime.LoadModuleFromCode(m_CKContext, "class OldMod {}\n", "old.as", diag))
+        << diag.Message;
+
+    ScriptMod mod(&modContext, MakeTestDefinition(), ScriptModEntry{}, std::move(oldRuntime));
+    ScriptModTestAccess::MarkLoaded(mod, true);
+    ScriptModRuntime unboundRuntime("test.tx.method.unbound");
+    ScriptModTestAccess::BindCallbacksToRuntime(mod, unboundRuntime);
+    ScriptModTestAccess::SetMethodSlot(
+        mod, ScriptCallbackOnLoad, reinterpret_cast<CKAngelScriptMethod *>(1));
+
+    ScriptModRuntime newRuntime("test.tx.method.new");
+    ASSERT_TRUE(newRuntime.LoadModuleFromCode(m_CKContext, "class NewMod {}\n", "new.as", diag))
+        << diag.Message;
+    auto candidate = ScriptModTestAccess::MakeCandidateForCommitTest(
+        mod, std::move(newRuntime), MakeTestDefinition());
+
+    ScriptModReloadTransaction tx(mod, *candidate);
+    ScriptModReloadTransaction::Failure failure;
+    EXPECT_FALSE(tx.InstallPreparedRuntimeForCommit(failure));
+    EXPECT_TRUE(mod.IsPartiallyReleased());
+    EXPECT_TRUE(mod.IsDispatchDisabled());
+    EXPECT_EQ(ScriptRecoveryAction::RestartRequired, mod.GetRecoveryAction());
+    EXPECT_TRUE(HasPartialStateAndRestartAction(failure.Fields));
+    EXPECT_TRUE(ScriptModTestAccess::Runtime(mod).IsModuleLoaded());
+    EXPECT_TRUE(ScriptModTestAccess::Runtime(mod).IsDestructorReleaseSuppressed());
+
+    ScriptModTestAccess::SetMethodSlot(mod, ScriptCallbackOnLoad, nullptr);
+    ScriptModTestAccess::BindCallbacksUnboundRuntime(mod);
+    candidate.reset();
+    EXPECT_TRUE(ScriptModTestAccess::Runtime(mod).Release(m_CKContext, &diag));
+}
+
+TEST_F(ScriptReloadTransactionRuntimeTest,
+       CandidateDestructorRetainsFailedOldRuntimeAndRetryCleanupReleasesIt) {
+    ModContext modContext(m_CKContext);
+    ScriptModRuntime oldRuntime("test.destructor.retain");
+    ScriptDiagnostic diag;
+    ASSERT_TRUE(oldRuntime.LoadModuleFromCode(m_CKContext, "class HoldMod {}\n", "hold.as", diag))
+        << diag.Message;
+
+    ::CKAngelScriptAdapter adapter;
+    ASSERT_TRUE(adapter.Refresh(m_CKContext)) << adapter.GetDiagnostic();
+    const auto &api = adapter.GetApi();
+    CKAngelScriptObjectOptions objectOptions = {};
+    api.InitObjectOptions(&objectOptions);
+    objectOptions.ModuleName = "test.destructor.retain";
+    objectOptions.ClassName = "HoldMod";
+    CKAngelScriptObject *heldObject = nullptr;
+    CKAngelScriptResult res = {};
+    api.InitResult(&res);
+    ASSERT_EQ(CKAS_OK,
+              api.CreateObject(adapter.GetAngelScript(), &objectOptions, &heldObject, &res));
+    ASSERT_NE(nullptr, heldObject);
+
+    ScriptMod mod(&modContext, MakeTestDefinition(), ScriptModEntry{}, ScriptModRuntime("test.destructor.host"));
+    auto candidate = ScriptModTestAccess::MakeCommittedCandidateWithRetainedOldRuntime(
+        mod, std::move(oldRuntime));
+
+    candidate.reset();
+    ASSERT_EQ(1u, ScriptModTestAccess::PendingReleaseRuntimeCount(mod));
+    EXPECT_TRUE(ScriptModTestAccess::PendingReleaseRuntimes(mod)[0].IsDestructorReleaseSuppressed());
+    EXPECT_TRUE(mod.IsPartiallyReleased());
+    EXPECT_TRUE(mod.IsDispatchDisabled());
+    EXPECT_EQ(ScriptRecoveryAction::RetryCleanup, mod.GetRecoveryAction());
+    EXPECT_TRUE(api.HasModule(adapter.GetAngelScript(), "test.destructor.retain"));
+
+    // Release the live runtime object handle so RetryCleanup succeeds and unloads the module.
+    api.InitResult(&res);
+    ASSERT_EQ(CKAS_OK, api.ReleaseObject(adapter.GetAngelScript(), heldObject, &res));
+
+    EXPECT_TRUE(mod.TryRetryPartialReleaseCleanup());
+    EXPECT_EQ(0u, ScriptModTestAccess::PendingReleaseRuntimeCount(mod));
+    EXPECT_FALSE(mod.IsPartiallyReleased());
+    EXPECT_FALSE(mod.IsDispatchDisabled());
+    EXPECT_EQ(ScriptRecoveryAction::None, mod.GetRecoveryAction());
+    EXPECT_FALSE(api.HasModule(adapter.GetAngelScript(), "test.destructor.retain"));
 }
 
 } // namespace Test

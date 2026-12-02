@@ -208,6 +208,13 @@ private:
                                   std::vector<BML::ScriptModLoadCandidate> &candidates,
                                   const ModPackageDirectories &packages);
     ModRecord *LoadScriptMod(const BML::ScriptModLoadCandidate &candidate);
+#ifdef BML_TEST
+public:
+    ModRecord *LoadScriptModForTest(const BML::ScriptModLoadCandidate &candidate) {
+        return LoadScriptMod(candidate);
+    }
+private:
+#endif
     void ProcessScriptModQueuedCallbacks();
     void ProcessScriptModFailureCleanup();
 #endif
