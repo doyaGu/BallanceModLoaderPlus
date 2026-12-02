@@ -3,6 +3,7 @@
 
 class ModContext;
 
+bool BML_RegisterAngelScriptBindingsForContext(ModContext *context);
 bool BML_TryRegisterAngelScriptBindings(ModContext *context);
 void BML_UnregisterAngelScriptBindings(ModContext *context);
 

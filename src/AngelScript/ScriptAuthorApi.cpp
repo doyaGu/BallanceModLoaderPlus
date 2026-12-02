@@ -9,11 +9,19 @@
 #include "Api/ConfigApi.h"
 #include "Api/ModApi.h"
 #include "BML/Config.hpp"
+#include "BML/DataShare.hpp"
 #include "BML/Input.hpp"
 #include "BML/Command.hpp"
+#include "BML/Gameplay.hpp"
+#include "BML/HUD.hpp"
+#include "BML/Log.hpp"
+#include "BML/Menu.hpp"
 #include "BML/Mods.hpp"
 #include "BML/Resources.hpp"
 #include "BML/Engine.hpp"
+#include "BML/Scene.hpp"
+#include "BML/Speedrun.hpp"
+#include "BML/Time.hpp"
 #include "BML/Gameplay.h"
 #include "BML/Scene.h"
 #include "BML/Time.h"
@@ -21,6 +29,8 @@
 #include "BML/UI.h"
 #include "Api/GameplayRegistrationApi.h"
 #include "Api/BuiltinCapabilities.h"
+#include "ScriptDataShareService.h"
+#include "ScriptEventService.h"
 #include "ScriptMod.h"
 #include "ScriptModRuntime.h"
 #include "StringUtils.h"
@@ -373,6 +383,197 @@ public:
     }
 };
 
+class ScriptModList final {
+public:
+    explicit ScriptModList(std::vector<Mod::Info> items) : m_Items(std::move(items)) {}
+    void AddRef() { ++m_References; }
+    void Release() {
+        if (!--m_References)
+            delete this;
+    }
+    uint32_t Length() const { return static_cast<uint32_t>(m_Items.size()); }
+    bool IsEmpty() const { return m_Items.empty(); }
+    int Get(uint32_t index, Mod::Info &out) const try {
+        if (index >= m_Items.size())
+            return BML_ERROR_NOT_FOUND;
+        out = m_Items[index];
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    Mod::Info OpIndex(uint32_t index) const {
+        if (index >= m_Items.size()) {
+            ScriptStringInterop::RaiseActiveException("ModList index out of bounds.");
+            return {};
+        }
+        return m_Items[index];
+    }
+
+private:
+    unsigned m_References = 1;
+    std::vector<Mod::Info> m_Items;
+};
+
+class ScriptCommandList final {
+public:
+    explicit ScriptCommandList(std::vector<CommandInfo> items) : m_Items(std::move(items)) {}
+    void AddRef() { ++m_References; }
+    void Release() {
+        if (!--m_References)
+            delete this;
+    }
+    uint32_t Length() const { return static_cast<uint32_t>(m_Items.size()); }
+    bool IsEmpty() const { return m_Items.empty(); }
+    int Get(uint32_t index, CommandInfo &out) const try {
+        if (index >= m_Items.size())
+            return BML_ERROR_NOT_FOUND;
+        out = m_Items[index];
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    CommandInfo OpIndex(uint32_t index) const {
+        if (index >= m_Items.size()) {
+            ScriptStringInterop::RaiseActiveException("CommandList index out of bounds.");
+            return {};
+        }
+        return m_Items[index];
+    }
+
+private:
+    unsigned m_References = 1;
+    std::vector<CommandInfo> m_Items;
+};
+
+template <class NativeHandle, class ValueT>
+class TypedConfigView : public ScriptView {
+public:
+    TypedConfigView(const std::shared_ptr<ScriptRuntimeScope> &scope, NativeHandle handle)
+        : ScriptView(scope), Handle(std::move(handle)) {}
+
+    bool IsValid() const { return ScriptView::IsValid() && Handle.IsValid(); }
+
+    int ErrorCode() const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Handle.Status() : access.Code();
+    }
+
+    ValueT Get() const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Handle.Get() : Handle.Fallback();
+    }
+
+    int TryGet(ValueT &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        auto result = Handle.TryGet();
+        if (!result)
+            return result.Code();
+        out = std::move(result.Value());
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+
+    int Set(const ValueT &value) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Handle.Set(value).Code() : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+
+    int SetDefault(const ValueT &value) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Handle.SetDefault(value).Code() : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+
+    int SetComment(const std::string &comment) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Handle.SetComment(comment).Code() : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+
+    int Read(PropertyInfo &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        auto result = Handle.Read();
+        if (!result)
+            return result.Code();
+        PropertyInfo value;
+        value.Handle = result.Value().Handle;
+        int code = value.Definition.Decode(result.Value().Definition);
+        if (code != BML_OK)
+            return code;
+        value.CurrentValue.Value = result.Value().CurrentValue;
+        out = std::move(value);
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+
+    mutable NativeHandle Handle;
+};
+
+using ScriptConfigBoolView = TypedConfigView<Config::Bool, bool>;
+using ScriptConfigIntView = TypedConfigView<Config::Int, int32_t>;
+using ScriptConfigFloatView = TypedConfigView<Config::Float, float>;
+using ScriptConfigStringView = TypedConfigView<Config::String, std::string>;
+
+class ScriptConfigKeyView final : public TypedConfigView<Config::Key, BML::Key> {
+public:
+    using TypedConfigView<Config::Key, BML::Key>::TypedConfigView;
+
+    uint32_t GetKeyValue() const { return static_cast<uint32_t>(Get()); }
+    int TryGetKeyValue(uint32_t &out) const {
+        BML::Key value = BML::Key::None;
+        const int code = TryGet(value);
+        if (code == BML_OK)
+            out = static_cast<uint32_t>(value);
+        return code;
+    }
+    int SetKeyValue(uint32_t value) const { return Set(static_cast<BML::Key>(value)); }
+    int SetDefaultKeyValue(uint32_t value) const {
+        return SetDefault(static_cast<BML::Key>(value));
+    }
+};
+
+class ScriptConfigChoiceView final : public TypedConfigView<Config::Choice, std::string> {
+public:
+    using TypedConfigView<Config::Choice, std::string>::TypedConfigView;
+
+    int SetChoices(const void *array) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        std::vector<std::string> values;
+        int code = ReadStrings(array, values);
+        return code == BML_OK ? Handle.SetChoices(values).Code() : code;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+};
+
 class KeyboardState {
 public:
     std::shared_ptr<const Api::InputApi::Keyboard> Value;
@@ -557,6 +758,87 @@ public:
     } catch (...) {
         return BML_ERROR_FAIL;
     }
+    ScriptConfigBoolView *Bool(const std::string &category, const std::string &key,
+                               bool defaultValue, const std::string &comment) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return new (std::nothrow) ScriptConfigBoolView(
+                Ticket.Scope.lock(), Config::Bool());
+        return new (std::nothrow) ScriptConfigBoolView(
+            access.Scope(), Native(access).Config().Bool(category, key, defaultValue, comment));
+    } catch (...) {
+        return nullptr;
+    }
+    ScriptConfigIntView *Int(const std::string &category, const std::string &key,
+                             int defaultValue, const std::string &comment) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return new (std::nothrow) ScriptConfigIntView(
+                Ticket.Scope.lock(), Config::Int());
+        return new (std::nothrow) ScriptConfigIntView(
+            access.Scope(), Native(access).Config().Int(category, key, defaultValue, comment));
+    } catch (...) {
+        return nullptr;
+    }
+    ScriptConfigFloatView *Float(const std::string &category, const std::string &key,
+                                 float defaultValue, const std::string &comment) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return new (std::nothrow) ScriptConfigFloatView(
+                Ticket.Scope.lock(), Config::Float());
+        return new (std::nothrow) ScriptConfigFloatView(
+            access.Scope(), Native(access).Config().Float(category, key, defaultValue, comment));
+    } catch (...) {
+        return nullptr;
+    }
+    ScriptConfigKeyView *Key(const std::string &category, const std::string &key,
+                             uint32_t defaultValue, const std::string &comment) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return new (std::nothrow) ScriptConfigKeyView(
+                Ticket.Scope.lock(), Config::Key());
+        return new (std::nothrow) ScriptConfigKeyView(
+            access.Scope(),
+            Native(access).Config().Key(category, key, static_cast<BML::Key>(defaultValue),
+                                        comment));
+    } catch (...) {
+        return nullptr;
+    }
+    ScriptConfigStringView *String(const std::string &category, const std::string &key,
+                                   const std::string &defaultValue,
+                                   const std::string &comment) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return new (std::nothrow) ScriptConfigStringView(
+                Ticket.Scope.lock(), Config::String());
+        return new (std::nothrow) ScriptConfigStringView(
+            access.Scope(),
+            Native(access).Config().String(category, key, defaultValue, comment));
+    } catch (...) {
+        return nullptr;
+    }
+    ScriptConfigChoiceView *ChoiceWithList(const std::string &category, const std::string &key,
+                                           const std::string &defaultValue, const void *array,
+                                           const std::string &comment) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return new (std::nothrow) ScriptConfigChoiceView(
+                Ticket.Scope.lock(), Config::Choice());
+        std::vector<std::string> choices;
+        if (array)
+            (void)ReadStrings(array, choices);
+        return new (std::nothrow) ScriptConfigChoiceView(
+            access.Scope(),
+            Native(access).Config().Choice(category, key, defaultValue,
+                                           std::span<const std::string>(choices), comment));
+    } catch (...) {
+        return nullptr;
+    }
+    ScriptConfigChoiceView *ChoiceNoList(const std::string &category, const std::string &key,
+                                         const std::string &defaultValue,
+                                         const std::string &comment) const {
+        return ChoiceWithList(category, key, defaultValue, nullptr, comment);
+    }
 };
 
 class ScriptInputView final : public ScriptView {
@@ -657,7 +939,7 @@ public:
     } catch (...) {
         return BML_ERROR_FAIL;
     }
-    int ReadBlockCount(uint32_t device, uint32_t &out) const try {
+    int BlockCount(uint32_t device, uint32_t &out) const try {
         ScriptRuntimeAccess access(Ticket);
         return access.Code() == BML_OK
                    ? Publish(Native(access).Input().BlockCount(static_cast<InputDevice>(device)),
@@ -668,7 +950,37 @@ public:
     } catch (...) {
         return BML_ERROR_FAIL;
     }
-    int Pause(bool enabled) const try {
+    bool IsKeyDown(uint32_t key, uint32_t flags) const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK &&
+               Native(access).Input().IsKeyDown(static_cast<BML::Key>(key),
+                                                static_cast<Input::ReadFlags>(flags));
+    }
+    bool IsKeyUp(uint32_t key, uint32_t flags) const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() != BML_OK ||
+               Native(access).Input().IsKeyUp(static_cast<BML::Key>(key),
+                                              static_cast<Input::ReadFlags>(flags));
+    }
+    bool IsKeyPressed(uint32_t key, uint32_t flags) const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK &&
+               Native(access).Input().IsKeyPressed(static_cast<BML::Key>(key),
+                                                   static_cast<Input::ReadFlags>(flags));
+    }
+    bool IsKeyReleased(uint32_t key, uint32_t flags) const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK &&
+               Native(access).Input().IsKeyReleased(static_cast<BML::Key>(key),
+                                                    static_cast<Input::ReadFlags>(flags));
+    }
+    bool IsKeyToggled(uint32_t key, uint32_t flags) const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK &&
+               Native(access).Input().IsKeyToggled(static_cast<BML::Key>(key),
+                                                   static_cast<Input::ReadFlags>(flags));
+    }
+    int SetPaused(bool enabled) const try {
         ScriptRuntimeAccess access(Ticket);
         return access.Code() == BML_OK ? Native(access).Input().SetPaused(enabled).Code()
                                        : access.Code();
@@ -714,13 +1026,21 @@ public:
                  ScriptTimerRef *&out) const try {
         out = nullptr;
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK
-                   ? access.Owner().TimersForAuthoring().Register(definition, callback, true, out)
-                   : access.Code();
+        if (access.Code() != BML_OK)
+            return access.Code();
+        const bool returnsBool = definition.Type != BML_TIMER_ONCE;
+        return access.Owner().TimersForAuthoring().Register(definition, callback, returnsBool, out);
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
         return BML_ERROR_FAIL;
+    }
+    int RegisterNoHandle(const ScriptTimerDefinition &definition, asIScriptFunction *callback) const {
+        ScriptTimerRef *out = nullptr;
+        const int code = Register(definition, callback, out);
+        if (out)
+            out->Release();
+        return code;
     }
     int Set(double ms, uint64_t ticks, bool tick, bool interval, asIScriptFunction *callback,
             ScriptTimerRef *&out, const std::string &name) const try {
@@ -740,37 +1060,49 @@ public:
     } catch (...) {
         return BML_ERROR_FAIL;
     }
-    int SetTimeout(double ms, asIScriptFunction *cb, ScriptTimerRef *&out,
-                   const std::string &name) const try {
+    int AfterWithHandle(double ms, asIScriptFunction *cb, ScriptTimerRef *&out,
+                        const std::string &name) const {
         return Set(ms, 0, false, false, cb, out, name);
-    } catch (const std::bad_alloc &) {
-        return BML_ERROR_OUT_OF_MEMORY;
-    } catch (...) {
-        return BML_ERROR_FAIL;
     }
-    int SetInterval(double ms, asIScriptFunction *cb, ScriptTimerRef *&out,
-                    const std::string &name) const try {
+    int AfterNoHandle(double ms, asIScriptFunction *cb, const std::string &name) const {
+        ScriptTimerRef *out = nullptr;
+        const int code = Set(ms, 0, false, false, cb, out, name);
+        if (out)
+            out->Release();
+        return code;
+    }
+    int EveryWithHandle(double ms, asIScriptFunction *cb, ScriptTimerRef *&out,
+                        const std::string &name) const {
         return Set(ms, 0, false, true, cb, out, name);
-    } catch (const std::bad_alloc &) {
-        return BML_ERROR_OUT_OF_MEMORY;
-    } catch (...) {
-        return BML_ERROR_FAIL;
     }
-    int SetTimeoutTicks(uint64_t ticks, asIScriptFunction *cb, ScriptTimerRef *&out,
-                        const std::string &name) const try {
+    int EveryNoHandle(double ms, asIScriptFunction *cb, const std::string &name) const {
+        ScriptTimerRef *out = nullptr;
+        const int code = Set(ms, 0, false, true, cb, out, name);
+        if (out)
+            out->Release();
+        return code;
+    }
+    int AfterTicksWithHandle(uint64_t ticks, asIScriptFunction *cb, ScriptTimerRef *&out,
+                             const std::string &name) const {
         return Set(0, ticks, true, false, cb, out, name);
-    } catch (const std::bad_alloc &) {
-        return BML_ERROR_OUT_OF_MEMORY;
-    } catch (...) {
-        return BML_ERROR_FAIL;
     }
-    int SetIntervalTicks(uint64_t ticks, asIScriptFunction *cb, ScriptTimerRef *&out,
-                         const std::string &name) const try {
+    int AfterTicksNoHandle(uint64_t ticks, asIScriptFunction *cb, const std::string &name) const {
+        ScriptTimerRef *out = nullptr;
+        const int code = Set(0, ticks, true, false, cb, out, name);
+        if (out)
+            out->Release();
+        return code;
+    }
+    int EveryTicksWithHandle(uint64_t ticks, asIScriptFunction *cb, ScriptTimerRef *&out,
+                             const std::string &name) const {
         return Set(0, ticks, true, true, cb, out, name);
-    } catch (const std::bad_alloc &) {
-        return BML_ERROR_OUT_OF_MEMORY;
-    } catch (...) {
-        return BML_ERROR_FAIL;
+    }
+    int EveryTicksNoHandle(uint64_t ticks, asIScriptFunction *cb, const std::string &name) const {
+        ScriptTimerRef *out = nullptr;
+        const int code = Set(0, ticks, true, true, cb, out, name);
+        if (out)
+            out->Release();
+        return code;
     }
 };
 
@@ -801,6 +1133,28 @@ public:
     } catch (...) {
         return BML_ERROR_FAIL;
     }
+    int RegisterNoHandle(const ScriptCommandDefinition &definition, asIScriptFunction *execute,
+                         asIScriptFunction *complete) const {
+        ScriptCommandRef *out = nullptr;
+        const int code = Register(definition, execute, out, complete);
+        if (out)
+            out->Release();
+        return code;
+    }
+    int RegisterShortWithHandle(const std::string &name, const std::string &description,
+                                asIScriptFunction *execute, ScriptCommandRef *&out) const {
+        ScriptCommandDefinition definition;
+        definition.Name = name;
+        definition.Description = description;
+        return Register(definition, execute, out, nullptr);
+    }
+    int RegisterShortNoHandle(const std::string &name, const std::string &description,
+                              asIScriptFunction *execute) const {
+        ScriptCommandDefinition definition;
+        definition.Name = name;
+        definition.Description = description;
+        return RegisterNoHandle(definition, execute, nullptr);
+    }
     int Find(const std::string &name, CommandInfo &out) const try {
         ScriptRuntimeAccess access(Ticket);
         if (access.Code() != BML_OK)
@@ -817,7 +1171,20 @@ public:
     } catch (...) {
         return BML_ERROR_FAIL;
     }
-    int ExecuteLine(const std::string &line, int &out) const try {
+    int List(ScriptCommandList *&out) const try {
+        out = nullptr;
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        auto items = access.Context().GetCommandContext().GetCommandSnapshot();
+        out = new (std::nothrow) ScriptCommandList(std::move(items));
+        return out ? BML_OK : BML_ERROR_OUT_OF_MEMORY;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int Execute(const std::string &line, int &out) const try {
         ScriptRuntimeAccess access(Ticket);
         if (access.Code() != BML_OK)
             return access.Code();
@@ -829,15 +1196,887 @@ public:
     }
 };
 
+class ScriptLogView final : public ScriptView {
+public:
+    using ScriptView::ScriptView;
+    void Info(const std::string &message) const noexcept {
+        LogMessage(BML_LOG_INFO, message);
+    }
+    void Warn(const std::string &message) const noexcept {
+        LogMessage(BML_LOG_WARN, message);
+    }
+    void Error(const std::string &message) const noexcept {
+        LogMessage(BML_LOG_ERROR, message);
+    }
+
+private:
+    void LogMessage(uint32_t level, const std::string &message) const noexcept {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK || !BML::Detail::IsText(message))
+            return;
+        (void)Api::ModContextInterface().Log(access.Handle(), level, message.data(), message.size());
+    }
+};
+
+class ScriptEventsView final : public ScriptView {
+public:
+    using ScriptView::ScriptView;
+
+    int OnWithHandle(int event, asIScriptFunction *callback, ScriptEventHandle *&out) const try {
+        out = nullptr;
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK
+                   ? access.Owner().EventsForAuthoring().On(static_cast<ScriptGameEvent>(event),
+                                                            callback, out)
+                   : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int OnNoHandle(int event, asIScriptFunction *callback) const {
+        ScriptEventHandle *out = nullptr;
+        const int code = OnWithHandle(event, callback, out);
+        if (out)
+            out->Release();
+        return code;
+    }
+    int OnAnyGameEventWithHandle(asIScriptFunction *callback, ScriptEventHandle *&out) const try {
+        out = nullptr;
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK
+                   ? access.Owner().EventsForAuthoring().OnAnyGameEvent(callback, out)
+                   : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int OnAnyGameEventNoHandle(asIScriptFunction *callback) const {
+        ScriptEventHandle *out = nullptr;
+        const int code = OnAnyGameEventWithHandle(callback, out);
+        if (out)
+            out->Release();
+        return code;
+    }
+
+#define BML_AS_EVENT_FORWARD(Name, ServiceMethod)                                              \
+    int Name##WithHandle(asIScriptFunction *callback, ScriptEventHandle *&out) const try {    \
+        out = nullptr;                                                                         \
+        ScriptRuntimeAccess access(Ticket);                                                    \
+        return access.Code() == BML_OK                                                         \
+                   ? access.Owner().EventsForAuthoring().ServiceMethod(callback, out)          \
+                   : access.Code();                                                            \
+    } catch (const std::bad_alloc &) {                                                         \
+        return BML_ERROR_OUT_OF_MEMORY;                                                        \
+    } catch (...) {                                                                            \
+        return BML_ERROR_FAIL;                                                                 \
+    }                                                                                          \
+    int Name##NoHandle(asIScriptFunction *callback) const {                                    \
+        ScriptEventHandle *out = nullptr;                                                      \
+        const int code = Name##WithHandle(callback, out);                                      \
+        if (out)                                                                               \
+            out->Release();                                                                    \
+        return code;                                                                           \
+    }
+
+    BML_AS_EVENT_FORWARD(OnCheatChanged, OnCheatChanged)
+    BML_AS_EVENT_FORWARD(OnLoadObject, OnLoadObject)
+    BML_AS_EVENT_FORWARD(OnLoadScript, OnLoadScript)
+    BML_AS_EVENT_FORWARD(OnCommand, OnCommand)
+    BML_AS_EVENT_FORWARD(OnPreCommand, OnPreCommand)
+    BML_AS_EVENT_FORWARD(OnPostCommand, OnPostCommand)
+    BML_AS_EVENT_FORWARD(OnConfigChanged, OnConfigChanged)
+    BML_AS_EVENT_FORWARD(OnPhysicalize, OnPhysicalize)
+    BML_AS_EVENT_FORWARD(OnUnphysicalize, OnUnphysicalize)
+#undef BML_AS_EVENT_FORWARD
+
+    template <ScriptGameEvent Event>
+    int OnFixedWithHandle(asIScriptFunction *callback, ScriptEventHandle *&out) const {
+        return OnWithHandle(static_cast<int>(Event), callback, out);
+    }
+    template <ScriptGameEvent Event>
+    int OnFixedNoHandle(asIScriptFunction *callback) const {
+        return OnNoHandle(static_cast<int>(Event), callback);
+    }
+};
+
+class ScriptHudView final : public ScriptView {
+public:
+    using ScriptView::ScriptView;
+    void ShowMessage(const std::string &message) const noexcept {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() == BML_OK && BML::Detail::IsText(message))
+            Native(access).HUD().ShowMessage(message);
+    }
+    int ClearMessages() const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).HUD().ClearMessages().Code()
+                                       : access.Code();
+    }
+    int ReadState(UI::HUDState &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        auto mode = Native(access).HUD().Mode();
+        if (!mode)
+            return mode.Code();
+        out.Mode = static_cast<int>(mode.Value());
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int SetMode(int mode) const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK
+                   ? Native(access).HUD().SetMode(static_cast<BML::HudFlags>(mode)).Code()
+                   : access.Code();
+    }
+    int ShowTitle(bool visible) const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).HUD().ShowTitle(visible).Code()
+                                       : access.Code();
+    }
+    int ShowFPS(bool visible) const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).HUD().ShowFPS(visible).Code()
+                                       : access.Code();
+    }
+    int OpenModsMenu() const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).HUD().OpenModsMenu().Code()
+                                       : access.Code();
+    }
+    int CloseModsMenu() const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).HUD().CloseModsMenu().Code()
+                                       : access.Code();
+    }
+    int OpenMapMenu() const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).HUD().OpenMapMenu().Code()
+                                       : access.Code();
+    }
+    int CloseMapMenu() const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).HUD().CloseMapMenu().Code()
+                                       : access.Code();
+    }
+    int SkipNextRender() const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).HUD().SkipNextRender().Code()
+                                       : access.Code();
+    }
+    int SetWidescreenAdjustment(bool enabled) const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK
+                   ? Native(access).HUD().SetWidescreenAdjustment(enabled).Code()
+                   : access.Code();
+    }
+};
+
+class ScriptMenuView final : public ScriptView {
+public:
+    using ScriptView::ScriptView;
+    int RegisterPageWithHandle(const ScriptMenuPageDefinition &definition, asIScriptFunction *draw,
+                               ScriptMenuPageRef *&out, asIScriptFunction *enter,
+                               asIScriptFunction *leave) const try {
+        out = nullptr;
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (!access.Scope()->Accepting ||
+            !Api::AcceptsModWork(access.Context(), access.Owner().Registration()))
+            return BML_ERROR_FROZEN;
+        if (!BML::Detail::IsText(definition.Description))
+            return BML_ERROR_INVALID_PARAMETER;
+        return access.Owner().MenuPagesForAuthoring().Register(definition, draw, enter, leave, out);
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int RegisterPageNoHandle(const ScriptMenuPageDefinition &definition, asIScriptFunction *draw,
+                             asIScriptFunction *enter, asIScriptFunction *leave) const {
+        ScriptMenuPageRef *out = nullptr;
+        const int code = RegisterPageWithHandle(definition, draw, out, enter, leave);
+        if (out)
+            out->Release();
+        return code;
+    }
+};
+
+class ScriptGameplayView final : public ScriptView {
+public:
+    using ScriptView::ScriptView;
+    bool IsIngame() const noexcept {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK && Native(access).Gameplay().IsIngame();
+    }
+    bool IsInLevel() const noexcept {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK && Native(access).Gameplay().IsInLevel();
+    }
+    bool IsPlaying() const noexcept {
+        Gameplay::State state{};
+        return ReadState(state) == BML_OK && state.Playing;
+    }
+    bool IsPaused() const noexcept {
+        Gameplay::State state{};
+        return ReadState(state) == BML_OK && state.Paused;
+    }
+    int ReadState(Gameplay::State &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Publish(Native(access).Gameplay().ReadState(), out)
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int ReadCheatEnabled(bool &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Publish(Native(access).Gameplay().CheatEnabled(), out)
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int EnableCheat(bool enabled) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Api::EnableCheat(access.Handle(), enabled) : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int ExitGame() const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Api::ExitGame(access.Handle()) : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int RegisterBallType(const Gameplay::BallTypeDefinition &d) const try {
+        ScriptRuntimeAccess a(Ticket);
+        if (a.Code() != BML_OK)
+            return a.Code();
+        if (!a.Owner().IsInLoadCallback())
+            return BML_ERROR_ACCESS_DENIED;
+        if (!BML::Detail::IsText(d.BallFile) || !BML::Detail::IsText(d.BallId) ||
+            !BML::Detail::IsText(d.BallName) || !BML::Detail::IsText(d.ObjectName) ||
+            !BML::Detail::IsText(d.CollisionGroup) || !std::isfinite(d.Friction) ||
+            !std::isfinite(d.Elasticity) || !std::isfinite(d.Mass) ||
+            !std::isfinite(d.LinearDamp) || !std::isfinite(d.RotDamp) ||
+            !std::isfinite(d.Force) || !std::isfinite(d.Radius))
+            return BML_ERROR_INVALID_PARAMETER;
+        return a.Owner().RegisterScriptBallType(d.BallFile, d.BallId, d.BallName, d.ObjectName,
+                                                d.Friction, d.Elasticity, d.Mass, d.CollisionGroup,
+                                                d.LinearDamp, d.RotDamp, d.Force, d.Radius)
+                   ? BML_OK
+                   : BML_ERROR_INVALID_PARAMETER;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int RegisterFloorType(const Gameplay::FloorTypeDefinition &d) const try {
+        ScriptRuntimeAccess a(Ticket);
+        if (a.Code() != BML_OK)
+            return a.Code();
+        if (!a.Owner().IsInLoadCallback())
+            return BML_ERROR_ACCESS_DENIED;
+        if (!BML::Detail::IsText(d.Name) || !BML::Detail::IsText(d.CollisionGroup) ||
+            !std::isfinite(d.Friction) || !std::isfinite(d.Elasticity) || !std::isfinite(d.Mass))
+            return BML_ERROR_INVALID_PARAMETER;
+        return a.Owner().RegisterScriptFloorType(d.Name, d.Friction, d.Elasticity, d.Mass,
+                                                 d.CollisionGroup, d.EnableCollision)
+                   ? BML_OK
+                   : BML_ERROR_INVALID_PARAMETER;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int RegisterModuleBall(const Gameplay::ModuleBallDefinition &d) const try {
+        ScriptRuntimeAccess a(Ticket);
+        if (a.Code() != BML_OK)
+            return a.Code();
+        if (!a.Owner().IsInLoadCallback())
+            return BML_ERROR_ACCESS_DENIED;
+        if (!BML::Detail::IsText(d.Name) || !BML::Detail::IsText(d.CollisionGroup) ||
+            !std::isfinite(d.Friction) || !std::isfinite(d.Elasticity) || !std::isfinite(d.Mass) ||
+            !std::isfinite(d.LinearDamp) || !std::isfinite(d.RotDamp) || !std::isfinite(d.Radius))
+            return BML_ERROR_INVALID_PARAMETER;
+        return a.Owner().RegisterScriptModulBall(d.Name, d.Fixed, d.Friction, d.Elasticity, d.Mass,
+                                                 d.CollisionGroup, d.StartFrozen, d.EnableCollision,
+                                                 d.CalcMassCenter, d.LinearDamp, d.RotDamp,
+                                                 d.Radius)
+                   ? BML_OK
+                   : BML_ERROR_INVALID_PARAMETER;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int RegisterModuleConvex(const Gameplay::ModuleConvexDefinition &d) const try {
+        ScriptRuntimeAccess a(Ticket);
+        if (a.Code() != BML_OK)
+            return a.Code();
+        if (!a.Owner().IsInLoadCallback())
+            return BML_ERROR_ACCESS_DENIED;
+        if (!BML::Detail::IsText(d.Name) || !BML::Detail::IsText(d.CollisionGroup) ||
+            !std::isfinite(d.Friction) || !std::isfinite(d.Elasticity) || !std::isfinite(d.Mass) ||
+            !std::isfinite(d.LinearDamp) || !std::isfinite(d.RotDamp))
+            return BML_ERROR_INVALID_PARAMETER;
+        return a.Owner().RegisterScriptModulConvex(d.Name, d.Fixed, d.Friction, d.Elasticity,
+                                                   d.Mass, d.CollisionGroup, d.StartFrozen,
+                                                   d.EnableCollision, d.CalcMassCenter,
+                                                   d.LinearDamp, d.RotDamp)
+                   ? BML_OK
+                   : BML_ERROR_INVALID_PARAMETER;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int RegisterTrafo(const Gameplay::TrafoDefinition &d) const try {
+        ScriptRuntimeAccess a(Ticket);
+        if (a.Code() != BML_OK)
+            return a.Code();
+        if (!a.Owner().IsInLoadCallback())
+            return BML_ERROR_ACCESS_DENIED;
+        if (!BML::Detail::IsText(d.Name))
+            return BML_ERROR_INVALID_PARAMETER;
+        return a.Owner().RegisterScriptTrafo(d.Name) ? BML_OK : BML_ERROR_INVALID_PARAMETER;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int RegisterModule(const Gameplay::ModuleDefinition &d) const try {
+        ScriptRuntimeAccess a(Ticket);
+        if (a.Code() != BML_OK)
+            return a.Code();
+        if (!a.Owner().IsInLoadCallback())
+            return BML_ERROR_ACCESS_DENIED;
+        if (!BML::Detail::IsText(d.Name))
+            return BML_ERROR_INVALID_PARAMETER;
+        return a.Owner().RegisterScriptModul(d.Name) ? BML_OK : BML_ERROR_INVALID_PARAMETER;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+};
+
+class ScriptSceneView final : public ScriptView {
+public:
+    using ScriptView::ScriptView;
+    int FindObject(const std::string &name, BML_ObjectRef &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Publish(Native(access).Scene().FindObject(name), out)
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int FindObjectOfClass(const std::string &name, int classId, BML_ObjectRef &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK
+                   ? Publish(Native(access).Scene().FindObject(name, classId), out)
+                   : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int ReadObject(const BML_ObjectRef &object, Scene::ObjectInfo &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Publish(Native(access).Scene().ReadObject(object), out)
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int ReadEntityTransform(const BML_ObjectRef &object, BML_SceneEntityTransform &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK
+                   ? Publish(Native(access).Scene().ReadEntityTransform(object), out)
+                   : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int SetIC(const BML_ObjectRef &object, bool hierarchy) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).Scene().SetIC(object, hierarchy).Code()
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int RestoreIC(const BML_ObjectRef &object, bool hierarchy) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).Scene().RestoreIC(object, hierarchy).Code()
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int Show(const BML_ObjectRef &object, uint32_t option, bool hierarchy) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK
+                   ? Native(access).Scene().Show(object, static_cast<BML::ShowOption>(option),
+                                                 hierarchy)
+                         .Code()
+                   : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+};
+
+class ScriptSpeedrunView final : public ScriptView {
+public:
+    using ScriptView::ScriptView;
+    int ReadTimerState(BML_SpeedrunTimerState &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        auto elapsed = Native(access).Speedrun().Elapsed();
+        if (!elapsed)
+            return elapsed.Code();
+        out.ElapsedTime = elapsed.Value();
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int Elapsed(float &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Publish(Native(access).Speedrun().Elapsed(), out)
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int SetVisible(bool visible) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).Speedrun().SetVisible(visible).Code()
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int Start() const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).Speedrun().Start().Code() : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int Pause() const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).Speedrun().Pause().Code() : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int Reset() const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).Speedrun().Reset().Code() : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+};
+
+class ScriptTimeView final : public ScriptView {
+public:
+    using ScriptView::ScriptView;
+    int ReadClock(BML_TimeClock &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Publish(Native(access).Time().Clock(), out)
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+};
+
+class ScriptModsView final : public ScriptView {
+public:
+    using ScriptView::ScriptView;
+    std::string Id() const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return {};
+        const char *id = access.Owner().GetID();
+        return id ? std::string(id) : std::string();
+    } catch (...) {
+        return {};
+    }
+    int Self(ModRef *&out) const try {
+        out = nullptr;
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        auto ref = std::make_unique<ModRef>(access.Scope());
+        auto result = Native(access).Mods().Owner();
+        if (!result)
+            return result.Code();
+        ref->Mod = result.Value();
+        out = ref.release();
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int Find(const std::string &id, ModRef *&out) const try {
+        out = nullptr;
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        auto ref = std::make_unique<ModRef>(access.Scope());
+        auto result = Native(access).Mods().Find(id);
+        if (!result)
+            return result.Code();
+        ref->Mod = result.Value();
+        out = ref.release();
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int List(ScriptModList *&out) const try {
+        out = nullptr;
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        auto result = Native(access).Mods().List();
+        if (!result)
+            return result.Code();
+        out = new (std::nothrow) ScriptModList(std::move(result.Value()));
+        return out ? BML_OK : BML_ERROR_OUT_OF_MEMORY;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+};
+
+class ScriptResourcesView final : public ScriptView {
+public:
+    using ScriptView::ScriptView;
+    int GetDirectory(uint32_t directory, std::string &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK
+                   ? Publish(Native(access).Resources().Directory(static_cast<Directory>(directory)),
+                             out)
+                   : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int GetPath(const std::string &path, std::string &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Publish(Native(access).Resources().Path(path), out)
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int Exists(const std::string &path, bool &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Publish(Native(access).Resources().Exists(path), out)
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int ReadBytes(const std::string &path, void *array) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        auto bytes = Native(access).Resources().ReadBytes(path);
+        if (!bytes)
+            return bytes.Code();
+        if (!array || !g_Api || !g_Api->ArrayResize || !g_Api->ArrayGetElementAddress)
+            return BML_ERROR_UNAVAILABLE;
+        if (bytes.Value().size() > UINT32_MAX ||
+            g_Api->ArrayResize(array, CKDWORD(bytes.Value().size())) != CKAS_OK)
+            return BML_ERROR_OUT_OF_MEMORY;
+        for (CKDWORD i = 0; i < bytes.Value().size(); ++i) {
+            void *out = nullptr;
+            if (g_Api->ArrayGetElementAddress(array, i, &out) != CKAS_OK || !out) {
+                g_Api->ArrayClear(array);
+                return BML_ERROR_FAIL;
+            }
+            *static_cast<uint8_t *>(out) = bytes.Value()[i];
+        }
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int ReadText(const std::string &path, std::string &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Publish(Native(access).Resources().ReadText(path), out)
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+};
+
+class ScriptDataShareView final : public ScriptView {
+public:
+    ScriptDataShareView(const std::shared_ptr<ScriptRuntimeScope> &scope, std::string scopeName)
+        : ScriptView(scope), m_Scope(std::move(scopeName)) {}
+
+    const std::string &Scope() const { return m_Scope; }
+
+    int Has(const std::string &key, bool &out) const try {
+        out = false;
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (!BML::Detail::IsText(m_Scope))
+            return BML_ERROR_INVALID_PARAMETER;
+        return Publish(Native(access).DataShare(m_Scope).Has(key), out);
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int SizeOf(const std::string &key, uint32_t &out) const try {
+        out = 0;
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (!BML::Detail::IsText(m_Scope))
+            return BML_ERROR_INVALID_PARAMETER;
+        auto res = Native(access).DataShare(m_Scope).SizeOf(key);
+        if (!res)
+            return res.Code();
+        out = res.Value() > (std::numeric_limits<uint32_t>::max)()
+                  ? (std::numeric_limits<uint32_t>::max)()
+                  : static_cast<uint32_t>(res.Value());
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int Remove(const std::string &key) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (!BML::Detail::IsText(m_Scope))
+            return BML_ERROR_INVALID_PARAMETER;
+        return Native(access).DataShare(m_Scope).Remove(key).Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int SetBytes(const std::string &key, const void *array) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (!BML::Detail::IsText(m_Scope))
+            return BML_ERROR_INVALID_PARAMETER;
+        if (!array || !g_Api || !g_Api->ArrayGetSize || !g_Api->ArrayGetConstElementAddress)
+            return array ? BML_ERROR_UNAVAILABLE : BML_ERROR_INVALID_PARAMETER;
+        CKDWORD count = 0;
+        if (g_Api->ArrayGetSize(const_cast<void *>(array), &count) != CKAS_OK)
+            return BML_ERROR_FAIL;
+        std::vector<uint8_t> bytes;
+        bytes.reserve(count);
+        for (CKDWORD i = 0; i < count; ++i) {
+            const void *addr = nullptr;
+            if (g_Api->ArrayGetConstElementAddress(array, i, &addr) != CKAS_OK || !addr)
+                return BML_ERROR_FAIL;
+            bytes.push_back(*static_cast<const uint8_t *>(addr));
+        }
+        return Native(access).DataShare(m_Scope).SetBytes(key, bytes).Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int ReadBytes(const std::string &key, void *array) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (!BML::Detail::IsText(m_Scope))
+            return BML_ERROR_INVALID_PARAMETER;
+        if (!array || !g_Api || !g_Api->ArrayResize || !g_Api->ArrayGetElementAddress)
+            return array ? BML_ERROR_UNAVAILABLE : BML_ERROR_INVALID_PARAMETER;
+        auto bytes = Native(access).DataShare(m_Scope).GetBytes(key);
+        if (!bytes)
+            return bytes.Code();
+        if (bytes.Value().size() > UINT32_MAX ||
+            g_Api->ArrayResize(array, CKDWORD(bytes.Value().size())) != CKAS_OK)
+            return BML_ERROR_OUT_OF_MEMORY;
+        for (CKDWORD i = 0; i < bytes.Value().size(); ++i) {
+            void *out = nullptr;
+            if (g_Api->ArrayGetElementAddress(array, i, &out) != CKAS_OK || !out) {
+                g_Api->ArrayClear(array);
+                return BML_ERROR_FAIL;
+            }
+            *static_cast<uint8_t *>(out) = bytes.Value()[i];
+        }
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int SetString(const std::string &key, const std::string &value) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (!BML::Detail::IsText(m_Scope))
+            return BML_ERROR_INVALID_PARAMETER;
+        return Native(access).DataShare(m_Scope).SetString(key, value).Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int ReadString(const std::string &key, std::string &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (!BML::Detail::IsText(m_Scope))
+            return BML_ERROR_INVALID_PARAMETER;
+        return Publish(Native(access).DataShare(m_Scope).GetString(key), out);
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    template <class T> int SetScalar(const std::string &key, T value) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (!BML::Detail::IsText(m_Scope))
+            return BML_ERROR_INVALID_PARAMETER;
+        return Native(access).DataShare(m_Scope).template SetScalar<T>(key, value).Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    template <class T> int ReadScalar(const std::string &key, T &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (!BML::Detail::IsText(m_Scope))
+            return BML_ERROR_INVALID_PARAMETER;
+        return Publish(Native(access).DataShare(m_Scope).template GetScalar<T>(key), out);
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int RequestOnce3(const std::string &key, asIScriptFunction *callback,
+                     ScriptDataShareHandle *&outHandle,
+                     ScriptDataShareOutcome &outOutcome) const try {
+        outHandle = nullptr;
+        outOutcome = ScriptDataShareOutcome::AlreadyCompleted;
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        return access.Owner().DataShareForAuthoring().RequestOnce(m_Scope, key, callback,
+                                                                  outHandle, &outOutcome);
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int RequestOnce2(const std::string &key, asIScriptFunction *callback,
+                     ScriptDataShareHandle *&outHandle) const {
+        ScriptDataShareOutcome unused = ScriptDataShareOutcome::AlreadyCompleted;
+        return RequestOnce3(key, callback, outHandle, unused);
+    }
+    int RequestOnce1(const std::string &key, asIScriptFunction *callback) const {
+        ScriptDataShareHandle *handle = nullptr;
+        const int code = RequestOnce2(key, callback, handle);
+        if (handle)
+            handle->Release();
+        return code;
+    }
+
+private:
+    std::string m_Scope;
+};
+
 ScriptRuntimeScope::~ScriptRuntimeScope() {
-    if (Config)
-        Config->Release();
-    if (Input)
-        Input->Release();
-    if (Timers)
-        Timers->Release();
-    if (Commands)
-        Commands->Release();
+    auto releaseView = [](auto *&view) {
+        if (view) {
+            view->Release();
+            view = nullptr;
+        }
+    };
+    releaseView(Log);
+    releaseView(Config);
+    releaseView(Input);
+    releaseView(Events);
+    releaseView(Timers);
+    releaseView(Commands);
+    releaseView(HUD);
+    releaseView(Menu);
+    releaseView(Gameplay);
+    releaseView(Scene);
+    releaseView(Speedrun);
+    releaseView(Time);
+    releaseView(Mods);
+    releaseView(Resources);
+}
+
+int ValidateScriptGameplayView(const void *view, ModContext *&outContext) {
+    outContext = nullptr;
+    if (!view)
+        return BML_ERROR_INVALID_HANDLE;
+    const auto *gameplay = static_cast<const ScriptGameplayView *>(view);
+    ScriptRuntimeAccess access(gameplay->Ticket);
+    if (access.Code() != BML_OK)
+        return access.Code();
+    outContext = &access.Context();
+    return BML_OK;
+}
+
+void ResetScriptAuthorRegistration() {
+    g_Engine = nullptr;
+    g_Api = nullptr;
+    g_Error.clear();
 }
 
 bool BindScriptRuntime(ScriptMod &owner, std::shared_ptr<ScriptRuntimeScope> &scope) {
@@ -850,10 +2089,20 @@ bool BindScriptRuntime(ScriptMod &owner, std::shared_ptr<ScriptRuntimeScope> &sc
         if (state->Owner == 0)
             return false;
         state->Context = loader.IssueModContext(&owner.Registration());
+        state->Log = new ScriptLogView(state);
         state->Config = new ScriptConfigView(state);
         state->Input = new ScriptInputView(state);
+        state->Events = new ScriptEventsView(state);
         state->Timers = new ScriptTimersView(state);
         state->Commands = new ScriptCommandsView(state);
+        state->HUD = new ScriptHudView(state);
+        state->Menu = new ScriptMenuView(state);
+        state->Gameplay = new ScriptGameplayView(state);
+        state->Scene = new ScriptSceneView(state);
+        state->Speedrun = new ScriptSpeedrunView(state);
+        state->Time = new ScriptTimeView(state);
+        state->Mods = new ScriptModsView(state);
+        state->Resources = new ScriptResourcesView(state);
         owner.BorrowContextView()->BindRuntime(state, state->Owner);
         scope = std::move(state);
         return true;
@@ -873,206 +2122,18 @@ T *ContextService(const ScriptModContextView *view) {
         value->AddRef();
     return value;
 }
+ScriptDataShareView *ContextDataShare(const ScriptModContextView *view, const std::string &scope) try {
+    if (!view)
+        return nullptr;
+    ScriptRuntimeAccess access(*view);
+    if (access.Code() != BML_OK)
+        return new (std::nothrow) ScriptDataShareView(view->RuntimeScope().lock(), scope);
+    return new (std::nothrow) ScriptDataShareView(access.Scope(), scope);
+} catch (...) {
+    return nullptr;
+}
 bool ContextValid(const ScriptModContextView *view) {
     return ScriptRuntimeAccess(view->RuntimeScope()).Code() == BML_OK;
-}
-int ContextOwner(const ScriptModContextView *view, ModRef *&out) try {
-    out = nullptr;
-    ScriptRuntimeAccess access(*view);
-    if (access.Code() != BML_OK)
-        return access.Code();
-    auto ref = std::make_unique<ModRef>(access.Scope());
-    auto result = Native(access).Mods().Owner();
-    if (!result)
-        return result.Code();
-    ref->Mod = result.Value();
-    out = ref.release();
-    return BML_OK;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ContextFindMod(const ScriptModContextView *view, const std::string &id, ModRef *&out) try {
-    out = nullptr;
-    ScriptRuntimeAccess access(*view);
-    if (access.Code() != BML_OK)
-        return access.Code();
-    auto ref = std::make_unique<ModRef>(access.Scope());
-    auto result = Native(access).Mods().Find(id);
-    if (!result)
-        return result.Code();
-    ref->Mod = result.Value();
-    out = ref.release();
-    return BML_OK;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ContextLog(const ScriptModContextView *view, const std::string &message, uint32_t level) try {
-    ScriptRuntimeAccess access(*view);
-    if (access.Code() != BML_OK)
-        return access.Code();
-    if (!BML::Detail::IsText(message))
-        return BML_ERROR_INVALID_PARAMETER;
-    return Api::ModContextInterface().Log(access.Handle(), level, message.data(), message.size());
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ContextLogInfo(const ScriptModContextView *view, const std::string &s) try {
-    return ContextLog(view, s, BML_LOG_INFO);
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ContextLogWarn(const ScriptModContextView *view, const std::string &s) try {
-    return ContextLog(view, s, BML_LOG_WARN);
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ContextLogError(const ScriptModContextView *view, const std::string &s) try {
-    return ContextLog(view, s, BML_LOG_ERROR);
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ContextDirectory(const ScriptModContextView *view, uint32_t directory, std::string &out) try {
-    ScriptRuntimeAccess access(*view);
-    return access.Code() == BML_OK
-               ? Publish(Native(access).Resources().Directory(static_cast<Directory>(directory)),
-                         out)
-               : access.Code();
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ContextResourcePath(const ScriptModContextView *view, const std::string &path,
-                        std::string &out) try {
-    ScriptRuntimeAccess access(*view);
-    return access.Code() == BML_OK ? Publish(Native(access).Resources().Path(path), out)
-                                   : access.Code();
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ContextResourceExists(const ScriptModContextView *view, const std::string &path,
-                          bool &out) try {
-    ScriptRuntimeAccess access(*view);
-    return access.Code() == BML_OK ? Publish(Native(access).Resources().Exists(path), out)
-                                   : access.Code();
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-
-int CheckArray(asIScriptGeneric *gen, const char *element, void *&array, unsigned index = 0) try {
-    const int typeId = gen->GetArgTypeId(index);
-    if (typeId < 0 || (typeId & (asTYPEID_OBJHANDLE | asTYPEID_HANDLETOCONST)))
-        return BML_ERROR_TYPE_MISMATCH;
-    auto *type = gen->GetEngine()->GetTypeInfoById(typeId);
-    auto *expected = gen->GetEngine()->GetTypeInfoByDecl(element);
-    const std::string declaration = std::string("array<") + element + ">";
-    auto *arrayTemplate = gen->GetEngine()->GetTypeInfoByDecl(declaration.c_str());
-    if (!type || !expected || type != arrayTemplate || type->GetSubTypeCount() != 1 ||
-        type->GetSubTypeId() != expected->GetTypeId() ||
-        std::string(type->GetName()) != arrayTemplate->GetName() ||
-        std::string(type->GetNamespace()) != arrayTemplate->GetNamespace())
-        return BML_ERROR_TYPE_MISMATCH;
-    array = gen->GetArgAddress(index);
-    asITypeInfo *actual = nullptr;
-    if (!array || !g_Api || !g_Api->ArrayGetArrayType ||
-        g_Api->ArrayGetArrayType(array, &actual) != CKAS_OK || actual != type)
-        return BML_ERROR_TYPE_MISMATCH;
-    return BML_OK;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-
-template <class T> int StoreArray(void *array, const std::vector<T> &values) {
-    if (g_Api->ArrayClear(array) != CKAS_OK)
-        return BML_ERROR_FAIL;
-    for (const auto &value : values) {
-        if (g_Api->ArrayInsertLast(array, &value) != CKAS_OK) {
-            g_Api->ArrayClear(array);
-            return BML_ERROR_OUT_OF_MEMORY;
-        }
-    }
-    return BML_OK;
-}
-void ReadMods(asIScriptGeneric *gen) {
-    void *array = nullptr;
-    const int code = BML::Detail::Guard([&]() -> int {
-        int status = CheckArray(gen, "BML::ModInfo", array);
-        if (status != BML_OK)
-            return status;
-        if (g_Api->ArrayClear(array) != CKAS_OK)
-            return BML_ERROR_FAIL;
-        auto *view = static_cast<ScriptModContextView *>(gen->GetObject());
-        ScriptRuntimeAccess access(*view);
-        if (access.Code() != BML_OK)
-            return access.Code();
-        auto result = Native(access).Mods().List();
-        return result ? StoreArray(array, result.Value()) : result.Code();
-    });
-    if (code != BML_OK && array)
-        g_Api->ArrayClear(array);
-    gen->SetReturnDWord(code);
-}
-void ReadCommands(asIScriptGeneric *gen) {
-    void *array = nullptr;
-    const int code = BML::Detail::Guard([&]() -> int {
-        int status = CheckArray(gen, "BML::CommandInfo", array);
-        if (status != BML_OK)
-            return status;
-        if (g_Api->ArrayClear(array) != CKAS_OK)
-            return BML_ERROR_FAIL;
-        auto *view = static_cast<ScriptCommandsView *>(gen->GetObject());
-        ScriptRuntimeAccess access(view->Ticket);
-        if (access.Code() != BML_OK)
-            return access.Code();
-        return StoreArray(array, access.Context().GetCommandContext().GetCommandSnapshot());
-    });
-    if (code != BML_OK && array)
-        g_Api->ArrayClear(array);
-    gen->SetReturnDWord(code);
-}
-int ReadResource(const ScriptModContextView *view, const std::string &path, void *array) try {
-    ScriptRuntimeAccess access(*view);
-    if (access.Code() != BML_OK)
-        return access.Code();
-    auto bytes = Native(access).Resources().ReadBytes(path);
-    if (!bytes)
-        return bytes.Code();
-    if (!array || !g_Api || !g_Api->ArrayResize || !g_Api->ArrayGetElementAddress)
-        return BML_ERROR_UNAVAILABLE;
-    if (bytes.Value().size() > UINT32_MAX ||
-        g_Api->ArrayResize(array, CKDWORD(bytes.Value().size())) != CKAS_OK)
-        return BML_ERROR_OUT_OF_MEMORY;
-    for (CKDWORD i = 0; i < bytes.Value().size(); ++i) {
-        void *out = nullptr;
-        if (g_Api->ArrayGetElementAddress(array, i, &out) != CKAS_OK || !out) {
-            g_Api->ArrayClear(array);
-            return BML_ERROR_FAIL;
-        }
-        *static_cast<uint8_t *>(out) = bytes.Value()[i];
-    }
-    return BML_OK;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
 }
 
 int DependencyAt(const Mod::Definition *definition, unsigned index, Mod::Dependency &out) try {
@@ -1087,25 +2148,6 @@ int DependencyAt(const Mod::Definition *definition, unsigned index, Mod::Depende
 }
 unsigned DependencyCount(const Mod::Definition *definition) {
     return unsigned(definition->Dependencies.size());
-}
-
-int RegisterMenuPage(const ScriptModContextView *view, const ScriptMenuPageDefinition &definition,
-                     asIScriptFunction *draw, ScriptMenuPageRef *&out, asIScriptFunction *enter,
-                     asIScriptFunction *leave) try {
-    out = nullptr;
-    ScriptRuntimeAccess access(*view);
-    if (access.Code() != BML_OK)
-        return access.Code();
-    if (!access.Scope()->Accepting ||
-        !Api::AcceptsModWork(access.Context(), access.Owner().Registration()))
-        return BML_ERROR_FROZEN;
-    if (!BML::Detail::IsText(definition.Description))
-        return BML_ERROR_INVALID_PARAMETER;
-    return access.Owner().MenuPagesForAuthoring().Register(definition, draw, enter, leave, out);
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
 }
 
 ConfigProperty *EventProperty(const ScriptConfigEventView *event) {
@@ -1123,194 +2165,8 @@ ConfigProperty *EventProperty(const ScriptConfigEventView *event) {
     return out;
 }
 
-int CurrentScope(std::weak_ptr<ScriptRuntimeScope> &out) try {
-    auto *owner = ScriptModRuntime::GetCurrentScriptMod();
-    if (!owner)
-        return BML_ERROR_ACCESS_DENIED;
-    out = owner->BorrowContextView()->RuntimeScope();
-    return BML_OK;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-template <class F> int Current(F &&body) {
-    std::weak_ptr<ScriptRuntimeScope> scope;
-    int code = CurrentScope(scope);
-    if (code != BML_OK)
-        return code;
-    ScriptRuntimeAccess access(scope);
-    return access.Code() == BML_OK ? body(access) : access.Code();
-}
 bool ObjectIsNull(const BML_ObjectRef *value) {
     return !value->Domain;
-}
-int ReadGameState(Gameplay::State &out) try {
-    return Current([&](auto &) { return Gameplay::ReadState(out); });
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ReadCheat(bool &out) try {
-    return Current([&](auto &) { return Gameplay::ReadCheatEnabled(out); });
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ReadSceneObject(const BML_ObjectRef &object, Scene::ObjectInfo &out) try {
-    return Current([&](auto &) { return Scene::ReadObject(object, out); });
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ReadTransform(const BML_ObjectRef &object, BML_SceneEntityTransform &out) try {
-    return Current([&](auto &) { return Scene::ReadEntityTransform(object, out); });
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int FindObject(const std::string &name, BML_ObjectRef &out) try {
-    return Current([&](auto &) { return Scene::FindObject(name, out); });
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int FindObjectOfClass(const std::string &name, int type, BML_ObjectRef &out) try {
-    return Current([&](auto &) { return Scene::FindObject(name, type, out); });
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ReadClock(BML_TimeClock &out) try {
-    return Current([&](auto &access) {
-        auto *time = access.Context().GetTimeManager();
-        if (!time)
-            return BML_ERROR_UNAVAILABLE;
-        out = {time->GetTime(), time->GetAbsoluteTime(), time->GetLastDeltaTime(),
-               time->GetMainTickCount()};
-        return BML_OK;
-    });
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ReadSpeedrun(BML_SpeedrunTimerState &out) try {
-    return Current([&](auto &) { return Speedrun::ReadTimerState(out); });
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ReadHUD(UI::HUDState &out) try {
-    return Current([&](auto &) { return UI::ReadHUDState(out); });
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int AddMessage(const std::string &message) {
-    return Current([&](auto &) { return UI::AddMessage(message); });
-}
-int ClearMessages() {
-    return Current([&](auto &) { return UI::ClearMessages(); });
-}
-int OpenModsMenu() {
-    return Current([&](auto &) { return UI::OpenModsMenu(); });
-}
-int CloseModsMenu() {
-    return Current([&](auto &) { return UI::CloseModsMenu(); });
-}
-int OpenMapMenu() {
-    return Current([&](auto &) { return UI::OpenMapMenu(); });
-}
-int CloseMapMenu() {
-    return Current([&](auto &) { return UI::CloseMapMenu(); });
-}
-int SetHUDMode(int mode) {
-    return Current([&](auto &) { return UI::SetHUDMode(mode); });
-}
-int ShowTitle(bool visible) {
-    return Current([&](auto &) { return UI::ShowTitle(visible); });
-}
-int ShowFPS(bool visible) {
-    return Current([&](auto &) { return UI::ShowFPS(visible); });
-}
-int SetTimerVisible(bool visible) {
-    return Current([&](auto &) { return Speedrun::SetTimerVisible(visible); });
-}
-int StartTimer() {
-    return Current([&](auto &) { return Speedrun::StartTimer(); });
-}
-int PauseTimer() {
-    return Current([&](auto &) { return Speedrun::PauseTimer(); });
-}
-int ResetTimer() {
-    return Current([&](auto &) { return Speedrun::ResetTimer(); });
-}
-
-int EnableCheat(const ScriptModContextView &view, bool value) try {
-    ScriptRuntimeAccess a(view);
-    return a.Code() == BML_OK ? Api::EnableCheat(a.Handle(), value) : a.Code();
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int ExitGame(const ScriptModContextView &view) try {
-    ScriptRuntimeAccess a(view);
-    return a.Code() == BML_OK ? Api::ExitGame(a.Handle()) : a.Code();
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int SetIC(const ScriptModContextView &view, const BML_ObjectRef &object, bool hierarchy) try {
-    ScriptRuntimeAccess a(view);
-    return a.Code() == BML_OK ? Api::SetIC(a.Handle(), object, hierarchy) : a.Code();
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int RestoreIC(const ScriptModContextView &view, const BML_ObjectRef &object, bool hierarchy) try {
-    ScriptRuntimeAccess a(view);
-    return a.Code() == BML_OK ? Api::RestoreIC(a.Handle(), object, hierarchy) : a.Code();
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int Show(const ScriptModContextView &view, const BML_ObjectRef &object, uint32_t option,
-         bool hierarchy) try {
-    ScriptRuntimeAccess a(view);
-    return a.Code() == BML_OK ? Api::Show(a.Handle(), object, option, hierarchy) : a.Code();
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int SkipNextRender(const ScriptModContextView &view) try {
-    ScriptRuntimeAccess a(view);
-    return a.Code() == BML_OK ? Api::SkipNextRender(a.Handle()) : a.Code();
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int AdjustFOV(const ScriptModContextView &view, bool enabled) try {
-    ScriptRuntimeAccess a(view);
-    return a.Code() == BML_OK ? Api::SetWidescreenAdjustment(a.Handle(), enabled) : a.Code();
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
 }
 int BorrowContext(const ScriptModContextView &view, CKContext *&out) try {
     out = nullptr;
@@ -1482,117 +2338,6 @@ int BorrowTimeManager(const ScriptModContextView &view, CKTimeManager *&out) try
 } catch (...) {
     return BML_ERROR_FAIL;
 }
-int RegisterBallType(const ScriptModContextView &view, const Gameplay::BallTypeDefinition &d) try {
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    if (!a.Owner().IsInLoadCallback())
-        return BML_ERROR_ACCESS_DENIED;
-    if (!BML::Detail::IsText(d.BallFile) || !BML::Detail::IsText(d.BallId) ||
-        !BML::Detail::IsText(d.BallName) || !BML::Detail::IsText(d.ObjectName) ||
-        !BML::Detail::IsText(d.CollisionGroup) || !std::isfinite(d.Friction) ||
-        !std::isfinite(d.Elasticity) || !std::isfinite(d.Mass) || !std::isfinite(d.LinearDamp) ||
-        !std::isfinite(d.RotDamp) || !std::isfinite(d.Force) || !std::isfinite(d.Radius))
-        return BML_ERROR_INVALID_PARAMETER;
-    return a.Owner().RegisterScriptBallType(d.BallFile, d.BallId, d.BallName, d.ObjectName,
-                                            d.Friction, d.Elasticity, d.Mass, d.CollisionGroup,
-                                            d.LinearDamp, d.RotDamp, d.Force, d.Radius)
-               ? BML_OK
-               : BML_ERROR_INVALID_PARAMETER;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int RegisterFloorType(const ScriptModContextView &view,
-                      const Gameplay::FloorTypeDefinition &d) try {
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    if (!a.Owner().IsInLoadCallback())
-        return BML_ERROR_ACCESS_DENIED;
-    if (!BML::Detail::IsText(d.Name) || !BML::Detail::IsText(d.CollisionGroup) ||
-        !std::isfinite(d.Friction) || !std::isfinite(d.Elasticity) || !std::isfinite(d.Mass))
-        return BML_ERROR_INVALID_PARAMETER;
-    return a.Owner().RegisterScriptFloorType(d.Name, d.Friction, d.Elasticity, d.Mass,
-                                             d.CollisionGroup, d.EnableCollision)
-               ? BML_OK
-               : BML_ERROR_INVALID_PARAMETER;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int RegisterModuleBall(const ScriptModContextView &view,
-                       const Gameplay::ModuleBallDefinition &d) try {
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    if (!a.Owner().IsInLoadCallback())
-        return BML_ERROR_ACCESS_DENIED;
-    if (!BML::Detail::IsText(d.Name) || !BML::Detail::IsText(d.CollisionGroup) ||
-        !std::isfinite(d.Friction) || !std::isfinite(d.Elasticity) || !std::isfinite(d.Mass) ||
-        !std::isfinite(d.LinearDamp) || !std::isfinite(d.RotDamp) || !std::isfinite(d.Radius))
-        return BML_ERROR_INVALID_PARAMETER;
-    return a.Owner().RegisterScriptModulBall(d.Name, d.Fixed, d.Friction, d.Elasticity, d.Mass,
-                                             d.CollisionGroup, d.StartFrozen, d.EnableCollision,
-                                             d.CalcMassCenter, d.LinearDamp, d.RotDamp, d.Radius)
-               ? BML_OK
-               : BML_ERROR_INVALID_PARAMETER;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int RegisterModuleConvex(const ScriptModContextView &view,
-                         const Gameplay::ModuleConvexDefinition &d) try {
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    if (!a.Owner().IsInLoadCallback())
-        return BML_ERROR_ACCESS_DENIED;
-    if (!BML::Detail::IsText(d.Name) || !BML::Detail::IsText(d.CollisionGroup) ||
-        !std::isfinite(d.Friction) || !std::isfinite(d.Elasticity) || !std::isfinite(d.Mass) ||
-        !std::isfinite(d.LinearDamp) || !std::isfinite(d.RotDamp))
-        return BML_ERROR_INVALID_PARAMETER;
-    return a.Owner().RegisterScriptModulConvex(d.Name, d.Fixed, d.Friction, d.Elasticity, d.Mass,
-                                               d.CollisionGroup, d.StartFrozen, d.EnableCollision,
-                                               d.CalcMassCenter, d.LinearDamp, d.RotDamp)
-               ? BML_OK
-               : BML_ERROR_INVALID_PARAMETER;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int RegisterTrafo(const ScriptModContextView &view, const Gameplay::TrafoDefinition &d) try {
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    if (!a.Owner().IsInLoadCallback())
-        return BML_ERROR_ACCESS_DENIED;
-    if (!BML::Detail::IsText(d.Name))
-        return BML_ERROR_INVALID_PARAMETER;
-    return a.Owner().RegisterScriptTrafo(d.Name) ? BML_OK : BML_ERROR_INVALID_PARAMETER;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
-int RegisterModule(const ScriptModContextView &view, const Gameplay::ModuleDefinition &d) try {
-    ScriptRuntimeAccess a(view);
-    if (a.Code() != BML_OK)
-        return a.Code();
-    if (!a.Owner().IsInLoadCallback())
-        return BML_ERROR_ACCESS_DENIED;
-    if (!BML::Detail::IsText(d.Name))
-        return BML_ERROR_INVALID_PARAMETER;
-    return a.Owner().RegisterScriptModul(d.Name) ? BML_OK : BML_ERROR_INVALID_PARAMETER;
-} catch (const std::bad_alloc &) {
-    return BML_ERROR_OUT_OF_MEMORY;
-} catch (...) {
-    return BML_ERROR_FAIL;
-}
 template <class T> void Construct(asIScriptGeneric *gen) {
     ScriptStringInterop::InvokeGenericBinding("value constructor",
                                               [&] { new (gen->GetObject()) T(); });
@@ -1697,21 +2442,40 @@ int RegisterScriptAuthorTypes(asIScriptEngine *engine, const CKAngelScriptAdapte
         return asERROR;
     if (ValueType<CommandInfo>(engine, "CommandInfo", errorMessage) < 0)
         return asERROR;
-    if (ValueType<ScriptCommandInvocation>(engine, "CommandInvocation", errorMessage) < 0)
+    if (ValueType<ScriptCommandInvocation>(engine, "CommandCall", errorMessage) < 0)
         return asERROR;
     if (ValueType<ScriptCommandCompletionRequest>(engine, "CommandCompletionRequest",
                                                   errorMessage) < 0)
         return asERROR;
     if (ValueType<ScriptCommandCompletion>(engine, "CommandCompletion", errorMessage) < 0)
         return asERROR;
+    REQUIRE(engine->RegisterObjectType("Log", 0, asOBJ_REF), "Log");
     REQUIRE(engine->RegisterObjectType("Config", 0, asOBJ_REF), "Config");
+    REQUIRE(engine->RegisterObjectType("ConfigBool", 0, asOBJ_REF), "ConfigBool");
+    REQUIRE(engine->RegisterObjectType("ConfigInt", 0, asOBJ_REF), "ConfigInt");
+    REQUIRE(engine->RegisterObjectType("ConfigFloat", 0, asOBJ_REF), "ConfigFloat");
+    REQUIRE(engine->RegisterObjectType("ConfigKey", 0, asOBJ_REF), "ConfigKey");
+    REQUIRE(engine->RegisterObjectType("ConfigString", 0, asOBJ_REF), "ConfigString");
+    REQUIRE(engine->RegisterObjectType("ConfigChoice", 0, asOBJ_REF), "ConfigChoice");
     REQUIRE(engine->RegisterObjectType("ConfigProperty", 0, asOBJ_REF), "ConfigProperty");
     REQUIRE(engine->RegisterObjectType("Input", 0, asOBJ_REF), "Input");
-    REQUIRE(engine->RegisterObjectType("InputBlock", 0, asOBJ_REF), "InputBlock");
+    REQUIRE(engine->RegisterObjectType("InputBlockHandle", 0, asOBJ_REF), "InputBlockHandle");
     REQUIRE(engine->RegisterObjectType("KeyboardState", 0, asOBJ_REF), "KeyboardState");
+    REQUIRE(engine->RegisterObjectType("Events", 0, asOBJ_REF), "Events");
     REQUIRE(engine->RegisterObjectType("Timers", 0, asOBJ_REF), "Timers");
     REQUIRE(engine->RegisterObjectType("Commands", 0, asOBJ_REF), "Commands");
+    REQUIRE(engine->RegisterObjectType("HUD", 0, asOBJ_REF), "HUD");
+    REQUIRE(engine->RegisterObjectType("Menu", 0, asOBJ_REF), "Menu");
+    REQUIRE(engine->RegisterObjectType("GameplayService", 0, asOBJ_REF), "GameplayService");
+    REQUIRE(engine->RegisterObjectType("SceneService", 0, asOBJ_REF), "SceneService");
+    REQUIRE(engine->RegisterObjectType("SpeedrunService", 0, asOBJ_REF), "SpeedrunService");
+    REQUIRE(engine->RegisterObjectType("TimeService", 0, asOBJ_REF), "TimeService");
+    REQUIRE(engine->RegisterObjectType("Mods", 0, asOBJ_REF), "Mods");
+    REQUIRE(engine->RegisterObjectType("Resources", 0, asOBJ_REF), "Resources");
+    REQUIRE(engine->RegisterObjectType("DataShare", 0, asOBJ_REF), "DataShare");
     REQUIRE(engine->RegisterObjectType("ModRef", 0, asOBJ_REF), "ModRef");
+    REQUIRE(engine->RegisterObjectType("ModList", 0, asOBJ_REF), "ModList");
+    REQUIRE(engine->RegisterObjectType("CommandList", 0, asOBJ_REF), "CommandList");
     REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     if (ValueType<BML_ObjectRef>(engine, "ObjectRef", errorMessage) < 0)
         return asERROR;
@@ -1772,28 +2536,66 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
         return asERROR;
     if (ValueMethods<CommandInfo>(engine, "CommandInfo", errorMessage) < 0)
         return asERROR;
-    if (ValueMethods<ScriptCommandInvocation>(engine, "CommandInvocation", errorMessage) < 0)
+    if (ValueMethods<ScriptCommandInvocation>(engine, "CommandCall", errorMessage) < 0)
         return asERROR;
     if (ValueMethods<ScriptCommandCompletionRequest>(engine, "CommandCompletionRequest",
                                                      errorMessage) < 0)
         return asERROR;
     if (ValueMethods<ScriptCommandCompletion>(engine, "CommandCompletion", errorMessage) < 0)
         return asERROR;
+    if (RefMethods<ScriptLogView>(engine, "Log", errorMessage) < 0)
+        return asERROR;
     if (RefMethods<ScriptConfigView>(engine, "Config", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptConfigBoolView>(engine, "ConfigBool", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptConfigIntView>(engine, "ConfigInt", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptConfigFloatView>(engine, "ConfigFloat", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptConfigKeyView>(engine, "ConfigKey", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptConfigStringView>(engine, "ConfigString", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptConfigChoiceView>(engine, "ConfigChoice", errorMessage) < 0)
         return asERROR;
     if (RefMethods<ConfigProperty>(engine, "ConfigProperty", errorMessage) < 0)
         return asERROR;
     if (RefMethods<ScriptInputView>(engine, "Input", errorMessage) < 0)
         return asERROR;
-    if (RefMethods<InputBlock>(engine, "InputBlock", errorMessage) < 0)
+    if (RefMethods<InputBlock>(engine, "InputBlockHandle", errorMessage) < 0)
         return asERROR;
     if (RefMethods<KeyboardState>(engine, "KeyboardState", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptEventsView>(engine, "Events", errorMessage) < 0)
         return asERROR;
     if (RefMethods<ScriptTimersView>(engine, "Timers", errorMessage) < 0)
         return asERROR;
     if (RefMethods<ScriptCommandsView>(engine, "Commands", errorMessage) < 0)
         return asERROR;
+    if (RefMethods<ScriptHudView>(engine, "HUD", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptMenuView>(engine, "Menu", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptGameplayView>(engine, "GameplayService", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptSceneView>(engine, "SceneService", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptSpeedrunView>(engine, "SpeedrunService", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptTimeView>(engine, "TimeService", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptModsView>(engine, "Mods", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptResourcesView>(engine, "Resources", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptDataShareView>(engine, "DataShare", errorMessage) < 0)
+        return asERROR;
     if (RefMethods<ModRef>(engine, "ModRef", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptModList>(engine, "ModList", errorMessage) < 0)
+        return asERROR;
+    if (RefMethods<ScriptCommandList>(engine, "CommandList", errorMessage) < 0)
         return asERROR;
     REQUIRE(engine->RegisterObjectMethod(
                 "ModDependency", "string get_Id() const",
@@ -2056,6 +2858,22 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                     &GetField<PropertyInfo, ConfigValue, &PropertyInfo::CurrentValue>>(),
                 asCALL_GENERIC),
             "ConfigPropertyInfo::CurrentValue");
+    REQUIRE(engine->RegisterObjectMethod("Log", "bool IsValid() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptLogView::IsValid),
+                                         asCALL_GENERIC),
+            "Log::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod("Log", "void Info(const string &in message) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptLogView::Info),
+                                         asCALL_GENERIC),
+            "Log::void Info");
+    REQUIRE(engine->RegisterObjectMethod("Log", "void Warn(const string &in message) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptLogView::Warn),
+                                         asCALL_GENERIC),
+            "Log::void Warn");
+    REQUIRE(engine->RegisterObjectMethod("Log", "void Error(const string &in message) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptLogView::Error),
+                                         asCALL_GENERIC),
+            "Log::void Error");
     REQUIRE(engine->RegisterObjectMethod("Config", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptConfigView::IsValid),
                                          asCALL_GENERIC),
@@ -2087,6 +2905,152 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                 "int SetCategoryComment(const string &in category, const string &in comment) const",
                 BML_AS_GENERIC_METHOD(&ScriptConfigView::SetCategoryComment), asCALL_GENERIC),
             "Config::int SetCategoryComment");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Config",
+                "ConfigBool@ Bool(const string &in category, const string &in key, bool "
+                "defaultValue = false, const string &in comment = \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptConfigView::Bool), asCALL_GENERIC),
+            "Config::ConfigBool@ Bool");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Config",
+                "ConfigInt@ Int(const string &in category, const string &in key, int defaultValue "
+                "= 0, const string &in comment = \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptConfigView::Int), asCALL_GENERIC),
+            "Config::ConfigInt@ Int");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Config",
+                "ConfigFloat@ Float(const string &in category, const string &in key, float "
+                "defaultValue = 0.0f, const string &in comment = \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptConfigView::Float), asCALL_GENERIC),
+            "Config::ConfigFloat@ Float");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Config",
+                "ConfigKey@ Key(const string &in category, const string &in key, Key defaultValue "
+                "= Key::None, const string &in comment = \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptConfigView::Key), asCALL_GENERIC),
+            "Config::ConfigKey@ Key");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Config",
+                "ConfigString@ String(const string &in category, const string &in key, const "
+                "string &in defaultValue = \"\", const string &in comment = \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptConfigView::String), asCALL_GENERIC),
+            "Config::ConfigString@ String");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Config",
+                "ConfigChoice@ Choice(const string &in category, const string &in key, const "
+                "string &in defaultValue, const array<string> &in choices, const string &in "
+                "comment = \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptConfigView::ChoiceWithList), asCALL_GENERIC),
+            "Config::ConfigChoice@ Choice(choices)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Config",
+                "ConfigChoice@ Choice(const string &in category, const string &in key, const "
+                "string &in defaultValue = \"\", const string &in comment = \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptConfigView::ChoiceNoList), asCALL_GENERIC),
+            "Config::ConfigChoice@ Choice");
+#define BML_AS_REGISTER_TYPED_CONFIG(ScriptName, CppClass, ValDecl)                                \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "bool IsValid() const",                       \
+                                         BML_AS_GENERIC_METHOD(&CppClass::IsValid),                \
+                                         asCALL_GENERIC),                                          \
+            ScriptName "::bool IsValid");                                                          \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "int get_ErrorCode() const",                  \
+                                         BML_AS_GENERIC_METHOD(&CppClass::ErrorCode),              \
+                                         asCALL_GENERIC),                                          \
+            ScriptName "::int get_ErrorCode");                                                     \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, ValDecl " Get() const",                       \
+                                         BML_AS_GENERIC_METHOD(&CppClass::Get), asCALL_GENERIC),   \
+            ScriptName "::Get");                                                                   \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "int TryGet(" ValDecl " &out value) const",   \
+                                         BML_AS_GENERIC_METHOD(&CppClass::TryGet),                 \
+                                         asCALL_GENERIC),                                          \
+            ScriptName "::TryGet");                                                                \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "int Set(" ValDecl " value) const",           \
+                                         BML_AS_GENERIC_METHOD(&CppClass::Set), asCALL_GENERIC),   \
+            ScriptName "::Set");                                                                   \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "int SetDefault(" ValDecl " value) const",    \
+                                         BML_AS_GENERIC_METHOD(&CppClass::SetDefault),             \
+                                         asCALL_GENERIC),                                          \
+            ScriptName "::SetDefault");                                                            \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "int SetComment(const string &in comment) const", \
+                                         BML_AS_GENERIC_METHOD(&CppClass::SetComment),             \
+                                         asCALL_GENERIC),                                          \
+            ScriptName "::SetComment");                                                            \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "int Read(ConfigPropertyInfo &out info) const", \
+                                         BML_AS_GENERIC_METHOD(&CppClass::Read), asCALL_GENERIC),  \
+            ScriptName "::Read")
+    BML_AS_REGISTER_TYPED_CONFIG("ConfigBool", ScriptConfigBoolView, "bool");
+    BML_AS_REGISTER_TYPED_CONFIG("ConfigInt", ScriptConfigIntView, "int");
+    BML_AS_REGISTER_TYPED_CONFIG("ConfigFloat", ScriptConfigFloatView, "float");
+#undef BML_AS_REGISTER_TYPED_CONFIG
+    REQUIRE(engine->RegisterObjectMethod("ConfigKey", "bool IsValid() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptConfigKeyView::IsValid),
+                                         asCALL_GENERIC),
+            "ConfigKey::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod("ConfigKey", "int get_ErrorCode() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptConfigKeyView::ErrorCode),
+                                         asCALL_GENERIC),
+            "ConfigKey::int get_ErrorCode");
+    REQUIRE(engine->RegisterObjectMethod("ConfigKey", "Key Get() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptConfigKeyView::GetKeyValue),
+                                         asCALL_GENERIC),
+            "ConfigKey::Get");
+    REQUIRE(engine->RegisterObjectMethod(
+                "ConfigKey", "int TryGet(Key &out value) const",
+                BML_AS_GENERIC_METHOD(&ScriptConfigKeyView::TryGetKeyValue), asCALL_GENERIC),
+            "ConfigKey::TryGet");
+    REQUIRE(engine->RegisterObjectMethod("ConfigKey", "int Set(Key value) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptConfigKeyView::SetKeyValue),
+                                         asCALL_GENERIC),
+            "ConfigKey::Set");
+    REQUIRE(engine->RegisterObjectMethod(
+                "ConfigKey", "int SetDefault(Key value) const",
+                BML_AS_GENERIC_METHOD(&ScriptConfigKeyView::SetDefaultKeyValue), asCALL_GENERIC),
+            "ConfigKey::SetDefault");
+    REQUIRE(engine->RegisterObjectMethod(
+                "ConfigKey", "int SetComment(const string &in comment) const",
+                BML_AS_GENERIC_METHOD(&ScriptConfigKeyView::SetComment), asCALL_GENERIC),
+            "ConfigKey::SetComment");
+    REQUIRE(engine->RegisterObjectMethod("ConfigKey", "int Read(ConfigPropertyInfo &out info) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptConfigKeyView::Read),
+                                         asCALL_GENERIC),
+            "ConfigKey::Read");
+#define BML_AS_REGISTER_TEXT_CONFIG(ScriptName, CppClass)                                          \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "bool IsValid() const",                       \
+                                         BML_AS_GENERIC_METHOD(&CppClass::IsValid),                \
+                                         asCALL_GENERIC),                                          \
+            ScriptName "::bool IsValid");                                                          \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "int get_ErrorCode() const",                  \
+                                         BML_AS_GENERIC_METHOD(&CppClass::ErrorCode),              \
+                                         asCALL_GENERIC),                                          \
+            ScriptName "::int get_ErrorCode");                                                     \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "string Get() const",                         \
+                                         BML_AS_GENERIC_METHOD(&CppClass::Get), asCALL_GENERIC),   \
+            ScriptName "::Get");                                                                   \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "int TryGet(string &out value) const",        \
+                                         BML_AS_GENERIC_METHOD(&CppClass::TryGet),                 \
+                                         asCALL_GENERIC),                                          \
+            ScriptName "::TryGet");                                                                \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "int Set(const string &in value) const",      \
+                                         BML_AS_GENERIC_METHOD(&CppClass::Set), asCALL_GENERIC),   \
+            ScriptName "::Set");                                                                   \
+    REQUIRE(engine->RegisterObjectMethod(                                                          \
+                ScriptName, "int SetDefault(const string &in value) const",                        \
+                BML_AS_GENERIC_METHOD(&CppClass::SetDefault), asCALL_GENERIC),                     \
+            ScriptName "::SetDefault");                                                            \
+    REQUIRE(engine->RegisterObjectMethod(                                                          \
+                ScriptName, "int SetComment(const string &in comment) const",                      \
+                BML_AS_GENERIC_METHOD(&CppClass::SetComment), asCALL_GENERIC),                     \
+            ScriptName "::SetComment");                                                            \
+    REQUIRE(engine->RegisterObjectMethod(ScriptName, "int Read(ConfigPropertyInfo &out info) const", \
+                                         BML_AS_GENERIC_METHOD(&CppClass::Read), asCALL_GENERIC),  \
+            ScriptName "::Read")
+    BML_AS_REGISTER_TEXT_CONFIG("ConfigString", ScriptConfigStringView);
+    BML_AS_REGISTER_TEXT_CONFIG("ConfigChoice", ScriptConfigChoiceView);
+#undef BML_AS_REGISTER_TEXT_CONFIG
+    REQUIRE(engine->RegisterObjectMethod(
+                "ConfigChoice", "int SetChoices(const array<string> &in choices) const",
+                BML_AS_GENERIC_METHOD(&ScriptConfigChoiceView::SetChoices), asCALL_GENERIC),
+            "ConfigChoice::SetChoices");
     REQUIRE(engine->RegisterObjectMethod("ConfigProperty", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ConfigProperty::IsValid),
                                          asCALL_GENERIC),
@@ -2153,29 +3117,49 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                 BML_AS_GENERIC_METHOD(&ScriptInputView::ReadJoystick), asCALL_GENERIC),
             "Input::int ReadJoystick");
     REQUIRE(engine->RegisterObjectMethod(
-                "Input", "int GetKeyName(uint key, string &out name) const",
+                "Input", "int KeyName(Key key, string &out name) const",
                 BML_AS_GENERIC_METHOD(&ScriptInputView::GetKeyName), asCALL_GENERIC),
-            "Input::int GetKeyName");
+            "Input::int KeyName");
     REQUIRE(engine->RegisterObjectMethod(
-                "Input", "int GetKeyFromName(const string &in name, uint &out key) const",
+                "Input", "int KeyFromName(const string &in name, Key &out key) const",
                 BML_AS_GENERIC_METHOD(&ScriptInputView::GetKeyFromName), asCALL_GENERIC),
-            "Input::int GetKeyFromName");
+            "Input::int KeyFromName");
+    REQUIRE(engine->RegisterObjectMethod("Input", "bool IsKeyDown(Key key, uint flags = 0) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptInputView::IsKeyDown),
+                                         asCALL_GENERIC),
+            "Input::bool IsKeyDown");
+    REQUIRE(engine->RegisterObjectMethod("Input", "bool IsKeyUp(Key key, uint flags = 0) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptInputView::IsKeyUp),
+                                         asCALL_GENERIC),
+            "Input::bool IsKeyUp");
+    REQUIRE(engine->RegisterObjectMethod("Input", "bool IsKeyPressed(Key key, uint flags = 0) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptInputView::IsKeyPressed),
+                                         asCALL_GENERIC),
+            "Input::bool IsKeyPressed");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Input", "bool IsKeyReleased(Key key, uint flags = 0) const",
+                BML_AS_GENERIC_METHOD(&ScriptInputView::IsKeyReleased), asCALL_GENERIC),
+            "Input::bool IsKeyReleased");
+    REQUIRE(engine->RegisterObjectMethod("Input", "bool IsKeyToggled(Key key, uint flags = 0) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptInputView::IsKeyToggled),
+                                         asCALL_GENERIC),
+            "Input::bool IsKeyToggled");
     REQUIRE(engine->RegisterObjectMethod(
                 "Input", "int EnableKeyboardRepetition(bool enable = true) const",
                 BML_AS_GENERIC_METHOD(&ScriptInputView::EnableKeyboardRepetition), asCALL_GENERIC),
             "Input::int EnableKeyboardRepetition");
     REQUIRE(engine->RegisterObjectMethod(
-                "Input", "int AcquireBlock(uint mask, InputBlock@ &out block) const",
+                "Input", "int AcquireBlock(uint mask, InputBlockHandle@ &out block) const",
                 BML_AS_GENERIC_METHOD(&ScriptInputView::AcquireBlock), asCALL_GENERIC),
             "Input::int AcquireBlock");
     REQUIRE(engine->RegisterObjectMethod(
-                "Input", "int ReadBlockCount(InputDevice device, uint &out count) const",
-                BML_AS_GENERIC_METHOD(&ScriptInputView::ReadBlockCount), asCALL_GENERIC),
-            "Input::int ReadBlockCount");
-    REQUIRE(engine->RegisterObjectMethod("Input", "int Pause(bool pause) const",
-                                         BML_AS_GENERIC_METHOD(&ScriptInputView::Pause),
+                "Input", "int BlockCount(InputDevice device, uint &out count) const",
+                BML_AS_GENERIC_METHOD(&ScriptInputView::BlockCount), asCALL_GENERIC),
+            "Input::int BlockCount");
+    REQUIRE(engine->RegisterObjectMethod("Input", "int SetPaused(bool pause) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptInputView::SetPaused),
                                          asCALL_GENERIC),
-            "Input::int Pause");
+            "Input::int SetPaused");
     REQUIRE(engine->RegisterObjectMethod("Input", "int ReadCursor(CursorState &out state) const",
                                          BML_AS_GENERIC_METHOD(&ScriptInputView::ReadCursor),
                                          asCALL_GENERIC),
@@ -2188,14 +3172,14 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                                          BML_AS_GENERIC_METHOD(&ScriptInputView::SetSystemCursor),
                                          asCALL_GENERIC),
             "Input::int SetSystemCursor");
-    REQUIRE(engine->RegisterObjectMethod("InputBlock", "bool IsValid() const",
+    REQUIRE(engine->RegisterObjectMethod("InputBlockHandle", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&InputBlock::IsValid),
                                          asCALL_GENERIC),
-            "InputBlock::bool IsValid");
-    REQUIRE(engine->RegisterObjectMethod("InputBlock", "int Release()",
+            "InputBlockHandle::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod("InputBlockHandle", "int Release()",
                                          BML_AS_GENERIC_METHOD(&InputBlock::ReleaseBlock),
                                          asCALL_GENERIC),
-            "InputBlock::int Release");
+            "InputBlockHandle::int Release");
     REQUIRE(engine->RegisterObjectMethod("KeyboardState", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&KeyboardState::IsValid),
                                          asCALL_GENERIC),
@@ -2221,6 +3205,10 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                 BML_AS_GENERIC_METHOD(&KeyboardState::ReadKey), asCALL_GENERIC),
             "KeyboardState::int ReadKey");
     REQUIRE(engine->RegisterObjectMethod(
+                "KeyboardState", "int ReadKey(Key key, KeyState &out state) const",
+                BML_AS_GENERIC_METHOD(&KeyboardState::ReadKey), asCALL_GENERIC),
+            "KeyboardState::int ReadKey(Key)");
+    REQUIRE(engine->RegisterObjectMethod(
                 "KeyboardState", "int ReadEvent(uint index, KeyEvent &out event) const",
                 BML_AS_GENERIC_METHOD(&KeyboardState::ReadEvent), asCALL_GENERIC),
             "KeyboardState::int ReadEvent");
@@ -2228,74 +3216,311 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                                          BML_AS_GENERIC_METHOD(&KeyboardState::IsKeyDown),
                                          asCALL_GENERIC),
             "KeyboardState::bool IsKeyDown");
+    REQUIRE(engine->RegisterObjectMethod("KeyboardState", "bool IsKeyDown(Key key) const",
+                                         BML_AS_GENERIC_METHOD(&KeyboardState::IsKeyDown),
+                                         asCALL_GENERIC),
+            "KeyboardState::bool IsKeyDown(Key)");
     REQUIRE(engine->RegisterObjectMethod("KeyboardState", "bool IsKeyUp(uint key) const",
                                          BML_AS_GENERIC_METHOD(&KeyboardState::IsKeyUp),
                                          asCALL_GENERIC),
             "KeyboardState::bool IsKeyUp");
+    REQUIRE(engine->RegisterObjectMethod("KeyboardState", "bool IsKeyUp(Key key) const",
+                                         BML_AS_GENERIC_METHOD(&KeyboardState::IsKeyUp),
+                                         asCALL_GENERIC),
+            "KeyboardState::bool IsKeyUp(Key)");
     REQUIRE(engine->RegisterObjectMethod("KeyboardState", "bool IsKeyPressed(uint key) const",
                                          BML_AS_GENERIC_METHOD(&KeyboardState::IsKeyPressed),
                                          asCALL_GENERIC),
             "KeyboardState::bool IsKeyPressed");
+    REQUIRE(engine->RegisterObjectMethod("KeyboardState", "bool IsKeyPressed(Key key) const",
+                                         BML_AS_GENERIC_METHOD(&KeyboardState::IsKeyPressed),
+                                         asCALL_GENERIC),
+            "KeyboardState::bool IsKeyPressed(Key)");
     REQUIRE(engine->RegisterObjectMethod("KeyboardState", "bool IsKeyReleased(uint key) const",
                                          BML_AS_GENERIC_METHOD(&KeyboardState::IsKeyReleased),
                                          asCALL_GENERIC),
             "KeyboardState::bool IsKeyReleased");
+    REQUIRE(engine->RegisterObjectMethod("KeyboardState", "bool IsKeyReleased(Key key) const",
+                                         BML_AS_GENERIC_METHOD(&KeyboardState::IsKeyReleased),
+                                         asCALL_GENERIC),
+            "KeyboardState::bool IsKeyReleased(Key)");
     REQUIRE(engine->RegisterObjectMethod("KeyboardState", "bool IsKeyToggled(uint key) const",
                                          BML_AS_GENERIC_METHOD(&KeyboardState::IsKeyToggled),
                                          asCALL_GENERIC),
             "KeyboardState::bool IsKeyToggled");
+    REQUIRE(engine->RegisterObjectMethod("KeyboardState", "bool IsKeyToggled(Key key) const",
+                                         BML_AS_GENERIC_METHOD(&KeyboardState::IsKeyToggled),
+                                         asCALL_GENERIC),
+            "KeyboardState::bool IsKeyToggled(Key)");
+    REQUIRE(engine->RegisterObjectMethod("Events", "bool IsValid() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptEventsView::IsValid),
+                                         asCALL_GENERIC),
+            "Events::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Events", "int On(GameEvent event, EventCallback@+ callback) const",
+                BML_AS_GENERIC_METHOD(&ScriptEventsView::OnNoHandle), asCALL_GENERIC),
+            "Events::On");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Events",
+                "int On(GameEvent event, EventCallback@+ callback, EventHandle@ &out handle) const",
+                BML_AS_GENERIC_METHOD(&ScriptEventsView::OnWithHandle), asCALL_GENERIC),
+            "Events::On(handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Events", "int OnAnyGameEvent(AnyGameEventCallback@+ callback) const",
+                BML_AS_GENERIC_METHOD(&ScriptEventsView::OnAnyGameEventNoHandle), asCALL_GENERIC),
+            "Events::OnAnyGameEvent");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Events",
+                "int OnAnyGameEvent(AnyGameEventCallback@+ callback, EventHandle@ &out handle) const",
+                BML_AS_GENERIC_METHOD(&ScriptEventsView::OnAnyGameEventWithHandle), asCALL_GENERIC),
+            "Events::OnAnyGameEvent(handle)");
+#define BML_AS_REGISTER_EVENT_PAIR(MethodName, FuncdefType, CppBase)                               \
+    REQUIRE(engine->RegisterObjectMethod("Events",                                                 \
+                                         "int " MethodName "(" FuncdefType "@+ callback) const",   \
+                                         BML_AS_GENERIC_METHOD(&ScriptEventsView::CppBase##NoHandle), \
+                                         asCALL_GENERIC),                                          \
+            "Events::" MethodName);                                                                \
+    REQUIRE(engine->RegisterObjectMethod(                                                          \
+                "Events",                                                                          \
+                "int " MethodName "(" FuncdefType "@+ callback, EventHandle@ &out handle) const",  \
+                BML_AS_GENERIC_METHOD(&ScriptEventsView::CppBase##WithHandle), asCALL_GENERIC),    \
+            "Events::" MethodName "(handle)")
+    BML_AS_REGISTER_EVENT_PAIR("OnCheatChanged", "CheatEventCallback", OnCheatChanged);
+    BML_AS_REGISTER_EVENT_PAIR("OnLoadObject", "LoadObjectEventCallback", OnLoadObject);
+    BML_AS_REGISTER_EVENT_PAIR("OnLoadScript", "LoadScriptEventCallback", OnLoadScript);
+    BML_AS_REGISTER_EVENT_PAIR("OnCommand", "CommandEventCallback", OnCommand);
+    BML_AS_REGISTER_EVENT_PAIR("OnPreCommand", "CommandEventCallback", OnPreCommand);
+    BML_AS_REGISTER_EVENT_PAIR("OnPostCommand", "CommandEventCallback", OnPostCommand);
+    BML_AS_REGISTER_EVENT_PAIR("OnConfigChanged", "ConfigEventCallback", OnConfigChanged);
+    BML_AS_REGISTER_EVENT_PAIR("OnPhysicalize", "PhysicalizeEventCallback", OnPhysicalize);
+    BML_AS_REGISTER_EVENT_PAIR("OnUnphysicalize", "ObjectEventCallback", OnUnphysicalize);
+#undef BML_AS_REGISTER_EVENT_PAIR
+#define BML_AS_REGISTER_GAME_EVENT_SHORTCUT(EventSuffix)                                           \
+    REQUIRE(engine->RegisterObjectMethod(                                                          \
+                "Events", "int On" #EventSuffix "(EventCallback@+ callback) const",                \
+                BML_AS_GENERIC_METHOD(                                                             \
+                    &ScriptEventsView::OnFixedNoHandle<ScriptGameEvent##EventSuffix>),             \
+                asCALL_GENERIC),                                                                   \
+            "Events::On" #EventSuffix);                                                            \
+    REQUIRE(engine->RegisterObjectMethod(                                                          \
+                "Events",                                                                          \
+                "int On" #EventSuffix "(EventCallback@+ callback, EventHandle@ &out handle) const", \
+                BML_AS_GENERIC_METHOD(                                                             \
+                    &ScriptEventsView::OnFixedWithHandle<ScriptGameEvent##EventSuffix>),           \
+                asCALL_GENERIC),                                                                   \
+            "Events::On" #EventSuffix "(handle)")
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PreStartMenu);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PostStartMenu);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(ExitGame);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PreLoadLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PostLoadLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(StartLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PreResetLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PostResetLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PauseLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(UnpauseLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PreExitLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PostExitLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PreNextLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PostNextLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(Dead);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PreEndLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PostEndLevel);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(CounterActive);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(CounterInactive);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(BallNavActive);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(BallNavInactive);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(CamNavActive);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(CamNavInactive);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(BallOff);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PreCheckpointReached);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PostCheckpointReached);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(LevelFinish);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(GameOver);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(ExtraPoint);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PreSubLife);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PostSubLife);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PreLifeUp);
+    BML_AS_REGISTER_GAME_EVENT_SHORTCUT(PostLifeUp);
+#undef BML_AS_REGISTER_GAME_EVENT_SHORTCUT
     REQUIRE(engine->RegisterObjectMethod("Timers", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptTimersView::IsValid),
                                          asCALL_GENERIC),
             "Timers::bool IsValid");
     REQUIRE(engine->RegisterObjectMethod(
                 "Timers",
-                "int Register(const TimerDefinition &in definition, TimerLoopCallback@+ callback, "
-                "TimerRef@ &out timer) const",
-                BML_AS_GENERIC_METHOD(&ScriptTimersView::Register), asCALL_GENERIC),
+                "int Register(const TimerDefinition &in definition, TimerLoopCallback@+ callback) "
+                "const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::RegisterNoHandle), asCALL_GENERIC),
             "Timers::int Register");
     REQUIRE(engine->RegisterObjectMethod(
                 "Timers",
-                "int SetTimeout(double delayMs, TimerCallback@+ callback, TimerRef@ &out timer, "
+                "int Register(const TimerDefinition &in definition, TimerLoopCallback@+ callback, "
+                "TimerHandle@ &out timer) const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::Register), asCALL_GENERIC),
+            "Timers::int Register(handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int After(double delayMs, TimerAction@+ callback, const string &in name = \"\") "
+                "const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::AfterNoHandle), asCALL_GENERIC),
+            "Timers::int After(action)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int After(double delayMs, TimerAction@+ callback, TimerHandle@ &out timer, const "
+                "string &in name = \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::AfterWithHandle), asCALL_GENERIC),
+            "Timers::int After(action, handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int After(double delayMs, TimerCallback@+ callback, const string &in name = "
+                "\"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::AfterNoHandle), asCALL_GENERIC),
+            "Timers::int After(callback)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int After(double delayMs, TimerCallback@+ callback, TimerHandle@ &out timer, "
                 "const string &in name = \"\") const",
-                BML_AS_GENERIC_METHOD(&ScriptTimersView::SetTimeout), asCALL_GENERIC),
-            "Timers::int SetTimeout");
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::AfterWithHandle), asCALL_GENERIC),
+            "Timers::int After(callback, handle)");
     REQUIRE(engine->RegisterObjectMethod(
                 "Timers",
-                "int SetTimeoutTicks(uint64 ticks, TimerCallback@+ callback, TimerRef@ &out timer, "
+                "int AfterTicks(uint64 ticks, TimerAction@+ callback, const string &in name = "
+                "\"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::AfterTicksNoHandle), asCALL_GENERIC),
+            "Timers::int AfterTicks(action)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int AfterTicks(uint64 ticks, TimerAction@+ callback, TimerHandle@ &out timer, "
                 "const string &in name = \"\") const",
-                BML_AS_GENERIC_METHOD(&ScriptTimersView::SetTimeoutTicks), asCALL_GENERIC),
-            "Timers::int SetTimeoutTicks");
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::AfterTicksWithHandle), asCALL_GENERIC),
+            "Timers::int AfterTicks(action, handle)");
     REQUIRE(engine->RegisterObjectMethod(
                 "Timers",
-                "int SetInterval(double delayMs, TimerLoopCallback@+ callback, TimerRef@ &out "
-                "timer, const string &in name = \"\") const",
-                BML_AS_GENERIC_METHOD(&ScriptTimersView::SetInterval), asCALL_GENERIC),
-            "Timers::int SetInterval");
+                "int AfterTicks(uint64 ticks, TimerCallback@+ callback, const string &in name = "
+                "\"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::AfterTicksNoHandle), asCALL_GENERIC),
+            "Timers::int AfterTicks(callback)");
     REQUIRE(engine->RegisterObjectMethod(
                 "Timers",
-                "int SetIntervalTicks(uint64 ticks, TimerLoopCallback@+ callback, TimerRef@ &out "
+                "int AfterTicks(uint64 ticks, TimerCallback@+ callback, TimerHandle@ &out timer, "
+                "const string &in name = \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::AfterTicksWithHandle), asCALL_GENERIC),
+            "Timers::int AfterTicks(callback, handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int Every(double delayMs, TimerLoopAction@+ callback, const string &in name = "
+                "\"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::EveryNoHandle), asCALL_GENERIC),
+            "Timers::int Every(action)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int Every(double delayMs, TimerLoopAction@+ callback, TimerHandle@ &out timer, "
+                "const string &in name = \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::EveryWithHandle), asCALL_GENERIC),
+            "Timers::int Every(action, handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int Every(double delayMs, TimerLoopCallback@+ callback, const string &in name = "
+                "\"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::EveryNoHandle), asCALL_GENERIC),
+            "Timers::int Every(callback)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int Every(double delayMs, TimerLoopCallback@+ callback, TimerHandle@ &out timer, "
+                "const string &in name = \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::EveryWithHandle), asCALL_GENERIC),
+            "Timers::int Every(callback, handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int EveryTicks(uint64 ticks, TimerLoopAction@+ callback, const string &in name = "
+                "\"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::EveryTicksNoHandle), asCALL_GENERIC),
+            "Timers::int EveryTicks(action)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int EveryTicks(uint64 ticks, TimerLoopAction@+ callback, TimerHandle@ &out "
                 "timer, const string &in name = \"\") const",
-                BML_AS_GENERIC_METHOD(&ScriptTimersView::SetIntervalTicks), asCALL_GENERIC),
-            "Timers::int SetIntervalTicks");
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::EveryTicksWithHandle), asCALL_GENERIC),
+            "Timers::int EveryTicks(action, handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int EveryTicks(uint64 ticks, TimerLoopCallback@+ callback, const string &in name "
+                "= \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::EveryTicksNoHandle), asCALL_GENERIC),
+            "Timers::int EveryTicks(callback)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Timers",
+                "int EveryTicks(uint64 ticks, TimerLoopCallback@+ callback, TimerHandle@ &out "
+                "timer, const string &in name = \"\") const",
+                BML_AS_GENERIC_METHOD(&ScriptTimersView::EveryTicksWithHandle), asCALL_GENERIC),
+            "Timers::int EveryTicks(callback, handle)");
     REQUIRE(engine->RegisterObjectMethod("Commands", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptCommandsView::IsValid),
                                          asCALL_GENERIC),
             "Commands::bool IsValid");
     REQUIRE(engine->RegisterObjectMethod(
                 "Commands",
-                "int Register(const CommandDefinition &in definition, CommandExecute@+ execute, "
-                "CommandRef@ &out command, CommandComplete@+ complete = null) const",
+                "int Register(const string &in name, const string &in description, "
+                "CommandAction@+ execute) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandsView::RegisterShortNoHandle), asCALL_GENERIC),
+            "Commands::int Register(short action)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Commands",
+                "int Register(const string &in name, const string &in description, "
+                "CommandAction@+ execute, CommandHandle@ &out command) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandsView::RegisterShortWithHandle),
+                asCALL_GENERIC),
+            "Commands::int Register(short action, handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Commands",
+                "int Register(const string &in name, const string &in description, "
+                "CommandHandler@+ execute) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandsView::RegisterShortNoHandle), asCALL_GENERIC),
+            "Commands::int Register(short handler)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Commands",
+                "int Register(const string &in name, const string &in description, "
+                "CommandHandler@+ execute, CommandHandle@ &out command) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandsView::RegisterShortWithHandle),
+                asCALL_GENERIC),
+            "Commands::int Register(short handler, handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Commands",
+                "int Register(const CommandDefinition &in definition, CommandAction@+ execute, "
+                "CommandComplete@+ complete = null) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandsView::RegisterNoHandle), asCALL_GENERIC),
+            "Commands::int Register(action)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Commands",
+                "int Register(const CommandDefinition &in definition, CommandAction@+ execute, "
+                "CommandHandle@ &out command, CommandComplete@+ complete = null) const",
                 BML_AS_GENERIC_METHOD(&ScriptCommandsView::Register), asCALL_GENERIC),
-            "Commands::int Register");
+            "Commands::int Register(action, handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Commands",
+                "int Register(const CommandDefinition &in definition, CommandHandler@+ execute, "
+                "CommandComplete@+ complete = null) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandsView::RegisterNoHandle), asCALL_GENERIC),
+            "Commands::int Register(handler)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Commands",
+                "int Register(const CommandDefinition &in definition, CommandHandler@+ execute, "
+                "CommandHandle@ &out command, CommandComplete@+ complete = null) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandsView::Register), asCALL_GENERIC),
+            "Commands::int Register(handler, handle)");
     REQUIRE(engine->RegisterObjectMethod(
                 "Commands", "int Find(const string &in name, CommandInfo &out info) const",
                 BML_AS_GENERIC_METHOD(&ScriptCommandsView::Find), asCALL_GENERIC),
             "Commands::int Find");
     REQUIRE(engine->RegisterObjectMethod(
-                "Commands", "int ExecuteLine(const string &in line, int &out commandStatus) const",
-                BML_AS_GENERIC_METHOD(&ScriptCommandsView::ExecuteLine), asCALL_GENERIC),
-            "Commands::int ExecuteLine");
+                "Commands", "int List(CommandList@ &out commands) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandsView::List), asCALL_GENERIC),
+            "Commands::int List");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Commands", "int Execute(const string &in line, int &out commandStatus) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandsView::Execute), asCALL_GENERIC),
+            "Commands::int Execute");
     REQUIRE(engine->RegisterObjectMethod("ModRef", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ModRef::IsValid), asCALL_GENERIC),
             "ModRef::bool IsValid");
@@ -2306,74 +3531,122 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                 "ModRef", "int CheckDependencies(bool &out satisfied) const",
                 BML_AS_GENERIC_METHOD(&ModRef::CheckDependencies), asCALL_GENERIC),
             "ModRef::int CheckDependencies");
-    REQUIRE(engine->RegisterObjectMethod("TimerRef", "bool IsValid() const",
+    REQUIRE(engine->RegisterObjectMethod("ModList", "uint get_Length() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptModList::Length),
+                                         asCALL_GENERIC),
+            "ModList::uint get_Length");
+    REQUIRE(engine->RegisterObjectMethod("ModList", "bool get_IsEmpty() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptModList::IsEmpty),
+                                         asCALL_GENERIC),
+            "ModList::bool get_IsEmpty");
+    REQUIRE(engine->RegisterObjectMethod(
+                "ModList", "int Get(uint index, ModInfo &out mod) const",
+                BML_AS_GENERIC_METHOD(&ScriptModList::Get), asCALL_GENERIC),
+            "ModList::int Get");
+    REQUIRE(engine->RegisterObjectMethod(
+                "ModList", "ModInfo opIndex(uint index) const",
+                BML_AS_GENERIC_METHOD(&ScriptModList::OpIndex), asCALL_GENERIC),
+            "ModList::opIndex");
+    REQUIRE(engine->RegisterObjectMethod("CommandList", "uint get_Length() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptCommandList::Length),
+                                         asCALL_GENERIC),
+            "CommandList::uint get_Length");
+    REQUIRE(engine->RegisterObjectMethod("CommandList", "bool get_IsEmpty() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptCommandList::IsEmpty),
+                                         asCALL_GENERIC),
+            "CommandList::bool get_IsEmpty");
+    REQUIRE(engine->RegisterObjectMethod(
+                "CommandList", "int Get(uint index, CommandInfo &out command) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandList::Get), asCALL_GENERIC),
+            "CommandList::int Get");
+    REQUIRE(engine->RegisterObjectMethod(
+                "CommandList", "CommandInfo opIndex(uint index) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandList::OpIndex), asCALL_GENERIC),
+            "CommandList::opIndex");
+    REQUIRE(engine->RegisterObjectMethod("TimerHandle", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptTimerRef::IsValid),
                                          asCALL_GENERIC),
-            "TimerRef::bool IsValid");
-    REQUIRE(engine->RegisterObjectMethod("TimerRef", "int Read(TimerInfo &out info) const",
+            "TimerHandle::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod("TimerHandle", "int Read(TimerInfo &out info) const",
                                          BML_AS_GENERIC_METHOD(&ScriptTimerRef::Read),
                                          asCALL_GENERIC),
-            "TimerRef::int Read");
-    REQUIRE(engine->RegisterObjectMethod("TimerRef", "int Pause()",
+            "TimerHandle::int Read");
+    REQUIRE(engine->RegisterObjectMethod("TimerHandle", "int Pause()",
                                          BML_AS_GENERIC_METHOD(&ScriptTimerRef::Pause),
                                          asCALL_GENERIC),
-            "TimerRef::int Pause");
-    REQUIRE(engine->RegisterObjectMethod("TimerRef", "int Resume()",
+            "TimerHandle::int Pause");
+    REQUIRE(engine->RegisterObjectMethod("TimerHandle", "int Resume()",
                                          BML_AS_GENERIC_METHOD(&ScriptTimerRef::Resume),
                                          asCALL_GENERIC),
-            "TimerRef::int Resume");
-    REQUIRE(engine->RegisterObjectMethod("TimerRef", "int Cancel()",
+            "TimerHandle::int Resume");
+    REQUIRE(engine->RegisterObjectMethod("TimerHandle", "int Cancel()",
                                          BML_AS_GENERIC_METHOD(&ScriptTimerRef::Cancel),
                                          asCALL_GENERIC),
-            "TimerRef::int Cancel");
+            "TimerHandle::int Cancel");
     REQUIRE(engine->RegisterObjectMethod("TimerEvent", "int Read(TimerInfo &out info) const",
                                          BML_AS_GENERIC_METHOD(&ScriptTimerEventView::Read),
                                          asCALL_GENERIC),
             "TimerEvent::int Read");
-    REQUIRE(engine->RegisterObjectMethod("CommandRef", "bool IsValid() const",
+    REQUIRE(engine->RegisterObjectMethod("CommandHandle", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptCommandRef::IsValid),
                                          asCALL_GENERIC),
-            "CommandRef::bool IsValid");
-    REQUIRE(engine->RegisterObjectMethod("CommandRef", "int Read(CommandInfo &out info) const",
+            "CommandHandle::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod("CommandHandle", "int Read(CommandInfo &out info) const",
                                          BML_AS_GENERIC_METHOD(&ScriptCommandRef::Read),
                                          asCALL_GENERIC),
-            "CommandRef::int Read");
-    REQUIRE(engine->RegisterObjectMethod("CommandRef", "int SetEnabled(bool enabled)",
+            "CommandHandle::int Read");
+    REQUIRE(engine->RegisterObjectMethod("CommandHandle", "int SetEnabled(bool enabled)",
                                          BML_AS_GENERIC_METHOD(&ScriptCommandRef::SetEnabled),
                                          asCALL_GENERIC),
-            "CommandRef::int SetEnabled");
-    REQUIRE(engine->RegisterObjectMethod("CommandRef", "int Unregister()",
+            "CommandHandle::int SetEnabled");
+    REQUIRE(engine->RegisterObjectMethod("CommandHandle", "int Cancel()",
                                          BML_AS_GENERIC_METHOD(&ScriptCommandRef::Unregister),
                                          asCALL_GENERIC),
-            "CommandRef::int Unregister");
-    REQUIRE(engine->RegisterObjectMethod("CommandInvocation", "string get_Name() const",
+            "CommandHandle::int Cancel");
+    REQUIRE(engine->RegisterObjectMethod("CommandCall", "string get_Name() const",
                                          BML_AS_GENERIC_METHOD(&ScriptCommandInvocation::GetName),
                                          asCALL_GENERIC),
-            "CommandInvocation::string get_Name");
+            "CommandCall::string get_Name");
     REQUIRE(engine->RegisterObjectMethod(
-                "CommandInvocation", "string get_InvokedAs() const",
+                "CommandCall", "string get_InvokedAs() const",
                 BML_AS_GENERIC_METHOD(&ScriptCommandInvocation::GetInvokedAs), asCALL_GENERIC),
-            "CommandInvocation::string get_InvokedAs");
+            "CommandCall::string get_InvokedAs");
     REQUIRE(engine->RegisterObjectMethod(
-                "CommandInvocation", "uint get_ArgumentCount() const",
+                "CommandCall", "uint get_ArgumentCount() const",
                 BML_AS_GENERIC_METHOD(&ScriptCommandInvocation::GetArgumentCount), asCALL_GENERIC),
-            "CommandInvocation::uint get_ArgumentCount");
+            "CommandCall::uint get_ArgumentCount");
     REQUIRE(engine->RegisterObjectMethod(
-                "CommandInvocation", "int ReadArgument(uint index, string &out argument) const",
+                "CommandCall", "int ReadArgument(uint index, string &out argument) const",
                 BML_AS_GENERIC_METHOD(&ScriptCommandInvocation::ReadArgument), asCALL_GENERIC),
-            "CommandInvocation::int ReadArgument");
-    REQUIRE(engine->RegisterObjectMethod("CommandInvocation", "bool HasInput() const",
+            "CommandCall::int ReadArgument");
+    REQUIRE(engine->RegisterObjectMethod(
+                "CommandCall", "string GetArg(uint index) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandInvocation::GetArg), asCALL_GENERIC),
+            "CommandCall::string GetArg");
+    REQUIRE(engine->RegisterObjectMethod("CommandCall", "bool HasInput() const",
                                          BML_AS_GENERIC_METHOD(&ScriptCommandInvocation::HasInput),
                                          asCALL_GENERIC),
-            "CommandInvocation::bool HasInput");
-    REQUIRE(engine->RegisterObjectMethod("CommandInvocation", "string get_Input() const",
+            "CommandCall::bool HasInput");
+    REQUIRE(engine->RegisterObjectMethod("CommandCall", "string get_Input() const",
                                          BML_AS_GENERIC_METHOD(&ScriptCommandInvocation::GetInput),
                                          asCALL_GENERIC),
-            "CommandInvocation::string get_Input");
+            "CommandCall::string get_Input");
     REQUIRE(engine->RegisterObjectMethod(
-                "CommandInvocation", "int Write(const string &in text) const",
+                "CommandCall", "int Write(const string &in text) const",
                 BML_AS_GENERIC_METHOD(&ScriptCommandInvocation::Write), asCALL_GENERIC),
-            "CommandInvocation::int Write");
+            "CommandCall::int Write");
+    REQUIRE(engine->RegisterObjectMethod(
+                "CommandCall", "void Reply(const string &in text) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandInvocation::Reply), asCALL_GENERIC),
+            "CommandCall::void Reply");
+    REQUIRE(engine->RegisterObjectMethod(
+                "CommandCall", "void ReplyRaw(const string &in text) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandInvocation::ReplyRaw), asCALL_GENERIC),
+            "CommandCall::void ReplyRaw");
+    REQUIRE(engine->RegisterObjectMethod(
+                "CommandCall", "bool BorrowContext(Context &out context) const",
+                BML_AS_GENERIC_METHOD(&ScriptCommandInvocation::BorrowContext), asCALL_GENERIC),
+            "CommandCall::bool BorrowContext");
     REQUIRE(engine->RegisterObjectMethod(
                 "CommandCompletionRequest", "string get_Name() const",
                 BML_AS_GENERIC_METHOD(&ScriptCommandCompletionRequest::GetName), asCALL_GENERIC),
@@ -2781,89 +4054,458 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                                              &GetField<CommandInfo, bool, &CommandInfo::Enabled>>(),
                                          asCALL_GENERIC),
             "CommandInfo::Enabled");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "bool IsValid() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::IsValid),
+                                         asCALL_GENERIC),
+            "HUD::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "void ShowMessage(const string &in message) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::ShowMessage),
+                                         asCALL_GENERIC),
+            "HUD::void ShowMessage");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int ClearMessages() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::ClearMessages),
+                                         asCALL_GENERIC),
+            "HUD::int ClearMessages");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int ReadState(BML::UI::HUDState &out state) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::ReadState),
+                                         asCALL_GENERIC),
+            "HUD::int ReadState");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int SetMode(int mode) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::SetMode),
+                                         asCALL_GENERIC),
+            "HUD::int SetMode");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int ShowTitle(bool visible) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::ShowTitle),
+                                         asCALL_GENERIC),
+            "HUD::int ShowTitle");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int ShowFPS(bool visible) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::ShowFPS),
+                                         asCALL_GENERIC),
+            "HUD::int ShowFPS");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int OpenModsMenu() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::OpenModsMenu),
+                                         asCALL_GENERIC),
+            "HUD::int OpenModsMenu");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int CloseModsMenu() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::CloseModsMenu),
+                                         asCALL_GENERIC),
+            "HUD::int CloseModsMenu");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int OpenMapMenu() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::OpenMapMenu),
+                                         asCALL_GENERIC),
+            "HUD::int OpenMapMenu");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int CloseMapMenu() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::CloseMapMenu),
+                                         asCALL_GENERIC),
+            "HUD::int CloseMapMenu");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int SkipNextRender() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::SkipNextRender),
+                                         asCALL_GENERIC),
+            "HUD::int SkipNextRender");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext", "Config@ Config() const",
+                "HUD", "int SetWidescreenAdjustment(bool enabled) const",
+                BML_AS_GENERIC_METHOD(&ScriptHudView::SetWidescreenAdjustment), asCALL_GENERIC),
+            "HUD::int SetWidescreenAdjustment");
+    REQUIRE(engine->RegisterObjectMethod("Menu", "bool IsValid() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptMenuView::IsValid),
+                                         asCALL_GENERIC),
+            "Menu::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Menu",
+                "int RegisterPage(const MenuPageDefinition &in definition, MenuPageDraw@+ draw, "
+                "MenuPageEnter@+ enter = null, MenuPageLeave@+ leave = null) const",
+                BML_AS_GENERIC_METHOD(&ScriptMenuView::RegisterPageNoHandle), asCALL_GENERIC),
+            "Menu::int RegisterPage");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Menu",
+                "int RegisterPage(const MenuPageDefinition &in definition, MenuPageDraw@+ draw, "
+                "MenuPageHandle@ &out page, MenuPageEnter@+ enter = null, MenuPageLeave@+ leave = "
+                "null) const",
+                BML_AS_GENERIC_METHOD(&ScriptMenuView::RegisterPageWithHandle), asCALL_GENERIC),
+            "Menu::int RegisterPage(handle)");
+    REQUIRE(engine->RegisterObjectMethod("GameplayService", "bool IsValid() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptGameplayView::IsValid),
+                                         asCALL_GENERIC),
+            "GameplayService::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod("GameplayService", "bool IsIngame() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptGameplayView::IsIngame),
+                                         asCALL_GENERIC),
+            "GameplayService::bool IsIngame");
+    REQUIRE(engine->RegisterObjectMethod("GameplayService", "bool IsInLevel() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptGameplayView::IsInLevel),
+                                         asCALL_GENERIC),
+            "GameplayService::bool IsInLevel");
+    REQUIRE(engine->RegisterObjectMethod("GameplayService", "bool IsPlaying() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptGameplayView::IsPlaying),
+                                         asCALL_GENERIC),
+            "GameplayService::bool IsPlaying");
+    REQUIRE(engine->RegisterObjectMethod("GameplayService", "bool IsPaused() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptGameplayView::IsPaused),
+                                         asCALL_GENERIC),
+            "GameplayService::bool IsPaused");
+    REQUIRE(engine->RegisterObjectMethod(
+                "GameplayService", "int ReadState(BML::Gameplay::State &out state) const",
+                BML_AS_GENERIC_METHOD(&ScriptGameplayView::ReadState), asCALL_GENERIC),
+            "GameplayService::int ReadState");
+    REQUIRE(engine->RegisterObjectMethod(
+                "GameplayService", "int ReadCheatEnabled(bool &out enabled) const",
+                BML_AS_GENERIC_METHOD(&ScriptGameplayView::ReadCheatEnabled), asCALL_GENERIC),
+            "GameplayService::int ReadCheatEnabled");
+    REQUIRE(engine->RegisterObjectMethod(
+                "GameplayService", "int EnableCheat(bool enabled) const",
+                BML_AS_GENERIC_METHOD(&ScriptGameplayView::EnableCheat), asCALL_GENERIC),
+            "GameplayService::int EnableCheat");
+    REQUIRE(engine->RegisterObjectMethod("GameplayService", "int ExitGame() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptGameplayView::ExitGame),
+                                         asCALL_GENERIC),
+            "GameplayService::int ExitGame");
+    REQUIRE(engine->RegisterObjectMethod(
+                "GameplayService", "int RegisterBallType(const BallTypeDefinition &in definition) const",
+                BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterBallType), asCALL_GENERIC),
+            "GameplayService::int RegisterBallType");
+    REQUIRE(engine->RegisterObjectMethod(
+                "GameplayService", "int RegisterFloorType(const FloorTypeDefinition &in definition) const",
+                BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterFloorType), asCALL_GENERIC),
+            "GameplayService::int RegisterFloorType");
+    REQUIRE(engine->RegisterObjectMethod(
+                "GameplayService", "int RegisterModuleBall(const ModuleBallDefinition &in definition) const",
+                BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModuleBall), asCALL_GENERIC),
+            "GameplayService::int RegisterModuleBall");
+    REQUIRE(engine->RegisterObjectMethod(
+                "GameplayService", "int RegisterModuleConvex(const ModuleConvexDefinition &in definition) const",
+                BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModuleConvex), asCALL_GENERIC),
+            "GameplayService::int RegisterModuleConvex");
+    REQUIRE(engine->RegisterObjectMethod(
+                "GameplayService", "int RegisterTrafo(const TrafoDefinition &in definition) const",
+                BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterTrafo), asCALL_GENERIC),
+            "GameplayService::int RegisterTrafo");
+    REQUIRE(engine->RegisterObjectMethod(
+                "GameplayService", "int RegisterModule(const ModuleDefinition &in definition) const",
+                BML_AS_GENERIC_METHOD(&ScriptGameplayView::RegisterModule), asCALL_GENERIC),
+            "GameplayService::int RegisterModule");
+    REQUIRE(engine->RegisterObjectMethod("SceneService", "bool IsValid() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptSceneView::IsValid),
+                                         asCALL_GENERIC),
+            "SceneService::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod(
+                "SceneService", "int FindObject(const string &in name, ObjectRef &out object) const",
+                BML_AS_GENERIC_METHOD(&ScriptSceneView::FindObject), asCALL_GENERIC),
+            "SceneService::int FindObject");
+    REQUIRE(engine->RegisterObjectMethod(
+                "SceneService",
+                "int FindObject(const string &in name, int classId, ObjectRef &out object) const",
+                BML_AS_GENERIC_METHOD(&ScriptSceneView::FindObjectOfClass), asCALL_GENERIC),
+            "SceneService::int FindObject(classId)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "SceneService",
+                "int ReadObject(const ObjectRef &in object, BML::Scene::ObjectInfo &out info) const",
+                BML_AS_GENERIC_METHOD(&ScriptSceneView::ReadObject), asCALL_GENERIC),
+            "SceneService::int ReadObject");
+    REQUIRE(engine->RegisterObjectMethod(
+                "SceneService",
+                "int ReadEntityTransform(const ObjectRef &in object, BML::Scene::EntityTransform "
+                "&out transform) const",
+                BML_AS_GENERIC_METHOD(&ScriptSceneView::ReadEntityTransform), asCALL_GENERIC),
+            "SceneService::int ReadEntityTransform");
+    REQUIRE(engine->RegisterObjectMethod(
+                "SceneService", "int SetIC(const ObjectRef &in object, bool hierarchy = false) const",
+                BML_AS_GENERIC_METHOD(&ScriptSceneView::SetIC), asCALL_GENERIC),
+            "SceneService::int SetIC");
+    REQUIRE(engine->RegisterObjectMethod(
+                "SceneService", "int RestoreIC(const ObjectRef &in object, bool hierarchy = false) const",
+                BML_AS_GENERIC_METHOD(&ScriptSceneView::RestoreIC), asCALL_GENERIC),
+            "SceneService::int RestoreIC");
+    REQUIRE(engine->RegisterObjectMethod(
+                "SceneService",
+                "int Show(const ObjectRef &in object, ShowOption option, bool hierarchy = false) const",
+                BML_AS_GENERIC_METHOD(&ScriptSceneView::Show), asCALL_GENERIC),
+            "SceneService::int Show");
+    REQUIRE(engine->RegisterObjectMethod("SpeedrunService", "bool IsValid() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::IsValid),
+                                         asCALL_GENERIC),
+            "SpeedrunService::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod(
+                "SpeedrunService",
+                "int ReadTimerState(BML::Speedrun::TimerState &out state) const",
+                BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::ReadTimerState), asCALL_GENERIC),
+            "SpeedrunService::int ReadTimerState");
+    REQUIRE(engine->RegisterObjectMethod("SpeedrunService", "int Elapsed(float &out elapsedMs) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::Elapsed),
+                                         asCALL_GENERIC),
+            "SpeedrunService::int Elapsed");
+    REQUIRE(engine->RegisterObjectMethod("SpeedrunService", "int SetVisible(bool visible) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::SetVisible),
+                                         asCALL_GENERIC),
+            "SpeedrunService::int SetVisible");
+    REQUIRE(engine->RegisterObjectMethod("SpeedrunService", "int Start() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::Start),
+                                         asCALL_GENERIC),
+            "SpeedrunService::int Start");
+    REQUIRE(engine->RegisterObjectMethod("SpeedrunService", "int Pause() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::Pause),
+                                         asCALL_GENERIC),
+            "SpeedrunService::int Pause");
+    REQUIRE(engine->RegisterObjectMethod("SpeedrunService", "int Reset() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::Reset),
+                                         asCALL_GENERIC),
+            "SpeedrunService::int Reset");
+    REQUIRE(engine->RegisterObjectMethod("TimeService", "bool IsValid() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptTimeView::IsValid),
+                                         asCALL_GENERIC),
+            "TimeService::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod(
+                "TimeService", "int ReadClock(BML::Time::Clock &out clock) const",
+                BML_AS_GENERIC_METHOD(&ScriptTimeView::ReadClock), asCALL_GENERIC),
+            "TimeService::int ReadClock");
+    REQUIRE(engine->RegisterObjectMethod("Mods", "bool IsValid() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptModsView::IsValid),
+                                         asCALL_GENERIC),
+            "Mods::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod("Mods", "string Id() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptModsView::Id),
+                                         asCALL_GENERIC),
+            "Mods::string Id");
+    REQUIRE(engine->RegisterObjectMethod("Mods", "int Self(ModRef@ &out mod) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptModsView::Self),
+                                         asCALL_GENERIC),
+            "Mods::int Self");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Mods", "int Find(const string &in id, ModRef@ &out mod) const",
+                BML_AS_GENERIC_METHOD(&ScriptModsView::Find), asCALL_GENERIC),
+            "Mods::int Find");
+    REQUIRE(engine->RegisterObjectMethod("Mods", "int List(ModList@ &out mods) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptModsView::List),
+                                         asCALL_GENERIC),
+            "Mods::int List");
+    REQUIRE(engine->RegisterObjectMethod("Resources", "bool IsValid() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptResourcesView::IsValid),
+                                         asCALL_GENERIC),
+            "Resources::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Resources", "int GetDirectory(DirectoryType directory, string &out path) const",
+                BML_AS_GENERIC_METHOD(&ScriptResourcesView::GetDirectory), asCALL_GENERIC),
+            "Resources::int GetDirectory");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Resources", "int GetPath(const string &in path, string &out absolutePath) const",
+                BML_AS_GENERIC_METHOD(&ScriptResourcesView::GetPath), asCALL_GENERIC),
+            "Resources::int GetPath");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Resources", "int Exists(const string &in path, bool &out exists) const",
+                BML_AS_GENERIC_METHOD(&ScriptResourcesView::Exists), asCALL_GENERIC),
+            "Resources::int Exists");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Resources", "int ReadBytes(const string &in path, array<uint8> &out bytes) const",
+                BML_AS_GENERIC_METHOD(&ScriptResourcesView::ReadBytes), asCALL_GENERIC),
+            "Resources::int ReadBytes");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Resources", "int ReadText(const string &in path, string &out text) const",
+                BML_AS_GENERIC_METHOD(&ScriptResourcesView::ReadText), asCALL_GENERIC),
+            "Resources::int ReadText");
+    REQUIRE(engine->RegisterObjectMethod("DataShare", "bool IsValid() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptDataShareView::IsValid),
+                                         asCALL_GENERIC),
+            "DataShare::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod("DataShare", "string get_Scope() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptDataShareView::Scope),
+                                         asCALL_GENERIC),
+            "DataShare::string get_Scope");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int Has(const string &in key, bool &out exists) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::Has), asCALL_GENERIC),
+            "DataShare::int Has");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int SizeOf(const string &in key, uint &out size) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::SizeOf), asCALL_GENERIC),
+            "DataShare::int SizeOf");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int Remove(const string &in key) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::Remove), asCALL_GENERIC),
+            "DataShare::int Remove");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int SetBytes(const string &in key, const array<uint8> &in bytes) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::SetBytes), asCALL_GENERIC),
+            "DataShare::int SetBytes");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int ReadBytes(const string &in key, array<uint8> &out bytes) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::ReadBytes), asCALL_GENERIC),
+            "DataShare::int ReadBytes");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int SetString(const string &in key, const string &in value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::SetString), asCALL_GENERIC),
+            "DataShare::int SetString");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int ReadString(const string &in key, string &out value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::ReadString), asCALL_GENERIC),
+            "DataShare::int ReadString");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int SetBool(const string &in key, bool value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::SetScalar<bool>), asCALL_GENERIC),
+            "DataShare::int SetBool");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int ReadBool(const string &in key, bool &out value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::ReadScalar<bool>), asCALL_GENERIC),
+            "DataShare::int ReadBool");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int SetInt(const string &in key, int value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::SetScalar<int32_t>), asCALL_GENERIC),
+            "DataShare::int SetInt");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int ReadInt(const string &in key, int &out value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::ReadScalar<int32_t>), asCALL_GENERIC),
+            "DataShare::int ReadInt");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int SetInt64(const string &in key, int64 value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::SetScalar<int64_t>), asCALL_GENERIC),
+            "DataShare::int SetInt64");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int ReadInt64(const string &in key, int64 &out value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::ReadScalar<int64_t>), asCALL_GENERIC),
+            "DataShare::int ReadInt64");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int SetUInt(const string &in key, uint value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::SetScalar<uint32_t>), asCALL_GENERIC),
+            "DataShare::int SetUInt");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int ReadUInt(const string &in key, uint &out value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::ReadScalar<uint32_t>), asCALL_GENERIC),
+            "DataShare::int ReadUInt");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int SetUInt64(const string &in key, uint64 value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::SetScalar<uint64_t>), asCALL_GENERIC),
+            "DataShare::int SetUInt64");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int ReadUInt64(const string &in key, uint64 &out value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::ReadScalar<uint64_t>), asCALL_GENERIC),
+            "DataShare::int ReadUInt64");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int SetFloat(const string &in key, float value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::SetScalar<float>), asCALL_GENERIC),
+            "DataShare::int SetFloat");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int ReadFloat(const string &in key, float &out value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::ReadScalar<float>), asCALL_GENERIC),
+            "DataShare::int ReadFloat");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int SetDouble(const string &in key, double value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::SetScalar<double>), asCALL_GENERIC),
+            "DataShare::int SetDouble");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare", "int ReadDouble(const string &in key, double &out value) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::ReadScalar<double>), asCALL_GENERIC),
+            "DataShare::int ReadDouble");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare",
+                "int RequestOnce(const string &in key, DataShareCallback@+ callback) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::RequestOnce1), asCALL_GENERIC),
+            "DataShare::int RequestOnce");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare",
+                "int RequestOnce(const string &in key, DataShareCallback@+ callback, "
+                "DataShareHandle@ &out handle) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::RequestOnce2), asCALL_GENERIC),
+            "DataShare::int RequestOnce(handle)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare",
+                "int RequestOnce(const string &in key, DataShareCallback@+ callback, "
+                "DataShareHandle@ &out handle, DataShareOutcome &out outcome) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::RequestOnce3), asCALL_GENERIC),
+            "DataShare::int RequestOnce(handle, outcome)");
+    REQUIRE(engine->RegisterObjectMethod("Context", "bool IsValid() const",
+                                         BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ContextValid),
+                                         asCALL_GENERIC),
+            "Context::bool IsValid");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Context", "Log@ Log() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &ContextService<ScriptLogView, &ScriptRuntimeScope::Log>>(),
+                asCALL_GENERIC),
+            "Context::Log@ Log");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Context", "Config@ Config() const",
                 ScriptStringInterop::GenericObjectFirstFunctionPtr<
                     &ContextService<ScriptConfigView, &ScriptRuntimeScope::Config>>(),
                 asCALL_GENERIC),
-            "ModContext::Config@ Config");
+            "Context::Config@ Config");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext", "Input@ Input() const",
+                "Context", "Input@ Input() const",
                 ScriptStringInterop::GenericObjectFirstFunctionPtr<
                     &ContextService<ScriptInputView, &ScriptRuntimeScope::Input>>(),
                 asCALL_GENERIC),
-            "ModContext::Input@ Input");
+            "Context::Input@ Input");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext", "Timers@ Timers() const",
+                "Context", "Events@ Events() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &ContextService<ScriptEventsView, &ScriptRuntimeScope::Events>>(),
+                asCALL_GENERIC),
+            "Context::Events@ Events");
+    REQUIRE(engine->RegisterObjectMethod(
+                "Context", "Timers@ Timers() const",
                 ScriptStringInterop::GenericObjectFirstFunctionPtr<
                     &ContextService<ScriptTimersView, &ScriptRuntimeScope::Timers>>(),
                 asCALL_GENERIC),
-            "ModContext::Timers@ Timers");
+            "Context::Timers@ Timers");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext", "Commands@ Commands() const",
+                "Context", "Commands@ Commands() const",
                 ScriptStringInterop::GenericObjectFirstFunctionPtr<
                     &ContextService<ScriptCommandsView, &ScriptRuntimeScope::Commands>>(),
                 asCALL_GENERIC),
-            "ModContext::Commands@ Commands");
-    REQUIRE(engine->RegisterObjectMethod("ModContext", "bool IsValid() const",
-                                         BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ContextValid),
-                                         asCALL_GENERIC),
-            "ModContext::bool IsValid");
-    REQUIRE(engine->RegisterObjectMethod("ModContext", "int Owner(ModRef@ &out mod) const",
-                                         BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ContextOwner),
-                                         asCALL_GENERIC),
-            "ModContext::int Owner");
+            "Context::Commands@ Commands");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext", "int FindMod(const string &in id, ModRef@ &out mod) const",
-                BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ContextFindMod), asCALL_GENERIC),
-            "ModContext::int FindMod");
+                "Context", "HUD@ HUD() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &ContextService<ScriptHudView, &ScriptRuntimeScope::HUD>>(),
+                asCALL_GENERIC),
+            "Context::HUD@ HUD");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext", "int LogInfo(const string &in message) const",
-                BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ContextLogInfo), asCALL_GENERIC),
-            "ModContext::int LogInfo");
+                "Context", "Menu@ Menu() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &ContextService<ScriptMenuView, &ScriptRuntimeScope::Menu>>(),
+                asCALL_GENERIC),
+            "Context::Menu@ Menu");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext", "int LogWarn(const string &in message) const",
-                BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ContextLogWarn), asCALL_GENERIC),
-            "ModContext::int LogWarn");
+                "Context", "GameplayService@ Gameplay() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &ContextService<ScriptGameplayView, &ScriptRuntimeScope::Gameplay>>(),
+                asCALL_GENERIC),
+            "Context::GameplayService@ Gameplay");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext", "int LogError(const string &in message) const",
-                BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ContextLogError), asCALL_GENERIC),
-            "ModContext::int LogError");
+                "Context", "SceneService@ Scene() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &ContextService<ScriptSceneView, &ScriptRuntimeScope::Scene>>(),
+                asCALL_GENERIC),
+            "Context::SceneService@ Scene");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext", "int GetDirectory(DirectoryType directory, string &out path) const",
-                BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ContextDirectory), asCALL_GENERIC),
-            "ModContext::int GetDirectory");
+                "Context", "SpeedrunService@ Speedrun() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &ContextService<ScriptSpeedrunView, &ScriptRuntimeScope::Speedrun>>(),
+                asCALL_GENERIC),
+            "Context::SpeedrunService@ Speedrun");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext",
-                "int GetResourcePath(const string &in path, string &out absolutePath) const",
-                BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ContextResourcePath), asCALL_GENERIC),
-            "ModContext::int GetResourcePath");
+                "Context", "TimeService@ Time() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &ContextService<ScriptTimeView, &ScriptRuntimeScope::Time>>(),
+                asCALL_GENERIC),
+            "Context::TimeService@ Time");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext",
-                "int ReadResource(const string &in path, array<uint8> &out bytes) const",
-                BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ReadResource), asCALL_GENERIC),
-            "ModContext::int ReadResource");
+                "Context", "Mods@ Mods() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &ContextService<ScriptModsView, &ScriptRuntimeScope::Mods>>(),
+                asCALL_GENERIC),
+            "Context::Mods@ Mods");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext", "int ResourceExists(const string &in path, bool &out exists) const",
-                BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ContextResourceExists), asCALL_GENERIC),
-            "ModContext::int ResourceExists");
+                "Context", "Resources@ Resources() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &ContextService<ScriptResourcesView, &ScriptRuntimeScope::Resources>>(),
+                asCALL_GENERIC),
+            "Context::Resources@ Resources");
     REQUIRE(engine->RegisterObjectMethod(
-                "ModContext",
-                "int RegisterMenuPage(const MenuPageDefinition &in definition, MenuPageDraw@+ "
-                "draw, MenuPageRef@ &out page, MenuPageEnter@+ enter = null, MenuPageLeave@+ leave "
-                "= null) const",
-                BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&RegisterMenuPage), asCALL_GENERIC),
-            "ModContext::int RegisterMenuPage");
+                "Context", "DataShare@ DataShare(const string &in scope = \"\") const",
+                BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ContextDataShare), asCALL_GENERIC),
+            "Context::DataShare@ DataShare");
     REQUIRE(engine->RegisterObjectMethod("ConfigEvent", "ConfigProperty@ BorrowProperty() const",
                                          BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&EventProperty),
                                          asCALL_GENERIC),
             "ConfigEvent::ConfigProperty@ BorrowProperty");
-    REQUIRE(engine->RegisterObjectMethod("ModContext", "int ReadMods(? &out mods) const",
-                                         asFUNCTION(ReadMods), asCALL_GENERIC),
-            "ModContext::ReadMods");
-    REQUIRE(engine->RegisterObjectMethod("Commands", "int ReadCommands(? &out commands) const",
-                                         asFUNCTION(ReadCommands), asCALL_GENERIC),
-            "Commands::ReadCommands");
     REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     if (ValueMethods<BML_ObjectRef>(engine, "ObjectRef", errorMessage) < 0)
         return asERROR;
@@ -3029,202 +4671,67 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                                          BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ObjectIsNull),
                                          asCALL_GENERIC),
             "ObjectRef::IsNull");
-    REQUIRE(engine->SetDefaultNamespace("BML::Gameplay"), "BML::Gameplay");
-    REQUIRE(engine->RegisterGlobalFunction("int ReadCheatEnabled(bool &out enabled)",
-                                           BML_AS_GENERIC_FUNCTION(&ReadCheat), asCALL_GENERIC),
-            "BML::Gameplay::ReadCheat");
-    REQUIRE(engine->RegisterGlobalFunction("int ReadState(State &out state)",
-                                           BML_AS_GENERIC_FUNCTION(&ReadGameState), asCALL_GENERIC),
-            "BML::Gameplay::ReadGameState");
-    REQUIRE(engine->RegisterGlobalFunction(
-                "int EnableCheat(const BML::ModContext &in ctx, bool enabled)",
-                BML_AS_GENERIC_FUNCTION(&EnableCheat), asCALL_GENERIC),
-            "BML::Gameplay::EnableCheat");
-    REQUIRE(engine->RegisterGlobalFunction("int ExitGame(const BML::ModContext &in ctx)",
-                                           BML_AS_GENERIC_FUNCTION(&ExitGame), asCALL_GENERIC),
-            "BML::Gameplay::ExitGame");
-    REQUIRE(engine->RegisterGlobalFunction("int RegisterBallType(const BML::ModContext &in ctx, "
-                                           "const BML::BallTypeDefinition &in definition)",
-                                           BML_AS_GENERIC_FUNCTION(&RegisterBallType),
-                                           asCALL_GENERIC),
-            "BML::Gameplay::RegisterBallType");
-    REQUIRE(engine->RegisterGlobalFunction("int RegisterFloorType(const BML::ModContext &in ctx, "
-                                           "const BML::FloorTypeDefinition &in definition)",
-                                           BML_AS_GENERIC_FUNCTION(&RegisterFloorType),
-                                           asCALL_GENERIC),
-            "BML::Gameplay::RegisterFloorType");
-    REQUIRE(engine->RegisterGlobalFunction("int RegisterModuleBall(const BML::ModContext &in ctx, "
-                                           "const BML::ModuleBallDefinition &in definition)",
-                                           BML_AS_GENERIC_FUNCTION(&RegisterModuleBall),
-                                           asCALL_GENERIC),
-            "BML::Gameplay::RegisterModuleBall");
-    REQUIRE(engine->RegisterGlobalFunction("int RegisterModuleConvex(const BML::ModContext &in "
-                                           "ctx, const BML::ModuleConvexDefinition &in definition)",
-                                           BML_AS_GENERIC_FUNCTION(&RegisterModuleConvex),
-                                           asCALL_GENERIC),
-            "BML::Gameplay::RegisterModuleConvex");
-    REQUIRE(engine->RegisterGlobalFunction("int RegisterTrafo(const BML::ModContext &in ctx, const "
-                                           "BML::TrafoDefinition &in definition)",
-                                           BML_AS_GENERIC_FUNCTION(&RegisterTrafo), asCALL_GENERIC),
-            "BML::Gameplay::RegisterTrafo");
-    REQUIRE(engine->RegisterGlobalFunction("int RegisterModule(const BML::ModContext &in ctx, "
-                                           "const BML::ModuleDefinition &in definition)",
-                                           BML_AS_GENERIC_FUNCTION(&RegisterModule),
-                                           asCALL_GENERIC),
-            "BML::Gameplay::RegisterModule");
-    REQUIRE(engine->SetDefaultNamespace("BML::Scene"), "BML::Scene");
-    REQUIRE(engine->RegisterGlobalFunction(
-                "int FindObject(const string &in name, BML::ObjectRef &out object)",
-                BML_AS_GENERIC_FUNCTION(&FindObject), asCALL_GENERIC),
-            "BML::Scene::FindObject");
-    REQUIRE(engine->RegisterGlobalFunction(
-                "int FindObject(const string &in name, int classId, BML::ObjectRef &out object)",
-                BML_AS_GENERIC_FUNCTION(&FindObjectOfClass), asCALL_GENERIC),
-            "BML::Scene::FindObjectOfClass");
-    REQUIRE(engine->RegisterGlobalFunction(
-                "int ReadObject(const BML::ObjectRef &in object, ObjectInfo &out info)",
-                BML_AS_GENERIC_FUNCTION(&ReadSceneObject), asCALL_GENERIC),
-            "BML::Scene::ReadSceneObject");
-    REQUIRE(engine->RegisterGlobalFunction("int ReadEntityTransform(const BML::ObjectRef &in "
-                                           "object, EntityTransform &out transform)",
-                                           BML_AS_GENERIC_FUNCTION(&ReadTransform), asCALL_GENERIC),
-            "BML::Scene::ReadTransform");
-    REQUIRE(engine->RegisterGlobalFunction("int SetIC(const BML::ModContext &in ctx, const "
-                                           "BML::ObjectRef &in object, bool hierarchy = false)",
-                                           BML_AS_GENERIC_FUNCTION(&SetIC), asCALL_GENERIC),
-            "BML::Scene::SetIC");
-    REQUIRE(engine->RegisterGlobalFunction("int RestoreIC(const BML::ModContext &in ctx, const "
-                                           "BML::ObjectRef &in object, bool hierarchy = false)",
-                                           BML_AS_GENERIC_FUNCTION(&RestoreIC), asCALL_GENERIC),
-            "BML::Scene::RestoreIC");
-    REQUIRE(engine->RegisterGlobalFunction(
-                "int Show(const BML::ModContext &in ctx, const BML::ObjectRef &in object, uint "
-                "option, bool hierarchy = false)",
-                BML_AS_GENERIC_FUNCTION(&Show), asCALL_GENERIC),
-            "BML::Scene::Show");
-    REQUIRE(engine->SetDefaultNamespace("BML::Time"), "BML::Time");
-    REQUIRE(engine->RegisterGlobalFunction("int ReadClock(Clock &out clock)",
-                                           BML_AS_GENERIC_FUNCTION(&ReadClock), asCALL_GENERIC),
-            "BML::Time::ReadClock");
-    REQUIRE(engine->SetDefaultNamespace("BML::Speedrun"), "BML::Speedrun");
-    REQUIRE(engine->RegisterGlobalFunction("int ReadTimerState(TimerState &out state)",
-                                           BML_AS_GENERIC_FUNCTION(&ReadSpeedrun), asCALL_GENERIC),
-            "BML::Speedrun::ReadSpeedrun");
-    REQUIRE(engine->SetDefaultNamespace("BML::UI"), "BML::UI");
-    REQUIRE(engine->RegisterGlobalFunction("int ReadHUDState(HUDState &out state)",
-                                           BML_AS_GENERIC_FUNCTION(&ReadHUD), asCALL_GENERIC),
-            "BML::UI::ReadHUD");
-    REQUIRE(engine->RegisterGlobalFunction("int SkipNextRender(const BML::ModContext &in ctx)",
-                                           BML_AS_GENERIC_FUNCTION(&SkipNextRender),
-                                           asCALL_GENERIC),
-            "BML::UI::SkipNextRender");
-    REQUIRE(engine->RegisterGlobalFunction(
-                "int SetWidescreenAdjustment(const BML::ModContext &in ctx, bool enabled)",
-                BML_AS_GENERIC_FUNCTION(&AdjustFOV), asCALL_GENERIC),
-            "BML::UI::AdjustFOV");
-    REQUIRE(engine->SetDefaultNamespace("BML::UI"), "BML::UI");
-    REQUIRE(engine->RegisterGlobalFunction("int AddMessage(const string &in message)",
-                                           BML_AS_GENERIC_FUNCTION(&AddMessage), asCALL_GENERIC),
-            "UI::AddMessage");
-    REQUIRE(engine->RegisterGlobalFunction("int ClearMessages()",
-                                           BML_AS_GENERIC_FUNCTION(&ClearMessages), asCALL_GENERIC),
-            "UI::ClearMessages");
-    REQUIRE(engine->RegisterGlobalFunction("int OpenModsMenu()",
-                                           BML_AS_GENERIC_FUNCTION(&OpenModsMenu), asCALL_GENERIC),
-            "UI::OpenModsMenu");
-    REQUIRE(engine->RegisterGlobalFunction("int CloseModsMenu()",
-                                           BML_AS_GENERIC_FUNCTION(&CloseModsMenu), asCALL_GENERIC),
-            "UI::CloseModsMenu");
-    REQUIRE(engine->RegisterGlobalFunction("int OpenMapMenu()",
-                                           BML_AS_GENERIC_FUNCTION(&OpenMapMenu), asCALL_GENERIC),
-            "UI::OpenMapMenu");
-    REQUIRE(engine->RegisterGlobalFunction("int CloseMapMenu()",
-                                           BML_AS_GENERIC_FUNCTION(&CloseMapMenu), asCALL_GENERIC),
-            "UI::CloseMapMenu");
-    REQUIRE(engine->RegisterGlobalFunction("int SetHUDMode(int mode)",
-                                           BML_AS_GENERIC_FUNCTION(&SetHUDMode), asCALL_GENERIC),
-            "UI::SetHUDMode");
-    REQUIRE(engine->RegisterGlobalFunction("int ShowTitle(bool visible)",
-                                           BML_AS_GENERIC_FUNCTION(&ShowTitle), asCALL_GENERIC),
-            "UI::ShowTitle");
-    REQUIRE(engine->RegisterGlobalFunction("int ShowFPS(bool visible)",
-                                           BML_AS_GENERIC_FUNCTION(&ShowFPS), asCALL_GENERIC),
-            "UI::ShowFPS");
-    REQUIRE(engine->SetDefaultNamespace("BML::Speedrun"), "BML::Speedrun");
-    REQUIRE(engine->RegisterGlobalFunction("int SetTimerVisible(bool visible)",
-                                           BML_AS_GENERIC_FUNCTION(&SetTimerVisible),
-                                           asCALL_GENERIC),
-            "Speedrun::SetTimerVisible");
-    REQUIRE(engine->RegisterGlobalFunction("int StartTimer()", BML_AS_GENERIC_FUNCTION(&StartTimer),
-                                           asCALL_GENERIC),
-            "Speedrun::StartTimer");
-    REQUIRE(engine->RegisterGlobalFunction("int PauseTimer()", BML_AS_GENERIC_FUNCTION(&PauseTimer),
-                                           asCALL_GENERIC),
-            "Speedrun::PauseTimer");
-    REQUIRE(engine->RegisterGlobalFunction("int ResetTimer()", BML_AS_GENERIC_FUNCTION(&ResetTimer),
-                                           asCALL_GENERIC),
-            "Speedrun::ResetTimer");
     REQUIRE(engine->SetDefaultNamespace("BML::Engine"), "BML::Engine");
     REQUIRE(engine->RegisterGlobalFunction(
-                "int BorrowContext(const BML::ModContext &in ctx, CKContext@ &out context)",
+                "int BorrowContext(const BML::Context &in ctx, CKContext@ &out context)",
                 BML_AS_GENERIC_FUNCTION(&BorrowContext), asCALL_GENERIC),
             "BML::Engine::BorrowContext");
     REQUIRE(
         engine->RegisterGlobalFunction(
-            "int BorrowRenderContext(const BML::ModContext &in ctx, CKRenderContext@ &out context)",
+            "int BorrowRenderContext(const BML::Context &in ctx, CKRenderContext@ &out context)",
             BML_AS_GENERIC_FUNCTION(&BorrowRenderContext), asCALL_GENERIC),
         "BML::Engine::BorrowRenderContext");
-    REQUIRE(engine->RegisterGlobalFunction("int ReferenceObject(const BML::ModContext &in ctx, "
+    REQUIRE(engine->RegisterGlobalFunction("int ReferenceObject(const BML::Context &in ctx, "
                                            "CKObject@ object, BML::ObjectRef &out reference)",
                                            BML_AS_GENERIC_FUNCTION(&ReferenceObject),
                                            asCALL_GENERIC),
             "BML::Engine::ReferenceObject");
     REQUIRE(engine->RegisterGlobalFunction(
-                "int BorrowObject(const BML::ModContext &in ctx, const BML::ObjectRef &in "
+                "int BorrowObject(const BML::Context &in ctx, const BML::ObjectRef &in "
                 "reference, int expectedClass, CKObject@ &out object)",
                 BML_AS_GENERIC_FUNCTION(&BorrowObject), asCALL_GENERIC),
             "BML::Engine::BorrowObject");
-    REQUIRE(engine->RegisterGlobalFunction("int BorrowAttributeManager(const BML::ModContext &in "
+    REQUIRE(engine->RegisterGlobalFunction("int BorrowAttributeManager(const BML::Context &in "
                                            "ctx, CKAttributeManager@ &out manager)",
                                            BML_AS_GENERIC_FUNCTION(&BorrowAttributeManager),
                                            asCALL_GENERIC),
             "BML::Engine::BorrowAttributeManager");
-    REQUIRE(engine->RegisterGlobalFunction("int BorrowBehaviorManager(const BML::ModContext &in "
+    REQUIRE(engine->RegisterGlobalFunction("int BorrowBehaviorManager(const BML::Context &in "
                                            "ctx, CKBehaviorManager@ &out manager)",
                                            BML_AS_GENERIC_FUNCTION(&BorrowBehaviorManager),
                                            asCALL_GENERIC),
             "BML::Engine::BorrowBehaviorManager");
-    REQUIRE(engine->RegisterGlobalFunction("int BorrowCollisionManager(const BML::ModContext &in "
+    REQUIRE(engine->RegisterGlobalFunction("int BorrowCollisionManager(const BML::Context &in "
                                            "ctx, CKCollisionManager@ &out manager)",
                                            BML_AS_GENERIC_FUNCTION(&BorrowCollisionManager),
                                            asCALL_GENERIC),
             "BML::Engine::BorrowCollisionManager");
-    REQUIRE(engine->RegisterGlobalFunction("int BorrowMessageManager(const BML::ModContext &in "
+    REQUIRE(engine->RegisterGlobalFunction("int BorrowMessageManager(const BML::Context &in "
                                            "ctx, CKMessageManager@ &out manager)",
                                            BML_AS_GENERIC_FUNCTION(&BorrowMessageManager),
                                            asCALL_GENERIC),
             "BML::Engine::BorrowMessageManager");
     REQUIRE(engine->RegisterGlobalFunction(
-                "int BorrowPathManager(const BML::ModContext &in ctx, CKPathManager@ &out manager)",
+                "int BorrowPathManager(const BML::Context &in ctx, CKPathManager@ &out manager)",
                 BML_AS_GENERIC_FUNCTION(&BorrowPathManager), asCALL_GENERIC),
             "BML::Engine::BorrowPathManager");
-    REQUIRE(engine->RegisterGlobalFunction("int BorrowParameterManager(const BML::ModContext &in "
+    REQUIRE(engine->RegisterGlobalFunction("int BorrowParameterManager(const BML::Context &in "
                                            "ctx, CKParameterManager@ &out manager)",
                                            BML_AS_GENERIC_FUNCTION(&BorrowParameterManager),
                                            asCALL_GENERIC),
             "BML::Engine::BorrowParameterManager");
     REQUIRE(
         engine->RegisterGlobalFunction(
-            "int BorrowRenderManager(const BML::ModContext &in ctx, CKRenderManager@ &out manager)",
+            "int BorrowRenderManager(const BML::Context &in ctx, CKRenderManager@ &out manager)",
             BML_AS_GENERIC_FUNCTION(&BorrowRenderManager), asCALL_GENERIC),
         "BML::Engine::BorrowRenderManager");
     REQUIRE(
         engine->RegisterGlobalFunction(
-            "int BorrowSoundManager(const BML::ModContext &in ctx, CKSoundManager@ &out manager)",
+            "int BorrowSoundManager(const BML::Context &in ctx, CKSoundManager@ &out manager)",
             BML_AS_GENERIC_FUNCTION(&BorrowSoundManager), asCALL_GENERIC),
         "BML::Engine::BorrowSoundManager");
     REQUIRE(engine->RegisterGlobalFunction(
-                "int BorrowTimeManager(const BML::ModContext &in ctx, CKTimeManager@ &out manager)",
+                "int BorrowTimeManager(const BML::Context &in ctx, CKTimeManager@ &out manager)",
                 BML_AS_GENERIC_FUNCTION(&BorrowTimeManager), asCALL_GENERIC),
             "BML::Engine::BorrowTimeManager");
     REQUIRE(engine->SetDefaultNamespace("BML"), "BML");

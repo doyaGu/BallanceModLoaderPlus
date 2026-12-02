@@ -38,6 +38,8 @@
 #include "ScriptApiSurface.h"
 #include "ScriptAvailabilityLogLimiter.h"
 #include "ScriptCallbackEvents.h"
+#include "ScriptDataShareService.h"
+#include "ScriptEventService.h"
 #include "ScriptFunctionSupport.h"
 #include "ScriptHookBlockService.h"
 #include "ScriptImcRecord.h"
@@ -264,111 +266,6 @@ std::string BMLAS_RemoveExtensionUtf8(const std::string &path) {
     return CopyAndFree(BML_RemoveExtensionUtf8(path.c_str()));
 }
 
-bool BMLAS_DataShareSetString(const std::string &key, const std::string &value,
-                              const std::string &name) {
-    BML_DataShare *share = BML_GetDataShare(name.empty() ? nullptr : name.c_str());
-    if (!share)
-        return false;
-    const int result = BML_DataShare_Set(share, key.c_str(), value.c_str(), value.size() + 1);
-    BML_DataShare_Release(share);
-    return result != 0;
-}
-
-template <typename T>
-bool BMLAS_DataShareSetValue(const std::string &key, T value, const std::string &name) {
-    BML_DataShare *share = BML_GetDataShare(name.empty() ? nullptr : name.c_str());
-    if (!share)
-        return false;
-
-    const int result = BML_DataShare_Set(share, key.c_str(), &value, sizeof(value));
-    BML_DataShare_Release(share);
-    return result != 0;
-}
-
-template <typename T>
-T BMLAS_DataShareGetValue(const std::string &key, T defaultValue, const std::string &name) {
-    BML_DataShare *share = BML_GetDataShare(name.empty() ? nullptr : name.c_str());
-    if (!share)
-        return defaultValue;
-
-    T value = {};
-    size_t fullSize = 0;
-    const int result = BML_DataShare_CopyEx(share, key.c_str(), &value, sizeof(value), &fullSize);
-    BML_DataShare_Release(share);
-    if (result != 1 || fullSize != sizeof(value))
-        return defaultValue;
-
-    return value;
-}
-
-bool BMLAS_DataShareSetBool(const std::string &key, bool value, const std::string &name) {
-    return BMLAS_DataShareSetValue(key, value, name);
-}
-
-bool BMLAS_DataShareGetBool(const std::string &key, bool defaultValue, const std::string &name) {
-    return BMLAS_DataShareGetValue(key, defaultValue, name);
-}
-
-bool BMLAS_DataShareSetInt(const std::string &key, int value, const std::string &name) {
-    return BMLAS_DataShareSetValue(key, value, name);
-}
-
-int BMLAS_DataShareGetInt(const std::string &key, int defaultValue, const std::string &name) {
-    return BMLAS_DataShareGetValue(key, defaultValue, name);
-}
-
-bool BMLAS_DataShareSetFloat(const std::string &key, float value, const std::string &name) {
-    return BMLAS_DataShareSetValue(key, value, name);
-}
-
-float BMLAS_DataShareGetFloat(const std::string &key, float defaultValue, const std::string &name) {
-    return BMLAS_DataShareGetValue(key, defaultValue, name);
-}
-
-std::string BMLAS_DataShareGetString(const std::string &key,
-                                     const std::string &defaultValue,
-                                     const std::string &name) {
-    BML_DataShare *share = BML_GetDataShare(name.empty() ? nullptr : name.c_str());
-    if (!share)
-        return defaultValue;
-
-    size_t size = 0;
-    const void *data = BML_DataShare_Get(share, key.c_str(), &size);
-    std::string result = defaultValue;
-    if (data && size > 0) {
-        result.assign(static_cast<const char *>(data), strnlen(static_cast<const char *>(data), size));
-    }
-
-    BML_DataShare_Release(share);
-    return result;
-}
-
-bool BMLAS_DataShareHas(const std::string &key, const std::string &name) {
-    BML_DataShare *share = BML_GetDataShare(name.empty() ? nullptr : name.c_str());
-    if (!share)
-        return false;
-    const int result = BML_DataShare_Has(share, key.c_str());
-    BML_DataShare_Release(share);
-    return result != 0;
-}
-
-void BMLAS_DataShareRemove(const std::string &key, const std::string &name) {
-    BML_DataShare *share = BML_GetDataShare(name.empty() ? nullptr : name.c_str());
-    if (!share)
-        return;
-    BML_DataShare_Remove(share, key.c_str());
-    BML_DataShare_Release(share);
-}
-
-int BMLAS_DataShareSizeOf(const std::string &key, const std::string &name) {
-    BML_DataShare *share = BML_GetDataShare(name.empty() ? nullptr : name.c_str());
-    if (!share)
-        return 0;
-    const int size = static_cast<int>(BML_DataShare_SizeOf(share, key.c_str()));
-    BML_DataShare_Release(share);
-    return size;
-}
-
 static BML::ScriptMod *BMLAS_CurrentScriptMod() {
     return BML::ScriptModRuntime::GetCurrentScriptMod();
 }
@@ -516,7 +413,7 @@ BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_ObjectEvent, ObjectEvent)
 static BML::ScriptModContextView *BMLAS_CreateInvalidModContext() {
     BML::ScriptModContextView *view = new (std::nothrow) BML::ScriptModContextView();
     if (!view)
-        BMLAS_SetActiveContextException("Out of memory creating BML::ModContext.");
+        BMLAS_SetActiveContextException("Out of memory creating BML::Context.");
     return view;
 }
 
@@ -875,13 +772,44 @@ static bool BMLAS_Physics_WakeUp(CK3dEntity *target) {
             BML::Behavior::Blocks::PhysicsWakeUp::Options{target}));
 }
 
-static BML::ScriptDataShareRequestRef *BMLAS_ContextRequestDataShareDelegate(
-    const BML::ScriptModContextView *context,
-    const std::string &key,
-    int type,
-    asIScriptFunction *callback,
-    const std::string &name) {
-    return context ? context->RequestDataShare(key, type, callback, name) : nullptr;
+static int BMLAS_DataShareEventReadBytes(const BML::ScriptDataShareEventView *self, void *array) {
+    if (!self)
+        return BML_ERROR_INVALID_HANDLE;
+    if (!array)
+        return BML_ERROR_INVALID_PARAMETER;
+    const auto &api = g_AngelScriptHost.GetApi();
+    if (!api.ArrayResize || !api.ArrayGetElementAddress || !api.ArrayClear)
+        return BML_ERROR_UNAVAILABLE;
+    const std::vector<uint8_t> &raw = self->RawBytes();
+    if (raw.size() > UINT32_MAX || api.ArrayResize(array, static_cast<CKDWORD>(raw.size())) != CKAS_OK)
+        return BML_ERROR_OUT_OF_MEMORY;
+    for (CKDWORD i = 0; i < raw.size(); ++i) {
+        void *out = nullptr;
+        if (api.ArrayGetElementAddress(array, i, &out) != CKAS_OK || !out) {
+            api.ArrayClear(array);
+            return BML_ERROR_FAIL;
+        }
+        *static_cast<uint8_t *>(out) = raw[i];
+    }
+    return BML_OK;
+}
+
+static std::string BMLAS_MenuPageDefGetTitle(const BMLAS_MenuPageDefinition *self) {
+    return self ? self->Label : std::string();
+}
+
+static void BMLAS_MenuPageDefSetTitle(BMLAS_MenuPageDefinition *self, const std::string &title) {
+    if (self)
+        self->Label = title;
+}
+
+static bool BMLAS_MenuPageDefGetHidden(const BMLAS_MenuPageDefinition *self) {
+    return self ? !self->ShowInDetails : false;
+}
+
+static void BMLAS_MenuPageDefSetHidden(BMLAS_MenuPageDefinition *self, bool hidden) {
+    if (self)
+        self->ShowInDetails = !hidden;
 }
 
 static BML::ScriptHookBlockRef *BMLAS_Hook_Create(CKBehavior *ownerScript,
@@ -1475,17 +1403,6 @@ struct ScriptObjectMethodRegistration {
     asDWORD CallConvention;
 };
 
-struct ScriptInterfaceMethodRegistration {
-    const char *InterfaceName;
-    const char *Declaration;
-    const char *DiagnosticName;
-};
-
-struct ScriptInterfaceRegistration {
-    const char *Name;
-    const char *DiagnosticName;
-};
-
 struct ScriptFuncdefRegistration {
     const char *Declaration;
     const char *DiagnosticName;
@@ -1516,7 +1433,7 @@ struct ScriptUiFunctionRegistration {
     {scriptType, "void set_" #field "(const string &in value)", "void " scriptType "::set_" #field "(const string &in value)", BML_AS_STRING_FIELD_SETTER(cppType, field), asCALL_GENERIC}
 
 static const ScriptObjectTypeRegistration kObjectTypeRegistrations[] = {
-    {"ModContext", "class ModContext", 0, asOBJ_REF | asOBJ_SCOPED},
+    {"Context", "class Context", 0, asOBJ_REF | asOBJ_SCOPED},
     {"VxRect", "class VxRect", sizeof(BMLAS_VxRect), asOBJ_VALUE | asGetTypeTraits<BMLAS_VxRect>()},
     {"Vec2", "class Vec2", sizeof(BMLAS_Vec2), asOBJ_VALUE | asGetTypeTraits<BMLAS_Vec2>()},
     {"Vec3", "class Vec3", sizeof(BMLAS_Vec3), asOBJ_VALUE | asGetTypeTraits<BMLAS_Vec3>()},
@@ -1531,7 +1448,8 @@ static const ScriptObjectTypeRegistration kObjectTypeRegistrations[] = {
     {"ModuleConvexDefinition", "class ModuleConvexDefinition", sizeof(BMLAS_ModuleConvexDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_ModuleConvexDefinition>()},
     {"TrafoDefinition", "class TrafoDefinition", sizeof(BMLAS_TrafoDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_TrafoDefinition>()},
     {"ModuleDefinition", "class ModuleDefinition", sizeof(BMLAS_ModuleDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_ModuleDefinition>()},
-    {"TimerRef", "class TimerRef", 0, asOBJ_REF},
+    {"EventHandle", "class EventHandle", 0, asOBJ_REF},
+    {"TimerHandle", "class TimerHandle", 0, asOBJ_REF},
     {"TimerEvent", "class TimerEvent", sizeof(BML::ScriptTimerEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptTimerEventView>()},
     {"RenderEvent", "class RenderEvent", sizeof(BML::ScriptRenderEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptRenderEventView>()},
     {"CheatEvent", "class CheatEvent", sizeof(BML::ScriptCheatEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptCheatEventView>()},
@@ -1541,11 +1459,11 @@ static const ScriptObjectTypeRegistration kObjectTypeRegistrations[] = {
     {"CommandDefinition", "class CommandDefinition", sizeof(BMLAS_CommandDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_CommandDefinition>()},
     {"MenuPageDefinition", "class MenuPageDefinition", sizeof(BMLAS_MenuPageDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_MenuPageDefinition>()},
     {"ConfigEvent", "class ConfigEvent", sizeof(BML::ScriptConfigEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptConfigEventView>()},
-    {"CommandRef", "class CommandRef", 0, asOBJ_REF},
+    {"CommandHandle", "class CommandHandle", 0, asOBJ_REF},
     {"MenuPageFrame", "class MenuPageFrame", 0, asOBJ_REF | asOBJ_SCOPED},
-    {"MenuPageRef", "class MenuPageRef", 0, asOBJ_REF},
+    {"MenuPageHandle", "class MenuPageHandle", 0, asOBJ_REF},
     {"DataShareEvent", "class DataShareEvent", sizeof(BML::ScriptDataShareEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptDataShareEventView>()},
-    {"DataShareRequestRef", "class DataShareRequestRef", 0, asOBJ_REF},
+    {"DataShareHandle", "class DataShareHandle", 0, asOBJ_REF},
     {"ImcRequestRef", "class ImcRequestRef", 0, asOBJ_REF},
     {"ImcSubscriptionRef", "class ImcSubscriptionRef", 0, asOBJ_REF},
     {"HookBlockEvent", "class HookBlockEvent", sizeof(BMLAS_HookBlockEvent), asOBJ_VALUE | asGetTypeTraits<BMLAS_HookBlockEvent>()},
@@ -1555,26 +1473,28 @@ static const ScriptObjectTypeRegistration kObjectTypeRegistrations[] = {
     {"StateBag", "class StateBag", 0, asOBJ_REF},
 };
 
-static const ScriptInterfaceRegistration kInterfaceRegistrations[] = {
-    {"DataShareRequest", "interface DataShareRequest"},
-};
-
 static const ScriptFuncdefRegistration kFuncdefRegistrations[] = {
-    {"void TimerCallback(const BML::ModContext &in, const BML::TimerEvent &in)", "funcdef TimerCallback"},
-    {"bool TimerLoopCallback(const BML::ModContext &in, const BML::TimerEvent &in)", "funcdef TimerLoopCallback"},
-    {"int CommandExecute(const BML::ModContext &in, const BML::CommandInvocation &in)", "funcdef CommandExecute"},
-    {"int CommandComplete(const BML::ModContext &in, const BML::CommandCompletionRequest &in, const BML::CommandCompletion &in)", "funcdef CommandComplete"},
+    {"void TimerAction(const BML::Context &in)", "funcdef TimerAction"},
+    {"void TimerCallback(const BML::Context &in, const BML::TimerEvent &in)", "funcdef TimerCallback"},
+    {"bool TimerLoopAction(const BML::Context &in)", "funcdef TimerLoopAction"},
+    {"bool TimerLoopCallback(const BML::Context &in, const BML::TimerEvent &in)", "funcdef TimerLoopCallback"},
+    {"void CommandAction(const BML::CommandCall &in)", "funcdef CommandAction"},
+    {"int CommandHandler(const BML::CommandCall &in)", "funcdef CommandHandler"},
+    {"int CommandComplete(const BML::Context &in, const BML::CommandCompletionRequest &in, const BML::CommandCompletion &in)", "funcdef CommandComplete"},
+    {"void EventCallback(const BML::Context &in)", "funcdef EventCallback"},
+    {"void AnyGameEventCallback(const BML::Context &in, BML::GameEvent)", "funcdef AnyGameEventCallback"},
+    {"void CheatEventCallback(const BML::Context &in, const BML::CheatEvent &in)", "funcdef CheatEventCallback"},
+    {"void LoadObjectEventCallback(const BML::Context &in, const BML::LoadObjectEvent &in)", "funcdef LoadObjectEventCallback"},
+    {"void LoadScriptEventCallback(const BML::Context &in, const BML::LoadScriptEvent &in)", "funcdef LoadScriptEventCallback"},
+    {"void CommandEventCallback(const BML::Context &in, const BML::CommandEvent &in)", "funcdef CommandEventCallback"},
+    {"void ConfigEventCallback(const BML::Context &in, const BML::ConfigEvent &in)", "funcdef ConfigEventCallback"},
+    {"void PhysicalizeEventCallback(const BML::Context &in, const BML::PhysicalizeEvent &in)", "funcdef PhysicalizeEventCallback"},
+    {"void ObjectEventCallback(const BML::Context &in, const BML::ObjectEvent &in)", "funcdef ObjectEventCallback"},
     {"void MenuPageDraw(BML::MenuPageFrame &inout)", "funcdef MenuPageDraw"},
     {"void MenuPageEnter(BML::MenuPageEnterReason)", "funcdef MenuPageEnter"},
     {"void MenuPageLeave(BML::MenuPageLeaveReason)", "funcdef MenuPageLeave"},
-    {"void DataShareCallback(const BML::ModContext &in, const BML::DataShareEvent &in)", "funcdef DataShareCallback"},
-    {"int HookBlockCallback(const BML::ModContext &in, const BML::HookBlockEvent &in)", "funcdef HookBlockCallback"},
-};
-
-static const ScriptInterfaceMethodRegistration kInterfaceMethodRegistrations[] = {
-    {"DataShareRequest", "string get_Key() const", "string DataShareRequest::get_Key() const"},
-    {"DataShareRequest", "int get_Type() const", "int DataShareRequest::get_Type() const"},
-    {"DataShareRequest", "void Receive(const BML::ModContext &in, const BML::DataShareEvent &in)", "void DataShareRequest::Receive(...)"},
+    {"void DataShareCallback(const BML::Context &in, const BML::DataShareEvent &in)", "funcdef DataShareCallback"},
+    {"int HookBlockCallback(const BML::Context &in, const BML::HookBlockEvent &in)", "funcdef HookBlockCallback"},
 };
 
 static const ScriptObjectPropertyRegistration kObjectPropertyRegistrations[] = {
@@ -1663,8 +1583,8 @@ static const ScriptObjectPropertyRegistration kObjectPropertyRegistrations[] = {
 };
 
 static const ScriptObjectBehaviourRegistration kObjectBehaviourRegistrations[] = {
-    {"ModContext", asBEHAVE_FACTORY, "ModContext@ f()", "ModContext@ ModContext factory", asFUNCTION(BMLAS_CreateInvalidModContext), asCALL_CDECL},
-    {"ModContext", asBEHAVE_RELEASE, "void f()", "void ModContext release", asFUNCTION(BMLAS_ReleaseModContext), asCALL_CDECL_OBJLAST},
+    {"Context", asBEHAVE_FACTORY, "Context@ f()", "Context@ Context factory", asFUNCTION(BMLAS_CreateInvalidModContext), asCALL_CDECL},
+    {"Context", asBEHAVE_RELEASE, "void f()", "void Context release", asFUNCTION(BMLAS_ReleaseModContext), asCALL_CDECL_OBJLAST},
     {"VxRect", asBEHAVE_CONSTRUCT, "void f()", "void VxRect default construct", asFUNCTION(BMLAS_ConstructVxRect), asCALL_CDECL_OBJLAST},
     {"VxRect", asBEHAVE_CONSTRUCT, "void f(const VxRect &in)", "void VxRect copy construct", asFUNCTION(BMLAS_CopyConstructVxRect), asCALL_CDECL_OBJLAST},
     {"VxRect", asBEHAVE_DESTRUCT, "void f()", "void VxRect destruct", asFUNCTION(BMLAS_DestructVxRect), asCALL_CDECL_OBJLAST},
@@ -1745,22 +1665,24 @@ static const ScriptObjectBehaviourRegistration kObjectBehaviourRegistrations[] =
     {"ObjectEvent", asBEHAVE_CONSTRUCT, "void f()", "void ObjectEvent default construct", asFUNCTION(BMLAS_ConstructObjectEvent), asCALL_CDECL_OBJLAST},
     {"ObjectEvent", asBEHAVE_CONSTRUCT, "void f(const ObjectEvent &in)", "void ObjectEvent copy construct", asFUNCTION(BMLAS_CopyConstructObjectEvent), asCALL_CDECL_OBJLAST},
     {"ObjectEvent", asBEHAVE_DESTRUCT, "void f()", "void ObjectEvent destruct", asFUNCTION(BMLAS_DestructObjectEvent), asCALL_CDECL_OBJLAST},
-    {"CommandRef", asBEHAVE_ADDREF, "void f()", "void CommandRef addref", asMETHOD(BML::ScriptCommandRef, AddRef), asCALL_THISCALL},
-    {"CommandRef", asBEHAVE_RELEASE, "void f()", "void CommandRef release", asMETHOD(BML::ScriptCommandRef, Release), asCALL_THISCALL},
+    {"CommandHandle", asBEHAVE_ADDREF, "void f()", "void CommandHandle addref", asMETHOD(BML::ScriptCommandRef, AddRef), asCALL_THISCALL},
+    {"CommandHandle", asBEHAVE_RELEASE, "void f()", "void CommandHandle release", asMETHOD(BML::ScriptCommandRef, Release), asCALL_THISCALL},
+    {"EventHandle", asBEHAVE_ADDREF, "void f()", "void EventHandle addref", asMETHOD(BML::ScriptEventHandle, AddRef), asCALL_THISCALL},
+    {"EventHandle", asBEHAVE_RELEASE, "void f()", "void EventHandle release", asMETHOD(BML::ScriptEventHandle, Release), asCALL_THISCALL},
     {"MenuPageFrame", asBEHAVE_FACTORY, "MenuPageFrame@ f()", "MenuPageFrame@ factory", asFUNCTION(BMLAS_CreateInvalidMenuPageFrame), asCALL_CDECL},
     {"MenuPageFrame", asBEHAVE_RELEASE, "void f()", "void MenuPageFrame release", asFUNCTION(BMLAS_ReleaseMenuPageFrame), asCALL_CDECL_OBJLAST},
-    {"MenuPageRef", asBEHAVE_ADDREF, "void f()", "void MenuPageRef addref", asMETHOD(BML::ScriptMenuPageRef, AddRef), asCALL_THISCALL},
-    {"MenuPageRef", asBEHAVE_RELEASE, "void f()", "void MenuPageRef release", asMETHOD(BML::ScriptMenuPageRef, Release), asCALL_THISCALL},
-    {"DataShareRequestRef", asBEHAVE_ADDREF, "void f()", "void DataShareRequestRef addref", asMETHOD(BML::ScriptDataShareRequestRef, AddRef), asCALL_THISCALL},
-    {"DataShareRequestRef", asBEHAVE_RELEASE, "void f()", "void DataShareRequestRef release", asMETHOD(BML::ScriptDataShareRequestRef, Release), asCALL_THISCALL},
+    {"MenuPageHandle", asBEHAVE_ADDREF, "void f()", "void MenuPageHandle addref", asMETHOD(BML::ScriptMenuPageRef, AddRef), asCALL_THISCALL},
+    {"MenuPageHandle", asBEHAVE_RELEASE, "void f()", "void MenuPageHandle release", asMETHOD(BML::ScriptMenuPageRef, Release), asCALL_THISCALL},
+    {"DataShareHandle", asBEHAVE_ADDREF, "void f()", "void DataShareHandle addref", asMETHOD(BML::ScriptDataShareHandle, AddRef), asCALL_THISCALL},
+    {"DataShareHandle", asBEHAVE_RELEASE, "void f()", "void DataShareHandle release", asMETHOD(BML::ScriptDataShareHandle, Release), asCALL_THISCALL},
     {"ImcRequestRef", asBEHAVE_ADDREF, "void f()", "void ImcRequestRef addref", asMETHOD(BML::ScriptImcRequestRef, AddRef), asCALL_THISCALL},
     {"ImcRequestRef", asBEHAVE_RELEASE, "void f()", "void ImcRequestRef release", asMETHOD(BML::ScriptImcRequestRef, Release), asCALL_THISCALL},
     {"ImcSubscriptionRef", asBEHAVE_ADDREF, "void f()", "void ImcSubscriptionRef addref", asMETHOD(BML::ScriptImcSubscriptionRef, AddRef), asCALL_THISCALL},
     {"ImcSubscriptionRef", asBEHAVE_RELEASE, "void f()", "void ImcSubscriptionRef release", asMETHOD(BML::ScriptImcSubscriptionRef, Release), asCALL_THISCALL},
     {"HookBlockRef", asBEHAVE_ADDREF, "void f()", "void HookBlockRef addref", asMETHOD(BML::ScriptHookBlockRef, AddRef), asCALL_THISCALL},
     {"HookBlockRef", asBEHAVE_RELEASE, "void f()", "void HookBlockRef release", asMETHOD(BML::ScriptHookBlockRef, Release), asCALL_THISCALL},
-    {"TimerRef", asBEHAVE_ADDREF, "void f()", "void TimerRef addref", asMETHOD(BML::ScriptTimerRef, AddRef), asCALL_THISCALL},
-    {"TimerRef", asBEHAVE_RELEASE, "void f()", "void TimerRef release", asMETHOD(BML::ScriptTimerRef, Release), asCALL_THISCALL},
+    {"TimerHandle", asBEHAVE_ADDREF, "void f()", "void TimerHandle addref", asMETHOD(BML::ScriptTimerRef, AddRef), asCALL_THISCALL},
+    {"TimerHandle", asBEHAVE_RELEASE, "void f()", "void TimerHandle release", asMETHOD(BML::ScriptTimerRef, Release), asCALL_THISCALL},
     {"StateBag", asBEHAVE_FACTORY, "StateBag@ f()", "StateBag@ StateBag factory", asFUNCTION(BMLAS_CreateStateBag), asCALL_CDECL},
     {"StateBag", asBEHAVE_ADDREF, "void f()", "void StateBag addref", asMETHOD(BML::ScriptStateBag, AddRef), asCALL_THISCALL},
     {"StateBag", asBEHAVE_RELEASE, "void f()", "void StateBag release", asMETHOD(BML::ScriptStateBag, Release), asCALL_THISCALL},
@@ -1828,20 +1750,18 @@ static const ScriptObjectMethodRegistration kObjectMethodRegistrations[] = {
     {"ModuleDefinition", "ModuleDefinition &opAssign(const ModuleDefinition &in)", "ModuleDefinition &ModuleDefinition::opAssign(const ModuleDefinition &in)", asFUNCTION(BMLAS_AssignModuleDefinition), asCALL_CDECL_OBJLAST},
     {"CommandDefinition", "CommandDefinition &opAssign(const CommandDefinition &in)", "CommandDefinition &CommandDefinition::opAssign(const CommandDefinition &in)", asFUNCTION(BMLAS_AssignCommandDefinition), asCALL_CDECL_OBJLAST},
     {"MenuPageDefinition", "MenuPageDefinition &opAssign(const MenuPageDefinition &in)", "MenuPageDefinition &MenuPageDefinition::opAssign(const MenuPageDefinition &in)", asFUNCTION(BMLAS_AssignMenuPageDefinition), asCALL_CDECL_OBJLAST},
-    {"ModContext", "ModContext &opAssign(const ModContext &in)", "ModContext &ModContext::opAssign(const ModContext &in)", asFUNCTION(BMLAS_AssignModContext), asCALL_CDECL_OBJLAST},
-    {"ModContext", "bool get_IsReloading() const", "bool ModContext::get_IsReloading() const", asMETHOD(BML::ScriptModContextView, IsReloading), asCALL_THISCALL},
-    {"ModContext", "ReloadPhase get_ReloadPhase() const", "ReloadPhase ModContext::get_ReloadPhase() const", asMETHOD(BML::ScriptModContextView, GetReloadPhase), asCALL_THISCALL},
-    {"ModContext", "uint get_ReloadAttemptId() const", "uint ModContext::get_ReloadAttemptId() const", asMETHOD(BML::ScriptModContextView, GetReloadAttemptId), asCALL_THISCALL},
-    {"ModContext", "uint get_ModGeneration() const", "uint ModContext::get_ModGeneration() const", asMETHOD(BML::ScriptModContextView, GetModGeneration), asCALL_THISCALL},
-    {"ModContext", "uint get_RuntimeGeneration() const", "uint ModContext::get_RuntimeGeneration() const", asMETHOD(BML::ScriptModContextView, GetRuntimeGeneration), asCALL_THISCALL},
-    {"ModContext", "DataShareRequestRef@ RequestDataShare(DataShareRequest@+ request) const", "DataShareRequestRef@ ModContext::RequestDataShare(DataShareRequest@+ request) const", asMETHODPR(BML::ScriptModContextView, RequestDataShare, (asIScriptObject *) const, BML::ScriptDataShareRequestRef *), asCALL_THISCALL},
-    {"ModContext", "DataShareRequestRef@ RequestDataShare(const string &in key, int type, DataShareCallback@+ callback, const string &in name = \"\") const", "DataShareRequestRef@ ModContext::RequestDataShare(const string &in, int, DataShareCallback@+, const string &in) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BMLAS_ContextRequestDataShareDelegate), asCALL_GENERIC},
-    {"ModContext", "int _IsImcRpcAvailable(const string &in route, bool &out available) const", "int ModContext::_IsImcRpcAvailable(const string &in route, bool &out available) const", BML_AS_GENERIC_METHOD(&BML::ScriptModContextView::IsImcRpcAvailable), asCALL_GENERIC},
-    {"ModContext", "ImcRequestRef@ _CallImc(const string &in route, const string &in requestPayload, const string &in responsePayload, const BML::Detail::ImcRecord &in request, BML::Detail::ImcCompletion@+ callback, uint timeoutMs = 5000) const", "ImcRequestRef@ ModContext::_CallImc(...) const", BML_AS_GENERIC_METHOD(&BML::ScriptModContextView::CallImc), asCALL_GENERIC},
-    {"ModContext", "ImcSubscriptionRef@ _SubscribeImc(const string &in topic, const string &in payload, BML::Detail::ImcTopicCallback@+ callback, uint capacity = 256) const", "ImcSubscriptionRef@ ModContext::_SubscribeImc(...) const", BML_AS_GENERIC_METHOD(&BML::ScriptModContextView::SubscribeImc), asCALL_GENERIC},
-    {"ModContext", "int _PublishImc(const string &in topic, const string &in payload, const BML::Detail::ImcRecord &in message, uint64 &out delivered) const", "int ModContext::_PublishImc(...) const", BML_AS_GENERIC_METHOD(&BML::ScriptModContextView::PublishImc), asCALL_GENERIC},
-    {"ModContext", "int _GetImcSubscriberCount(const string &in topic, uint64 &out count) const", "int ModContext::_GetImcSubscriberCount(...) const", BML_AS_GENERIC_METHOD(&BML::ScriptModContextView::GetImcSubscriberCount), asCALL_GENERIC},
-    {"ModContext", "BML::Detail::ImcProviderRef@ _OpenImcProvider() const", "BML::Detail::ImcProviderRef@ ModContext::_OpenImcProvider() const", asMETHOD(BML::ScriptModContextView, OpenImcProvider), asCALL_THISCALL},
+    {"MenuPageDefinition", "string get_Title() const", "string MenuPageDefinition::get_Title() const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BMLAS_MenuPageDefGetTitle), asCALL_GENERIC},
+    {"MenuPageDefinition", "void set_Title(const string &in value)", "void MenuPageDefinition::set_Title(const string &in value)", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BMLAS_MenuPageDefSetTitle), asCALL_GENERIC},
+    {"MenuPageDefinition", "bool get_Hidden() const", "bool MenuPageDefinition::get_Hidden() const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BMLAS_MenuPageDefGetHidden), asCALL_GENERIC},
+    {"MenuPageDefinition", "void set_Hidden(bool value)", "void MenuPageDefinition::set_Hidden(bool value)", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BMLAS_MenuPageDefSetHidden), asCALL_GENERIC},
+    {"Context", "Context &opAssign(const Context &in)", "Context &Context::opAssign(const Context &in)", asFUNCTION(BMLAS_AssignModContext), asCALL_CDECL_OBJLAST},
+    {"Context", "bool get_IsReloading() const", "bool Context::get_IsReloading() const", asMETHOD(BML::ScriptModContextView, IsReloading), asCALL_THISCALL},
+    {"Context", "ReloadPhase get_ReloadPhase() const", "ReloadPhase Context::get_ReloadPhase() const", asMETHOD(BML::ScriptModContextView, GetReloadPhase), asCALL_THISCALL},
+    {"Context", "uint get_ReloadAttemptId() const", "uint Context::get_ReloadAttemptId() const", asMETHOD(BML::ScriptModContextView, GetReloadAttemptId), asCALL_THISCALL},
+    {"Context", "uint get_ModGeneration() const", "uint Context::get_ModGeneration() const", asMETHOD(BML::ScriptModContextView, GetModGeneration), asCALL_THISCALL},
+    {"Context", "uint get_RuntimeGeneration() const", "uint Context::get_RuntimeGeneration() const", asMETHOD(BML::ScriptModContextView, GetRuntimeGeneration), asCALL_THISCALL},
+    {"EventHandle", "bool IsValid() const", "bool EventHandle::IsValid() const", asMETHOD(BML::ScriptEventHandle, IsValid), asCALL_THISCALL},
+    {"EventHandle", "int Cancel()", "int EventHandle::Cancel()", asMETHOD(BML::ScriptEventHandle, Cancel), asCALL_THISCALL},
     {"StateBag", "bool Has(const string &in key) const", "bool StateBag::Has(const string &in) const", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::Has), asCALL_GENERIC},
     {"StateBag", "bool Remove(const string &in key)", "bool StateBag::Remove(const string &in)", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::Remove), asCALL_GENERIC},
     {"StateBag", "void Clear()", "void StateBag::Clear()", asMETHOD(BML::ScriptStateBag, Clear), asCALL_THISCALL},
@@ -1859,17 +1779,21 @@ static const ScriptObjectMethodRegistration kObjectMethodRegistrations[] = {
     {"StateBag", "float GetFloat(const string &in key, float defaultValue = 0.0f) const", "float StateBag::GetFloat(const string &in, float) const", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::GetFloat), asCALL_GENERIC},
     {"StateBag", "void SetString(const string &in key, const string &in value)", "void StateBag::SetString(const string &in, const string &in)", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::SetString), asCALL_GENERIC},
     {"StateBag", "string GetString(const string &in key, const string &in defaultValue = \"\") const", "string StateBag::GetString(const string &in, const string &in) const", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::GetString), asCALL_GENERIC},
-    {"DataShareEvent", "bool get_Exists() const", "bool DataShareEvent::get_Exists() const", asMETHOD(BML::ScriptDataShareEventView, Exists), asCALL_THISCALL},
+    {"DataShareEvent", "bool get_HasBytes() const", "bool DataShareEvent::get_HasBytes() const", asMETHOD(BML::ScriptDataShareEventView, HasBytes), asCALL_THISCALL},
+    {"DataShareEvent", "uint get_Size() const", "uint DataShareEvent::get_Size() const", asMETHOD(BML::ScriptDataShareEventView, Size), asCALL_THISCALL},
     {"DataShareEvent", "string get_Key() const", "string DataShareEvent::get_Key() const", BML_AS_GENERIC_METHOD(&BML::ScriptDataShareEventView::GetKey), asCALL_GENERIC},
-    {"DataShareEvent", "int get_Type() const", "int DataShareEvent::get_Type() const", asMETHOD(BML::ScriptDataShareEventView, GetType), asCALL_THISCALL},
-    {"DataShareEvent", "string get_StringValue() const", "string DataShareEvent::get_StringValue() const", BML_AS_GENERIC_METHOD(&BML::ScriptDataShareEventView::GetString), asCALL_GENERIC},
-    {"DataShareEvent", "bool get_BoolValue() const", "bool DataShareEvent::get_BoolValue() const", asMETHOD(BML::ScriptDataShareEventView, GetBool), asCALL_THISCALL},
-    {"DataShareEvent", "int get_IntValue() const", "int DataShareEvent::get_IntValue() const", asMETHOD(BML::ScriptDataShareEventView, GetInt), asCALL_THISCALL},
-    {"DataShareEvent", "float get_FloatValue() const", "float DataShareEvent::get_FloatValue() const", asMETHOD(BML::ScriptDataShareEventView, GetFloat), asCALL_THISCALL},
-    {"DataShareRequestRef", "bool get_IsValid() const", "bool DataShareRequestRef::get_IsValid() const", asMETHOD(BML::ScriptDataShareRequestRef, IsValid), asCALL_THISCALL},
-    {"DataShareRequestRef", "string get_Key() const", "string DataShareRequestRef::get_Key() const", BML_AS_GENERIC_METHOD(&BML::ScriptDataShareRequestRef::GetKey), asCALL_GENERIC},
-    {"DataShareRequestRef", "int get_Type() const", "int DataShareRequestRef::get_Type() const", asMETHOD(BML::ScriptDataShareRequestRef, GetType), asCALL_THISCALL},
-    {"DataShareRequestRef", "bool Cancel()", "bool DataShareRequestRef::Cancel()", asMETHOD(BML::ScriptDataShareRequestRef, Cancel), asCALL_THISCALL},
+    {"DataShareEvent", "int ReadBytes(array<uint8> &out bytes) const", "int DataShareEvent::ReadBytes(array<uint8> &out bytes) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BMLAS_DataShareEventReadBytes), asCALL_GENERIC},
+    {"DataShareEvent", "int ReadString(string &out value) const", "int DataShareEvent::ReadString(string &out value) const", BML_AS_GENERIC_METHOD(&BML::ScriptDataShareEventView::ReadString), asCALL_GENERIC},
+    {"DataShareEvent", "int ReadBool(bool &out value) const", "int DataShareEvent::ReadBool(bool &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadBool), asCALL_THISCALL},
+    {"DataShareEvent", "int ReadInt(int &out value) const", "int DataShareEvent::ReadInt(int &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadInt), asCALL_THISCALL},
+    {"DataShareEvent", "int ReadInt64(int64 &out value) const", "int DataShareEvent::ReadInt64(int64 &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadInt64), asCALL_THISCALL},
+    {"DataShareEvent", "int ReadUInt(uint &out value) const", "int DataShareEvent::ReadUInt(uint &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadUInt), asCALL_THISCALL},
+    {"DataShareEvent", "int ReadUInt64(uint64 &out value) const", "int DataShareEvent::ReadUInt64(uint64 &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadUInt64), asCALL_THISCALL},
+    {"DataShareEvent", "int ReadFloat(float &out value) const", "int DataShareEvent::ReadFloat(float &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadFloat), asCALL_THISCALL},
+    {"DataShareEvent", "int ReadDouble(double &out value) const", "int DataShareEvent::ReadDouble(double &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadDouble), asCALL_THISCALL},
+    {"DataShareHandle", "bool IsValid() const", "bool DataShareHandle::IsValid() const", asMETHOD(BML::ScriptDataShareHandle, IsValid), asCALL_THISCALL},
+    {"DataShareHandle", "string get_Key() const", "string DataShareHandle::get_Key() const", BML_AS_GENERIC_METHOD(&BML::ScriptDataShareHandle::GetKey), asCALL_GENERIC},
+    {"DataShareHandle", "int Cancel()", "int DataShareHandle::Cancel()", asMETHOD(BML::ScriptDataShareHandle, Cancel), asCALL_THISCALL},
     {"ImcRequestRef", "bool get_IsValid() const", "bool ImcRequestRef::get_IsValid() const", asMETHOD(BML::ScriptImcRequestRef, IsValid), asCALL_THISCALL},
     {"ImcRequestRef", "bool get_IsComplete() const", "bool ImcRequestRef::get_IsComplete() const", asMETHOD(BML::ScriptImcRequestRef, IsComplete), asCALL_THISCALL},
     {"ImcRequestRef", "int get_Status() const", "int ImcRequestRef::get_Status() const", asMETHOD(BML::ScriptImcRequestRef, GetStatus), asCALL_THISCALL},
@@ -1935,9 +1859,9 @@ static const ScriptObjectMethodRegistration kObjectMethodRegistrations[] = {
     {"MenuPageFrame", "bool Replace(const string &in id)", "bool MenuPageFrame::Replace(const string &in id)", BML_AS_GENERIC_METHOD(&BML::ScriptMenuPageFrame::Replace), asCALL_GENERIC},
     {"MenuPageFrame", "void Back()", "void MenuPageFrame::Back()", asMETHOD(BML::ScriptMenuPageFrame, Back), asCALL_THISCALL},
     {"MenuPageFrame", "void Close()", "void MenuPageFrame::Close()", asMETHOD(BML::ScriptMenuPageFrame, Close), asCALL_THISCALL},
-    {"MenuPageRef", "bool IsValid() const", "bool MenuPageRef::IsValid() const", asMETHOD(BML::ScriptMenuPageRef, IsValid), asCALL_THISCALL},
-    {"MenuPageRef", "string get_Id() const", "string MenuPageRef::get_Id() const", BML_AS_GENERIC_METHOD(&BML::ScriptMenuPageRef::GetId), asCALL_GENERIC},
-    {"MenuPageRef", "int Unregister()", "int MenuPageRef::Unregister()", asMETHOD(BML::ScriptMenuPageRef, Unregister), asCALL_THISCALL},
+    {"MenuPageHandle", "bool IsValid() const", "bool MenuPageHandle::IsValid() const", asMETHOD(BML::ScriptMenuPageRef, IsValid), asCALL_THISCALL},
+    {"MenuPageHandle", "string get_Id() const", "string MenuPageHandle::get_Id() const", BML_AS_GENERIC_METHOD(&BML::ScriptMenuPageRef::GetId), asCALL_GENERIC},
+    {"MenuPageHandle", "int Cancel()", "int MenuPageHandle::Cancel()", asMETHOD(BML::ScriptMenuPageRef, Unregister), asCALL_THISCALL},
     {"PhysicalizeEvent", "int get_TargetId() const", "int PhysicalizeEvent::get_TargetId() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetTargetId), asCALL_THISCALL},
     {"PhysicalizeEvent", "string get_TargetName() const", "string PhysicalizeEvent::get_TargetName() const", BML_AS_GENERIC_METHOD(&BML::ScriptPhysicalizeEventView::GetTargetName), asCALL_GENERIC},
     {"PhysicalizeEvent", "CK3dEntity@ BorrowTarget() const", "CK3dEntity@ PhysicalizeEvent::BorrowTarget() const", asMETHOD(BML::ScriptPhysicalizeEventView, BorrowTarget), asCALL_THISCALL},
@@ -2057,18 +1981,7 @@ static const ScriptGlobalFunctionRegistration kGlobalFunctionRegistrations[] = {
      asCALL_GENERIC},
     {"string GetErrorString(int errorCode)", "BML::GetErrorString", BML_AS_GENERIC_FUNCTION(&BMLAS_GetErrorString), asCALL_GENERIC},
     {"string GetGameEventName(GameEvent event)", "BML::GetGameEventName", BML_AS_GENERIC_FUNCTION(&BMLAS_GetGameEventName), asCALL_GENERIC},
-    {"bool BorrowCurrentContext(ModContext &out context)", "BML::BorrowCurrentContext", asFUNCTION(BMLAS_BorrowCurrentContext), asCALL_CDECL},
-    {"bool DataShareSetString(const string &in key, const string &in value, const string &in name = \"BML\")", "bool DataShareSetString(const string &in key, const string &in value, const string &in name = \"BML\")", BML_AS_GENERIC_FUNCTION(&BMLAS_DataShareSetString), asCALL_GENERIC},
-    {"string DataShareGetString(const string &in key, const string &in defaultValue = \"\", const string &in name = \"BML\")", "string DataShareGetString(const string &in key, const string &in defaultValue = \"\", const string &in name = \"BML\")", BML_AS_GENERIC_FUNCTION(&BMLAS_DataShareGetString), asCALL_GENERIC},
-    {"bool DataShareSetBool(const string &in key, bool value, const string &in name = \"BML\")", "bool DataShareSetBool(const string &in key, bool value, const string &in name = \"BML\")", BML_AS_GENERIC_FUNCTION(&BMLAS_DataShareSetBool), asCALL_GENERIC},
-    {"bool DataShareGetBool(const string &in key, bool defaultValue = false, const string &in name = \"BML\")", "bool DataShareGetBool(const string &in key, bool defaultValue = false, const string &in name = \"BML\")", BML_AS_GENERIC_FUNCTION(&BMLAS_DataShareGetBool), asCALL_GENERIC},
-    {"bool DataShareSetInt(const string &in key, int value, const string &in name = \"BML\")", "bool DataShareSetInt(const string &in key, int value, const string &in name = \"BML\")", BML_AS_GENERIC_FUNCTION(&BMLAS_DataShareSetInt), asCALL_GENERIC},
-    {"int DataShareGetInt(const string &in key, int defaultValue = 0, const string &in name = \"BML\")", "int DataShareGetInt(const string &in key, int defaultValue = 0, const string &in name = \"BML\")", BML_AS_GENERIC_FUNCTION(&BMLAS_DataShareGetInt), asCALL_GENERIC},
-    {"bool DataShareSetFloat(const string &in key, float value, const string &in name = \"BML\")", "bool DataShareSetFloat(const string &in key, float value, const string &in name = \"BML\")", BML_AS_GENERIC_FUNCTION(&BMLAS_DataShareSetFloat), asCALL_GENERIC},
-    {"float DataShareGetFloat(const string &in key, float defaultValue = 0.0f, const string &in name = \"BML\")", "float DataShareGetFloat(const string &in key, float defaultValue = 0.0f, const string &in name = \"BML\")", BML_AS_GENERIC_FUNCTION(&BMLAS_DataShareGetFloat), asCALL_GENERIC},
-    {"bool DataShareHas(const string &in key, const string &in name = \"BML\")", "bool DataShareHas(const string &in key, const string &in name = \"BML\")", BML_AS_GENERIC_FUNCTION(&BMLAS_DataShareHas), asCALL_GENERIC},
-    {"void DataShareRemove(const string &in key, const string &in name = \"BML\")", "void DataShareRemove(const string &in key, const string &in name = \"BML\")", BML_AS_GENERIC_FUNCTION(&BMLAS_DataShareRemove), asCALL_GENERIC},
-    {"int DataShareSizeOf(const string &in key, const string &in name = \"BML\")", "int DataShareSizeOf(const string &in key, const string &in name = \"BML\")", BML_AS_GENERIC_FUNCTION(&BMLAS_DataShareSizeOf), asCALL_GENERIC},
+    {"bool BorrowCurrentContext(Context &out context)", "BML::BorrowCurrentContext", asFUNCTION(BMLAS_BorrowCurrentContext), asCALL_CDECL},
 };
 
 static const ScriptGlobalFunctionRegistration kPathFunctionRegistrations[] = {
@@ -2207,21 +2120,6 @@ bool CheckScriptFacadeRegistrationSurface() {
         }
     }
 
-    for (const ScriptInterfaceRegistration &registration : kInterfaceRegistrations) {
-        if (!CheckRegistrationSurfaceText("interface name", nullptr, registration.Name) ||
-            !CheckRegistrationSurfaceText("interface declaration", registration.Name, registration.DiagnosticName)) {
-            return false;
-        }
-    }
-
-    for (const ScriptInterfaceMethodRegistration &registration : kInterfaceMethodRegistrations) {
-        if (!CheckRegistrationSurfaceText("interface method interface", registration.DiagnosticName, registration.InterfaceName) ||
-            !CheckRegistrationSurfaceText("interface method declaration", registration.InterfaceName, registration.Declaration) ||
-            !CheckRegistrationSurfaceText("interface method diagnostic", registration.InterfaceName, registration.DiagnosticName)) {
-            return false;
-        }
-    }
-
     for (const ScriptObjectPropertyRegistration &registration : kObjectPropertyRegistrations) {
         if (!CheckRegistrationSurfaceText("object property type", registration.DiagnosticName, registration.TypeName) ||
             !CheckRegistrationSurfaceText("object property declaration", registration.TypeName, registration.Declaration) ||
@@ -2330,6 +2228,50 @@ int RegisterScriptObjectTypes(asIScriptEngine *engine, const char **errorMessage
         BML_AS_REGISTER(engine->RegisterObjectType(registration.Name, registration.Size, registration.Flags), registration.Declaration);
     }
     return asSUCCESS;
+}
+
+static int BMLAS_Detail_IsImcRpcAvailable(const BML::ScriptModContextView &context,
+                                          const std::string &route,
+                                          bool &available) {
+    return context.IsImcRpcAvailable(route, available);
+}
+
+static BML::ScriptImcRequestRef *BMLAS_Detail_CallImc(const BML::ScriptModContextView &context,
+                                                      const std::string &route,
+                                                      const std::string &requestPayload,
+                                                      const std::string &responsePayload,
+                                                      const BML::ScriptImcRecord &request,
+                                                      asIScriptFunction *callback,
+                                                      uint32_t timeoutMs) {
+    return context.CallImc(route, requestPayload, responsePayload, request, callback, timeoutMs);
+}
+
+static BML::ScriptImcSubscriptionRef *BMLAS_Detail_SubscribeImc(
+    const BML::ScriptModContextView &context,
+    const std::string &topic,
+    const std::string &payload,
+    asIScriptFunction *callback,
+    uint32_t capacity) {
+    return context.SubscribeImc(topic, payload, callback, capacity);
+}
+
+static int BMLAS_Detail_PublishImc(const BML::ScriptModContextView &context,
+                                   const std::string &topic,
+                                   const std::string &payload,
+                                   const BML::ScriptImcRecord &message,
+                                   uint64_t &delivered) {
+    return context.PublishImc(topic, payload, message, delivered);
+}
+
+static int BMLAS_Detail_GetImcSubscriberCount(const BML::ScriptModContextView &context,
+                                              const std::string &topic,
+                                              uint64_t &count) {
+    return context.GetImcSubscriberCount(topic, count);
+}
+
+static BML::ScriptImcProviderRef *BMLAS_Detail_OpenImcProvider(
+    const BML::ScriptModContextView &context) {
+    return context.OpenImcProvider();
 }
 
 int RegisterScriptImcBridge(asIScriptEngine *engine, const char **errorMessage) {
@@ -2527,17 +2469,43 @@ int RegisterScriptImcBridge(asIScriptEngine *engine, const char **errorMessage) 
                         asMETHOD(BML::ScriptImcProviderRef, Close), asCALL_THISCALL),
                     "int BML::Detail::ImcProviderRef::Close()");
 
-    BML_AS_REGISTER(engine->SetDefaultNamespace("BML"), "namespace BML");
-    return asSUCCESS;
-}
+    BML_AS_REGISTER(
+        engine->RegisterGlobalFunction(
+            "int IsImcRpcAvailable(const BML::Context &in ctx, const string &in route, bool &out available)",
+            BML_AS_GENERIC_FUNCTION(&BMLAS_Detail_IsImcRpcAvailable), asCALL_GENERIC),
+        "int BML::Detail::IsImcRpcAvailable(...)");
+    BML_AS_REGISTER(
+        engine->RegisterGlobalFunction(
+            "BML::ImcRequestRef@ CallImc(const BML::Context &in ctx, const string &in route, "
+            "const string &in requestPayload, const string &in responsePayload, "
+            "const BML::Detail::ImcRecord &in request, BML::Detail::ImcCompletion@+ callback, "
+            "uint timeoutMs = 5000)",
+            BML_AS_GENERIC_FUNCTION(&BMLAS_Detail_CallImc), asCALL_GENERIC),
+        "BML::ImcRequestRef@ BML::Detail::CallImc(...)");
+    BML_AS_REGISTER(
+        engine->RegisterGlobalFunction(
+            "BML::ImcSubscriptionRef@ SubscribeImc(const BML::Context &in ctx, const string &in topic, "
+            "const string &in payload, BML::Detail::ImcTopicCallback@+ callback, uint capacity = 256)",
+            BML_AS_GENERIC_FUNCTION(&BMLAS_Detail_SubscribeImc), asCALL_GENERIC),
+        "BML::ImcSubscriptionRef@ BML::Detail::SubscribeImc(...)");
+    BML_AS_REGISTER(
+        engine->RegisterGlobalFunction(
+            "int PublishImc(const BML::Context &in ctx, const string &in topic, "
+            "const string &in payload, const BML::Detail::ImcRecord &in message, uint64 &out delivered)",
+            BML_AS_GENERIC_FUNCTION(&BMLAS_Detail_PublishImc), asCALL_GENERIC),
+        "int BML::Detail::PublishImc(...)");
+    BML_AS_REGISTER(
+        engine->RegisterGlobalFunction(
+            "int GetImcSubscriberCount(const BML::Context &in ctx, const string &in topic, uint64 &out count)",
+            BML_AS_GENERIC_FUNCTION(&BMLAS_Detail_GetImcSubscriberCount), asCALL_GENERIC),
+        "int BML::Detail::GetImcSubscriberCount(...)");
+    BML_AS_REGISTER(
+        engine->RegisterGlobalFunction(
+            "BML::Detail::ImcProviderRef@ OpenImcProvider(const BML::Context &in ctx)",
+            BML_AS_GENERIC_FUNCTION(&BMLAS_Detail_OpenImcProvider), asCALL_GENERIC),
+        "BML::Detail::ImcProviderRef@ BML::Detail::OpenImcProvider(...)");
 
-int RegisterScriptInterfaces(asIScriptEngine *engine, const char **errorMessage) {
-    for (const ScriptInterfaceRegistration &registration : kInterfaceRegistrations) {
-        BML_AS_REGISTER(engine->RegisterInterface(registration.Name), registration.DiagnosticName);
-    }
-    for (const ScriptInterfaceMethodRegistration &registration : kInterfaceMethodRegistrations) {
-        BML_AS_REGISTER(engine->RegisterInterfaceMethod(registration.InterfaceName, registration.Declaration), registration.DiagnosticName);
-    }
+    BML_AS_REGISTER(engine->SetDefaultNamespace("BML"), "namespace BML");
     return asSUCCESS;
 }
 
@@ -2658,9 +2626,6 @@ int RegisterScriptFacade(asIScriptEngine *engine, const char **errorMessage) {
     const int propertiesResult = RegisterScriptObjectProperties(engine, errorMessage);
     if (propertiesResult < 0)
         return propertiesResult;
-    const int interfacesResult = RegisterScriptInterfaces(engine, errorMessage);
-    if (interfacesResult < 0)
-        return interfacesResult;
     const int funcdefsResult = RegisterScriptFuncdefs(engine, errorMessage);
     if (funcdefsResult < 0)
         return funcdefsResult;
@@ -2759,6 +2724,7 @@ int RegisterBMLAngelScript(asIScriptEngine *engine,
     const int imguiResult = RegisterImGuiBindings(engine, errorMessage);
     if (imguiResult < 0) {
         engine->SetDefaultNamespace("");
+        BML::ResetScriptAuthorRegistration();
         return imguiResult;
     }
 
@@ -2767,12 +2733,14 @@ int RegisterBMLAngelScript(asIScriptEngine *engine,
     const int facadeResult = RegisterScriptFacade(engine, errorMessage);
     if (facadeResult < 0) {
         engine->SetDefaultNamespace("");
+        BML::ResetScriptAuthorRegistration();
         return facadeResult;
     }
 
     const int behaviorResult = BML::RegisterScriptBehavior(engine, errorMessage);
     if (behaviorResult < 0) {
         engine->SetDefaultNamespace("");
+        BML::ResetScriptAuthorRegistration();
         return behaviorResult;
     }
 
@@ -2783,8 +2751,8 @@ int RegisterBMLAngelScript(asIScriptEngine *engine,
 
 #undef BML_AS_REGISTER
 
-bool BML_TryRegisterAngelScriptBindings(ModContext *context) {
-    if (!context || !context->IsInited() || context->IsAngelScriptExtensionRegistered())
+bool BML_RegisterAngelScriptBindingsForContext(ModContext *context) {
+    if (!context || context->IsAngelScriptExtensionRegistered())
         return false;
 
     CKTimeManager *timeManager = context->GetTimeManager();
@@ -2839,6 +2807,7 @@ bool BML_TryRegisterAngelScriptBindings(ModContext *context) {
         else
             unregisterResult.Size = sizeof(unregisterResult);
         api.UnregisterEngineExtension(angelScript, kExtensionName, &unregisterResult);
+        BML::ResetScriptAuthorRegistration();
         context->SetAngelScriptExtensionRegistered(false);
         context->SetAngelScriptBindingsRegistered(false);
         if (context->GetLogger()) {
@@ -2861,6 +2830,12 @@ bool BML_TryRegisterAngelScriptBindings(ModContext *context) {
     if (timeManager)
         g_NextRegistrationAttemptTick = now + kRegistrationRetryTicks;
     return false;
+}
+
+bool BML_TryRegisterAngelScriptBindings(ModContext *context) {
+    if (!context || !context->IsInited() || context->IsAngelScriptExtensionRegistered())
+        return false;
+    return BML_RegisterAngelScriptBindingsForContext(context);
 }
 
 static constexpr std::string_view ScriptModulePrefix = "bml.script.entry.";
@@ -3000,6 +2975,7 @@ void BML_UnregisterAngelScriptBindings(ModContext *context) {
 
     if (!unregistered)
         return;
+    BML::ResetScriptAuthorRegistration();
     context->SetAngelScriptExtensionRegistered(false);
     context->SetAngelScriptBindingsRegistered(false);
     g_NextRegistrationAttemptTick = 0;
