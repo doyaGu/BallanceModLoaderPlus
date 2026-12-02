@@ -67,7 +67,7 @@ void DynamicFov::OnLoad(const BML::Context &ctx) {
             auto graph = hook.Value().Inspect().Value();
             auto block = BML::Engine::BorrowObject<CKBehavior>(c, graph.Root().Object()).Value();
             ScriptHelper::CreateLink(script, ballMgr, block);
-            m_Hooks.push_back(hook.Take());
+            m_Hooks.push_back(std::move(hook).Value());
             CKBehavior *init = ScriptHelper::FindFirstBB(script, "Init Ingame");
             CKBehavior *dyn = ScriptHelper::FindNextBB(script, init, "TT Set Dynamic Position");
             m_DynamicPos = BML::Engine::ObjectRef<CKBehavior>(

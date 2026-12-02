@@ -292,7 +292,7 @@ void NewBallTypeMod::OnLoad() {
                 : opened.GetStatus().Message.c_str()));
         return;
     }
-    m_Behavior = opened.Take();
+    m_Behavior = std::move(opened).Value();
 }
 
 void NewBallTypeMod::OnUnload() {
@@ -499,13 +499,13 @@ void NewBallTypeMod::OnLoadBalls(XObjectArray *objArray) {
                     : called.GetStatus().Message.c_str()));
             return;
         }
-        Behavior::Call call = called.Take();
+        Behavior::Call call = std::move(called).Value();
         auto captured = call.TakeFrames();
         if (!captured || captured->Empty()) {
             m_Context.Log().Error(std::string("Cannot load ball type ") + info.m_Name + ": Object Load produced no Frame");
             return;
         }
-        Behavior::Frames frames = captured.Take();
+        Behavior::Frames frames = std::move(captured).Value();
         const Behavior::Frame frame = frames[frames.Size() - 1];
         if (!frame.HasOut("Loaded") || frame.HasOut("Failed")) {
             m_Context.Log().Error(std::string("Cannot load ball type ") + info.m_Name +
@@ -811,7 +811,7 @@ void NewBallTypeMod::InstallBallBehaviorPatch() {
         return;
     }
 
-    m_BallPatch = applied.Take();
+    m_BallPatch = std::move(applied).Value();
     m_BallPatchPending = false;
     m_Context.Log().Info("Applied the new-ball Behavior Patch");
 }

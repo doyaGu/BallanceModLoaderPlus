@@ -150,7 +150,7 @@ void BMLMod::OnLoad() {
 
     auto behavior = Behavior::Session::Open(GetID());
     if (behavior)
-        m_Behavior = behavior.Take();
+        m_Behavior = std::move(behavior).Value();
     else
         m_Host->Log().Warn("Behavior authoring is unavailable to the built-in Mod: %s",
                                    behavior.GetStatus().Message.empty()

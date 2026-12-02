@@ -23,8 +23,8 @@ void Require(bool condition, const char *message) {
 class PlayerProbe final : public BML::Mod::Instance {
 public:
     void OnLoad(const BML::Mod::Context &ctx) override {
-        Require(ctx.Mods().Find("BML").Take().Read().Take().Definition.Id == "BML" &&
-                ctx.Mods().Find("NewBallType").Take().Read().Take().Definition.Id == "NewBallType",
+        Require(ctx.Mods().Find("BML").Value().Read().Value().Definition.Id == "BML" &&
+                ctx.Mods().Find("NewBallType").Value().Read().Value().Definition.Id == "NewBallType",
                 "Loader-owned built-in registrations are missing");
         auto property = ctx.Config().String("Test", "Chinese", "initial");
         if (std::getenv("BML_PORT_CHECK_CONFIG")) {
@@ -83,7 +83,7 @@ public:
                 Require(level->SetElementValue(0, 0, &number) != FALSE, "cannot choose level 1");
                 CheckBehavior(ctx, *handler);
                 if (std::getenv("BML_PORT_CHECK_MAP")) {
-                    Require(ctx.Commands().Execute("map load \"中文地图.nmo\"").Take() == 0,
+                    Require(ctx.Commands().Execute("map load \"中文地图.nmo\"").Value() == 0,
                             "Chinese map command failed");
                 } else {
                     // The first Send Message sends Load Level, then the stock graph hides the menu and exits.
@@ -155,10 +155,10 @@ private:
         using namespace BML::Behavior;
         auto *script = CKBehavior::Cast(engine.GetObjectByNameAndClass(const_cast<CKSTRING>(scriptName), CKCID_BEHAVIOR));
         Require(script, "missing retail menu script");
-        auto session = Session::Open().Take();
-        auto graph = session.Inspect(script, View::Logical).Take();
-        const auto action = graph.Find(Named(actionName, 0)).Take().Object();
-        auto *node = BML::Engine::BorrowObject<CKBehavior>(ctx, action).Take();
+        auto session = Session::Open().Value();
+        auto graph = session.Inspect(script, View::Logical).Value();
+        const auto action = graph.Find(Named(actionName, 0)).Value().Object();
+        auto *node = BML::Engine::BorrowObject<CKBehavior>(ctx, action).Value();
         Require(node, "missing retail menu action");
         node->ActivateInput(0);
         node->Activate();
@@ -190,12 +190,12 @@ private:
         auto *object = engine.CreateObject(CKCID_GROUP, native);
         Require(object, "cannot create native name probe");
         auto scene = ctx.Scene();
-        auto byName = scene.FindObject(utf8).Take();
-        auto byClass = scene.FindObject(utf8, CKCID_GROUP).Take();
+        auto byName = scene.FindObject(utf8).Value();
+        auto byClass = scene.FindObject(utf8, CKCID_GROUP).Value();
         Require(byName.Domain != 0 && byName.Domain == byClass.Domain &&
                 byName.Slot == byClass.Slot && byName.Generation == byClass.Generation,
                 "Scene could not find the original code-page name from UTF-8");
-        auto info = scene.ReadObject(byName).Take();
+        auto info = scene.ReadObject(byName).Value();
         Require(info.Name == utf8,
                 "Scene did not return the original code-page name as UTF-8");
         engine.DestroyObject(object);
@@ -224,29 +224,29 @@ private:
         auto *energy = CKBehavior::Cast(engine.GetObjectByNameAndClass("Gameplay_Energy", CKCID_BEHAVIOR));
         auto *ingame = CKBehavior::Cast(engine.GetObjectByNameAndClass("Gameplay_Ingame", CKCID_BEHAVIOR));
         Require(level && energy && ingame, "missing retail gameplay scripts");
-        auto session = Session::Open(ctx).Take();
-        auto levelGraph = session.Inspect(level, View::Live).Take();
-        auto mapping = levelGraph.Inspect(levelGraph.Find(Unique("set Mapping and Textures")).Take()).Take();
-        auto lantern = mapping.Inspect(mapping.Find(Unique("Set Mat Laterne")).Take()).Take();
-        auto alpha = lantern.Find(Unique("Set Alpha Test")).Take();
-        const auto alphaValue = lantern.Read(alpha.Pin(At(0))).Take();
+        auto session = Session::Open(ctx).Value();
+        auto levelGraph = session.Inspect(level, View::Live).Value();
+        auto mapping = levelGraph.Inspect(levelGraph.Find(Unique("set Mapping and Textures")).Value()).Value();
+        auto lantern = mapping.Inspect(mapping.Find(Unique("Set Mat Laterne")).Value()).Value();
+        auto alpha = lantern.Find(Unique("Set Alpha Test")).Value();
+        const auto alphaValue = lantern.Read(alpha.Pin(At(0))).Value();
         Require(std::get<bool>(alphaValue.Data), "lantern alpha test was not applied");
         ctx.Log().Info("Win32 lantern alpha test PASS");
 
-        auto energyGraph = session.Inspect(energy, View::Live).Take();
-        auto delay = energyGraph.Find(Unique("Delayer")).Take();
+        auto energyGraph = session.Inspect(energy, View::Live).Value();
+        auto delay = energyGraph.Find(Unique("Delayer")).Value();
         const bool enabled = std::string_view(std::getenv("BML_PORT_CHECK_TWEAKS")) == "1";
         Require(static_cast<bool>(energyGraph.Entering(delay)) != enabled,
                 "Overclock did not configure the retail energy delay");
-        auto gameplay = session.Inspect(ingame, View::Live).Take();
-        auto manager = gameplay.Inspect(gameplay.Find(Unique("BallManager")).Take()).Take();
-        auto deactivate = manager.Inspect(manager.Find(Unique("Deactivate Ball")).Take()).Take();
-        auto reset = deactivate.Find(Unique("reset Ballpieces")).Take();
-        auto next = deactivate.Next(reset).Take();
+        auto gameplay = session.Inspect(ingame, View::Live).Value();
+        auto manager = gameplay.Inspect(gameplay.Find(Unique("BallManager")).Value()).Value();
+        auto deactivate = manager.Inspect(manager.Find(Unique("Deactivate Ball")).Value()).Value();
+        auto reset = deactivate.Find(Unique("reset Ballpieces")).Value();
+        auto next = deactivate.Next(reset).Value();
         Require((next.Name() == "Physicalize") == enabled,
                 "Overclock did not configure the retail deactivate path");
-        auto newBall = manager.Inspect(manager.Find(Unique("New Ball")).Take()).Take();
-        auto physicalize = newBall.Find(Unique("physicalize new Ball")).Take();
+        auto newBall = manager.Inspect(manager.Find(Unique("New Ball")).Value()).Value();
+        auto physicalize = newBall.Find(Unique("physicalize new Ball")).Value();
         Require(newBall.Incoming(physicalize).size() == (enabled ? 2u : 1u),
                 "Overclock did not configure the retail spawn path");
         ctx.Log().Info(enabled ? "Win32 Overclock enabled PASS" : "Win32 Overclock disabled PASS");
@@ -271,25 +271,25 @@ private:
 
     void CheckBehavior(const BML::Mod::Context &ctx, CKBehavior &target) {
         using namespace BML::Behavior;
-        auto session = Session::Open().Take();
-        const auto object = BML::Engine::ReferenceObject(ctx, &target).Take();
-        auto graph = session.Inspect(object).Take();
+        auto session = Session::Open().Value();
+        const auto object = BML::Engine::ReferenceObject(ctx, &target).Value();
+        auto graph = session.Inspect(object).Value();
         Edit bad;
         (void)bad.Root().AddGraph("__Win32_Test_Failed").Graph().Require("__Win32_Test_Missing");
         auto failed = session.Apply("failed graph edit", EditOwnership::Submission, On(graph, bad));
         Require(!failed && failed.GetStatus().Error == Error::QueryNotFound, "failed Apply status");
-        graph = session.Inspect(object).Take();
+        graph = session.Inspect(object).Value();
         Require(graph.FindAll("__Win32_Test_Failed").empty(), "failed Apply left a graph mutation");
         Edit good;
         auto root = good.Root();
         auto local = root.AppendLocal("__Win32_Test_Local", CKPGUID_INT);
         root.Bind(local, 41);
-        auto applied = session.Apply("temporary graph edit", EditOwnership::Submission, On(graph, good)).Take();
-        auto receipt = applied.Find(object).Take();
-        Require(std::get<int32_t>(receipt.Read(local).Take().Data) == 41, "incorrect Behavior value");
-        applied.SetInput(local, 42).Take();
-        Require(std::get<int32_t>(receipt.Read(local).Take().Data) == 42, "Behavior write failed");
-        Require(applied.Close().Take() == CloseState::Closed, "cannot close graph edit");
+        auto applied = session.Apply("temporary graph edit", EditOwnership::Submission, On(graph, good)).Value();
+        auto receipt = applied.Find(object).Value();
+        Require(std::get<int32_t>(receipt.Read(local).Value().Data) == 41, "incorrect Behavior value");
+        applied.SetInput(local, 42).Value();
+        Require(std::get<int32_t>(receipt.Read(local).Value().Data) == 42, "Behavior write failed");
+        Require(applied.Close().Value() == CloseState::Closed, "cannot close graph edit");
         Require(!receipt.Read(local), "retired receipt remained valid");
         ctx.Log().Info("Win32 Behavior Inspect, Apply, parameter and rollback PASS");
         CheckNativeRuns(ctx, session, target);
@@ -303,30 +303,30 @@ private:
                                 CKBehavior &target) {
         using namespace BML::Behavior;
         auto block = session.Use(TT_TOOLBOX_RT_TT_GETTIME);
-        auto call = block.Call(At(0), Latest()).Take();
-        Require(!call.TakeFrames().Take().Empty(), "native Call produced no frame");
-        (void)call.Close().Take();
+        auto call = block.Call(At(0), Latest()).Value();
+        Require(!call.TakeFrames().Value().Empty(), "native Call produced no frame");
+        (void)call.Close().Value();
         ctx.Log().Info("Win32 Behavior Call PASS");
 
-        auto task = block.Start(At(0), Latest()).Take();
-        Require(!task.TakeFrames().Take().Empty(), "native Start produced no initial frame");
-        (void)task.Close().Take();
+        auto task = block.Start(At(0), Latest()).Value();
+        Require(!task.TakeFrames().Value().Empty(), "native Start produced no initial frame");
+        (void)task.Close().Value();
         ctx.Log().Info("Win32 Behavior Start PASS");
 
-        auto instance = block.Spawn(Latest()).Take();
-        (void)instance.Pulse(At(0)).Take();
-        Require(!instance.TakeFrames().Take().Empty(), "native Spawn pulse produced no frame");
-        (void)instance.Close().Take();
+        auto instance = block.Spawn(Latest()).Value();
+        (void)instance.Pulse(At(0)).Value();
+        Require(!instance.TakeFrames().Value().Empty(), "native Spawn pulse produced no frame");
+        (void)instance.Close().Value();
         ctx.Log().Info("Win32 Behavior Spawn PASS");
 
         Edit body;
         auto root = body.Root();
         auto local = root.AppendLocal("__Win32_Script_Local", CKPGUID_INT);
         root.Bind(local, 37);
-        auto script = session.CreateScript(target.GetOwner(), "__Win32_Acceptance_Script", body).Take();
-        Require(!script.Info().Take().Active, "new graph script should start inactive");
+        auto script = session.CreateScript(target.GetOwner(), "__Win32_Acceptance_Script", body).Value();
+        Require(!script.Info().Value().Active, "new graph script should start inactive");
         Require(static_cast<bool>(session.Inspect(script.Object())), "cannot inspect newly created script");
-        (void)script.Close().Take();
+        (void)script.Close().Value();
         ctx.Log().Info("Win32 Behavior CreateScript PASS");
     }
 
@@ -338,10 +338,10 @@ private:
             Require(event.Block.Domain && event.Owner.Domain, "missing Hook object references");
             ++calls;
             return HookResult::Ok;
-        })).Take();
-        (void)hooked.Pulse(At(0)).Take();
+        })).Value();
+        (void)hooked.Pulse(At(0)).Value();
         Require(calls == 1, "native Hook did not dispatch once");
-        (void)hooked.Close().Take();
+        (void)hooked.Close().Value();
         ctx.Log().Info("Win32 Behavior Hook PASS");
     }
 
@@ -355,23 +355,23 @@ private:
         m_PlanLocal = root.AppendLocal("__Win32_Plan_Baseline", CKPGUID_INT);
         root.Bind(*m_PlanLocal, 91);
         m_Plan.emplace(session.Apply("Win32 replacement acceptance", EditOwnership::Submission,
-                                    On(Scripts::One(m_PlanScriptName), original)).Take());
+                                    On(Scripts::One(m_PlanScriptName), original)).Value());
     }
 
     void CheckPlanReplacement(const BML::Mod::Context &ctx) {
         using namespace BML::Behavior;
         auto &plan = *m_Plan;
         auto read = [&] {
-            return std::get<int32_t>(plan.Find(m_PlanObject).Take().Read(*m_PlanLocal).Take().Data);
+            return std::get<int32_t>(plan.Find(m_PlanObject).Value().Read(*m_PlanLocal).Value().Data);
         };
         switch (m_PlanStep++) {
         case 0:
             Require(read() == 91, "initial Plan did not apply");
-            plan.SetEnabled(false).Take();
+            plan.SetEnabled(false).Value();
             break;
         case 1:
             Require(!plan.Find(m_PlanObject), "disabled Plan retained its installation");
-            plan.SetEnabled(true).Take();
+            plan.SetEnabled(true).Value();
             break;
         case 2: {
             Require(read() == 91, "Plan cannot be reenabled");
@@ -381,15 +381,15 @@ private:
             break;
         }
         case 3:
-            Require(plan.Info().Take().ApplyFailure.Error == Error::QueryNotFound,
+            Require(plan.Info().Value().ApplyFailure.Error == Error::QueryNotFound,
                     "failed Plan replacement lost its diagnostic");
             Require(read() == 91, "failed Plan replacement did not restore the prior definition");
-            plan.SetEnabled(false).Take();
-            plan.SetEnabled(true).Take();
+            plan.SetEnabled(false).Value();
+            plan.SetEnabled(true).Value();
             break;
         default:
             Require(read() == 91, "failed replacement lost the definition on the next enable");
-            (void)plan.Close().Take();
+            (void)plan.Close().Value();
             m_Plan.reset();
             ctx.Log().Info("Win32 Behavior Plan enable, disable and failed replacement PASS");
             break;
@@ -404,11 +404,11 @@ private:
         auto *entry = plugins->FindComponent(type, plugins->GetCategoryIndex(CKPLUGIN_BEHAVIOR));
         Require(entry != nullptr, "prototype fixture was not loaded");
         const int index = entry->m_PluginDllIndex;
-        const auto before = session.Layout(type).Take().PrototypeRef;
+        const auto before = session.Layout(type).Value().PrototypeRef;
         Require(before.Generation != 0, "initial prototype lacks a generation");
         Require(plugins->UnLoadPluginDll(index) == CK_OK, "cannot unload the prototype fixture");
         Require(plugins->ReLoadPluginDll(index) == CK_OK, "cannot reload the prototype fixture");
-        const auto after = session.Layout(type).Take().PrototypeRef;
+        const auto after = session.Layout(type).Value().PrototypeRef;
         Require(after.Generation != before.Generation && !session.Layout(before),
                 "same-version prototype reload reused the retired identity");
         ctx.Log().Info("Win32 same-version prototype reload PASS");
@@ -419,8 +419,8 @@ private:
                                           CK_OBJECTCREATION_DYNAMIC);
         Require(first != nullptr, "cannot create object reference fixture");
         const auto id = first->GetID();
-        const auto reference = BML::Engine::ReferenceObject(ctx, first).Take();
-        Require(BML::Engine::BorrowObject<CK3dEntity>(ctx, reference).Take() == first,
+        const auto reference = BML::Engine::ReferenceObject(ctx, first).Value();
+        Require(BML::Engine::BorrowObject<CK3dEntity>(ctx, reference).Value() == first,
                 "cannot borrow live object reference");
         Require(engine.DestroyObject(first) == CK_OK, "cannot delete object reference fixture");
         Require(!BML::Engine::BorrowObject<CK3dEntity>(ctx, reference),
@@ -432,9 +432,9 @@ private:
             Require(next != nullptr, "cannot create replacement object");
             reused = next->GetID() == id;
             if (reused) {
-                const auto replacement = BML::Engine::ReferenceObject(ctx, next).Take();
+                const auto replacement = BML::Engine::ReferenceObject(ctx, next).Value();
                 Require(!BML::Engine::BorrowObject<CK3dEntity>(ctx, reference) &&
-                        BML::Engine::BorrowObject<CK3dEntity>(ctx, replacement).Take() == next,
+                        BML::Engine::BorrowObject<CK3dEntity>(ctx, replacement).Value() == next,
                         "stale reference resolved to a recycled CK object");
             }
             Require(engine.DestroyObject(next) == CK_OK, "cannot delete replacement fixture");

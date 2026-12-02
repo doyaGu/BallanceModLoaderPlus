@@ -47,7 +47,7 @@ public:
             m_Status = targeted.GetStatus();
             return;
         }
-        m_Block = targeted.Take();
+        m_Block = std::move(targeted).Value();
     }
 
     template <class T>
@@ -117,7 +117,7 @@ private:
             m_Status = value.GetStatus();
             return;
         }
-        m_Pins.emplace_back(std::move(slot), value.Take());
+        m_Pins.emplace_back(std::move(slot), std::move(value).Value());
     }
 
     const Session &m_Session;

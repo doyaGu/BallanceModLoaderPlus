@@ -28,8 +28,8 @@ public:
     static BML::Mod::Definition Define(){return {"SdlPostProcessProbe","SDL PostProcess regression","1.0.0","BML tests","Checks the shipped loader frame ordering and input edges",BML_VERSION,{}};}
     void OnLoad(const BML::Mod::Context &context) override {
         m_Context=context;
-        Require(context.Mods().Find("BML").Take().Read().Take().Definition.Id == "BML" &&
-                context.Mods().Find("NewBallType").Take().Read().Take().Definition.Id == "NewBallType",
+        Require(context.Mods().Find("BML").Value().Read().Value().Definition.Id == "BML" &&
+                context.Mods().Find("NewBallType").Value().Read().Value().Definition.Id == "NewBallType",
                 "Loader-owned built-in registrations");
 #ifdef BML_TEST_SCRIPT_REFLECTION
         if (const char *dump = std::getenv("BML_SCRIPT_API_DUMP"))
@@ -46,7 +46,7 @@ public:
             CheckCommandEvent(event, BML::CommandEventPhase::Pre);
             m_CommandEvents.push_back(1);
             if (m_RemoveBeforeExecute)
-                m_ProbeCommand.Unregister().Take();
+                m_ProbeCommand.Unregister().Value();
             Require(!m_CommandLease.expired(), "command state retained through pre callback");
         });
         (void)context.Events().OnPostCommand([this](const BML::Mod::CommandEvent &event) {
@@ -173,7 +173,7 @@ public:
         case 3:
             passed = !raw.IsKeyReleased(BML::Key::A) && !native->IsKeyDown(CKKEY_A) &&
                      !native->IsMouseToggled(CK_MOUSEBUTTON_LEFT);
-            m_Block = input.AcquireBlock(BML::InputMask::Keyboard | BML::InputMask::Mouse).Take();
+            m_Block = input.AcquireBlock(BML::InputMask::Keyboard | BML::InputMask::Mouse).Value();
             passed = passed && m_Block.IsValid() && Inject(context, true);
             break;
         case 4:
@@ -277,7 +277,7 @@ private:
                 Require(start && m_Context.Speedrun().Start().Code() == BML_OK,
                         "cannot start speedrun timer before HUD update");
                 m_SpeedrunPlayTick = start.Value().MainTickCount;
-            }).Take();
+            }).Value();
             break;
         case 1:
             if (!m_SpeedrunPlayTick)
@@ -335,8 +335,8 @@ private:
         if (m_CheckedPlanSymbols && !m_SurvivingGraph.Domain)
             return true;
         if (m_CheckedPlanSymbols) {
-            auto session = Session::Open().Take();
-            Require(session.Inspect(m_SurvivingGraph, View::Live).Take()
+            auto session = Session::Open().Value();
+            Require(session.Inspect(m_SurvivingGraph, View::Live).Value()
                         .FindAll("__BML_Batch_Child").size() == 1,
                     "deleting a graph retired its graph-owned sibling edit");
             m_Context.Log().Info("Behavior installations PASS graph-owned target lifetime");
@@ -344,31 +344,31 @@ private:
             return true;
         }
         if (!m_SymbolPlan) {
-            auto session = Session::Open().Take();
+            auto session = Session::Open().Value();
             auto graph = m_SymbolEdit.Root();
             m_SymbolNode = graph.AddGraph("__BML_Installations_Native");
             m_SymbolPort = graph.AppendLocal("__BML_Installations_Value", CKPGUID_INT);
             graph.Bind(m_SymbolPort, 41);
             m_SymbolPlan = session.Plan(
-                "native symbol binding", Scripts::One("Event_handler"), m_SymbolEdit).Take();
+                "native symbol binding", Scripts::One("Event_handler"), m_SymbolEdit).Value();
             return false;
         }
 
-        const auto info = m_SymbolPlan.Info().Take();
+        const auto info = m_SymbolPlan.Info().Value();
         if (info.State != PlanState::Active) {
             Require(info.LastStatus.Error == Error::None, "native Behavior Plan installation");
             return false;
         }
-        auto instances = m_SymbolPlan.Instances().Take();
+        auto instances = m_SymbolPlan.Instances().Value();
         Require(instances.size() == 1, "native Behavior Plan instance");
         const auto &instance = instances.front();
-        const auto node = instance.Resolve(m_SymbolNode).Take();
-        auto value = instance.Read(m_SymbolPort).Take();
+        const auto node = instance.Resolve(m_SymbolNode).Value();
+        auto value = instance.Read(m_SymbolPort).Value();
         Require(std::get<int32_t>(value.Data) == 41, "native Behavior Plan value");
         if (!m_PreviousSymbolInstance) {
             m_PreviousSymbolInstance = instance;
             m_PreviousSymbolNode = node;
-            (void)m_SymbolPlan.Replace(On(Scripts::One("Event_handler"), m_SymbolEdit)).Take();
+            (void)m_SymbolPlan.Replace(On(Scripts::One("Event_handler"), m_SymbolEdit)).Value();
             return false;
         }
 
@@ -377,10 +377,10 @@ private:
                 "unchanged Plan reused its native symbol");
         Require(!m_PreviousSymbolInstance.Resolve(m_SymbolNode),
                 "previous Plan instance is stale after rebinding");
-        instance.Set(m_SymbolPort, Value(42)).Take();
-        value = instance.Read(m_SymbolPort).Take();
+        instance.Set(m_SymbolPort, Value(42)).Value();
+        value = instance.Read(m_SymbolPort).Value();
         Require(std::get<int32_t>(value.Data) == 42, "rebound Plan symbol can be written");
-        instance.Set(m_SymbolPort, Value(41)).Take();
+        instance.Set(m_SymbolPort, Value(41)).Value();
         CheckUnifiedGraphEdit(instance.Script());
         m_CheckedPlanSymbols = true;
         return false;
@@ -388,17 +388,17 @@ private:
 
     void CheckUnifiedGraphEdit(BML_ObjectRef graphRef) {
         using namespace BML::Behavior;
-        auto session = Session::Open().Take();
+        auto session = Session::Open().Value();
 
         Edit invalid;
         auto nested = invalid.Root().AddGraph("__BML_Apply_Rollback").Graph();
         nested.Require("__BML_Apply_Missing");
-        auto graph = session.Inspect(graphRef).Take();
+        auto graph = session.Inspect(graphRef).Value();
         auto failed = session.Apply("failed exact edit", EditOwnership::Submission,
                                     On(graph, invalid));
         Require(!failed && failed.GetStatus().Error == Error::QueryNotFound,
                 "exact Apply reported its primary failure");
-        auto live = session.Inspect(graphRef, View::Live).Take();
+        auto live = session.Inspect(graphRef, View::Live).Value();
         Require(live.FindAll("__BML_Apply_Rollback").empty(),
                 "failed exact Apply restored the graph");
 
@@ -407,18 +407,18 @@ private:
         body.AddGraph("__BML_Apply_GraphOwned");
         auto input = body.AppendLocal("__BML_Apply_Native_Input", CKPGUID_INT);
         body.Bind(input, 12);
-        graph = session.Inspect(graphRef).Take();
+        graph = session.Inspect(graphRef).Value();
         auto applied = session.Apply("durable exact edit", EditOwnership::Graph,
-                                     On(graph, edit)).Take();
-        Require(applied.Info().Take().State == SubmissionState::Applied,
+                                     On(graph, edit)).Value();
+        Require(applied.Info().Value().State == SubmissionState::Applied,
                 "exact Apply published its edit");
-        auto installed = applied.Find(graphRef).Take();
+        auto installed = applied.Find(graphRef).Value();
         Require(installed.Graph().Generation == graphRef.Generation &&
-                    std::get<int32_t>(installed.Read(input).Take().Data) == 12,
+                    std::get<int32_t>(installed.Read(input).Value().Data) == 12,
                 "exact Apply returned a typed installation receipt");
-        Require(applied.Close().Take() == CloseState::Closed && !installed.Read(input),
+        Require(applied.Close().Value() == CloseState::Closed && !installed.Read(input),
                 "closing invalidates native receipts");
-        live = session.Inspect(graphRef, View::Live).Take();
+        live = session.Inspect(graphRef, View::Live).Value();
         Require(live.FindAll("__BML_Apply_GraphOwned").size() == 1,
                 "graph-owned edits survive closing their submission");
 
@@ -426,9 +426,9 @@ private:
             Edit root;
             root.Root().AddGraph(name);
             auto created = session.Apply(name, EditOwnership::Graph,
-                On(session.Inspect(graphRef).Take(), root)).Take();
-            Require(created.Close().Take() == CloseState::Closed, "graph ownership transfer");
-            return session.Inspect(graphRef).Take().FindAll(name).at(0).Object();
+                On(session.Inspect(graphRef).Value(), root)).Value();
+            Require(created.Close().Value() == CloseState::Closed, "graph ownership transfer");
+            return session.Inspect(graphRef).Value().FindAll(name).at(0).Object();
         };
         const auto first = makeGraph("__BML_Batch_First");
         m_SurvivingGraph = makeGraph("__BML_Batch_Second");
@@ -436,33 +436,33 @@ private:
         shared.Root().AddGraph("__BML_Batch_Child");
         auto local = shared.Root().AppendLocal("shared", CKPGUID_INT);
         auto batch = session.Apply("graph batch", EditOwnership::Graph,
-            On(session.Inspect(first).Take(), shared),
-            On(session.Inspect(m_SurvivingGraph).Take(), shared)).Take();
-        batch.SetInput(local, 31).Take();
+            On(session.Inspect(first).Value(), shared),
+            On(session.Inspect(m_SurvivingGraph).Value(), shared)).Value();
+        batch.SetInput(local, 31).Value();
         for (const auto target : {first, m_SurvivingGraph}) {
-            auto receipt = batch.Find(target, local).Take();
-            Require(std::get<int32_t>(receipt.Read(local).Take().Data) == 31,
+            auto receipt = batch.Find(target, local).Value();
+            Require(std::get<int32_t>(receipt.Read(local).Value().Data) == 31,
                     "SetInput missed an installation of the same Edit");
         }
         m_Context.Log().Info("Behavior installations PASS repeated Edit SetInput");
-        Require(batch.Close().Take() == CloseState::Closed, "batch ownership transfer");
+        Require(batch.Close().Value() == CloseState::Closed, "batch ownership transfer");
         auto target = BML::Engine::BorrowObject<CKBehavior>(m_Context, first).Value();
         Require(target->GetCKContext()->DestroyObject(target) == CK_OK, "delete first target");
 
         Edit parent;
         parent.Root().AddGraph("__BML_Dependency");
         auto owner = session.Apply("dependency owner", EditOwnership::Submission,
-            On(session.Inspect(m_SurvivingGraph).Take(), parent)).Take();
+            On(session.Inspect(m_SurvivingGraph).Value(), parent)).Value();
         Edit child;
         child.Root().Require("__BML_Dependency").Graph().AddGraph("__BML_Dependent");
         auto dependent = session.Apply("dependent", EditOwnership::Submission,
-            On(session.Inspect(m_SurvivingGraph).Take(), child)).Take();
+            On(session.Inspect(m_SurvivingGraph).Value(), child)).Value();
         Require(!owner.Close(), "dependent edit did not block close");
-        const auto conflict = owner.Info().Take();
+        const auto conflict = owner.Info().Value();
         Require(conflict.RestoreFailure.Error == Error::RevertConflict &&
                 conflict.ApplyFailure.Error == Error::None, "close conflict diagnostic lost");
-        Require(dependent.Close().Take() == CloseState::Closed, "release dependent edit");
-        Require(owner.Close().Take() == CloseState::Closed, "retry close after releasing dependency");
+        Require(dependent.Close().Value() == CloseState::Closed, "release dependent edit");
+        Require(owner.Close().Value() == CloseState::Closed, "retry close after releasing dependency");
         m_Context.Log().Info("Behavior installations PASS close conflict query and retry");
     }
 
@@ -477,7 +477,7 @@ private:
             Require(marker("bml_probe_command_contracts"), "script command validation and event fields");
             Require(marker("bml_probe_combined_event") && marker("bml_probe_individual_event") &&
                     marker("bml_probe_combined_command") && marker("bml_probe_individual_command"), "event dispatch once");
-            m_ScriptPath = m_Context.Resources().Directory(BML::Directory::Game).Take() + "/ModLoader/Mods/ScriptRuntimeProbe.mod.as";
+            m_ScriptPath = m_Context.Resources().Directory(BML::Directory::Game).Value() + "/ModLoader/Mods/ScriptRuntimeProbe.mod.as";
             size_t length = 0;
             auto *data = SDL_LoadFile(m_ScriptPath.c_str(), &length);
             Require(data != nullptr, "read staged script");
@@ -487,7 +487,7 @@ private:
             Require(at != std::string::npos, "candidate source marker");
             candidate.replace(at, std::string("bool FailCandidate = false;").size(), "bool FailCandidate = true;");
             Require(Write(m_ScriptPath, candidate), "write failing candidate");
-            Require(m_Context.Commands().Execute("script reload SdlRuntimeProbe").Take() == 0,
+            Require(m_Context.Commands().Execute("script reload SdlRuntimeProbe").Value() == 0,
                     "queue failing candidate");
             ++m_ReloadStep;
         } else if (m_ReloadStep == 1 && marker("bml_probe_rollback_scope")) {
@@ -497,11 +497,11 @@ private:
             at = candidate.find("definition.DefaultValue = BML::ConfigValue(false);");
             candidate.replace(at, std::string("definition.DefaultValue = BML::ConfigValue(false);").size(), "definition.DefaultValue = BML::ConfigValue(2);");
             Require(Write(m_ScriptPath, candidate), "write valid candidate");
-            Require(m_Context.Commands().Execute("script reload SdlRuntimeProbe").Take() == 0,
+            Require(m_Context.Commands().Execute("script reload SdlRuntimeProbe").Value() == 0,
                     "queue valid candidate");
             ++m_ReloadStep;
         } else if (m_ReloadStep == 2 && marker("bml_probe_new_scope")) {
-            Require(m_Context.Commands().Execute("bml_probe_fail_provider").Take() != 0,
+            Require(m_Context.Commands().Execute("bml_probe_fail_provider").Value() != 0,
                     "provider callback reports command failure");
             ++m_ReloadStep;
         } else if (m_ReloadStep == 3 && marker("bml_probe_dependency_failed")) {
@@ -526,10 +526,10 @@ private:
                                       "command execute after registration removal");
                               m_CommandEvents.push_back(2);
                               if (!m_RemoveBeforeExecute)
-                                  m_ProbeCommand.Unregister().Take();
+                                  m_ProbeCommand.Unregister().Value();
                               return 7;
                           })
-                .Take();
+                .Value();
         retained.reset();
         int status = 0;
         const int expectedStatus = removeBeforeExecute ? BML_COMMAND_STATUS_FAILURE : 7;
@@ -571,7 +571,7 @@ private:
         const auto directory = MeasureApi(
             [&] { return m_Context.Resources().Directory(BML::Directory::ModRoot).Value().size(); });
         const auto keyName = MeasureApi([&] { return input.KeyName(BML::Key::A).Value().size(); });
-        auto block = input.BlockScoped(BML::InputMask::Keyboard).Take();
+        auto block = input.BlockScoped(BML::InputMask::Keyboard).Value();
         const auto filtered = MeasureApi([&] {
             const auto keyboard = input.Keyboard().Value();
             Require(!keyboard.IsKeyDown(BML::Key::A) && keyboard.Events.empty(),
@@ -580,7 +580,7 @@ private:
         });
         const auto raw =
             MeasureApi([&] { return input.Keyboard(BML::Input::ReadFlags::Raw).Value().Keys.size(); });
-        block.Release().Take();
+        block.Release().Value();
         std::ostringstream values;
         values << ",\"api_benchmark_ns\":{\"directory\":" << directory
                << ",\"key_name\":" << keyName << ",\"keyboard_blocked\":" << filtered
@@ -633,8 +633,8 @@ private:
                 Require(commands.Register(definition, execute).Code() == BML_ERROR_INVALID_PARAMETER,
                         "native invalid command metadata rejection");
                 definition.Description = definition.Usage = definition.Category = "中文";
-                auto registration = commands.Register(definition, execute).Take();
-                registration.Unregister().Take();
+                auto registration = commands.Register(definition, execute).Value();
+                registration.Unregister().Value();
             }
             Require(commands.Find(text).Code() == BML_ERROR_INVALID_PARAMETER,
                     "native invalid command lookup rejection");
@@ -675,13 +675,13 @@ private:
         CheckCommandLifetime(false);
 
         auto config = m_Context.Config();
-        auto value = config.DeclareProperty({"Contract", "Count", int32_t(42)}).Take();
+        auto value = config.DeclareProperty({"Contract", "Count", int32_t(42)}).Value();
         Require(value.Get<int32_t>() == 42, "numeric configuration read");
         Require(value.Set(int32_t(43)).Code() == BML_OK, "configuration write");
-        auto same = config.DeclareProperty({"Contract", "Count", int32_t(7)}).Take();
+        auto same = config.DeclareProperty({"Contract", "Count", int32_t(7)}).Value();
         Require(same.Read().Value().Handle == value.Read().Value().Handle && same.Get<int32_t>() == 43, "idempotent declaration");
         Require(config.DeclareProperty({"Contract", "Count", std::string("wrong")}).Code() == BML_ERROR_TYPE_MISMATCH, "configuration type conflict");
-        auto text = config.DeclareProperty({"Contract", "Text", std::string(128, 'x')}).Take();
+        auto text = config.DeclareProperty({"Contract", "Text", std::string(128, 'x')}).Value();
         const void *raw = nullptr;
         Require(BML_GetInterface(BML_CONFIG_INTERFACE_ID, 1, &raw) == BML_OK, "config C binding");
         const auto *api = static_cast<const BML_ConfigInterface *>(raw);
@@ -701,11 +701,11 @@ private:
             [this, retained] {
                 ++m_SelfCalls;
                 Require(m_Self.Cancel().Code() == BML_OK, "self cancellation");
-            }).Take();
-        m_NoArgs = m_Context.Timers().AfterTicks(1, [this] { ++m_NoArgCalls; }).Take();
+            }).Value();
+        m_NoArgs = m_Context.Timers().AfterTicks(1, [this] { ++m_NoArgCalls; }).Value();
         m_VoidLoop = m_Context.Timers().EveryTicks(1, [this] {
             if (++m_VoidCalls == 2) Require(m_VoidLoop.Cancel().Code() == BML_OK, "void interval cancellation");
-        }).Take();
+        }).Value();
         std::function<void()> empty;
         Require(m_Context.Timers().AfterTicks(1, empty).Code() == BML_ERROR_INVALID_PARAMETER, "empty timer callback");
         BML::Timer::Definition repeat;
@@ -717,7 +717,7 @@ private:
                 Require(event.CompletedIterations == uint64_t(m_RepeatCalls), "timer event count");
                 ++m_RepeatCalls;
                 return true;
-            }).Take();
+            }).Value();
 
         Require(BML_GetInterface(BML_INPUT_INTERFACE_ID, 1, &raw) == BML_OK, "input C binding");
         const auto *input = static_cast<const BML_InputInterface *>(raw);

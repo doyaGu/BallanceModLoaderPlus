@@ -213,7 +213,7 @@ static bool PlaceHookBlock(
                 : applied.GetStatus().Message);
         return false;
     }
-    entry.Placement = applied.Take();
+    entry.Placement = std::move(applied).Value();
     return true;
 }
 
@@ -506,7 +506,7 @@ static std::unique_ptr<ScriptHookBlockEntry> CreateHookBlockEntry(
                 : spawned.GetStatus().Message);
         return nullptr;
     }
-    entry->Instance.emplace(spawned.Take());
+    entry->Instance.emplace(std::move(spawned).Value());
 
     auto shown = entry->Instance->Inspect(Behavior::View::Live);
     auto owner = session->Reference(ownerScript);

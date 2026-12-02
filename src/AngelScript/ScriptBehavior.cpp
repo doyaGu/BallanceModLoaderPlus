@@ -424,7 +424,7 @@ public:
                                          adopted.Code(), adopted.GetStatus());
             return;
         }
-        Session.emplace(adopted.Take());
+        Session.emplace(std::move(adopted).Value());
     }
 
     Authoring::Session *GetSession() {
@@ -1108,7 +1108,7 @@ private:
                      const char *operation) {
         if (!Accept(operation, result))
             return nullptr;
-        auto run = std::make_shared<RunResource>(kind, result.Take());
+        auto run = std::make_shared<RunResource>(kind, std::move(result).Value());
         m_State->Keep(run);
         return NewScriptObject<Wrapper>(operation, m_State, std::move(run));
     }
@@ -1301,7 +1301,7 @@ public:
         if (!Accept("Read Behavior object-list Pout", result))
             return nullptr;
         return NewScriptObject<ScriptBehaviorObjectList>(
-            "Behavior ObjectList", m_State, m_Frames, result.Take());
+            "Behavior ObjectList", m_State, m_Frames, std::move(result).Value());
     }
 
 private:
@@ -1370,7 +1370,7 @@ public:
         if (!Accept("Take Behavior Frames", result))
             return nullptr;
         return NewScriptObject<ScriptBehaviorFrames>(
-            "Behavior Frames", m_State, result.Take());
+            "Behavior Frames", m_State, std::move(result).Value());
     }
     ScriptBehaviorLayout *Layout() {
         auto result = Visit<Authoring::Layout>([](const auto &run) {
@@ -1379,7 +1379,7 @@ public:
         if (!Accept("Read Behavior Layout", result))
             return nullptr;
         return NewScriptObject<ScriptBehaviorLayout>(
-            "Behavior Layout", m_State, result.Take());
+            "Behavior Layout", m_State, std::move(result).Value());
     }
     ScriptBehaviorGraph *Inspect(bool live);
     bool Close() noexcept {
@@ -1611,7 +1611,7 @@ ScriptBehaviorTask *ScriptBehaviorCall::Continue() {
     auto continued = call->Continue();
     if (!Accept("Continue Behavior Call", continued))
         return nullptr;
-    m_Run->Value.emplace<Authoring::Task>(continued.Take());
+    m_Run->Value.emplace<Authoring::Task>(std::move(continued).Value());
     m_Run->Type = RunResource::Kind::Task;
     return NewScriptObject<ScriptBehaviorTask>(
         "continued Behavior Task", m_State, m_Run);
@@ -2394,7 +2394,7 @@ public:
         auto found = m_Graph->Value->Find(selector.Value, prototype);
         if (!Accept("Find Behavior Node", found))
             return nullptr;
-        return WrapNode(found.Take());
+        return WrapNode(std::move(found).Value());
     }
     int IncomingNodeCount(ScriptBehaviorNode *node) const {
         return node && node->IsValid() && node->BelongsTo(m_Graph)
@@ -2474,7 +2474,7 @@ public:
         if (!Accept("Read Behavior parameter", value))
             return nullptr;
         return NewScriptObject<ScriptBehaviorObservedValue>(
-            "observed Behavior value", m_State, value.Take());
+            "observed Behavior value", m_State, std::move(value).Value());
     }
     ScriptBehaviorGraph *Inspect(ScriptBehaviorNode *node) const;
     ScriptBehaviorGraph *Logical() const;
@@ -2527,7 +2527,7 @@ private:
         if (!Accept(incoming ? "Find entering Behavior Link"
                              : "Find leaving Behavior Link", found))
             return nullptr;
-        return WrapLink(found.Take());
+        return WrapLink(std::move(found).Value());
     }
     template <class T>
     ScriptBehaviorNode *Adjacent(T *value, bool previous) const {
@@ -2542,7 +2542,7 @@ private:
         if (!Accept(previous ? "Find previous Behavior Node"
                              : "Find next Behavior Node", found))
             return nullptr;
-        return WrapNode(found.Take());
+        return WrapNode(std::move(found).Value());
     }
     ScriptBehaviorNode *WrapNode(Authoring::Node node) const {
         if (!IsValid() || !node)
@@ -2560,7 +2560,7 @@ private:
                               const char *operation) const {
         if (!Accept(operation, result))
             return nullptr;
-        auto resource = std::make_shared<GraphResource>(result.Take());
+        auto resource = std::make_shared<GraphResource>(std::move(result).Value());
         m_State->Keep(resource);
         return NewScriptObject<ScriptBehaviorGraph>(
             "Behavior Graph", m_State, std::move(resource));
@@ -2569,7 +2569,7 @@ private:
         Authoring::Result<Authoring::Watch> result) const {
         if (!Accept("Watch Behavior Graph", result))
             return nullptr;
-        auto resource = std::make_shared<WatchResource>(result.Take());
+        auto resource = std::make_shared<WatchResource>(std::move(result).Value());
         m_State->Keep(resource);
         return NewScriptObject<ScriptBehaviorWatch>(
             "Behavior Watch", m_State, std::move(resource));
@@ -2587,7 +2587,7 @@ ScriptBehaviorGraph *ScriptBehaviorRun::Inspect(bool live) {
     if (!Accept("Inspect Behavior Run", result))
         return nullptr;
     try {
-        auto resource = std::make_shared<GraphResource>(result.Take());
+        auto resource = std::make_shared<GraphResource>(std::move(result).Value());
         m_State->Keep(resource);
         return NewScriptObject<ScriptBehaviorGraph>(
             "Behavior Graph", m_State, std::move(resource));
@@ -3401,7 +3401,7 @@ public:
         if (!Accept("Read installed Behavior value", value))
             return nullptr;
         return NewScriptObject<ScriptBehaviorObservedValue>(
-            "observed Behavior value", m_State, value.Take());
+            "observed Behavior value", m_State, std::move(value).Value());
     }
     bool Set(ScriptBehaviorEditPort *port, const ScriptBehaviorValue &value) const {
         return CheckPort(port) &&
@@ -3514,7 +3514,7 @@ public:
         if (!Accept("Find Behavior Installation", found))
             return nullptr;
         return NewScriptObject<ScriptBehaviorInstallation>(
-            "Behavior Installation", m_State, found.Take());
+            "Behavior Installation", m_State, std::move(found).Value());
     }
     bool SetInput(ScriptBehaviorEditPort *port, const ScriptBehaviorValue &value) const {
         if (!IsValid() || !port || !port->IsValid()) {
@@ -3613,7 +3613,7 @@ ScriptBehaviorSubmission *ScriptBehaviorEdit::KeepSubmission(
     Authoring::Result<Authoring::Submission> submitted) const {
     if (!Accept("Apply Behavior Edit", submitted))
         return nullptr;
-    auto resource = std::make_shared<SubmissionResource>(submitted.Take());
+    auto resource = std::make_shared<SubmissionResource>(std::move(submitted).Value());
     m_State->Keep(resource);
     return NewScriptObject<ScriptBehaviorSubmission>(
         "Behavior Submission", m_State, std::move(resource));
@@ -3774,7 +3774,7 @@ public:
             live ? Authoring::View::Live : Authoring::View::Logical);
         if (!Accept("Inspect authored Behavior Script", graph))
             return nullptr;
-        auto resource = std::make_shared<GraphResource>(graph.Take());
+        auto resource = std::make_shared<GraphResource>(std::move(graph).Value());
         m_State->Keep(resource);
         return NewScriptObject<ScriptBehaviorGraph>(
             "authored Behavior Graph", m_State, std::move(resource));
@@ -3790,7 +3790,7 @@ public:
         auto applied = m_Script->Value->Apply(name, *body);
         if (!Accept("Apply authored Behavior Script edit", applied))
             return nullptr;
-        auto resource = std::make_shared<PatchResource>(applied.Take());
+        auto resource = std::make_shared<PatchResource>(std::move(applied).Value());
         m_State->Keep(resource);
         return NewScriptObject<ScriptBehaviorPatch>(
             "Behavior Patch", m_State, std::move(resource));
@@ -3859,7 +3859,7 @@ ScriptBehaviorPatch *ScriptBehaviorGraph::Apply(
     auto applied = m_Graph->Value->Apply(name, *body);
     if (!Accept("Apply Behavior Edit", applied))
         return nullptr;
-    auto resource = std::make_shared<PatchResource>(applied.Take());
+    auto resource = std::make_shared<PatchResource>(std::move(applied).Value());
     m_State->Keep(resource);
     return NewScriptObject<ScriptBehaviorPatch>(
         "Behavior Patch", m_State, std::move(resource));
@@ -4160,7 +4160,7 @@ ScriptBehaviorLayout *ScriptBehaviorService::Layout(CKGUID prototype) {
     if (!Accept("Read declared Behavior Layout", layout))
         return nullptr;
     return NewScriptObject<ScriptBehaviorLayout>(
-        "Behavior Layout", m_State, layout.Take());
+        "Behavior Layout", m_State, std::move(layout).Value());
 }
 
 ScriptBehaviorEdit *ScriptBehaviorService::Edit() {
@@ -4192,7 +4192,7 @@ ScriptBehaviorGraph *ScriptBehaviorService::Inspect(CKBehavior *graph,
     if (!Accept("Inspect Behavior Graph", inspected))
         return nullptr;
     try {
-        auto resource = std::make_shared<GraphResource>(inspected.Take());
+        auto resource = std::make_shared<GraphResource>(std::move(inspected).Value());
         m_State->Keep(resource);
         return NewScriptObject<ScriptBehaviorGraph>(
             "Behavior Graph", m_State, std::move(resource));
@@ -4220,7 +4220,7 @@ ScriptBehaviorPlan *ScriptBehaviorService::Plan(
     if (!Accept("Create Behavior Plan", planned))
         return nullptr;
     try {
-        auto resource = std::make_shared<PlanResource>(planned.Take());
+        auto resource = std::make_shared<PlanResource>(std::move(planned).Value());
         m_State->Keep(resource);
         return NewScriptObject<ScriptBehaviorPlan>(
             "Behavior Plan", m_State, std::move(resource));
@@ -4247,7 +4247,7 @@ ScriptBehaviorScript *ScriptBehaviorService::CreateScript(
     if (!Accept("Create Behavior Script", created))
         return nullptr;
     try {
-        auto resource = std::make_shared<ScriptResource>(created.Take());
+        auto resource = std::make_shared<ScriptResource>(std::move(created).Value());
         m_State->Keep(resource);
         return NewScriptObject<ScriptBehaviorScript>(
             "Behavior Script", m_State, std::move(resource));

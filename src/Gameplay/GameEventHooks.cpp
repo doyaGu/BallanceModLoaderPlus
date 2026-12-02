@@ -204,7 +204,7 @@ void GameEventHooks::OnLoad(ModContext &bml, Logger &logger) {
             : opened.GetStatus().Message.c_str());
         return;
     }
-    m_Behavior = opened.Take();
+    m_Behavior = std::move(opened).Value();
 
     Behavior::Edit eventHandler = BaseEventHandler(m_Receiver);
     Behavior::Edit ingame = GameplayIngame(
@@ -237,7 +237,7 @@ void GameEventHooks::OnLoad(ModContext &bml, Logger &logger) {
             : submission.GetStatus().Message.c_str());
         return;
     }
-    m_Submission = submission.Take();
+    m_Submission = std::move(submission).Value();
     if (m_Logger)
         m_Logger->Info(
             "Submitted the game lifecycle hooks");

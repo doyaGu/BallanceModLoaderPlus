@@ -259,7 +259,7 @@ TEST(CommandAuthoringTest, CopiesMetadataAndFindsRegisteredCommand) {
 
     auto found = Context().Commands().Find("i");
     ASSERT_TRUE(found);
-    auto info = found.Take();
+    auto info = std::move(found).Value();
     EXPECT_EQ(info.Handle, handle.NativeHandle());
     EXPECT_EQ(info.Name, definition.Name);
     EXPECT_EQ(info.Alias, definition.Alias);
@@ -278,7 +278,7 @@ TEST(CommandAuthoringTest, CommandSnapshotsOwnMetadataAfterUnregister) {
     auto handle = Context()
                       .Commands()
                       .Register(definition, [](const BML::Command::Call &) { return 0; })
-                      .Take();
+                      .Value();
 
     auto commands = Context().Commands().List();
     ASSERT_TRUE(commands);
@@ -317,7 +317,7 @@ TEST(CommandAuthoringTest, CallbackStateLivesUntilTheHostReleasesRegistration) {
     auto handle = Context()
                       .Commands()
                       .Register(definition, [marker](const BML::Command::Call &) { return *marker; })
-                      .Take();
+                      .Value();
 
     marker.reset();
     EXPECT_FALSE(lifetime.expired());
@@ -394,7 +394,7 @@ TEST(CommandAuthoringTest, CanCancelHandleInsideItsCallbackWithDeferredRelease) 
                                validAfterCancel = handle.IsValid();
                                return 23;
                            })
-                 .Take();
+                 .Value();
 
     int commandStatus = 0;
     EXPECT_EQ(ExecuteCommand("self-close", commandStatus), BML_OK);
@@ -415,7 +415,7 @@ TEST(CommandAuthoringTest, ScopedHandleCancelsAndSlotRetireRetriesBusyUnregister
     {
         auto res = Context().Commands().Register("scoped", "", [](const BML::Command::Call &) {});
         ASSERT_TRUE(res);
-        BML::Scoped<BML::CommandHandle> scoped(res.Take());
+        BML::Scoped<BML::CommandHandle> scoped(std::move(res).Value());
         EXPECT_TRUE(scoped);
         EXPECT_TRUE(g_Host.Registered);
     }

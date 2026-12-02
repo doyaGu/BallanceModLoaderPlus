@@ -1915,7 +1915,7 @@ auto WithSubmissionDefinition(const std::shared_ptr<SessionState> &session,
         auto compiled = PatchWire::Compile(session, targets, verifySnapshots, binding);
         if (!compiled)
             return Outcome::Failure(compiled.Code(), compiled.GetStatus());
-        auto wire = compiled.Take();
+        auto wire = std::move(compiled).Value();
         spec.Graphs = wire.Targets.data();
         return action(wire.Symbols);
     } else {
@@ -1923,7 +1923,7 @@ auto WithSubmissionDefinition(const std::shared_ptr<SessionState> &session,
         auto compiled = PlanWire::Compile(session, targets, binding);
         if (!compiled)
             return Outcome::Failure(compiled.Code(), compiled.GetStatus());
-        auto wire = compiled.Take();
+        auto wire = std::move(compiled).Value();
         spec.Scripts = wire.Rules.data();
         return action(wire.Symbols);
     }

@@ -335,7 +335,7 @@ void ModsMenuEntry::BeginLoad(Behavior::Session &behavior, CKBehavior *script, M
         Clear(true);
         return;
     }
-    m_Patch = applied.Take();
+    m_Patch = std::move(applied).Value();
     OnProcess();
 }
 

@@ -16,7 +16,7 @@ int BML_TestCommandCppFacade(const BML::Mod::Context &ctx) {
     if (!result)
         return result.Code();
 
-    auto handle = result.Take();
+    auto handle = std::move(result).Value();
     const auto commands = ctx.Commands().List();
     const auto found = ctx.Commands().Find("cpp-command");
     const auto executed = ctx.Commands().Execute("cpp-command");

@@ -138,7 +138,7 @@ Behavior::Result<void> LevelLoader::Install(Behavior::Session &behavior) {
     m_MapFile = mapFile;
     m_LevelRow = levelRow;
     m_LoadCustom = loadCustom;
-    m_Submission = submitted.Take();
+    m_Submission = std::move(submitted).Value();
     return Behavior::Result<void>::Success(submitted.GetStatus());
 }
 
@@ -172,7 +172,7 @@ Behavior::Result<void> LevelLoader::Refresh() {
         return Behavior::Result<void>::Success();
     }
 
-    m_Instance = instance.Take();
+    m_Instance = std::move(instance).Value();
     return Behavior::Result<void>::Success();
 }
 
@@ -192,7 +192,7 @@ Behavior::Result<LevelLoader::Transaction> LevelLoader::Begin(
     }
 
     Transaction::Snapshot snapshot;
-    snapshot.MapFile = mapFile.Take();
+    snapshot.MapFile = std::move(mapFile).Value();
     if (!currentLevel ||
         currentLevel->GetElementValue(0, 0, &snapshot.CurrentLevel) == 0) {
         return Failure<Transaction>(BML_ERROR_FAIL,
@@ -206,7 +206,7 @@ Behavior::Result<LevelLoader::Transaction> LevelLoader::Begin(
         return Behavior::Result<Transaction>::Failure(levelRow.Code(),
                                                       levelRow.GetStatus());
     }
-    snapshot.LevelRow = levelRow.Take();
+    snapshot.LevelRow = std::move(levelRow).Value();
 
     auto loadCustom = Read<bool>(m_Instance.value(), m_LoadCustom,
                                  "Custom Level");
@@ -214,7 +214,7 @@ Behavior::Result<LevelLoader::Transaction> LevelLoader::Begin(
         return Behavior::Result<Transaction>::Failure(loadCustom.Code(),
                                                       loadCustom.GetStatus());
     }
-    snapshot.LoadCustom = loadCustom.Take();
+    snapshot.LoadCustom = std::move(loadCustom).Value();
 
     return Behavior::Result<Transaction>::Success(Transaction(
         m_Instance.value(), m_MapFile, m_LevelRow, m_LoadCustom,

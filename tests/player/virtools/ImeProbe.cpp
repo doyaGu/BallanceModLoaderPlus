@@ -39,7 +39,7 @@ public:
             return;
         when = now;
         if (stage == 1) {
-            window = static_cast<HWND>(BML::Engine::BorrowContext(ctx).Take()->GetMainWindow());
+            window = static_cast<HWND>(BML::Engine::BorrowContext(ctx).Value()->GetMainWindow());
             if (::GetForegroundWindow() != window || !(::GetFocus() == window || ::IsChild(window, ::GetFocus()))) {
                 Finish(ctx, "Win32 Pinyin smoke could not acquire the Player foreground");
                 return;

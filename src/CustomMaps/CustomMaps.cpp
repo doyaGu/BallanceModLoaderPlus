@@ -173,7 +173,7 @@ void CustomMaps::OnLoad(ModContext &bml, Logger &logger, const std::wstring &gam
     m_MapsDirectory = utils::CombinePathW(loaderDirectory, L"Maps");
     auto behavior = Behavior::Session::Open("BML");
     if (behavior) {
-        m_Behavior = behavior.Take();
+        m_Behavior = std::move(behavior).Value();
         InstallLevelLoader();
     } else {
         m_Logger->Warn("Custom maps cannot use Behavior authoring: %s",
@@ -478,7 +478,7 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
             m_Staging.Complete(stagedAttempt, CustomMap::StagedMapCompletion::Discarded);
             return false;
         }
-        transaction = begun.Take();
+        transaction = std::move(begun).Value();
 
         stateChanged = true;
         auto staged = transaction.Stage(filename, level, m_CurrentLevel);

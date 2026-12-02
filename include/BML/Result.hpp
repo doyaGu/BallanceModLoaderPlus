@@ -192,9 +192,6 @@ public:
     template <class U = std::remove_cv_t<T>>
     [[nodiscard]] T ValueOr(U &&) const && = delete;
 
-    // Transitional Phase 1 alias retained until Phase 4 cleanup.
-    [[nodiscard]] T Take() { return std::move(*this).Value(); }
-
     [[nodiscard]] T *operator->() { return &Value(); }
     [[nodiscard]] const T *operator->() const { return &Value(); }
     [[nodiscard]] T &operator*() & { return Value(); }
@@ -292,9 +289,6 @@ public:
             throw ResultError(m_Code, std::string(detail));
         }
     }
-
-    // Transitional Phase 1 alias retained until Phase 4 cleanup.
-    void Take() const { Value(); }
 
     static Result Success(TStatus status = {}) {
         Result result;

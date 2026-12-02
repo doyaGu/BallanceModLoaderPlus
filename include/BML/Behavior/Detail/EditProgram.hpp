@@ -1880,7 +1880,7 @@ inline Result<Patch> Session::Apply(
         if (!compiled)
             return Result<Patch>::Failure(
                 compiled.Code(), compiled.GetStatus());
-        Detail::PatchWire wire = compiled.Take();
+        Detail::PatchWire wire = std::move(compiled).Value();
 
         BML_BehaviorPatchSpec spec{};
         spec.StructSize = sizeof(spec);
@@ -1927,7 +1927,7 @@ inline Result<Plan> Session::Plan(
         if (!compiled)
             return Result<Behavior::Plan>::Failure(
                 compiled.Code(), compiled.GetStatus());
-        Detail::PlanWire wire = compiled.Take();
+        Detail::PlanWire wire = std::move(compiled).Value();
 
         BML_BehaviorPlanSpec spec{};
         spec.StructSize = sizeof(spec);
@@ -1991,7 +1991,7 @@ inline Result<PatchInfo> Patch::Replace(
         if (!compiled)
             return Result<PatchInfo>::Failure(
                 compiled.Code(), compiled.GetStatus());
-        Detail::PatchWire program = compiled.Take();
+        Detail::PatchWire program = std::move(compiled).Value();
         m_Edits.reserve(m_Edits.size() + program.Symbols.size());
 
         BML_BehaviorPatchInfo info{};
@@ -2059,7 +2059,7 @@ inline Result<PlanInfo> Plan::Replace(
         if (!compiled)
             return Result<PlanInfo>::Failure(
                 compiled.Code(), compiled.GetStatus());
-        Detail::PlanWire program = compiled.Take();
+        Detail::PlanWire program = std::move(compiled).Value();
         m_Rules.reserve(m_Rules.size() + program.Symbols.size());
 
         BML_BehaviorPlanInfo info{};

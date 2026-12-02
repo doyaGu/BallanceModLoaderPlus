@@ -224,7 +224,7 @@ TEST(Result, DiagnosticSurvivesValueConsumption) {
     EXPECT_FALSE(result.HasValue());
     EXPECT_EQ(result.Code(), BML_OK);
     EXPECT_EQ(result.GetStatus().message, "retained");
-    EXPECT_THROW((void)result.Take(), BML::ResultError);
+    EXPECT_THROW((void)std::move(result).Value(), BML::ResultError);
 
     auto failure = DetailedResult::Failure(BML_ERROR_FAIL, {"failed"});
     EXPECT_EQ(failure.Code(), BML_ERROR_FAIL);
@@ -236,7 +236,7 @@ TEST(Result, CopyOnlyValueCanBeConsumed) {
     ASSERT_TRUE(result);
     EXPECT_EQ(result.Value().value, 42);
 
-    CopyOnly value = result.Take();
+    CopyOnly value = std::move(result).Value();
     EXPECT_EQ(value.value, 42);
     EXPECT_FALSE(result.HasValue());
     EXPECT_EQ(result.Code(), BML_OK);
@@ -281,12 +281,20 @@ TEST(Result, FailedValueAccessPreservesTheExceptionFamilyAndExplainsTheError) {
     }
 }
 
-TEST(Result, VoidValueAndTakeUseTheSameCheckedAccessContract) {
+template <class, class = void>
+struct HasTakeMember : std::false_type {};
+
+template <class T>
+struct HasTakeMember<T, std::void_t<decltype(std::declval<T>().Take())>> : std::true_type {};
+
+static_assert(!HasTakeMember<BML::Result<int>>::value);
+static_assert(!HasTakeMember<BML::Result<void>>::value);
+
+TEST(Result, VoidValueUsesCheckedAccessContract) {
     auto success = BML::Result<void, Diagnostic>::Success({"operation finished"});
     ASSERT_TRUE(success);
     EXPECT_TRUE(success.HasValue());
     EXPECT_NO_THROW(success.Value());
-    EXPECT_NO_THROW(success.Take());
     EXPECT_EQ(success.Code(), BML_OK);
     EXPECT_EQ(success.GetStatus().message, "operation finished");
 

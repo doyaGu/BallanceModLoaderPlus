@@ -97,7 +97,7 @@ void GameplayTweaks::OnLoad(ModContext &bml, Logger &logger) {
                            : session.GetStatus().Message.c_str());
         return;
     }
-    m_Behavior = session.Take();
+    m_Behavior = std::move(session).Value();
 
     const bool lanternEnabled = m_LanternAlphaTest &&
         m_LanternAlphaTest->GetBoolean();
@@ -113,7 +113,7 @@ void GameplayTweaks::OnLoad(ModContext &bml, Logger &logger) {
         "Lantern alpha test", Behavior::EditOwnership::Submission,
         Behavior::On(Behavior::Scripts::One("Levelinit_build"), lanternEdit));
     if (lantern) {
-        m_Lantern = lantern.Take();
+        m_Lantern = std::move(lantern).Value();
         m_LanternInput = enabled;
     } else {
         m_Logger->Warn("Lantern alpha-test edit is unavailable: %s",
@@ -132,7 +132,7 @@ void GameplayTweaks::OnLoad(ModContext &bml, Logger &logger) {
         Behavior::On(Behavior::Scripts::One("Gameplay_Energy"),
                      energy));
     if (overclock) {
-        m_OverclockSubmission = overclock.Take();
+        m_OverclockSubmission = std::move(overclock).Value();
     } else {
         m_Logger->Warn("Overclock submission is unavailable: %s",
             overclock.GetStatus().Message.empty()
@@ -158,7 +158,7 @@ void GameplayTweaks::OnLoad(ModContext &bml, Logger &logger) {
             Behavior::Scripts::Each("P_Extra_Life_Particle_Fizz Script"),
             lifeBall));
     if (extraLife) {
-        m_ExtraLifePlan = extraLife.Take();
+        m_ExtraLifePlan = std::move(extraLife).Value();
         if (!m_FixLifeBall || !m_FixLifeBall->GetBoolean()) {
             (void) SetPlanEnabled(m_ExtraLifePlan, false,
                                   "Life-ball freeze fix", true);

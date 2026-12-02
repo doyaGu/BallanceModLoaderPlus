@@ -2142,7 +2142,7 @@ TEST(BehaviorAuthoring, ResultRejectsValueAccessAfterFailure) {
     auto failed = Result<std::string>::Failure(BML_ERROR_FAIL);
     EXPECT_FALSE(failed.HasValue());
     EXPECT_THROW((void) failed.Value(), BML::ResultError);
-    EXPECT_THROW((void) failed.Take(), BML::ResultError);
+    EXPECT_THROW((void) std::move(failed).Value(), BML::ResultError);
     EXPECT_THROW((void) failed->size(), BML::ResultError);
 }
 
@@ -2166,7 +2166,7 @@ TEST(BehaviorAuthoring, ResultSeparatesBorrowingFromConsumption) {
     EXPECT_EQ(result.Code(), BML_OK);
     EXPECT_EQ(result.GetStatus().Message, "retained after consumption");
     EXPECT_THROW((void) result.Value(), BML::ResultError);
-    EXPECT_THROW((void) result.Take(), BML::ResultError);
+    EXPECT_THROW((void) std::move(result).Value(), BML::ResultError);
 }
 
 TEST(BehaviorAuthoring, OpensAgainstTheCompleteVersionOneInterface) {
@@ -2177,7 +2177,7 @@ TEST(BehaviorAuthoring, OpensAgainstTheCompleteVersionOneInterface) {
     g_Interface.Header.MinorVersion = 99;
     auto future = Session::Open();
     ASSERT_TRUE(future);
-    future.Take().Reset();
+    std::move(future).Value().Reset();
 
     g_Interface.Header.StructSize = BML_BEHAVIOR_INTERFACE_1_0_SIZE - 1;
     auto incomplete = Session::Open();
@@ -2219,7 +2219,7 @@ TEST(BehaviorAuthoring, OwnsBlockTextAndUsesDomainSelectors) {
     g_State = {};
     auto opened = Session::Open("test.mod");
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     std::string settingName = "Caption";
     std::string text = "owned text";
@@ -2247,10 +2247,10 @@ TEST(BehaviorAuthoring, TakesOwnedFramesAndContinuesTheSameRun) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto called = session.Use(CKGUID(1, 2)).Call("Run");
     ASSERT_TRUE(called);
-    Call call = called.Take();
+    Call call = std::move(called).Value();
 
     auto taken = call.TakeFrames();
     ASSERT_TRUE(taken);
@@ -2267,7 +2267,7 @@ TEST(BehaviorAuthoring, TakesOwnedFramesAndContinuesTheSameRun) {
     auto continued = call.Continue();
     ASSERT_TRUE(continued);
     EXPECT_FALSE(call);
-    Task task = continued.Take();
+    Task task = std::move(continued).Value();
     auto info = task.Info();
     ASSERT_TRUE(info);
     EXPECT_EQ(info.Value().Kind, RunKind::Task);
@@ -2282,7 +2282,7 @@ TEST(BehaviorAuthoring, RequiresAnOccurrenceForDuplicateFrameNames) {
     g_State.DuplicateFrameNames = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
     ASSERT_TRUE(spawned);
 
@@ -2311,7 +2311,7 @@ TEST(BehaviorAuthoring, ReadsObjectListPoutsWithoutAllocatingRecords) {
     g_State.ObjectListFrame = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
     ASSERT_TRUE(spawned);
 
@@ -2339,7 +2339,7 @@ TEST(BehaviorAuthoring, RejectsAnInvalidReferenceInAnObjectListFrame) {
     g_State.InvalidObjectListFrame = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
     ASSERT_TRUE(spawned);
 
@@ -2354,7 +2354,7 @@ TEST(BehaviorAuthoring, ReadsAnEmptyObjectListPout) {
     g_State.EmptyObjectListFrame = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
     ASSERT_TRUE(spawned);
 
@@ -2370,10 +2370,10 @@ TEST(BehaviorAuthoring, ReusesFramesStorageAndRejectsTheWholeMalformedBatch) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
     ASSERT_TRUE(spawned);
-    Instance instance = spawned.Take();
+    Instance instance = std::move(spawned).Value();
 
     Frames frames;
     auto first = instance.TakeFrames(frames);
@@ -2408,7 +2408,7 @@ TEST(BehaviorAuthoring, CopiesBlocksOnWriteAndKeepsValidatedCopiesCached) {
     g_State.DeclaredVariableParameters = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Block original = session.Use(CKGUID(5, 6));
     original.Settings({{"Caption", "original"}})
@@ -2441,7 +2441,7 @@ TEST(BehaviorAuthoring, RejectsTypeSelectionOnAFixedParameterFamily) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Block block = session.Use(CKGUID(5, 6));
     block.PinType("Value", CKPGUID_BOOL);
@@ -2454,7 +2454,7 @@ TEST(BehaviorAuthoring, SuppliesFramePolicyForEachRun) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Block block = session.Use(CKGUID(5, 6));
     auto called = block.Call(Latest());
@@ -2472,7 +2472,7 @@ TEST(BehaviorAuthoring, RequestsPoutsIndependentlyOfFrameRetention) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto started = session.Use(CKGUID(1, 2))
         .Start("Run", Signals(8).Pouts());
@@ -2492,7 +2492,7 @@ TEST(BehaviorAuthoring, KeepsTheValidatedPrototypeGeneration) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Block block = session.Use(CKGUID(5, 6));
     ASSERT_TRUE(block.Validate());
@@ -2513,10 +2513,10 @@ TEST(BehaviorAuthoring, PulseAndRaiiCloseUseTheRunHandle) {
     {
         auto opened = Session::Open();
         ASSERT_TRUE(opened);
-        Session session = opened.Take();
+        Session session = std::move(opened).Value();
         auto spawned = session.Use(CKGUID(3, 4)).Spawn();
         ASSERT_TRUE(spawned);
-        Instance instance = spawned.Take();
+        Instance instance = std::move(spawned).Value();
         session.Reset();
         EXPECT_EQ(g_State.SessionCloses, 0);
         auto admission = instance.Pulse("Create");
@@ -2532,10 +2532,10 @@ TEST(BehaviorAuthoring, TreatsAcceptedRunRetirementAsClosing) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto spawned = session.Use(CKGUID(3, 4)).Spawn();
     ASSERT_TRUE(spawned);
-    Instance instance = spawned.Take();
+    Instance instance = std::move(spawned).Value();
 
     g_State.RunCloseCode = BML_ERROR_BUSY;
     auto closing = instance.Close();
@@ -2551,10 +2551,10 @@ TEST(BehaviorAuthoring, ReadsLayoutAndGraphFromTheOwnedBehavior) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
     ASSERT_TRUE(spawned);
-    Instance instance = spawned.Take();
+    Instance instance = std::move(spawned).Value();
 
     auto layout = instance.Layout();
     ASSERT_TRUE(layout) << layout.GetStatus().Message;
@@ -2582,7 +2582,7 @@ TEST(BehaviorAuthoring, DiscoversPrototypesAndReadsTheirDeclaredLayout) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     PrototypeQuery query;
     query.Name = "Fixture";
     query.RequiredManagers.push_back(CKGUID(91, 92));
@@ -2613,10 +2613,10 @@ TEST(BehaviorAuthoring, EditsTheLiveRunThroughLayoutSlots) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
     ASSERT_TRUE(spawned);
-    Instance instance = spawned.Take();
+    Instance instance = std::move(spawned).Value();
 
     auto layout = instance.Layout();
     ASSERT_TRUE(layout);
@@ -2661,7 +2661,7 @@ TEST(BehaviorAuthoring, ResolvesLiveSelectorsForEveryRunKind) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     Block block = session.Use(CKGUID(1, 2));
 
     auto called = block.Call("Run");
@@ -2684,7 +2684,7 @@ TEST(BehaviorAuthoring, ValidatedBlocksKeepTheNativeSessionAlive) {
     {
         auto opened = Session::Open();
         ASSERT_TRUE(opened);
-        Session session = opened.Take();
+        Session session = std::move(opened).Value();
         Block block = session.Use(CKGUID(5, 6));
         ASSERT_TRUE(block.Validate());
         session.Reset();
@@ -2701,7 +2701,7 @@ TEST(BehaviorAuthoring, PinsProviderAndReusesOneBlockAcrossOwners) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     Block block = session.Use(CKGUID(7, 8));
     ASSERT_TRUE(block.Validate());
 
@@ -2731,7 +2731,7 @@ TEST(BehaviorAuthoring, ValidateChecksTheDeclaredLayout) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Block missingBlock = session.Use(CKGUID(9, 10));
     missingBlock.Settings({{"Missing", std::int32_t{1}}});
@@ -2773,7 +2773,7 @@ TEST(BehaviorAuthoring, ValidateRejectsAnExplicitTargetOnATargetlessPrototype) {
     g_State.DeclaredTargetable = false;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Block block = session.Use(CKGUID(9, 10));
     block.NullTarget(CKPGUID_OBJECT);
@@ -2788,7 +2788,7 @@ TEST(BehaviorAuthoring, ValidateLeavesDynamicLayoutToTheNativeLifecycle) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Block dynamic = session.Use(CKGUID(13, 14));
     dynamic.Settings({{"Extended Layout", true}})
@@ -2808,7 +2808,7 @@ TEST(BehaviorAuthoring, FallsBackWhenPrototypeDiscoveryIsUnavailable) {
     g_State.LayoutUnavailable = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Block block = session.Use(CKGUID(15, 16));
     block.Settings({{"Runtime Setting", std::int32_t{9}}});
@@ -2839,7 +2839,7 @@ TEST(BehaviorAuthoring, RequiresAResolvedProviderForPlanEdits) {
     g_State.LayoutUnavailable = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     Block block = session.Use(CKGUID(15, 16));
 
     Edit unresolved;
@@ -2865,7 +2865,7 @@ TEST(BehaviorAuthoring, RejectsMalformedDeclaredLayoutBeforeAllocation) {
     g_State.MalformedLayout = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto layout = session.Layout(Prototype(CKGUID(17, 18)));
     EXPECT_FALSE(layout);
@@ -2877,7 +2877,7 @@ TEST(BehaviorAuthoring, ContainsMalformedRunResults) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     Block block = session.Use(CKGUID(19, 20));
     ASSERT_TRUE(block.Validate());
 
@@ -2904,7 +2904,7 @@ TEST(BehaviorAuthoring, ContainsMalformedRunResults) {
     g_State.WrongRunKind = false;
     auto spawned = block.Spawn();
     ASSERT_TRUE(spawned);
-    Instance instance = spawned.Take();
+    Instance instance = std::move(spawned).Value();
     g_State.MalformedCallStatus = true;
     auto info = instance.Info();
     EXPECT_FALSE(info);
@@ -2915,12 +2915,12 @@ TEST(BehaviorAuthoring, RejectsMalformedContinueAndPulseResults) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     {
         auto called = session.Use(CKGUID(19, 20)).Call("Run");
         ASSERT_TRUE(called);
-        Call call = called.Take();
+        Call call = std::move(called).Value();
         g_State.WrongContinuationKind = true;
         auto continued = call.Continue();
         EXPECT_FALSE(continued);
@@ -2932,7 +2932,7 @@ TEST(BehaviorAuthoring, RejectsMalformedContinueAndPulseResults) {
     {
         auto called = session.Use(CKGUID(19, 20)).Call("Run");
         ASSERT_TRUE(called);
-        Call call = called.Take();
+        Call call = std::move(called).Value();
         g_State.WrongFollowupPrototype = true;
         auto continued = call.Continue();
         EXPECT_FALSE(continued);
@@ -2943,7 +2943,7 @@ TEST(BehaviorAuthoring, RejectsMalformedContinueAndPulseResults) {
 
     auto spawned = session.Use(CKGUID(19, 20)).Spawn();
     ASSERT_TRUE(spawned);
-    Instance instance = spawned.Take();
+    Instance instance = std::move(spawned).Value();
 
     g_State.WrongPulseKind = true;
     auto wrongKind = instance.Pulse("Run");
@@ -2961,12 +2961,12 @@ TEST(BehaviorAuthoring, ReadsLogicalAndLiveGraphsWithoutNativePointers) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     const BML_ObjectRef root{41, 42, 43};
 
     auto inspected = session.Inspect(root);
     ASSERT_TRUE(inspected) << inspected.GetStatus().Message;
-    Graph graph = inspected.Take();
+    Graph graph = std::move(inspected).Value();
     EXPECT_EQ(graph.Mode(), View::Logical);
     EXPECT_EQ(graph.Root().Object().Domain, root.Domain);
     EXPECT_EQ(graph.Root().Index(), -1);
@@ -3032,7 +3032,7 @@ TEST(BehaviorAuthoring, PreservesSelectorCardinalityOnSnapshotNodes) {
     g_State.DuplicateGraphPortNames = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
     const Node node = inspected->Root();
@@ -3048,7 +3048,7 @@ TEST(BehaviorAuthoring, PreservesRootPortDirectionsOnSnapshotLinks) {
     g_State.RootEntryLink = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
     ASSERT_EQ(inspected->Links().size(), 1u);
@@ -3075,7 +3075,7 @@ TEST(BehaviorAuthoring, RequiresSnapshotNodesByRecordedStructure) {
     g_State.SingleGraphChild = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
     ASSERT_EQ(inspected->Nodes().size(), 2u);
@@ -3106,7 +3106,7 @@ TEST(BehaviorAuthoring, UsesChildPositionWhenRequiringASnapshotNode) {
     g_State.DuplicateGraphNames = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
     const auto matches = inspected->FindAll("Root");
@@ -3149,7 +3149,7 @@ TEST(BehaviorAuthoring, RejectsIncoherentGraphSnapshots) {
         g_State.*faults[index] = true;
         auto opened = Session::Open();
         ASSERT_TRUE(opened);
-        Session session = opened.Take();
+        Session session = std::move(opened).Value();
 
         auto inspected = session.Inspect({41, 42, 43});
         EXPECT_FALSE(inspected);
@@ -3163,7 +3163,7 @@ TEST(BehaviorAuthoring, ReadsANonzeroPortActivityAsActive) {
     g_State.InvalidGraphPortFlag = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected) << inspected.GetStatus().Message;
@@ -3177,7 +3177,7 @@ TEST(BehaviorAuthoring, TraversesOutgoingLinksInVirtoolsSourceOrder) {
     g_State.ReverseGraphSourceOrder = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
     const Graph &graph = *inspected;
@@ -3209,7 +3209,7 @@ TEST(BehaviorAuthoring, RejectsAWellFormedSnapshotOfAnotherGraph) {
     g_State.ReturnsAnotherGraph = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto inspected = session.Inspect({41, 42, 43});
     EXPECT_FALSE(inspected);
@@ -3221,10 +3221,10 @@ TEST(BehaviorAuthoring, RequiresExplicitChoiceForDuplicateNodeNames) {
     g_State.DuplicateGraphNames = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected) << inspected.GetStatus().Message;
-    Graph graph = inspected.Take();
+    Graph graph = std::move(inspected).Value();
 
     auto matches = graph.FindAll("Root");
     ASSERT_EQ(matches.size(), 2u);
@@ -3262,10 +3262,10 @@ TEST(BehaviorAuthoring, ReadsStoredAndOperationBackedValuesNonForcing) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
-    Graph graph = inspected.Take();
+    Graph graph = std::move(inspected).Value();
     const Node node = graph.Nodes().front();
 
     auto layout = graph.Layout(node);
@@ -3302,10 +3302,10 @@ TEST(BehaviorAuthoring, BindsSnapshotPortsToTheirLayoutGeneration) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
-    Graph graph = inspected.Take();
+    Graph graph = std::move(inspected).Value();
     const Node node = graph.Root();
     const Port value = node.Pin("Value");
     ASSERT_TRUE(value);
@@ -3325,7 +3325,7 @@ TEST(BehaviorAuthoring, PreservesNativeLocalParameterIndexes) {
     g_State.GappedGraphLocal = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected) << inspected.GetStatus().Message;
@@ -3341,7 +3341,7 @@ TEST(BehaviorAuthoring, RejectsViewsFromAnotherGraphSnapshot) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto first = session.Inspect({41, 42, 43});
     auto second = session.Inspect({41, 42, 43});
     ASSERT_TRUE(first);
@@ -3361,7 +3361,7 @@ TEST(BehaviorAuthoring, ReusesGraphPayloadCapacityBetweenInspections) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     ASSERT_TRUE(session.Inspect({41, 42, 43}));
     EXPECT_EQ(g_State.GraphInspects, 2);
@@ -3383,7 +3383,7 @@ TEST(BehaviorAuthoring, RejectsGraphPayloadSizesBeyondTheProvidedBuffer) {
     g_State.InvalidGraphPayloadSize = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto inspected = session.Inspect({41, 42, 43});
     EXPECT_FALSE(inspected);
@@ -3394,10 +3394,10 @@ TEST(BehaviorAuthoring, OwnsWatchCallbackAndReportsDomainChanges) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
-    Graph graph = inspected.Take();
+    Graph graph = std::move(inspected).Value();
     std::vector<Change> changes;
 
     {
@@ -3456,7 +3456,7 @@ TEST(BehaviorAuthoring, ContainsWatchCallbackFailuresAtTheCSeam) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
     auto watched = inspected->Watch(GraphChanged{}, [](const Change &) {
@@ -3493,7 +3493,7 @@ TEST(BehaviorAuthoring, ClosesAWatchHandleReturnedWithAnError) {
     g_State.WatchOpenCode = BML_ERROR_INVALID_PARAMETER;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
 
@@ -3510,13 +3510,13 @@ TEST(BehaviorAuthoring, AWatchKeepsTheNativeSessionAlive) {
     {
         auto opened = Session::Open();
         ASSERT_TRUE(opened);
-        Session session = opened.Take();
+        Session session = std::move(opened).Value();
         auto inspected = session.Inspect({41, 42, 43});
         ASSERT_TRUE(inspected);
-        Graph graph = inspected.Take();
+        Graph graph = std::move(inspected).Value();
         auto watched = graph.Watch(GraphChanged{}, [](const Change &) {});
         ASSERT_TRUE(watched);
-        retained.emplace(watched.Take());
+        retained.emplace(std::move(watched).Value());
 
         session.Reset();
         EXPECT_EQ(g_State.SessionCloses, 0);
@@ -3532,12 +3532,12 @@ TEST(BehaviorAuthoring, TreatsAcceptedWatchRetirementAsClosing) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
     auto watched = inspected->Watch(GraphChanged{}, [](const Change &) {});
     ASSERT_TRUE(watched);
-    Watch watch = watched.Take();
+    Watch watch = std::move(watched).Value();
 
     g_State.WatchCloseCode = BML_ERROR_BUSY;
     auto closing = watch.Close();
@@ -3553,7 +3553,7 @@ TEST(BehaviorAuthoring, SubmitsTheSameEditAsAPlan) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto alive = std::make_shared<int>(0);
     std::vector<float> deltas;
@@ -3581,7 +3581,7 @@ TEST(BehaviorAuthoring, SubmitsTheSameEditAsAPlan) {
         auto submitted = session.Plan(
             "extra-life", Scripts::One("Gameplay_Events"), edit);
         ASSERT_TRUE(submitted) << submitted.GetStatus().Message;
-        Plan plan = submitted.Take();
+        Plan plan = std::move(submitted).Value();
         EXPECT_EQ(g_State.PlanSubmits, 1);
         EXPECT_EQ(g_State.PlanName, "extra-life");
         EXPECT_EQ(g_State.PlanScript, "Gameplay_Events");
@@ -3705,7 +3705,7 @@ TEST(BehaviorAuthoring, EncodesStructuralNodePatternsWithoutLiveGraphDiscovery) 
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     NodePattern wait("Wait Message");
@@ -3721,7 +3721,7 @@ TEST(BehaviorAuthoring, EncodesStructuralNodePatternsWithoutLiveGraphDiscovery) 
     auto submitted = session.Plan(
         "message-pattern", Scripts::One("Gameplay_Events"), edit);
     ASSERT_TRUE(submitted) << submitted.GetStatus().Message;
-    Plan plan = submitted.Take();
+    Plan plan = std::move(submitted).Value();
     ASSERT_EQ(g_State.PlanSteps.size(), 6u);
 
     const CapturedStep &required = g_State.PlanSteps[0];
@@ -3765,7 +3765,7 @@ TEST(BehaviorAuthoring, EncodesTopologyRelationsForPlans) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     auto root = edit.Root();
@@ -3826,7 +3826,7 @@ TEST(BehaviorAuthoring, EncodesActionsOverEveryMatchingNode) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     auto graph = edit.Root();
@@ -3852,7 +3852,7 @@ TEST(BehaviorAuthoring, EncodesNestedGraphScopesAndGraphNodes) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     auto root = edit.Root();
@@ -3896,7 +3896,7 @@ TEST(BehaviorAuthoring, ReusesTheNestedGraphScopeOfANode) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     auto root = edit.Root();
@@ -3938,7 +3938,7 @@ TEST(BehaviorAuthoring, KeepsGraphScopeUsableAcrossEditMove) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     auto root = edit.Root();
@@ -3959,7 +3959,7 @@ TEST(BehaviorAuthoring, RejectsMovedFromEditBeforeSubmission) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
 
@@ -3977,7 +3977,7 @@ TEST(BehaviorAuthoring, RejectsFlowAcrossGraphScopesBeforeSubmission) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     auto root = edit.Root();
@@ -3997,7 +3997,7 @@ TEST(BehaviorAuthoring, ContainsHookCallbackFailuresAtTheCSeam) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     Edit edit;
     edit.Root().Tap(edit.Root().Root().Out(), [] { throw std::runtime_error("failure"); });
     auto submitted = session.Plan(
@@ -4025,10 +4025,10 @@ TEST(BehaviorAuthoring, AppliesTheSameEditLanguageToOneLiveGraph) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
-    Graph graph = inspected.Take();
+    Graph graph = std::move(inspected).Value();
 
     auto alive = std::make_shared<int>(0);
     {
@@ -4043,7 +4043,7 @@ TEST(BehaviorAuthoring, AppliesTheSameEditLanguageToOneLiveGraph) {
 
         auto applied = graph.Apply("one-graph", edit);
         ASSERT_TRUE(applied) << applied.GetStatus().Message;
-        Patch patch = applied.Take();
+        Patch patch = std::move(applied).Value();
         EXPECT_EQ(g_State.PatchApplies, 1);
         EXPECT_EQ(g_State.PatchName, "one-graph");
         EXPECT_EQ(g_State.PatchGraph.Domain, 41u);
@@ -4082,7 +4082,7 @@ TEST(BehaviorAuthoring, NamesLiveNodesAndLinksByReference) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto reference = session.Reference(static_cast<CK_ID>(77));
     ASSERT_TRUE(reference) << reference.GetStatus().Message;
@@ -4103,7 +4103,7 @@ TEST(BehaviorAuthoring, NamesLiveNodesAndLinksByReference) {
 
     auto applied = inspected->Apply("by-reference", edit);
     ASSERT_TRUE(applied) << applied.GetStatus().Message;
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     ASSERT_EQ(g_State.PatchSteps.size(), 3u);
     EXPECT_EQ(g_State.PatchSteps[0].Kind,
@@ -4122,7 +4122,7 @@ TEST(BehaviorAuthoring, CreatesABlockAndItsLiteralsInOneStatement) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     enum class Mode : std::uint8_t { Off = 0, On = 3 };
     Block block = session.Use(CKGUID(3, 4));
@@ -4137,7 +4137,7 @@ TEST(BehaviorAuthoring, CreatesABlockAndItsLiteralsInOneStatement) {
     ASSERT_TRUE(inspected);
     auto applied = inspected->Apply("configured", edit);
     ASSERT_TRUE(applied) << applied.GetStatus().Message;
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     ASSERT_EQ(g_State.PatchSteps.size(), 2u);
     EXPECT_EQ(g_State.PatchSteps[0].Kind,
@@ -4178,7 +4178,7 @@ TEST(BehaviorAuthoring, ReusesOneEditAndKeepsItsBlockSnapshotAndSettingStages) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Block block = session.Use(CKGUID(3, 4));
     block.Settings({{"Caption", "first"}})
@@ -4194,12 +4194,12 @@ TEST(BehaviorAuthoring, ReusesOneEditAndKeepsItsBlockSnapshotAndSettingStages) {
     ASSERT_TRUE(inspected);
     auto applied = inspected->Apply("same-edit", edit);
     ASSERT_TRUE(applied) << applied.GetStatus().Message;
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     auto submitted = session.Plan(
         "same-edit", Scripts::One("Gameplay_Events"), edit);
     ASSERT_TRUE(submitted) << submitted.GetStatus().Message;
-    Plan plan = submitted.Take();
+    Plan plan = std::move(submitted).Value();
 
     ASSERT_EQ(g_State.PatchSteps.size(), 2u);
     ASSERT_EQ(g_State.PlanSteps.size(), g_State.PatchSteps.size());
@@ -4233,7 +4233,7 @@ TEST(BehaviorAuthoring, KeepsTypedNullValuesInPlans) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Block block = session.Use(CKGUID(3, 4));
     block.NullTarget(CKPGUID_OBJECT);
@@ -4245,7 +4245,7 @@ TEST(BehaviorAuthoring, KeepsTypedNullValuesInPlans) {
     auto submitted = session.Plan(
         "typed-null", Scripts::One("Gameplay_Events"), edit);
     ASSERT_TRUE(submitted) << submitted.GetStatus().Message;
-    Plan plan = submitted.Take();
+    Plan plan = std::move(submitted).Value();
 
     ASSERT_EQ(g_State.PlanSteps.size(), 2u);
     EXPECT_EQ(g_State.PlanSteps[0].Kind,
@@ -4272,8 +4272,8 @@ TEST(BehaviorAuthoring, RejectsCrossSessionAndWorldBoundPlans) {
     auto secondOpened = Session::Open();
     ASSERT_TRUE(firstOpened);
     ASSERT_TRUE(secondOpened);
-    Session first = firstOpened.Take();
-    Session second = secondOpened.Take();
+    Session first = std::move(firstOpened).Value();
+    Session second = std::move(secondOpened).Value();
 
     Edit foreign;
     (void) foreign.Root().Add(first.Use(CKGUID(3, 4)));
@@ -4309,7 +4309,7 @@ TEST(BehaviorAuthoring, RefusesToApplyAStaleGraphSnapshot) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto graph = session.Inspect({41, 42, 43});
     ASSERT_TRUE(graph);
     ++g_State.GraphFingerprint;
@@ -4326,7 +4326,7 @@ TEST(BehaviorAuthoring, RefusesAComposedPatchWhenAnySnapshotIsStale) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto first = session.Inspect({41, 42, 43});
     auto second = session.Inspect({41, 52, 43});
     ASSERT_TRUE(first);
@@ -4348,7 +4348,7 @@ TEST(BehaviorAuthoring, SendsALinkToANewDestination) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     const auto existing = edit.Root().Require("Counter_Active", CKGUID(1, 2));
@@ -4360,7 +4360,7 @@ TEST(BehaviorAuthoring, SendsALinkToANewDestination) {
     ASSERT_TRUE(inspected);
     auto applied = inspected->Apply("detour", edit);
     ASSERT_TRUE(applied) << applied.GetStatus().Message;
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     ASSERT_EQ(g_State.PatchSteps.size(), 4u);
     const CapturedStep &redirect = g_State.PatchSteps[3];
@@ -4382,7 +4382,7 @@ TEST(BehaviorAuthoring, MovesAnExistingLinkWithoutRecreatingIt) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     const auto existing = edit.Root().Require(
@@ -4396,7 +4396,7 @@ TEST(BehaviorAuthoring, MovesAnExistingLinkWithoutRecreatingIt) {
     ASSERT_TRUE(inspected);
     auto applied = inspected->Apply("reconnect", edit);
     ASSERT_TRUE(applied) << applied.GetStatus().Message;
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     ASSERT_EQ(g_State.PatchSteps.size(), 4u);
     const CapturedStep &reconnect = g_State.PatchSteps[3];
@@ -4418,7 +4418,7 @@ TEST(BehaviorAuthoring, EncodesParameterSpecializationForAnAddedBlock) {
     g_State.DeclaredVariableParameters = true;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto identity = session.Use(CKGUID(3, 4));
     identity.PinType(At(0), CKPGUID_BOOL)
@@ -4430,7 +4430,7 @@ TEST(BehaviorAuthoring, EncodesParameterSpecializationForAnAddedBlock) {
     ASSERT_TRUE(inspected);
     auto applied = inspected->Apply("parameter-types", edit);
     ASSERT_TRUE(applied) << applied.GetStatus().Message;
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     ASSERT_EQ(g_State.PatchSteps.size(), 1u);
     const CapturedStep &step = g_State.PatchSteps.front();
@@ -4455,7 +4455,7 @@ TEST(BehaviorAuthoring, EncodesANodeReplacementAsOneDomainStep) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     const auto original = edit.Root().Require("Counter_Active", CKGUID(1, 2));
@@ -4467,7 +4467,7 @@ TEST(BehaviorAuthoring, EncodesANodeReplacementAsOneDomainStep) {
     ASSERT_TRUE(inspected);
     auto applied = inspected->Apply("replacement", edit);
     ASSERT_TRUE(applied) << applied.GetStatus().Message;
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     ASSERT_EQ(g_State.PatchSteps.size(), 2u);
     const CapturedStep &step = g_State.PatchSteps[1];
@@ -4486,7 +4486,7 @@ TEST(BehaviorAuthoring, EncodesNodeRemovalWithoutDefiningAHandle) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     const auto removed = edit.Root().Require("Counter_Active", CKGUID(1, 2));
@@ -4496,7 +4496,7 @@ TEST(BehaviorAuthoring, EncodesNodeRemovalWithoutDefiningAHandle) {
     ASSERT_TRUE(inspected);
     auto applied = inspected->Apply("removal", edit);
     ASSERT_TRUE(applied) << applied.GetStatus().Message;
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     ASSERT_EQ(g_State.PatchSteps.size(), 2u);
     const CapturedStep &step = g_State.PatchSteps[1];
@@ -4512,7 +4512,7 @@ TEST(BehaviorAuthoring, RejectsAReferenceForANullObject) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto missing = session.Reference(static_cast<CKObject *>(nullptr));
     EXPECT_FALSE(missing);
@@ -4537,7 +4537,7 @@ TEST(BehaviorAuthoring, ReadsBackTheLiveNodeAnAppliedEditNamed) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     const auto added = edit.Root().Add(session.Use(CKGUID(3, 4)));
@@ -4545,7 +4545,7 @@ TEST(BehaviorAuthoring, ReadsBackTheLiveNodeAnAppliedEditNamed) {
     ASSERT_TRUE(inspected);
     auto applied = inspected->Apply("resolved", edit);
     ASSERT_TRUE(applied) << applied.GetStatus().Message;
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     auto resolved = patch.Resolve(added);
     ASSERT_TRUE(resolved) << resolved.GetStatus().Message;
@@ -4580,7 +4580,7 @@ TEST(BehaviorAuthoring, ReadsAndWritesValuesThroughAnAppliedEdit) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit::Port state;
     Graph graph;
@@ -4590,10 +4590,10 @@ TEST(BehaviorAuthoring, ReadsAndWritesValuesThroughAnAppliedEdit) {
         state = edit.Root().AppendLocal("State", CKPGUID_INT);
         auto inspected = session.Inspect({41, 42, 43});
         ASSERT_TRUE(inspected);
-        graph = inspected.Take();
+        graph = std::move(inspected).Value();
         auto applied = graph.Apply("state-binding", edit);
         ASSERT_TRUE(applied) << applied.GetStatus().Message;
-        patch = applied.Take();
+        patch = std::move(applied).Value();
     }
 
     auto observed = patch.Read(state);
@@ -4639,7 +4639,7 @@ TEST(BehaviorAuthoring, UsesRevisionedPlanInstances) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit::Node loader;
     Edit::Port row;
@@ -4654,7 +4654,7 @@ TEST(BehaviorAuthoring, UsesRevisionedPlanInstances) {
         auto submitted = session.Plan(
             "level-loader", Scripts::One("Levelinit_build"), edit);
         ASSERT_TRUE(submitted) << submitted.GetStatus().Message;
-        plan = submitted.Take();
+        plan = std::move(submitted).Value();
     }
 
     auto instances = plan.Instances();
@@ -4737,7 +4737,7 @@ TEST(BehaviorAuthoring, ClosedPlanInstancesReleaseAuthorCallbacks) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto alive = std::make_shared<int>(0);
     Plan::Instance instance;
@@ -4749,7 +4749,7 @@ TEST(BehaviorAuthoring, ClosedPlanInstancesReleaseAuthorCallbacks) {
         auto submitted = session.Plan(
             "instance-lifetime", Scripts::One("Gameplay_Events"), edit);
         ASSERT_TRUE(submitted) << submitted.GetStatus().Message;
-        Plan plan = submitted.Take();
+        Plan plan = std::move(submitted).Value();
 
         auto instances = plan.Instances();
         ASSERT_TRUE(instances) << instances.GetStatus().Message;
@@ -4769,15 +4769,15 @@ TEST(BehaviorAuthoring, DoesNotReusePatchBindingsAfterARejectedReplacement) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
-    Graph graph = inspected.Take();
+    Graph graph = std::move(inspected).Value();
 
     Edit initial;
     auto applied = graph.Apply("binding-sequence", initial);
     ASSERT_TRUE(applied);
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     g_State.PatchReplaceCode = BML_ERROR_FAIL;
     Edit rejected;
@@ -4800,16 +4800,16 @@ TEST(BehaviorAuthoring, UsesLatestBindingWhenAnEditIsResubmitted) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
-    Graph graph = inspected.Take();
+    Graph graph = std::move(inspected).Value();
 
     Edit edit;
     const auto node = edit.Root().Require("Counter_Active");
     auto applied = graph.Apply("resubmitted-binding", edit);
     ASSERT_TRUE(applied);
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
     ASSERT_EQ(g_State.PatchBindings.size(), 1u);
     const std::uint64_t firstBinding = g_State.PatchBindings.front();
 
@@ -4826,12 +4826,12 @@ TEST(BehaviorAuthoring, UsesLatestBindingWhenAnEditIsResubmitted) {
 
 TEST(BehaviorAuthoring, RestoredDefinitionResolvesOnlyItsOwnNodeAndPortHandles) {
     g_State = {};
-    auto session = Session::Open().Take();
-    auto graph = session.Inspect({41, 42, 43}).Take();
+    auto session = Session::Open().Value();
+    auto graph = session.Inspect({41, 42, 43}).Value();
     Edit edit;
     auto node = edit.Root().AddGraph("stable");
     auto local = edit.Root().AppendLocal("input", CKPGUID_INT);
-    auto patch = graph.Apply("recovered binding", edit).Take();
+    auto patch = graph.Apply("recovered binding", edit).Value();
     const auto original = g_State.PatchBindings.front();
 
     auto late = edit.Root().AppendLocal("rejected", CKPGUID_INT);
@@ -4851,13 +4851,13 @@ TEST(BehaviorAuthoring, DoesNotReusePlanBindingsAfterARejectedReplacement) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit initial;
     auto submitted = session.Plan(
         "binding-sequence", Scripts::One("Levelinit_build"), initial);
     ASSERT_TRUE(submitted);
-    Plan plan = submitted.Take();
+    Plan plan = std::move(submitted).Value();
 
     g_State.PlanReplaceCode = BML_ERROR_FAIL;
     Edit rejected;
@@ -4882,7 +4882,7 @@ TEST(BehaviorAuthoring, RejectsSymbolsFromAnotherEditBeforeSubmission) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit first;
     const auto foreign = first.Root().Require("First");
@@ -4905,7 +4905,7 @@ TEST(BehaviorAuthoring, PatchRejectsANodeFromAnotherEdit) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit installed;
     const auto local = installed.Root().Add(session.Use(CKGUID(3, 4)));
@@ -4913,7 +4913,7 @@ TEST(BehaviorAuthoring, PatchRejectsANodeFromAnotherEdit) {
     ASSERT_TRUE(inspected);
     auto applied = inspected->Apply("local-symbol", installed);
     ASSERT_TRUE(applied);
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     Edit other;
     const auto foreign = other.Root().Require("Other");
@@ -4930,7 +4930,7 @@ TEST(BehaviorAuthoring, PatchRejectsSymbolsAuthoredAfterItsSnapshot) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
 
@@ -4953,7 +4953,7 @@ TEST(BehaviorAuthoring, PlanRejectsSymbolsAuthoredAfterItsSnapshot) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     const auto included = edit.Root().AppendLocal("Included", CKPGUID_INT);
@@ -4977,14 +4977,14 @@ TEST(BehaviorAuthoring, ParksABlockInsideAGraphAndDrivesIt) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     const BML_ObjectRef graph{9, 10, 11};
     Block block = session.Use(CKGUID(3, 4));
     block.Settings({{"Caption", "hello"}});
     auto attached = block.SpawnIn(graph);
     ASSERT_TRUE(attached) << attached.GetStatus().Message;
-    Instance instance = attached.Take();
+    Instance instance = std::move(attached).Value();
 
     EXPECT_EQ(g_State.Attaches, 1);
     EXPECT_EQ(g_State.AttachGraph.Domain, graph.Domain);
@@ -5008,7 +5008,7 @@ TEST(BehaviorAuthoring, OwnsAndAuthorsATopLevelScript) {
     g_State = {};
     auto opened = Session::Open("test.mod");
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     const BML_ObjectRef owner{7, 45, 2};
     Edit body;
     auto authorGraph = body.Root();
@@ -5025,7 +5025,7 @@ TEST(BehaviorAuthoring, OwnsAndAuthorsATopLevelScript) {
     auto created = session.CreateScript(
         owner, "Authored Script", body, -3);
     ASSERT_TRUE(created);
-    Script script = created.Take();
+    Script script = std::move(created).Value();
     EXPECT_EQ(g_State.ScriptCreates, 1);
     EXPECT_EQ(g_State.ScriptName, "Authored Script");
     EXPECT_EQ(g_State.ScriptPriority, -3);
@@ -5086,7 +5086,7 @@ TEST(BehaviorAuthoring, RejectsAMalformedScriptWithoutLeakingItsHandle) {
     g_State = {};
     auto opened = Session::Open("test.mod");
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     g_State.MalformedScriptInfo = true;
     Edit body;
 
@@ -5102,7 +5102,7 @@ TEST(BehaviorAuthoring, DoesNotReceiveARejectedScriptHandle) {
     g_State = {};
     auto opened = Session::Open("test.mod");
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     Edit body;
     (void) body.Root().Require("Missing");
     g_State.ScriptCreateCode = BML_ERROR_NOT_FOUND;
@@ -5121,7 +5121,7 @@ TEST(BehaviorAuthoring, ReportsAFailureWhenAGraphRefusesTheBlock) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     g_State.RunCode = BML_ERROR_NOT_FOUND;
     auto attached = session.Use(CKGUID(3, 4)).SpawnIn(
@@ -5136,7 +5136,7 @@ TEST(BehaviorAuthoring, PlacesAHookBlockInAGraph) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto alive = std::make_shared<int>(0);
     float delta = 0.0f;
@@ -5153,7 +5153,7 @@ TEST(BehaviorAuthoring, PlacesAHookBlockInAGraph) {
             }),
             shape);
         ASSERT_TRUE(spawned) << spawned.GetStatus().Message;
-        Instance instance = spawned.Take();
+        Instance instance = std::move(spawned).Value();
         EXPECT_EQ(g_State.HookAttaches, 1);
         EXPECT_EQ(g_State.AttachGraph.Slot, 2u);
         EXPECT_EQ(g_State.HookBlock.StructSize, sizeof(BML_BehaviorHookBlock));
@@ -5196,7 +5196,7 @@ TEST(BehaviorAuthoring, BuildsARetailBlockThroughTheBlocksHeader) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     // Every option is a literal and every object slot is empty, so the whole
     // definition travels without one Reference round trip.
@@ -5208,9 +5208,9 @@ TEST(BehaviorAuthoring, BuildsARetailBlockThroughTheBlocksHeader) {
     EXPECT_EQ(g_State.References, 0);
 
     const BML_ObjectRef graph{9, 10, 11};
-    auto attached = built.Take().SpawnIn(graph);
+    auto attached = std::move(built).Value().SpawnIn(graph);
     ASSERT_TRUE(attached) << attached.GetStatus().Message;
-    (void) attached.Take();
+    (void) std::move(attached).Value();
 
     EXPECT_EQ(g_State.Attaches, 1);
     ASSERT_FALSE(g_State.Blocks.empty());
@@ -5227,7 +5227,7 @@ TEST(BehaviorAuthoring, PutsACallbackOnALinkItNamed) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto alive = std::make_shared<int>(0);
     {
@@ -5239,7 +5239,7 @@ TEST(BehaviorAuthoring, PutsACallbackOnALinkItNamed) {
         edit.Root().Before(link, [alive] {});
         auto applied = inspected->Apply("before", edit);
         ASSERT_TRUE(applied) << applied.GetStatus().Message;
-        Patch patch = applied.Take();
+        Patch patch = std::move(applied).Value();
 
         ASSERT_EQ(g_State.PatchSteps.size(), 2u);
         EXPECT_EQ(g_State.PatchSteps[1].Kind,
@@ -5256,7 +5256,7 @@ TEST(BehaviorAuthoring, PutsACallbackInsideANewFlow) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto alive = std::make_shared<int>(0);
     Edit edit;
@@ -5282,7 +5282,7 @@ TEST(BehaviorAuthoring, EncodesAStoredValueUpdate) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     auto root = edit.Root();
@@ -5309,7 +5309,7 @@ TEST(BehaviorAuthoring, RejectsPlanWithoutAScriptBeforeCallingTheLoader) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit edit;
     auto submitted = session.Plan("nameless", Scripts::Each(""), edit);
@@ -5324,7 +5324,7 @@ TEST(BehaviorAuthoring, KeepsHookStateWhenTheLoaderRejectsThePlan) {
     g_State.PlanSubmitCode = BML_ERROR_INVALID_PARAMETER;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto alive = std::make_shared<int>(0);
     {
@@ -5346,7 +5346,7 @@ TEST(BehaviorAuthoring, ClosesPlanAndPatchHandlesReturnedWithErrors) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit planEdit;
     planEdit.Root().Tap(planEdit.Root().Root().Out(), [] {});
@@ -5377,22 +5377,22 @@ TEST(BehaviorAuthoring, PassesThroughStatesFromALaterMinor) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
 
     auto watched = inspected->Watch(GraphChanged{}, [](const Change &) {});
     ASSERT_TRUE(watched);
-    Watch watch = watched.Take();
+    Watch watch = std::move(watched).Value();
     Edit planEdit;
     auto submitted = session.Plan(
         "info", Scripts::Each("Gameplay_Events"), planEdit);
     ASSERT_TRUE(submitted);
-    Plan plan = submitted.Take();
+    Plan plan = std::move(submitted).Value();
     Edit patchEdit;
     auto applied = inspected->Apply("info", patchEdit);
     ASSERT_TRUE(applied);
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     g_State.WatchState = 99;
     auto watchInfo = watch.Info();
@@ -5412,24 +5412,24 @@ TEST(BehaviorAuthoring, RejectsMalformedWatchPlanAndPatchInfo) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
 
     auto watched = inspected->Watch(GraphChanged{}, [](const Change &) {});
     ASSERT_TRUE(watched);
-    Watch watch = watched.Take();
+    Watch watch = std::move(watched).Value();
 
     Edit planEdit;
     auto submitted = session.Plan(
         "info", Scripts::Each("Gameplay_Events"), planEdit);
     ASSERT_TRUE(submitted);
-    Plan plan = submitted.Take();
+    Plan plan = std::move(submitted).Value();
 
     Edit patchEdit;
     auto applied = inspected->Apply("info", patchEdit);
     ASSERT_TRUE(applied);
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     g_State.MalformedInfoDiagnostic = true;
     EXPECT_EQ(watch.Info().Code(), BML_ERROR_MALFORMED_MESSAGE);
@@ -5454,7 +5454,7 @@ TEST(BehaviorAuthoring, ReadsApplyAndRestoreFailuresOnlyAfterARejectedPass) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
 
@@ -5464,8 +5464,8 @@ TEST(BehaviorAuthoring, ReadsApplyAndRestoreFailuresOnlyAfterARejectedPass) {
     auto applied = inspected->Apply("failures", edit);
     ASSERT_TRUE(submitted);
     ASSERT_TRUE(applied);
-    Plan plan = submitted.Take();
-    Patch patch = applied.Take();
+    Plan plan = std::move(submitted).Value();
+    Patch patch = std::move(applied).Value();
 
     ASSERT_TRUE(plan.Info());
     ASSERT_TRUE(patch.Info());
@@ -5503,12 +5503,12 @@ TEST(BehaviorAuthoring, PlansKeepTheNativeSessionAlive) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     Edit edit;
     auto submitted = session.Plan(
         "inert", Scripts::Each("Gameplay_Events"), edit);
     ASSERT_TRUE(submitted);
-    Plan plan = submitted.Take();
+    Plan plan = std::move(submitted).Value();
     ASSERT_TRUE(plan);
 
     session.Reset();
@@ -5526,12 +5526,12 @@ TEST(BehaviorAuthoring, AFailedPlanCloseKeepsTheHandleForRetry) {
     g_State.PlanState = BML_BEHAVIOR_PLAN_CONFLICTED;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     Edit edit;
     auto submitted = session.Plan(
         "conflicted", Scripts::Each("Gameplay_Events"), edit);
     ASSERT_TRUE(submitted);
-    Plan plan = submitted.Take();
+    Plan plan = std::move(submitted).Value();
 
     auto failedClose = plan.Close();
     EXPECT_FALSE(failedClose);
@@ -5554,12 +5554,12 @@ TEST(BehaviorAuthoring, AClosingPlanKeepsTheHandleUntilItIsClosed) {
     g_State.PlanState = BML_BEHAVIOR_PLAN_RETIRING;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     Edit edit;
     auto submitted = session.Plan(
         "closing", Scripts::Each("Gameplay_Events"), edit);
     ASSERT_TRUE(submitted);
-    Plan plan = submitted.Take();
+    Plan plan = std::move(submitted).Value();
 
     auto closing = plan.Close();
     ASSERT_TRUE(closing);
@@ -5580,13 +5580,13 @@ TEST(BehaviorAuthoring, AFailedGraphPatchCloseKeepsTheHandleForRetry) {
     g_State.PatchState = BML_BEHAVIOR_PATCH_CONFLICTED;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
     Edit edit;
     auto applied = inspected->Apply("conflicted", edit);
     ASSERT_TRUE(applied);
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
     inspected = Result<Graph>{};
     session.Reset();
     EXPECT_EQ(g_State.SessionCloses, 0);
@@ -5613,13 +5613,13 @@ TEST(BehaviorAuthoring, AClosingGraphPatchKeepsTheHandleUntilItIsClosed) {
     g_State.PatchState = BML_BEHAVIOR_PATCH_CLOSING;
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
     Edit edit;
     auto applied = inspected->Apply("closing", edit);
     ASSERT_TRUE(applied);
-    Patch patch = applied.Take();
+    Patch patch = std::move(applied).Value();
 
     auto closing = patch.Close();
     ASSERT_TRUE(closing);
@@ -5640,12 +5640,12 @@ TEST(BehaviorAuthoring, DestructionRequestsRetirementBeforeReleasingTheSession) 
     {
         auto opened = Session::Open();
         ASSERT_TRUE(opened);
-        Session session = opened.Take();
+        Session session = std::move(opened).Value();
         Edit edit;
         auto submitted = session.Plan(
             "retiring", Scripts::Each("Gameplay_Events"), edit);
         ASSERT_TRUE(submitted);
-        Plan plan = submitted.Take();
+        Plan plan = std::move(submitted).Value();
         session.Reset();
         EXPECT_EQ(g_State.SessionCloses, 0);
     }
@@ -5657,14 +5657,14 @@ TEST(BehaviorAuthoring, MoveAssignmentRetiresPreviousFacadeOwnership) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     auto firstSpawned = session.Use(CKGUID(1, 2)).Spawn();
     auto secondSpawned = session.Use(CKGUID(3, 4)).Spawn();
     ASSERT_TRUE(firstSpawned);
     ASSERT_TRUE(secondSpawned);
-    Instance firstInstance = firstSpawned.Take();
-    Instance secondInstance = secondSpawned.Take();
+    Instance firstInstance = std::move(firstSpawned).Value();
+    Instance secondInstance = std::move(secondSpawned).Value();
     firstInstance = std::move(secondInstance);
     EXPECT_TRUE(firstInstance);
     EXPECT_FALSE(secondInstance);
@@ -5679,8 +5679,8 @@ TEST(BehaviorAuthoring, MoveAssignmentRetiresPreviousFacadeOwnership) {
         "second", Scripts::Each("Gameplay_Events"), planEdit);
     ASSERT_TRUE(firstSubmitted);
     ASSERT_TRUE(secondSubmitted);
-    Plan firstPlan = firstSubmitted.Take();
-    Plan secondPlan = secondSubmitted.Take();
+    Plan firstPlan = std::move(firstSubmitted).Value();
+    Plan secondPlan = std::move(secondSubmitted).Value();
     firstPlan = std::move(secondPlan);
     EXPECT_TRUE(firstPlan);
     EXPECT_FALSE(secondPlan);
@@ -5695,8 +5695,8 @@ TEST(BehaviorAuthoring, MoveAssignmentRetiresPreviousFacadeOwnership) {
     auto secondApplied = inspected->Apply("second", patchEdit);
     ASSERT_TRUE(firstApplied);
     ASSERT_TRUE(secondApplied);
-    Patch firstPatch = firstApplied.Take();
-    Patch secondPatch = secondApplied.Take();
+    Patch firstPatch = std::move(firstApplied).Value();
+    Patch secondPatch = std::move(secondApplied).Value();
     firstPatch = std::move(secondPatch);
     EXPECT_TRUE(firstPatch);
     EXPECT_FALSE(secondPatch);
@@ -5709,7 +5709,7 @@ TEST(BehaviorAuthoring, ComposesGraphTargetsUnderOnePatchHandle) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto firstGraph = session.Inspect({41, 42, 43});
     auto secondGraph = session.Inspect({41, 52, 43});
     ASSERT_TRUE(firstGraph);
@@ -5755,7 +5755,7 @@ TEST(BehaviorAuthoring, ResolvesSymbolAfterSourceEditDies) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     auto inspected = session.Inspect({41, 42, 43});
     ASSERT_TRUE(inspected);
 
@@ -5766,7 +5766,7 @@ TEST(BehaviorAuthoring, ResolvesSymbolAfterSourceEditDies) {
         node = edit.Root().Require("Counter_Active");
         auto applied = inspected->Apply("resolved-symbol", edit);
         ASSERT_TRUE(applied) << applied.GetStatus().Message;
-        patch = applied.Take();
+        patch = std::move(applied).Value();
     }
 
     auto resolved = patch.Resolve(node);
@@ -5778,7 +5778,7 @@ TEST(BehaviorAuthoring, ReconcilesSeveralScriptRulesUnderOnePlanHandle) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
     Edit events;
     (void) events.Root().Require("Event");
     Edit gameplay;
@@ -5816,7 +5816,7 @@ TEST(BehaviorAuthoring, RejectsAWorldBoundPlanReplacementBeforeTheSeam) {
     g_State = {};
     auto opened = Session::Open();
     ASSERT_TRUE(opened);
-    Session session = opened.Take();
+    Session session = std::move(opened).Value();
 
     Edit initial;
     auto submitted = session.Plan(

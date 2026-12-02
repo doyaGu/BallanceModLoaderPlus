@@ -123,7 +123,7 @@ inline std::string DumpBmlScriptApiFromEngine(asIScriptEngine *engine) {
 
 #ifndef BML_SCRIPT_API_DUMP_ENGINE_ONLY
 inline std::string DumpBmlScriptApi(const BML::Mod::Context &context) {
-    std::string file = context.Resources().Directory(BML::Directory::Game).Take() + "/BuildingBlocks/";
+    std::string file = context.Resources().Directory(BML::Directory::Game).Value() + "/BuildingBlocks/";
 #if defined(_WIN32)
     file += "AngelScript.dll";
 #elif defined(__APPLE__)
@@ -149,7 +149,7 @@ inline std::string DumpBmlScriptApi(const BML::Mod::Context &context) {
     asIScriptEngine *engine = nullptr;
     CKAngelScriptResult result{};
     result.Size = sizeof(result);
-    if (borrow(get(BML::Engine::BorrowContext(context).Take()), &engine, &result) != CKAS_OK ||
+    if (borrow(get(BML::Engine::BorrowContext(context).Value()), &engine, &result) != CKAS_OK ||
         !engine)
         throw std::runtime_error("Cannot borrow script engine");
     return DumpBmlScriptApiFromEngine(engine);
