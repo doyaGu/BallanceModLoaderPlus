@@ -96,6 +96,16 @@ target_include_directories(DebugUtilitiesBehaviorTest PRIVATE
         "${PROJECT_SOURCE_DIR}/mods/DebugUtilities")
 target_compile_definitions(DebugUtilitiesBehaviorTest PRIVATE BML_EXPORTS)
 
+add_bml_test(DualBallControlBehaviorTest
+        SOURCES
+        DualBallControlBehaviorTest.cpp
+        ${PROJECT_SOURCE_DIR}/mods/DualBallControl/DualBallControl.cpp
+        DEPENDENCIES BML::Behavior CK2 VxMath
+)
+target_include_directories(DualBallControlBehaviorTest PRIVATE
+        "${PROJECT_SOURCE_DIR}/mods/DualBallControl")
+target_compile_definitions(DualBallControlBehaviorTest PRIVATE BML_EXPORTS)
+
 add_bml_test(SegmentCommandBehaviorTest
         SOURCES
         SegmentCommandBehaviorTest.cpp

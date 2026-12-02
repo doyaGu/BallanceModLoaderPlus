@@ -1288,6 +1288,16 @@ TEST_F(Phase2ServicesTest, ConfigTypedHandlesChoiceFailureLogDedupAndRollback) {
     EXPECT_EQ(g_Host.Logs.size(), 1u);
     EXPECT_TRUE(first.Get());
     EXPECT_FALSE(second.Get());
+
+    // Embedded-NUL category/key still produces a sanitized declare-failure warning log.
+    g_Host.FailNextDeclare = false;
+    g_Host.Logs.clear();
+    auto nulHandle = cfg.String(std::string_view("Bad\0Cat", 7), "Key", "fallback");
+    EXPECT_EQ(nulHandle.Status(), BML_ERROR_INVALID_PARAMETER);
+    EXPECT_EQ(nulHandle.Get(), "fallback");
+    ASSERT_EQ(g_Host.Logs.size(), 1u);
+    EXPECT_EQ(g_Host.Logs.back().first, BML_LOG_WARN);
+    EXPECT_NE(g_Host.Logs.back().second.find("Bad\\0Cat"), std::string::npos);
 }
 
 TEST_F(Phase2ServicesTest, InputZeroAllocScalarQueriesAndBlockLifecycle) {
@@ -1618,6 +1628,23 @@ TEST_F(Phase2ServicesTest, ExitABExceptionLoggingAndDataShareErrorPreservation) 
     EXPECT_NE(g_Host.Logs[3].second.find("draw-boom"), std::string::npos);
     EXPECT_NE(g_Host.Logs[4].second.find("enter-boom"), std::string::npos);
     EXPECT_NE(g_Host.Logs[5].second.find("leave-boom"), std::string::npos);
+
+    // Exit C: DataShare::RequestOnce exception logs error safely and destroys closure.
+    auto ds = Ctx().DataShare("phase2.ex");
+    ASSERT_TRUE(ds.SetString("present", "val"));
+    auto lease = std::make_shared<int>(11);
+    std::weak_ptr<int> weakLease = lease;
+    {
+        auto dsRes = ds.RequestOnce(
+            "present", [lease = std::move(lease)](const BML::DataShare::RequestEvent &) {
+                throw std::runtime_error("ds-boom");
+            });
+        ASSERT_TRUE(dsRes);
+    }
+    EXPECT_TRUE(weakLease.expired());
+    ASSERT_EQ(g_Host.Logs.size(), 7u);
+    EXPECT_EQ(g_Host.Logs.back().first, BML_LOG_ERROR);
+    EXPECT_NE(g_Host.Logs.back().second.find("ds-boom"), std::string::npos);
 }
 
 } // namespace

@@ -499,3 +499,39 @@ TEST(CommandAuthoringTest, CompletionHasDedicatedCursorContext) {
     ASSERT_EQ(candidates.size(), 1u);
     EXPECT_EQ(candidates.front(), "path");
 }
+
+TEST(CommandAuthoringTest, UnregisterBeforeHostExecuteSkipsCallbackAndDefersRelease) {
+    ResetHost();
+    g_Host.DeferRelease = true;
+    auto alive = std::make_shared<int>(99);
+    std::weak_ptr<int> weakAlive = alive;
+    bool executed = false;
+
+    auto reg = Context().Commands().Register("pre-cancel", "",
+                                             [alive, &executed](const BML::Command::Call &) {
+                                                 executed = true;
+                                                 return 7;
+                                             });
+    ASSERT_TRUE(reg);
+    alive.reset();
+    EXPECT_FALSE(weakAlive.expired());
+
+    // Simulate Unregister during OnPreCommand before host calls Execute on acquired pointer.
+    EXPECT_TRUE(reg.Value().Unregister());
+    EXPECT_FALSE(g_Host.Registered);
+    EXPECT_FALSE(weakAlive.expired());
+
+    const BML_CommandInvocation invocation = {
+        sizeof(BML_CommandInvocation), "pre-cancel", "pre-cancel", 0, nullptr, nullptr, 0,
+        nullptr,                       nullptr,
+    };
+    ASSERT_NE(g_Host.Execute, nullptr);
+    EXPECT_EQ(g_Host.Execute(g_Host.UserData, &invocation), BML_COMMAND_STATUS_FAILURE);
+    EXPECT_FALSE(executed);
+    EXPECT_FALSE(weakAlive.expired());
+
+    ReleaseHostRegistration();
+    EXPECT_TRUE(weakAlive.expired());
+    EXPECT_EQ(g_Host.Slot->RetireAll(), BML_OK);
+    EXPECT_TRUE(g_Host.Slot->CanDestroy());
+}
