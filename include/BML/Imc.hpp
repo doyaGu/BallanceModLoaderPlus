@@ -32,6 +32,15 @@
 // generated provider registers an RpcBinding thunk per RPC, so what the generator writes is
 // the interface's own names and nothing else.
 //
+// Threading & waiting contracts (see include/BML/Imc.h):
+//   - BML_IMC_EXECUTION_CALLER_THREAD runs handlers inline on whichever thread invokes
+//     the RPC or publishes the topic (must be reentrant and thread-safe).
+//   - BML_IMC_EXECUTION_GAME_THREAD queues work for the loader pump (except a game-thread
+//     call to a game-thread handler runs inline and returns an already-ready future).
+//   - Awaiting a still-Pending future with timeoutMs > 0 on the game thread returns
+//     BML_ERROR_WRONG_THREAD to prevent deadlock; a zero-timeout poll (timeoutMs == 0)
+//     is legal on any thread and returns BML_ERROR_BUSY while pending.
+//
 // Nothing here throws out: an exception during a decode becomes BML_ERROR_OUT_OF_MEMORY or
 // BML_ERROR_FAIL, which is the same as the C ABI does, since a handler is called from the
 // loader and an exception must not cross back into it.
@@ -40,32 +49,76 @@
 
 #include "BML/ImcWire.hpp"
 
+#if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
+    (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
+#include "BML/Mods.hpp"
+#endif
+
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <new>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace BML::Imc {
 
+#if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
+    (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
+namespace Detail {
+inline int ResolveOwnerId(const Mod::Context &ctx, std::string &storage) noexcept {
+    try {
+        const std::string_view cached = ctx.Mods().Id();
+        if (!cached.empty()) {
+            storage.assign(cached);
+            return BML_OK;
+        }
+        auto id = ctx.Mods().TryId();
+        if (!id)
+            return id.Code();
+        if (id.Value().empty())
+            return BML_ERROR_INVALID_PARAMETER;
+        storage = std::move(id.Value());
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+}
+} // namespace Detail
+#endif
+
 template <class Client>
 class LazyClient {
 public:
     [[nodiscard]] int EnsureOpen(const char *ownerId = nullptr) noexcept {
         if (m_Ready.load(std::memory_order_acquire))
-            return BML_OK;
+            return m_Client.VerifyOwner(ownerId) ? BML_OK : BML_ERROR_ACCESS_DENIED;
         std::lock_guard lock(m_Mutex);
         if (m_Ready.load(std::memory_order_relaxed))
-            return BML_OK;
+            return m_Client.VerifyOwner(ownerId) ? BML_OK : BML_ERROR_ACCESS_DENIED;
         const int status = m_Client.Open(ownerId);
         if (status == BML_OK)
             m_Ready.store(true, std::memory_order_release);
         return status;
     }
+
+#if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
+    (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
+    [[nodiscard]] int EnsureOpen(const Mod::Context &ctx) noexcept {
+        std::string ownerId;
+        const int ownerStatus = Detail::ResolveOwnerId(ctx, ownerId);
+        if (ownerStatus != BML_OK)
+            return ownerStatus;
+        return EnsureOpen(ownerId.c_str());
+    }
+#endif
 
     Client &Get() noexcept { return m_Client; }
     const Client &Get() const noexcept { return m_Client; }
@@ -365,9 +418,26 @@ public:
     [[nodiscard]] int Open(const char *ownerId = nullptr) noexcept {
         const int closeStatus = Close();
         if (m_Client) return closeStatus;
+        std::string pendingOwner;
+        if (ownerId) {
+            try {
+                pendingOwner = ownerId;
+            } catch (const std::bad_alloc &) {
+                return BML_ERROR_OUT_OF_MEMORY;
+            } catch (...) {
+                return BML_ERROR_FAIL;
+            }
+        }
         BML_ImcClient client = nullptr;
         const int status = BML_Imc_OpenClient(ownerId, &client);
-        return status == BML_OK ? Adopt(client) : status;
+        if (status != BML_OK)
+            return status;
+        const int adoptStatus = Adopt(client);
+        if (adoptStatus == BML_OK) {
+            m_OwnerId = std::move(pendingOwner);
+            m_HasOwnerId = (ownerId != nullptr);
+        }
+        return adoptStatus;
     }
 
     [[nodiscard]] int Adopt(BML_ImcClient client) noexcept {
@@ -375,6 +445,8 @@ public:
         if (m_Client) return closeStatus;
         if (!client) return BML_ERROR_INVALID_PARAMETER;
         m_Client = client;
+        m_OwnerId.clear();
+        m_HasOwnerId = false;
         int status = BML_OK;
         for (std::size_t index = 0; status == BML_OK && index < Count; ++index) {
             const RouteBinding &route = m_Routes[index];
@@ -399,6 +471,8 @@ public:
         const int status = BML_Imc_CloseClient(m_Client);
         if (status == BML_OK || status == BML_ERROR_INVALID_HANDLE) {
             m_Client = nullptr;
+            m_OwnerId.clear();
+            m_HasOwnerId = false;
             m_Ids.fill(BML_IMC_INVALID_ID);
         }
         return status;
@@ -407,9 +481,38 @@ public:
     BML_ImcClient Handle() const noexcept { return m_Client; }
     bool IsOpen() const noexcept { return m_Client != nullptr; }
 
-    [[nodiscard]] int EnsureOpen(const char *ownerId = nullptr) noexcept {
-        return m_Client ? BML_OK : Open(ownerId);
+    [[nodiscard]] bool VerifyOwner(const char *ownerId = nullptr) const noexcept {
+        if (!m_Client)
+            return false;
+        if (ownerId)
+            return m_HasOwnerId && m_OwnerId == ownerId;
+        return !m_HasOwnerId;
     }
+
+    [[nodiscard]] int EnsureOpen(const char *ownerId = nullptr) noexcept {
+        if (m_Client)
+            return VerifyOwner(ownerId) ? BML_OK : BML_ERROR_ACCESS_DENIED;
+        return Open(ownerId);
+    }
+
+#if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
+    (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
+    [[nodiscard]] int Open(const Mod::Context &ctx) noexcept {
+        std::string ownerId;
+        const int ownerStatus = Detail::ResolveOwnerId(ctx, ownerId);
+        if (ownerStatus != BML_OK)
+            return ownerStatus;
+        return Open(ownerId.c_str());
+    }
+
+    [[nodiscard]] int EnsureOpen(const Mod::Context &ctx) noexcept {
+        std::string ownerId;
+        const int ownerStatus = Detail::ResolveOwnerId(ctx, ownerId);
+        if (ownerStatus != BML_OK)
+            return ownerStatus;
+        return EnsureOpen(ownerId.c_str());
+    }
+#endif
 
 protected:
     explicit ClientBase(const RouteBinding (&routes)[Count]) noexcept : m_Routes(routes) {}
@@ -428,6 +531,8 @@ private:
     const RouteBinding *m_Routes = nullptr;
     std::array<std::uint32_t, Count> m_Ids{};
     BML_ImcClient m_Client = nullptr;
+    std::string m_OwnerId;
+    bool m_HasOwnerId = false;
 };
 
 // One subscription to one topic, decoding each message to the topic's payload

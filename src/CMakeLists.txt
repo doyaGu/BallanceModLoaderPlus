@@ -128,11 +128,16 @@ set(BML_PUBLIC_HEADERS
         ${BML_INCLUDE_DIR}/BML/Time.h
         ${BML_INCLUDE_DIR}/BML/Time.hpp
         ${BML_INCLUDE_DIR}/BML/Scene.h
+        ${BML_INCLUDE_DIR}/BML/Scene.hpp
         ${BML_INCLUDE_DIR}/BML/Gameplay.h
+        ${BML_INCLUDE_DIR}/BML/Gameplay.hpp
         ${BML_INCLUDE_DIR}/BML/UI.h
+        ${BML_INCLUDE_DIR}/BML/HUD.hpp
         ${BML_INCLUDE_DIR}/BML/ModMenu.h
+        ${BML_INCLUDE_DIR}/BML/Menu.hpp
         ${BML_INCLUDE_DIR}/BML/ModMenu.hpp
         ${BML_INCLUDE_DIR}/BML/Speedrun.h
+        ${BML_INCLUDE_DIR}/BML/Speedrun.hpp
 
         ${BML_INCLUDE_DIR}/BML/Bui/ImGui.hpp
         ${BML_INCLUDE_DIR}/BML/Gui/Engine.hpp
@@ -887,6 +892,10 @@ set_target_properties(BMLEngine PROPERTIES EXPORT_NAME Engine
     INTERFACE_BML_ENGINE_ABI "${BML_ENGINE_ABI_ID}")
 set_property(TARGET BMLEngine APPEND PROPERTY COMPATIBLE_INTERFACE_STRING BML_ENGINE_ABI)
 target_link_libraries(BMLEngine INTERFACE BML BML::CK2 BML::VxMath)
+add_library(BMLBehavior INTERFACE)
+add_library(BML::Behavior ALIAS BMLBehavior)
+set_target_properties(BMLBehavior PROPERTIES EXPORT_NAME Behavior)
+target_link_libraries(BMLBehavior INTERFACE BMLEngine)
 add_library(BMLImGui INTERFACE)
 add_library(BML::ImGui ALIAS BMLImGui)
 set_target_properties(BMLImGui PROPERTIES EXPORT_NAME ImGui
@@ -899,7 +908,7 @@ target_include_directories(BMLImGui INTERFACE
 target_compile_definitions(BMLImGui INTERFACE
     "$<BUILD_INTERFACE:IMGUI_USER_CONFIG=\"${CMAKE_CURRENT_SOURCE_DIR}/BMLImGuiConfig.h\">"
     "$<INSTALL_INTERFACE:IMGUI_USER_CONFIG=\"BMLImGuiConfig.h\">")
-install(TARGETS BMLEngine BMLImGui EXPORT BMLTargets)
+install(TARGETS BMLEngine BMLBehavior BMLImGui EXPORT BMLTargets)
 
 install(TARGETS BML
         EXPORT BMLTargets

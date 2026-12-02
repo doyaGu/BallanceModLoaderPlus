@@ -10,7 +10,7 @@
 #include <cstring>
 #include <limits>
 
-namespace Bui {
+namespace BML::Bui {
 inline ImGuiKey CKKeyToImGuiKey(CKKEYBOARD key) {
     switch (key) {
     case CKKEY_TAB:
@@ -443,23 +443,23 @@ struct ColorPickerArea {
 };
 
 inline ImVec2 ButtonSize(const BML::Mod::Context &c, ButtonType kind) {
-    auto s = Bui::GetButtonSize(c, kind);
+    auto s = BML::Bui::GetButtonSize(c, kind);
     return {s.x, s.y};
 }
 
 inline float ButtonIndent(const BML::Mod::Context &c, ButtonType kind) {
-    return Bui::GetButtonIndent(c, kind);
+    return BML::Bui::GetButtonIndent(c, kind);
 }
 
 inline void ClickSound(const BML::Mod::Context &c) {
-    Bui::PlayMenuClickSound(c);
+    BML::Bui::PlayMenuClickSound(c);
 }
 
 inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const ImRect &bb,
                            ButtonType kind, int state) {
     auto *api = BML::ImGui::Detail::Api();
     if (api)
-        Bui::Detail::Report(c, api->AddButtonImage(c.Handle(), list, {bb.Min.x, bb.Min.y}, kind,
+        BML::Bui::Detail::Report(c, api->AddButtonImage(c.Handle(), list, {bb.Min.x, bb.Min.y}, kind,
                                                    state, "", {.5f, .5f}));
 }
 
@@ -489,7 +489,7 @@ inline bool KeyChordToString(const BML::Mod::Context &context, ImGuiKeyChord key
     if (modifiers & ImGuiMod_Super)
         result += "Super+";
 
-    const char *keyName = ImGui::GetKeyName(key);
+    const char *keyName = ::ImGui::GetKeyName(key);
     if (!keyName || *keyName == '\0')
         return false;
 
@@ -503,7 +503,7 @@ inline bool SetKeyChordFromIO(const BML::Mod::Context &context, ImGuiKeyChord *k
         return false;
 
     ImGuiKeyChord chord = 0;
-    ImGuiIO &io = ImGui::GetIO();
+    ImGuiIO &io = ::ImGui::GetIO();
 
     if (io.KeyCtrl)
         chord |= ImGuiMod_Ctrl;
@@ -515,7 +515,7 @@ inline bool SetKeyChordFromIO(const BML::Mod::Context &context, ImGuiKeyChord *k
         chord |= ImGuiMod_Super;
 
     for (int key = ImGuiKey_Tab; key < ImGuiKey_AppBack; ++key) {
-        if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(key))) {
+        if (::ImGui::IsKeyPressed(static_cast<ImGuiKey>(key))) {
             if ((chord & ImGuiMod_Ctrl) != 0 &&
                 (key == ImGuiKey_LeftCtrl || key == ImGuiKey_RightCtrl))
                 continue;
@@ -580,7 +580,7 @@ static void RenderEllipsisText(const BML::Mod::Context &context, ImDrawList *dra
 
     const float availableWidth = textMax.x - textMin.x;
     if (textSize->x <= availableWidth) {
-        ImGui::RenderTextClipped(textMin, textMax, text, nullptr, textSize, textAlign, clipRect);
+        ::ImGui::RenderTextClipped(textMin, textMax, text, nullptr, textSize, textAlign, clipRect);
         return;
     }
 
@@ -588,7 +588,7 @@ static void RenderEllipsisText(const BML::Mod::Context &context, ImDrawList *dra
     if (textY < textMin.y)
         textY = textMin.y;
 
-    ImGui::RenderTextEllipsis(drawList, ImVec2(textMin.x, textY), ImVec2(textMax.x, textMax.y),
+    ::ImGui::RenderTextEllipsis(drawList, ImVec2(textMin.x, textY), ImVec2(textMax.x, textMax.y),
                               textMax.x, text, nullptr, textSize);
 }
 
@@ -601,7 +601,7 @@ static void RenderMarqueeText(const BML::Mod::Context &context, ImDrawList *draw
 
     const float availableWidth = textMax.x - textMin.x;
     if (textSize->x <= availableWidth) {
-        ImGui::RenderTextClipped(textMin, textMax, text, nullptr, textSize, ImVec2(0.5f, 0.5f),
+        ::ImGui::RenderTextClipped(textMin, textMax, text, nullptr, textSize, ImVec2(0.5f, 0.5f),
                                  clipRect);
         return;
     }
@@ -621,7 +621,7 @@ static void RenderMarqueeText(const BML::Mod::Context &context, ImDrawList *draw
 
     const float cycleWidth = textSize->x + ScrollGap;
     const float scrollOffset = fmodf(selectedTimer * ScrollSpeed, cycleWidth);
-    const ImU32 textColor = ImGui::GetColorU32(ImGuiCol_Text);
+    const ImU32 textColor = ::ImGui::GetColorU32(ImGuiCol_Text);
     const float firstX = textMin.x - scrollOffset;
 
     drawList->PushClipRect(textMin, textMax, true);
@@ -637,9 +637,9 @@ static void RenderButtonText(const BML::Mod::Context &context, ImDrawList *drawL
         return;
 
     const ImRect textRect = GetButtonTextRect(context, bb, type);
-    const ImVec2 textSize = ImGui::CalcTextSize(text, nullptr, true);
+    const ImVec2 textSize = ::ImGui::CalcTextSize(text, nullptr, true);
     if (textSize.x <= textRect.GetWidth()) {
-        ImGui::RenderTextClipped(textRect.Min, textRect.Max, text, nullptr, &textSize, textAlign,
+        ::ImGui::RenderTextClipped(textRect.Min, textRect.Max, text, nullptr, &textSize, textAlign,
                                  &bb);
         return;
     }
@@ -660,7 +660,7 @@ static bool TextImageButton(const BML::Mod::Context &context, const char *label,
     if (!label || !text || type < 0 || type >= BUTTON_COUNT)
         return false;
 
-    ImGuiWindow *window = ImGui::GetCurrentWindow();
+    ImGuiWindow *window = ::ImGui::GetCurrentWindow();
     if (window->SkipItems)
         return false;
 
@@ -669,13 +669,13 @@ static bool TextImageButton(const BML::Mod::Context &context, const char *label,
     ImVec2 pos = window->DC.CursorPos;
     ImVec2 size = ButtonSize(context, type);
     const ImRect bb(pos, ImVec2(pos.x + size.x, pos.y + size.y));
-    ImGui::ItemSize(bb);
-    if (!ImGui::ItemAdd(bb, id))
+    ::ImGui::ItemSize(bb);
+    if (!::ImGui::ItemAdd(bb, id))
         return false;
 
     bool hovered;
     bool held;
-    bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held, flags);
+    bool pressed = ::ImGui::ButtonBehavior(bb, id, &hovered, &held, flags);
     if (pressed)
         ClickSound(context);
 
@@ -684,7 +684,7 @@ static bool TextImageButton(const BML::Mod::Context &context, const char *label,
     const float activeTimer = held ? g.ActiveIdTimer : (hovered ? g.HoveredIdTimer : 0.0f);
 
     AddButtonImage(context, window->DrawList, bb, type, active);
-    RenderButtonText(context, window->DrawList, bb, type, text, ImGui::GetStyle().ButtonTextAlign,
+    RenderButtonText(context, window->DrawList, bb, type, text, ::ImGui::GetStyle().ButtonTextAlign,
                      active, activeTimer);
 
     IMGUI_TEST_ENGINE_ITEM_INFO(id, label, g.LastItemData.StatusFlags);
@@ -697,7 +697,7 @@ static bool SelectableTextImageButton(const BML::Mod::Context &context, const ch
     if (!label || !text || type < 0 || type >= BUTTON_COUNT)
         return false;
 
-    ImGuiWindow *window = ImGui::GetCurrentWindow();
+    ImGuiWindow *window = ::ImGui::GetCurrentWindow();
     if (window->SkipItems)
         return false;
 
@@ -706,13 +706,13 @@ static bool SelectableTextImageButton(const BML::Mod::Context &context, const ch
     ImVec2 pos = window->DC.CursorPos;
     ImVec2 size = ButtonSize(context, type);
     const ImRect bb(pos, ImVec2(pos.x + size.x, pos.y + size.y));
-    ImGui::ItemSize(bb);
-    if (!ImGui::ItemAdd(bb, id))
+    ::ImGui::ItemSize(bb);
+    if (!::ImGui::ItemAdd(bb, id))
         return false;
 
     bool hovered;
     bool held;
-    bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held, flags);
+    bool pressed = ::ImGui::ButtonBehavior(bb, id, &hovered, &held, flags);
     if (pressed)
         ClickSound(context);
 
@@ -728,7 +728,7 @@ static bool SelectableTextImageButton(const BML::Mod::Context &context, const ch
     const float activeTimer = held ? g.ActiveIdTimer : (hovered ? g.HoveredIdTimer : 0.0f);
 
     AddButtonImage(context, window->DrawList, bb, type, state);
-    RenderButtonText(context, window->DrawList, bb, type, text, ImGui::GetStyle().ButtonTextAlign,
+    RenderButtonText(context, window->DrawList, bb, type, text, ::ImGui::GetStyle().ButtonTextAlign,
                      active, activeTimer);
 
     IMGUI_TEST_ENGINE_ITEM_INFO(id, label,
@@ -742,7 +742,7 @@ static bool ImageButton(const BML::Mod::Context &context, const char *label, But
     if (!label || type < 0 || type >= BUTTON_COUNT)
         return false;
 
-    ImGuiWindow *window = ImGui::GetCurrentWindow();
+    ImGuiWindow *window = ::ImGui::GetCurrentWindow();
     if (window->SkipItems)
         return false;
 
@@ -750,13 +750,13 @@ static bool ImageButton(const BML::Mod::Context &context, const char *label, But
     const ImVec2 pos = window->DC.CursorPos;
     ImVec2 size = ButtonSize(context, type);
     const ImRect bb(pos, ImVec2(pos.x + size.x, pos.y + size.y));
-    ImGui::ItemSize(bb);
-    if (!ImGui::ItemAdd(bb, id))
+    ::ImGui::ItemSize(bb);
+    if (!::ImGui::ItemAdd(bb, id))
         return false;
 
     bool hovered;
     bool held;
-    bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held, flags);
+    bool pressed = ::ImGui::ButtonBehavior(bb, id, &hovered, &held, flags);
     if (pressed)
         ClickSound(context);
 
@@ -784,24 +784,24 @@ inline bool KeyButton(const BML::Mod::Context &context, const char *label, bool 
     if (!label || !listening || !keyChord)
         return false;
 
-    ImGuiWindow *window = ImGui::GetCurrentWindow();
+    ImGuiWindow *window = ::ImGui::GetCurrentWindow();
     if (window->SkipItems)
         return false;
 
-    const ImGuiStyle &style = ImGui::GetStyle();
+    const ImGuiStyle &style = ::ImGui::GetStyle();
     const ImGuiID id = window->GetID(label);
-    const ImVec2 textSize = ImGui::CalcTextSize(label, nullptr, true);
+    const ImVec2 textSize = ::ImGui::CalcTextSize(label, nullptr, true);
 
     const ImVec2 pos = window->DC.CursorPos;
     const ImVec2 size = ButtonSize(context, BUTTON_KEY);
     const ImRect bb(pos, ImVec2(pos.x + size.x, pos.y + size.y));
-    ImGui::ItemSize(bb);
-    if (!ImGui::ItemAdd(bb, id))
+    ::ImGui::ItemSize(bb);
+    if (!::ImGui::ItemAdd(bb, id))
         return false;
 
     bool hovered = false;
     bool held = false;
-    const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
+    const bool pressed = ::ImGui::ButtonBehavior(bb, id, &hovered, &held);
 
     ImGuiContext &g = *GImGui;
     IMGUI_TEST_ENGINE_ITEM_INFO(id, label,
@@ -811,7 +811,7 @@ inline bool KeyButton(const BML::Mod::Context &context, const char *label, bool 
     const bool wasListening = *listening;
     bool changed = false;
     if (wasListening) {
-        if ((!ImGui::IsItemHovered() && ImGui::GetIO().MouseClicked[0]) ||
+        if ((!::ImGui::IsItemHovered() && ::ImGui::GetIO().MouseClicked[0]) ||
             SetKeyChordFromIO(context, keyChord)) {
             *listening = false;
             changed = true;
@@ -822,8 +822,8 @@ inline bool KeyButton(const BML::Mod::Context &context, const char *label, bool 
     }
     if (*listening || wasListening) {
         if (g.ActiveId != id)
-            ImGui::SetActiveID(id, window);
-        ImGui::SetActiveIdUsingAllKeyboardKeys();
+            ::ImGui::SetActiveID(id, window);
+        ::ImGui::SetActiveIdUsingAllKeyboardKeys();
     }
 
     ImDrawList *drawList = window->DrawList;
@@ -844,7 +844,7 @@ inline bool KeyButton(const BML::Mod::Context &context, const char *label, bool 
 
         char keyText[32]{};
         if (KeyChordToString(context, *keyChord, keyText, sizeof(keyText))) {
-            const ImVec2 keyTextSize = ImGui::CalcTextSize(keyText, nullptr, true);
+            const ImVec2 keyTextSize = ::ImGui::CalcTextSize(keyText, nullptr, true);
             RenderEllipsisText(context, drawList, chordMin, chordMax, keyText, &keyTextSize,
                                style.ButtonTextAlign, &bb);
         }
@@ -856,7 +856,7 @@ inline bool KeyButton(const BML::Mod::Context &context, const char *label, bool 
                                   (CKSTRING) "M_Keys_Highlight", CKCID_MATERIAL))
                             : nullptr;
         if (material) {
-            const ImVec2 vpSize = ImGui::GetMainViewport()->Size;
+            const ImVec2 vpSize = ::ImGui::GetMainViewport()->Size;
             const ImVec2 minimum(bb.Min.x + vpSize.x * HighlightLeftInsetRatio, bb.Min.y);
             const ImVec2 maximum(minimum.x + vpSize.x * HighlightWidthRatio,
                                  minimum.y + vpSize.y * HighlightHeightRatio);
@@ -888,7 +888,7 @@ static bool BeginOptionRow(const BML::Mod::Context &context, const char *label, 
     if (!label)
         return false;
 
-    row.window = ImGui::GetCurrentWindow();
+    row.window = ::ImGui::GetCurrentWindow();
     if (row.window->SkipItems)
         return false;
 
@@ -899,20 +899,20 @@ static bool BeginOptionRow(const BML::Mod::Context &context, const char *label, 
     row.bounds =
         ImRect(row.position, ImVec2(row.position.x + row.size.x, row.position.y + row.size.y));
 
-    ImGui::BeginGroup();
-    ImGui::PushFocusScope(row.id);
-    ImGui::ItemSize(row.bounds);
+    ::ImGui::BeginGroup();
+    ::ImGui::PushFocusScope(row.id);
+    ::ImGui::ItemSize(row.bounds);
     const ImGuiItemFlags itemFlags = navigation ? ImGuiItemFlags_None : ImGuiItemFlags_NoNav;
-    if (!ImGui::ItemAdd(row.bounds, row.id, nullptr, itemFlags)) {
-        ImGui::PopFocusScope();
-        ImGui::EndGroup();
+    if (!::ImGui::ItemAdd(row.bounds, row.id, nullptr, itemFlags)) {
+        ::ImGui::PopFocusScope();
+        ::ImGui::EndGroup();
         return false;
     }
 
-    row.pressed = ImGui::ButtonBehavior(row.bounds, row.id, &row.hovered, &row.held,
+    row.pressed = ::ImGui::ButtonBehavior(row.bounds, row.id, &row.hovered, &row.held,
                                         ImGuiButtonFlags(ImGuiButtonFlags_AllowOverlap) |
                                             ImGuiButtonFlags(ImGuiButtonFlags_FlattenChildren));
-    row.focused = ImGui::IsItemFocused();
+    row.focused = ::ImGui::IsItemFocused();
     ImGuiContext &imgui = *GImGui;
     const bool navigationVisible = imgui.NavCursorVisible && imgui.NavHighlightItemUnderNav;
     const bool controlFocused = !navigation && imgui.NavId != 0 && imgui.NavFocusScopeId == row.id;
@@ -923,14 +923,14 @@ static bool BeginOptionRow(const BML::Mod::Context &context, const char *label, 
     row.activeTimer = row.held ? imgui.ActiveIdTimer : (row.hovered ? imgui.HoveredIdTimer : 0.0f);
 
     AddButtonImage(context, row.window->DrawList, row.bounds, BUTTON_OPTION, selected);
-    const ImVec2 textSize = ImGui::CalcTextSize(label, nullptr, true);
+    const ImVec2 textSize = ::ImGui::CalcTextSize(label, nullptr, true);
     const float indent = ButtonIndent(context, BUTTON_OPTION);
     const ImVec2 textMin(row.bounds.Min.x + indent, row.bounds.Min.y);
     const ImVec2 textMax(row.bounds.Max.x - indent, row.bounds.Max.y);
     RenderEllipsisText(context, row.window->DrawList, textMin, textMax, label, &textSize,
                        ImVec2(0.5f, 0.21f), &row.bounds);
 
-    row.restoreCursor = ImGui::GetCursorScreenPos();
+    row.restoreCursor = ::ImGui::GetCursorScreenPos();
     return true;
 }
 
@@ -958,23 +958,23 @@ static ImGuiItemStatusFlags InputableStatus(const BML::Mod::Context &context) {
 }
 
 static void EndOptionRow(const BML::Mod::Context &context, const OptionRow &row) {
-    ImGui::SetCursorScreenPos(row.restoreCursor);
-    ImGui::Dummy(ImVec2(0.0f, 0.0f));
-    ImGui::PopFocusScope();
-    ImGui::EndGroup();
+    ::ImGui::SetCursorScreenPos(row.restoreCursor);
+    ::ImGui::Dummy(ImVec2(0.0f, 0.0f));
+    ::ImGui::PopFocusScope();
+    ::ImGui::EndGroup();
 }
 
 static void BeginOptionInput(const BML::Mod::Context &context, const OptionRow &row) {
-    ImGui::SetCursorScreenPos(
+    ::ImGui::SetCursorScreenPos(
         ImVec2(row.position.x + row.size.x * 0.24f, row.position.y + row.size.y * 0.45f));
-    ImGui::SetNextItemWidth(row.size.x * 0.6f);
-    ImGui::PushID(row.label);
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32(0, 0, 0, 0));
+    ::ImGui::SetNextItemWidth(row.size.x * 0.6f);
+    ::ImGui::PushID(row.label);
+    ::ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32(0, 0, 0, 0));
 }
 
 static void EndOptionInput(const BML::Mod::Context &context, const OptionRow &row) {
-    ImGui::PopStyleColor();
-    ImGui::PopID();
+    ::ImGui::PopStyleColor();
+    ::ImGui::PopID();
     EndOptionRow(context, row);
 }
 
@@ -990,10 +990,10 @@ inline bool InputTextButton(const BML::Mod::Context &context, const char *label,
     ReportOptionRow(context, row, InputableStatus(context));
 
     BeginOptionInput(context, row);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.57f));
+    ::ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.57f));
     const bool changed =
-        ImGui::InputText("##InputText", buffer, bufferSize, flags, callback, userData);
-    ImGui::PopStyleColor();
+        ::ImGui::InputText("##InputText", buffer, bufferSize, flags, callback, userData);
+    ::ImGui::PopStyleColor();
     EndOptionInput(context, row);
     return changed;
 }
@@ -1010,9 +1010,9 @@ inline bool InputFloatButton(const BML::Mod::Context &context, const char *label
     ReportOptionRow(context, row, InputableStatus(context));
 
     BeginOptionInput(context, row);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.57f));
-    const bool changed = ImGui::InputFloat("##InputFloat", value, step, stepFast, format, flags);
-    ImGui::PopStyleColor();
+    ::ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.57f));
+    const bool changed = ::ImGui::InputFloat("##InputFloat", value, step, stepFast, format, flags);
+    ::ImGui::PopStyleColor();
     EndOptionInput(context, row);
     return changed;
 }
@@ -1028,12 +1028,12 @@ inline bool InputIntButton(const BML::Mod::Context &context, const char *label, 
     ReportOptionRow(context, row, InputableStatus(context));
 
     BeginOptionInput(context, row);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.57f));
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.57f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.63f, 0.32f, 0.18f, 0.57f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.63f, 0.32f, 0.18f, 0.57f));
-    const bool changed = ImGui::InputInt("##InputInt", value, step, stepFast, flags);
-    ImGui::PopStyleColor(4);
+    ::ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.57f));
+    ::ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.57f));
+    ::ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.63f, 0.32f, 0.18f, 0.57f));
+    ::ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.63f, 0.32f, 0.18f, 0.57f));
+    const bool changed = ::ImGui::InputInt("##InputInt", value, step, stepFast, flags);
+    ::ImGui::PopStyleColor(4);
     EndOptionInput(context, row);
     return changed;
 }
@@ -1051,7 +1051,7 @@ constexpr ImGuiColorEditFlags DefaultColorEditFlags =
 static ColorPickerLayout FitColorPicker(const BML::Mod::Context &context, const ImRect &anchor,
                                         ImGuiColorEditFlags flags,
                                         const ColorPickerArea *pickerArea) {
-    const ImGuiViewport *viewport = ImGui::GetMainViewport();
+    const ImGuiViewport *viewport = ::ImGui::GetMainViewport();
     ImVec2 areaMin = viewport->WorkPos;
     ImVec2 areaMax(viewport->WorkPos.x + viewport->WorkSize.x,
                    viewport->WorkPos.y + viewport->WorkSize.y);
@@ -1077,8 +1077,8 @@ static ColorPickerLayout FitColorPicker(const BML::Mod::Context &context, const 
         areaMax.y -= margin;
     }
 
-    const ImGuiStyle &style = ImGui::GetStyle();
-    const float frameHeight = ImGui::GetFrameHeight();
+    const ImGuiStyle &style = ::ImGui::GetStyle();
+    const float frameHeight = ::ImGui::GetFrameHeight();
     const float availableWidth = (std::max)(1.0f, areaMax.x - areaMin.x);
     const float availableHeight = (std::max)(1.0f, areaMax.y - areaMin.y);
     const float horizontalPadding = style.WindowPadding.x * 2.0f;
@@ -1086,7 +1086,7 @@ static ColorPickerLayout FitColorPicker(const BML::Mod::Context &context, const 
     const bool alphaBar =
         ((flags & ImGuiColorEditFlags_AlphaBar) != 0 ||
          ((flags & ImGuiColorEditFlags_NoOptions) == 0 &&
-          (ImGui::GetIO().ConfigColorEditFlags & ImGuiColorEditFlags_AlphaBar) != 0)) &&
+          (::ImGui::GetIO().ConfigColorEditFlags & ImGuiColorEditFlags_AlphaBar) != 0)) &&
         (flags & ImGuiColorEditFlags_NoAlpha) == 0;
     const float barSpace = (alphaBar ? 2.0f : 1.0f) * (frameHeight + style.ItemInnerSpacing.x);
     const ImGuiColorEditFlags display = flags & ImGuiColorEditFlags_DisplayMask_;
@@ -1135,57 +1135,57 @@ static bool DrawColorButton(const BML::Mod::Context &context, const char *label,
     BeginOptionInput(context, row);
     const bool showEditor = (flags & ImGuiColorEditFlags_NoInputs) == 0;
     const bool showSwatch = (flags & ImGuiColorEditFlags_NoSmallPreview) == 0;
-    const float swatchSize = ImGui::GetFrameHeight();
+    const float swatchSize = ::ImGui::GetFrameHeight();
     const float editorWidth = row.size.x * 0.6f;
     if (showEditor && showSwatch) {
-        ImGui::SetNextItemWidth(
-            (std::max)(1.0f, editorWidth - swatchSize - ImGui::GetStyle().ItemInnerSpacing.x));
+        ::ImGui::SetNextItemWidth(
+            (std::max)(1.0f, editorWidth - swatchSize - ::ImGui::GetStyle().ItemInnerSpacing.x));
     } else if (showEditor) {
-        ImGui::SetNextItemWidth(editorWidth);
+        ::ImGui::SetNextItemWidth(editorWidth);
     }
 
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.57f));
-    bool changed = showEditor && ImGui::ColorEdit4("##ColorValue", &color->x,
+    ::ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.57f));
+    bool changed = showEditor && ::ImGui::ColorEdit4("##ColorValue", &color->x,
                                                    flags | ImGuiColorEditFlags_NoLabel |
                                                        ImGuiColorEditFlags_NoPicker |
                                                        ImGuiColorEditFlags_NoSmallPreview);
-    ImGui::PopStyleColor();
+    ::ImGui::PopStyleColor();
 
     ImRect swatch;
     bool swatchPressed = false;
     if (showSwatch) {
         if (showEditor)
-            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+            ::ImGui::SameLine(0.0f, ::ImGui::GetStyle().ItemInnerSpacing.x);
         swatchPressed =
-            ImGui::ColorButton("##ColorSwatch", *color, flags, ImVec2(swatchSize, swatchSize));
-        swatch = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+            ::ImGui::ColorButton("##ColorSwatch", *color, flags, ImVec2(swatchSize, swatchSize));
+        swatch = ImRect(::ImGui::GetItemRectMin(), ::ImGui::GetItemRectMax());
     }
 
     constexpr const char *popupId = "##ColorPicker";
     if (swatchPressed && (flags & ImGuiColorEditFlags_NoPicker) == 0)
-        ImGui::OpenPopup(popupId);
-    if (ImGui::IsPopupOpen(popupId)) {
+        ::ImGui::OpenPopup(popupId);
+    if (::ImGui::IsPopupOpen(popupId)) {
         const ColorPickerLayout layout = FitColorPicker(context, swatch, flags, pickerArea);
-        ImGui::SetNextWindowPos(layout.position, ImGuiCond_Always);
-        ImGui::SetNextWindowSize(layout.size, ImGuiCond_Always);
-        if (ImGui::BeginPopup(popupId, ImGuiWindowFlags_NoSavedSettings)) {
+        ::ImGui::SetNextWindowPos(layout.position, ImGuiCond_Always);
+        ::ImGui::SetNextWindowSize(layout.size, ImGuiCond_Always);
+        if (::ImGui::BeginPopup(popupId, ImGuiWindowFlags_NoSavedSettings)) {
             constexpr ImGuiColorEditFlags forwarded =
                 ImGuiColorEditFlags_DataTypeMask_ | ImGuiColorEditFlags_PickerMask_ |
                 ImGuiColorEditFlags_InputMask_ | ImGuiColorEditFlags_DisplayMask_ |
                 ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_NoAlpha |
                 ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoOptions |
                 ImGuiColorEditFlags_NoTooltip;
-            ImGui::SetNextItemWidth(layout.contentWidth);
-            changed |= ImGui::ColorPicker4("##Picker", &color->x,
+            ::ImGui::SetNextItemWidth(layout.contentWidth);
+            changed |= ::ImGui::ColorPicker4("##Picker", &color->x,
                                            (flags & forwarded) | ImGuiColorEditFlags_NoLabel |
                                                ImGuiColorEditFlags_NoSidePreview);
-            ImGui::EndPopup();
+            ::ImGui::EndPopup();
         }
     }
 
 #ifdef IMGUI_ENABLE_TEST_ENGINE
-    const ImGuiID swatchId = ImGui::GetID("##ColorSwatch");
-    const bool pickerOpen = ImGui::IsPopupOpen(popupId);
+    const ImGuiID swatchId = ::ImGui::GetID("##ColorSwatch");
+    const bool pickerOpen = ::ImGui::IsPopupOpen(popupId);
     ImGuiContext &g = *GImGui;
     IMGUI_TEST_ENGINE_ITEM_INFO(swatchId, "ColorSwatch",
                                 ImGuiItemStatusFlags_Openable |
@@ -1282,13 +1282,13 @@ inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const I
                            ButtonType t, int state, const char *text, const ImVec2 &align) {
     auto *api = BML::ImGui::Detail::Api();
     if (api)
-        Bui::Detail::Report(c, api->AddButtonImage(c.Handle(), list, {p.x, p.y}, t, state,
+        BML::Bui::Detail::Report(c, api->AddButtonImage(c.Handle(), list, {p.x, p.y}, t, state,
                                                    text ? text : "", {align.x, align.y}));
 }
 
 inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const ImVec2 &p,
                            ButtonType t, int state, const char *text) {
-    AddButtonImage(c, list, p, t, state, text, ImGui::GetStyle().ButtonTextAlign);
+    AddButtonImage(c, list, p, t, state, text, ::ImGui::GetStyle().ButtonTextAlign);
 }
 
 inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const ImVec2 &p,
@@ -1314,12 +1314,12 @@ inline void AddButtonImage(const BML::Mod::Context &c, ImDrawList *list, const I
 class ImGuiContextScope {
 public:
     explicit ImGuiContextScope(const BML::Mod::Context &c, ImGuiContext *context = nullptr)
-        : m_Previous(ImGui::GetCurrentContext()) {
+        : m_Previous(::ImGui::GetCurrentContext()) {
         auto r = BML::ImGui::BorrowContext(c);
-        ImGui::SetCurrentContext(context ? context : r ? r.Value() : nullptr);
+        ::ImGui::SetCurrentContext(context ? context : r ? r.Value() : nullptr);
     }
 
-    ~ImGuiContextScope() { ImGui::SetCurrentContext(m_Previous); }
+    ~ImGuiContextScope() { ::ImGui::SetCurrentContext(m_Previous); }
 
     ImGuiContextScope(const ImGuiContextScope &) = delete;
     ImGuiContextScope &operator=(const ImGuiContextScope &) = delete;
@@ -1346,5 +1346,5 @@ inline CKTexture *LoadTexture(CKContext *context, const char *id, const char *fi
     texture->SetDesiredVideoFormat(_32_ARGB8888);
     return texture;
 }
-} // namespace Bui
+} // namespace BML::Bui
 #endif

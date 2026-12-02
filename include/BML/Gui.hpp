@@ -46,7 +46,7 @@ inline int Report(const BML::Mod::Context &ctx, int code) noexcept {
     if (code != BML_OK) {
         char message[96];
         std::snprintf(message, sizeof message, "Gui operation failed (%d)", code);
-        (void)ctx.LogError(message);
+        ctx.Log().Error(message);
     }
     return code;
 }
@@ -640,9 +640,10 @@ public:
             if (p->Live())
                 p->Process();
         BML::Input::View input(s->Context);
-        const uint32_t flags = s->Block ? 0u : BML_INPUT_RAW;
-        const auto keyboard = input.ReadKeyboard(flags);
-        const auto mouse = input.ReadMouse(flags);
+        const auto flags =
+            s->Block ? BML::Input::ReadFlags::Filtered : BML::Input::ReadFlags::Raw;
+        const auto keyboard = input.Keyboard(flags);
+        const auto mouse = input.Mouse(flags);
         if (keyboard)
             for (const auto &e : keyboard.Value().Events)
                 if (e.State == BML_INPUT_KEY_PRESSED) {

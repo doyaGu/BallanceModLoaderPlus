@@ -3,6 +3,11 @@
 
 #include "BML/Behavior/Script.hpp"
 
+#if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
+    (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
+#include "BML/Mods.hpp"
+#endif
+
 #include <memory>
 #include <new>
 #include <string_view>
@@ -51,6 +56,19 @@ public:
         }
         return Adopt(api, handle, status);
     }
+
+#if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
+    (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
+    [[nodiscard]] static Result<Session> Open(const BML::Mod::Context &ctx) {
+        const std::string_view cached = ctx.Mods().Id();
+        if (!cached.empty())
+            return Open(cached);
+        auto id = ctx.Mods().TryId();
+        if (!id)
+            return Result<Session>::Failure(id.Code());
+        return Open(std::string_view(id.Value()));
+    }
+#endif
     // Takes ownership of a Session handle opened through api by other means,
     // such as a host that opens Sessions for the Mods it runs. The handle is
     // closed when the last value built from this Session drops it, or at once

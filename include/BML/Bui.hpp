@@ -2,7 +2,8 @@
 #define BML_BUI_HPP
 
 #include "BML/Bui.h"
-#include "BML/Mod.hpp"
+#include "BML/Context.hpp"
+#include "BML/Log.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <deque>
@@ -16,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace Bui {
+namespace BML::Bui {
 enum ButtonType {
     BUTTON_MAIN,
     BUTTON_BACK,
@@ -64,7 +65,7 @@ inline int Report(const BML::Mod::Context &ctx, int code) noexcept {
     if (code != BML_OK) {
         char message[96];
         std::snprintf(message, sizeof message, "Bui operation failed (%d)", code);
-        (void)ctx.LogError(message);
+        ctx.Log().Error(message);
     }
     return code;
 }
@@ -1032,11 +1033,9 @@ private:
     std::vector<std::string> m_PageStack;
     std::unordered_map<std::string, std::unique_ptr<Page>> m_Pages;
 };
-} // namespace Bui
+} // namespace BML::Bui
 
-// Keep the existing global namespace available for source compatibility.
-namespace BML {
-namespace Bui = ::Bui;
-}
+// Transitional global alias preserved until Phase 4 cleanup for Gui.hpp and LegacyGuiAbiCompile.
+namespace Bui = BML::Bui;
 
 #endif // BML_BUI_HPP
