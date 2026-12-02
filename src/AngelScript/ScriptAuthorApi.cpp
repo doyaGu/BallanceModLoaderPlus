@@ -2407,10 +2407,9 @@ int RegisterScriptAuthorTypes(asIScriptEngine *engine, const CKAngelScriptAdapte
     REQUIRE(engine->SetDefaultNamespace("BML::Speedrun"), "BML::Speedrun");
     if (ValueType<BML_SpeedrunTimerState>(engine, "TimerState", errorMessage) < 0)
         return asERROR;
-    REQUIRE(engine->SetDefaultNamespace("BML::UI"), "BML::UI");
+    REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     if (ValueType<BML_UIHUDState>(engine, "HUDState", errorMessage) < 0)
         return asERROR;
-    REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     REQUIRE(engine->RegisterEnum("InputReadFlags"), "InputReadFlags");
     REQUIRE(engine->RegisterEnumValue("InputReadFlags", "INPUT_RAW", BML_INPUT_RAW), "INPUT_RAW");
     return asSUCCESS;
@@ -4014,7 +4013,7 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                                          BML_AS_GENERIC_METHOD(&ScriptHudView::ClearMessages),
                                          asCALL_GENERIC),
             "HUD::int ClearMessages");
-    REQUIRE(engine->RegisterObjectMethod("HUD", "int ReadState(BML::UI::HUDState &out state) const",
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int ReadState(HUDState &out state) const",
                                          BML_AS_GENERIC_METHOD(&ScriptHudView::ReadState),
                                          asCALL_GENERIC),
             "HUD::int ReadState");
@@ -4472,10 +4471,9 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
     REQUIRE(engine->SetDefaultNamespace("BML::Speedrun"), "BML::Speedrun");
     if (ValueMethods<BML_SpeedrunTimerState>(engine, "TimerState", errorMessage) < 0)
         return asERROR;
-    REQUIRE(engine->SetDefaultNamespace("BML::UI"), "BML::UI");
+    REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     if (ValueMethods<BML_UIHUDState>(engine, "HUDState", errorMessage) < 0)
         return asERROR;
-    REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     REQUIRE(engine->RegisterObjectMethod(
                 "ObjectRef", "uint get_Domain() const",
                 ScriptStringInterop::GenericObjectFirstFunctionPtr<
@@ -4608,13 +4606,12 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                 &GetField<BML_SpeedrunTimerState, float, &BML_SpeedrunTimerState::ElapsedTime>>(),
             asCALL_GENERIC),
         "TimerState::ElapsedTime");
-    REQUIRE(engine->SetDefaultNamespace("BML::UI"), "BML::UI");
+    REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     REQUIRE(engine->RegisterObjectMethod("HUDState", "int get_Mode() const",
                                          ScriptStringInterop::GenericObjectFirstFunctionPtr<
                                              &GetField<BML_UIHUDState, int, &BML_UIHUDState::Mode>>(),
                                          asCALL_GENERIC),
             "HUDState::Mode");
-    REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     REQUIRE(engine->RegisterObjectMethod("ObjectRef", "bool get_IsNull() const",
                                          BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ObjectIsNull),
                                          asCALL_GENERIC),

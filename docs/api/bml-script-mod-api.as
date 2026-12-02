@@ -1397,7 +1397,7 @@ class HUD {
     bool IsValid() const;
     void ShowMessage(const string&in message) const;
     int ClearMessages() const;
-    int ReadState(BML::UI::HUDState&out state) const;
+    int ReadState(BML::HUDState&out state) const;
     int SetMode(int mode) const;
     int ShowTitle(bool visible) const;
     int ShowFPS(bool visible) const;
@@ -1542,6 +1542,13 @@ class ObjectRef {
     uint get_Slot() const;
     uint get_Generation() const;
     bool get_IsNull() const;
+}
+
+class HUDState {
+    HUDState();
+    HUDState(const BML::HUDState&in);
+    BML::HUDState& opAssign(const BML::HUDState&in);
+    int get_Mode() const;
 }
 
 string GetVersion();
@@ -2561,6 +2568,116 @@ Script@ CreateScript(CKBeObject@ owner, const string&in name, Edit@+ body, int p
 }
 
 namespace BML {
+namespace Bui {
+enum ButtonType {
+    BUTTON_MAIN = 0,
+    BUTTON_BACK = 1,
+    BUTTON_OPTION = 2,
+    BUTTON_LEVEL = 3,
+    BUTTON_KEY = 4,
+    BUTTON_SMALL = 5,
+    BUTTON_LEFT = 6,
+    BUTTON_RIGHT = 7,
+    BUTTON_PLUS = 8,
+    BUTTON_MINUS = 9,
+}
+
+void SetCursorCoord(float x, float y);
+
+float CoordToPixelX(float x);
+
+float CoordToPixelY(float y);
+
+float GetMenuPosX();
+
+float GetMenuPosY();
+
+float GetMenuSizeX();
+
+float GetMenuSizeY();
+
+int CalcPageCount(int totalCount, int pageSize);
+
+bool CanPrevPage(int pageIndex);
+
+bool CanNextPage(int pageIndex, int totalCount, int pageSize);
+
+bool MainButton(const string&in label);
+
+bool OkButton(const string&in label);
+
+bool BackButton(const string&in label);
+
+bool OptionButton(const string&in label);
+
+bool LevelButton(const string&in label);
+
+bool LevelButton(const string&in label, bool&inout selected);
+
+bool SmallButton(const string&in label);
+
+bool SmallButton(const string&in label, bool&inout selected);
+
+bool LeftButton(const string&in label);
+
+bool RightButton(const string&in label);
+
+bool PlusButton(const string&in label);
+
+bool MinusButton(const string&in label);
+
+bool KeyButton(const string&in label, bool&inout toggled, int&inout keyChord);
+
+void Title(const string&in text, float y = 0.13f, float scale = 1.5f);
+
+void WrappedText(const string&in text, float width, float baseX = 0.0f, float scale = 1.0f);
+
+bool NavLeft(float x = 0.36f, float y = 0.124f);
+
+bool NavRight(float x = 0.6038f, float y = 0.124f);
+
+bool NavBack(float x = 0.4031f, float y = 0.85f);
+
+bool YesNoButton(const string&in label, bool&inout value);
+
+bool RadioButtonText(const string&in label, int&inout currentItem, const string&in items);
+
+bool InputTextButton(const string&in label, string&inout value, int maxLength = 256);
+
+bool InputIntButton(const string&in label, int&inout value, int step = 1, int stepFast = 100);
+
+bool InputFloatButton(const string&in label, float&inout value, float step = 0.0f, float stepFast = 0.0f);
+
+bool ColorButton(const string&in label, ImVec4&inout color);
+
+bool SearchBar(string&inout text, float x = 0.4f, float y = 0.18f, float width = 0.2f);
+
+void PlayMenuClickSound();
+
+int CKKeyToImGuiKey(CKKEYBOARD key);
+
+CKKEYBOARD ImGuiKeyToCKKey(int key);
+
+string KeyChordToString(int keyChord);
+
+bool SetKeyChordFromIO(int&inout keyChord);
+
+float GetButtonSizeX(ButtonType type);
+
+float GetButtonSizeY(ButtonType type);
+
+float GetButtonIndent(ButtonType type);
+
+float GetButtonSizeCoordX(ButtonType type);
+
+float GetButtonSizeCoordY(ButtonType type);
+
+float GetButtonIndentCoord(ButtonType type);
+
+}
+}
+
+namespace BML {
 namespace CK {
 bool IsValid(CKObject@ object);
 
@@ -2935,123 +3052,6 @@ class Clock {
     float get_DeltaMs() const;
     uint get_MainTickCount() const;
 }
-
-}
-}
-
-namespace BML {
-namespace UI {
-enum ButtonType {
-    BUTTON_MAIN = 0,
-    BUTTON_BACK = 1,
-    BUTTON_OPTION = 2,
-    BUTTON_LEVEL = 3,
-    BUTTON_KEY = 4,
-    BUTTON_SMALL = 5,
-    BUTTON_LEFT = 6,
-    BUTTON_RIGHT = 7,
-    BUTTON_PLUS = 8,
-    BUTTON_MINUS = 9,
-}
-
-class HUDState {
-    HUDState();
-    HUDState(const BML::UI::HUDState&in);
-    BML::UI::HUDState& opAssign(const BML::UI::HUDState&in);
-    int get_Mode() const;
-}
-
-void SetCursorCoord(float x, float y);
-
-float CoordToPixelX(float x);
-
-float CoordToPixelY(float y);
-
-float GetMenuPosX();
-
-float GetMenuPosY();
-
-float GetMenuSizeX();
-
-float GetMenuSizeY();
-
-int CalcPageCount(int totalCount, int pageSize);
-
-bool CanPrevPage(int pageIndex);
-
-bool CanNextPage(int pageIndex, int totalCount, int pageSize);
-
-bool MainButton(const string&in label);
-
-bool OkButton(const string&in label);
-
-bool BackButton(const string&in label);
-
-bool OptionButton(const string&in label);
-
-bool LevelButton(const string&in label);
-
-bool LevelButton(const string&in label, bool&inout selected);
-
-bool SmallButton(const string&in label);
-
-bool SmallButton(const string&in label, bool&inout selected);
-
-bool LeftButton(const string&in label);
-
-bool RightButton(const string&in label);
-
-bool PlusButton(const string&in label);
-
-bool MinusButton(const string&in label);
-
-bool KeyButton(const string&in label, bool&inout toggled, int&inout keyChord);
-
-void Title(const string&in text, float y = 0.13f, float scale = 1.5f);
-
-void WrappedText(const string&in text, float width, float baseX = 0.0f, float scale = 1.0f);
-
-bool NavLeft(float x = 0.36f, float y = 0.124f);
-
-bool NavRight(float x = 0.6038f, float y = 0.124f);
-
-bool NavBack(float x = 0.4031f, float y = 0.85f);
-
-bool YesNoButton(const string&in label, bool&inout value);
-
-bool RadioButtonText(const string&in label, int&inout currentItem, const string&in items);
-
-bool InputTextButton(const string&in label, string&inout value, int maxLength = 256);
-
-bool InputIntButton(const string&in label, int&inout value, int step = 1, int stepFast = 100);
-
-bool InputFloatButton(const string&in label, float&inout value, float step = 0.0f, float stepFast = 0.0f);
-
-bool ColorButton(const string&in label, ImVec4&inout color);
-
-bool SearchBar(string&inout text, float x = 0.4f, float y = 0.18f, float width = 0.2f);
-
-void PlayMenuClickSound();
-
-int CKKeyToImGuiKey(CKKEYBOARD key);
-
-CKKEYBOARD ImGuiKeyToCKKey(int key);
-
-string KeyChordToString(int keyChord);
-
-bool SetKeyChordFromIO(int&inout keyChord);
-
-float GetButtonSizeX(ButtonType type);
-
-float GetButtonSizeY(ButtonType type);
-
-float GetButtonIndent(ButtonType type);
-
-float GetButtonSizeCoordX(ButtonType type);
-
-float GetButtonSizeCoordY(ButtonType type);
-
-float GetButtonIndentCoord(ButtonType type);
 
 }
 }

@@ -31,12 +31,12 @@ details entry and, optionally, hidden child pages from `OnLoad`:
 
 ```angelscript
 void DrawEntry(BML::MenuPageFrame &inout frame) {
-  if (BML::UI::MainButton("Details")) frame.Push("child");
+  if (BML::Bui::MainButton("Details")) frame.Push("child");
 }
 
 void DrawChild(BML::MenuPageFrame &inout frame) {
   ImGui::TextUnformatted("More information");
-  if (BML::UI::MainButton("Return to overview")) frame.Back();
+  if (BML::Bui::MainButton("Return to overview")) frame.Back();
 }
 
 [bml.mod id="example.menu.script" name="Menu Example" version="1.0.0"]

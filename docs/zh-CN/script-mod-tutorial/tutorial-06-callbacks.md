@@ -207,12 +207,12 @@ void OnRender(const BML::Context &in ctx, const BML::RenderEvent &in event)
 **触发时机**：每帧的 Virtools 渲染阶段，在 `OnProcess` 之后。
 
 **和 OnProcess 的区别**：`OnProcess` 位于 BML+ 的活动 ImGui 帧中，前面教程里的
-ImGui 窗口和 `BML::UI` 控件都应在这里提交。`OnRender` 用于接收 Virtools 渲染
+ImGui 窗口和 `BML::Bui` 控件都应在这里提交。`OnRender` 用于接收 Virtools 渲染
 回调及其 `RenderEvent.Flags`，不用于提交 BML/ImGui 绘制命令。
 
 **不要做的事**：
 
-- 在这里调用 ImGui 或 `BML::UI` 绘制函数
+- 在这里调用 ImGui 或 `BML::Bui` 绘制函数
 - 在这里做逻辑计算（逻辑放 `OnProcess`，职责分离）
 
 ---

@@ -217,10 +217,10 @@ void MakeBallPhysical(const BML::Context &in ctx, CK3dEntity@ target) {
 borrowed behavior handle. Keep `Text2DDefinition` value-only and pass required
 materials explicitly.
 
-## BML UI
+## BML Bui
 
 Use `ctx.HUD()` for messages, menu state, and HUD commands from normal callbacks,
-and `BML::UI` immediate drawing controls inside an active ImGui frame from
+and `BML::Bui` immediate drawing controls inside an active ImGui frame from
 `OnProcess`.
 
 ```angelscript
@@ -230,14 +230,14 @@ string search = "";
 ImVec4 accent = ImVec4(0.38f, 0.69f, 0.94f, 1.0f);
 
 void OnProcess(const BML::Context &in ctx) {
-  BML::UI::Title("Example Script");
-  BML::UI::WrappedText("BML controls", 360.0f);
-  if (BML::UI::MainButton("Click"))
+  BML::Bui::Title("Example Script");
+  BML::Bui::WrappedText("BML controls", 360.0f);
+  if (BML::Bui::MainButton("Click"))
     ctx.Log().Info("clicked");
-  BML::UI::YesNoButton("Enabled", enabled);
-  BML::UI::InputIntButton("Count", count);
-  BML::UI::ColorButton("Accent", accent);
-  BML::UI::SearchBar(search);
+  BML::Bui::YesNoButton("Enabled", enabled);
+  BML::Bui::InputIntButton("Count", count);
+  BML::Bui::ColorButton("Accent", accent);
+  BML::Bui::SearchBar(search);
 }
 ```
 

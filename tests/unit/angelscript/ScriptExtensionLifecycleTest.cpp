@@ -275,6 +275,10 @@ class VNextCoverageMod {
         string selfId = ctx.Mods().Id();
 
         ctx.HUD().ShowMessage("ok");
+        BML::HUDState hudState;
+        ctx.HUD().ReadState(hudState);
+        BML::Bui::ButtonType bt = BML::Bui::BUTTON_MAIN;
+        if (bt == BML::Bui::BUTTON_MAIN && BML::Bui::MainButton("ok")) {}
         ctx.Menu().IsValid();
         ctx.Gameplay().IsValid();
         bool inLevel = ctx.Gameplay().IsInLevel();
@@ -318,6 +322,8 @@ class VNextCoverageMod {
 
         ExpectNegativeScriptFails(ckContext1, "mod_context", "void f(const BML::ModContext &in ctx) {}");
         ExpectNegativeScriptFails(ckContext1, "timer_ref", "BML::TimerRef@ t;");
+        ExpectNegativeScriptFails(ckContext1, "legacy_bml_ui_button", "void f() { BML::UI::MainButton(\"x\"); }");
+        ExpectNegativeScriptFails(ckContext1, "legacy_bml_ui_hudstate", "void f() { BML::UI::HUDState s; }");
         ExpectNegativeScriptFails(ckContext1, "command_ref", "BML::CommandRef@ c;");
         ExpectNegativeScriptFails(ckContext1, "menupage_ref", "BML::MenuPageRef@ p;");
         ExpectNegativeScriptFails(ckContext1, "datashare_ref", "BML::DataShareRequestRef@ d;");

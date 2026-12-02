@@ -72,6 +72,15 @@ class ModRef { int CheckDependencies(bool &out satisfied) const; }
             with self.assertRaisesRegex(ValueError, "Stale script declarations"):
                 api.publish(root, source, check=True)
 
+    def test_checked_in_docs_use_bml_bui_and_hudstate(self):
+        script_api_text = (ROOT / "docs/api/bml-script-mod-api.as").read_text(encoding="utf-8")
+        predefined_text = (ROOT / "docs/api/as.predefined").read_text(encoding="utf-8")
+        for text in (script_api_text, predefined_text):
+            self.assertIn("namespace Bui {", text)
+            self.assertIn("int ReadState(BML::HUDState&out state) const;", text)
+            self.assertNotIn("namespace UI {", text)
+            self.assertNotIn("BML::UI::HUDState", text)
+
 
 if __name__ == "__main__":
     unittest.main()

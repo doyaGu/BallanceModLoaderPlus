@@ -12,7 +12,7 @@ ctx.HUD().ClearMessages();
 ## HUD 控制
 
 ```angelscript
-BML::UI::HUDState state;
+BML::HUDState state;
 if (ctx.HUD().ReadState(state) == BML::ERROR_OK)
     ctx.HUD().SetMode(state.Mode);
 ctx.HUD().ShowTitle(true);

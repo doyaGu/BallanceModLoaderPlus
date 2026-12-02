@@ -860,7 +860,7 @@ bool BMLAS_UI_BeginRenderCall() {
         logged = true;
         ModContext *ctx = GetActiveContext();
         if (ctx && ctx->GetLogger()) {
-            ctx->GetLogger()->Warn("BML::UI drawing calls require an active BML ImGui frame.");
+            ctx->GetLogger()->Warn("BML::Bui drawing calls require an active BML ImGui frame.");
         }
     }
     return false;
@@ -1877,16 +1877,16 @@ static const ScriptObjectMethodRegistration kObjectMethodRegistrations[] = {
 };
 
 static const ScriptUiEnumValueRegistration kUiButtonTypeRegistrations[] = {
-    {"BUTTON_MAIN", BuiHost::BUTTON_MAIN, "BML::UI::BUTTON_MAIN"},
-    {"BUTTON_BACK", BuiHost::BUTTON_BACK, "BML::UI::BUTTON_BACK"},
-    {"BUTTON_OPTION", BuiHost::BUTTON_OPTION, "BML::UI::BUTTON_OPTION"},
-    {"BUTTON_LEVEL", BuiHost::BUTTON_LEVEL, "BML::UI::BUTTON_LEVEL"},
-    {"BUTTON_KEY", BuiHost::BUTTON_KEY, "BML::UI::BUTTON_KEY"},
-    {"BUTTON_SMALL", BuiHost::BUTTON_SMALL, "BML::UI::BUTTON_SMALL"},
-    {"BUTTON_LEFT", BuiHost::BUTTON_LEFT, "BML::UI::BUTTON_LEFT"},
-    {"BUTTON_RIGHT", BuiHost::BUTTON_RIGHT, "BML::UI::BUTTON_RIGHT"},
-    {"BUTTON_PLUS", BuiHost::BUTTON_PLUS, "BML::UI::BUTTON_PLUS"},
-    {"BUTTON_MINUS", BuiHost::BUTTON_MINUS, "BML::UI::BUTTON_MINUS"},
+    {"BUTTON_MAIN", BuiHost::BUTTON_MAIN, "BML::Bui::BUTTON_MAIN"},
+    {"BUTTON_BACK", BuiHost::BUTTON_BACK, "BML::Bui::BUTTON_BACK"},
+    {"BUTTON_OPTION", BuiHost::BUTTON_OPTION, "BML::Bui::BUTTON_OPTION"},
+    {"BUTTON_LEVEL", BuiHost::BUTTON_LEVEL, "BML::Bui::BUTTON_LEVEL"},
+    {"BUTTON_KEY", BuiHost::BUTTON_KEY, "BML::Bui::BUTTON_KEY"},
+    {"BUTTON_SMALL", BuiHost::BUTTON_SMALL, "BML::Bui::BUTTON_SMALL"},
+    {"BUTTON_LEFT", BuiHost::BUTTON_LEFT, "BML::Bui::BUTTON_LEFT"},
+    {"BUTTON_RIGHT", BuiHost::BUTTON_RIGHT, "BML::Bui::BUTTON_RIGHT"},
+    {"BUTTON_PLUS", BuiHost::BUTTON_PLUS, "BML::Bui::BUTTON_PLUS"},
+    {"BUTTON_MINUS", BuiHost::BUTTON_MINUS, "BML::Bui::BUTTON_MINUS"},
 };
 
 static const ScriptUiEnumValueRegistration kFontTypeRegistrations[] = {
@@ -1901,52 +1901,52 @@ static const ScriptUiEnumValueRegistration kFontTypeRegistrations[] = {
 };
 
 static const ScriptUiFunctionRegistration kUiFunctionRegistrations[] = {
-    {"void SetCursorCoord(float x, float y)", "BML::UI::SetCursorCoord", asFUNCTION(BMLAS_UI_SetCursorCoord), asCALL_CDECL},
-    {"float CoordToPixelX(float x)", "BML::UI::CoordToPixelX", asFUNCTION(BMLAS_UI_CoordToPixelX), asCALL_CDECL},
-    {"float CoordToPixelY(float y)", "BML::UI::CoordToPixelY", asFUNCTION(BMLAS_UI_CoordToPixelY), asCALL_CDECL},
-    {"float GetMenuPosX()", "BML::UI::GetMenuPosX", asFUNCTION(BMLAS_UI_GetMenuPosX), asCALL_CDECL},
-    {"float GetMenuPosY()", "BML::UI::GetMenuPosY", asFUNCTION(BMLAS_UI_GetMenuPosY), asCALL_CDECL},
-    {"float GetMenuSizeX()", "BML::UI::GetMenuSizeX", asFUNCTION(BMLAS_UI_GetMenuSizeX), asCALL_CDECL},
-    {"float GetMenuSizeY()", "BML::UI::GetMenuSizeY", asFUNCTION(BMLAS_UI_GetMenuSizeY), asCALL_CDECL},
-    {"int CalcPageCount(int totalCount, int pageSize)", "BML::UI::CalcPageCount", asFUNCTION(BMLAS_UI_CalcPageCount), asCALL_CDECL},
-    {"bool CanPrevPage(int pageIndex)", "BML::UI::CanPrevPage", asFUNCTION(BMLAS_UI_CanPrevPage), asCALL_CDECL},
-    {"bool CanNextPage(int pageIndex, int totalCount, int pageSize)", "BML::UI::CanNextPage", asFUNCTION(BMLAS_UI_CanNextPage), asCALL_CDECL},
-    {"bool MainButton(const string &in label)", "BML::UI::MainButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_MainButton), asCALL_GENERIC},
-    {"bool OkButton(const string &in label)", "BML::UI::OkButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_OkButton), asCALL_GENERIC},
-    {"bool BackButton(const string &in label)", "BML::UI::BackButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_BackButton), asCALL_GENERIC},
-    {"bool OptionButton(const string &in label)", "BML::UI::OptionButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_OptionButton), asCALL_GENERIC},
-    {"bool LevelButton(const string &in label)", "BML::UI::LevelButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_LevelButton), asCALL_GENERIC},
-    {"bool LevelButton(const string &in label, bool &inout selected)", "BML::UI::LevelButton(selected)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_LevelButtonSelected), asCALL_GENERIC},
-    {"bool SmallButton(const string &in label)", "BML::UI::SmallButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_SmallButton), asCALL_GENERIC},
-    {"bool SmallButton(const string &in label, bool &inout selected)", "BML::UI::SmallButton(selected)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_SmallButtonSelected), asCALL_GENERIC},
-    {"bool LeftButton(const string &in label)", "BML::UI::LeftButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_LeftButton), asCALL_GENERIC},
-    {"bool RightButton(const string &in label)", "BML::UI::RightButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_RightButton), asCALL_GENERIC},
-    {"bool PlusButton(const string &in label)", "BML::UI::PlusButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_PlusButton), asCALL_GENERIC},
-    {"bool MinusButton(const string &in label)", "BML::UI::MinusButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_MinusButton), asCALL_GENERIC},
-    {"bool KeyButton(const string &in label, bool &inout toggled, int &inout keyChord)", "BML::UI::KeyButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_KeyButton), asCALL_GENERIC},
-    {"void Title(const string &in text, float y = 0.13f, float scale = 1.5f)", "BML::UI::Title", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_Title), asCALL_GENERIC},
-    {"void WrappedText(const string &in text, float width, float baseX = 0.0f, float scale = 1.0f)", "BML::UI::WrappedText", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_WrappedText), asCALL_GENERIC},
-    {"bool NavLeft(float x = 0.36f, float y = 0.124f)", "BML::UI::NavLeft", asFUNCTION(BMLAS_UI_NavLeft), asCALL_CDECL},
-    {"bool NavRight(float x = 0.6038f, float y = 0.124f)", "BML::UI::NavRight", asFUNCTION(BMLAS_UI_NavRight), asCALL_CDECL},
-    {"bool NavBack(float x = 0.4031f, float y = 0.85f)", "BML::UI::NavBack", asFUNCTION(BMLAS_UI_NavBack), asCALL_CDECL},
-    {"bool YesNoButton(const string &in label, bool &inout value)", "BML::UI::YesNoButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_YesNoButton), asCALL_GENERIC},
-    {"bool RadioButtonText(const string &in label, int &inout currentItem, const string &in items)", "BML::UI::RadioButtonText", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_RadioButtonText), asCALL_GENERIC},
-    {"bool InputTextButton(const string &in label, string &inout value, int maxLength = 256)", "BML::UI::InputTextButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_InputTextButton), asCALL_GENERIC},
-    {"bool InputIntButton(const string &in label, int &inout value, int step = 1, int stepFast = 100)", "BML::UI::InputIntButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_InputIntButton), asCALL_GENERIC},
-    {"bool InputFloatButton(const string &in label, float &inout value, float step = 0.0f, float stepFast = 0.0f)", "BML::UI::InputFloatButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_InputFloatButton), asCALL_GENERIC},
-    {"bool ColorButton(const string &in label, ImVec4 &inout color)", "BML::UI::ColorButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_ColorButton), asCALL_GENERIC},
-    {"bool SearchBar(string &inout text, float x = 0.4f, float y = 0.18f, float width = 0.2f)", "BML::UI::SearchBar", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_SearchBar), asCALL_GENERIC},
-    {"void PlayMenuClickSound()", "BML::UI::PlayMenuClickSound", asFUNCTION(BMLAS_UI_PlayMenuClickSound), asCALL_CDECL},
-    {"int CKKeyToImGuiKey(CKKEYBOARD key)", "BML::UI::CKKeyToImGuiKey", asFUNCTION(BMLAS_UI_CKKeyToImGuiKey), asCALL_CDECL},
-    {"CKKEYBOARD ImGuiKeyToCKKey(int key)", "BML::UI::ImGuiKeyToCKKey", asFUNCTION(BMLAS_UI_ImGuiKeyToCKKey), asCALL_CDECL},
-    {"string KeyChordToString(int keyChord)", "BML::UI::KeyChordToString", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_KeyChordToString), asCALL_GENERIC},
-    {"bool SetKeyChordFromIO(int &inout keyChord)", "BML::UI::SetKeyChordFromIO", asFUNCTION(BMLAS_UI_SetKeyChordFromIO), asCALL_CDECL},
-    {"float GetButtonSizeX(ButtonType type)", "BML::UI::GetButtonSizeX", asFUNCTION(BMLAS_UI_GetButtonSizeX), asCALL_CDECL},
-    {"float GetButtonSizeY(ButtonType type)", "BML::UI::GetButtonSizeY", asFUNCTION(BMLAS_UI_GetButtonSizeY), asCALL_CDECL},
-    {"float GetButtonIndent(ButtonType type)", "BML::UI::GetButtonIndent", asFUNCTION(BMLAS_UI_GetButtonIndent), asCALL_CDECL},
-    {"float GetButtonSizeCoordX(ButtonType type)", "BML::UI::GetButtonSizeCoordX", asFUNCTION(BMLAS_UI_GetButtonSizeCoordX), asCALL_CDECL},
-    {"float GetButtonSizeCoordY(ButtonType type)", "BML::UI::GetButtonSizeCoordY", asFUNCTION(BMLAS_UI_GetButtonSizeCoordY), asCALL_CDECL},
-    {"float GetButtonIndentCoord(ButtonType type)", "BML::UI::GetButtonIndentCoord", asFUNCTION(BMLAS_UI_GetButtonIndentCoord), asCALL_CDECL},
+    {"void SetCursorCoord(float x, float y)", "BML::Bui::SetCursorCoord", asFUNCTION(BMLAS_UI_SetCursorCoord), asCALL_CDECL},
+    {"float CoordToPixelX(float x)", "BML::Bui::CoordToPixelX", asFUNCTION(BMLAS_UI_CoordToPixelX), asCALL_CDECL},
+    {"float CoordToPixelY(float y)", "BML::Bui::CoordToPixelY", asFUNCTION(BMLAS_UI_CoordToPixelY), asCALL_CDECL},
+    {"float GetMenuPosX()", "BML::Bui::GetMenuPosX", asFUNCTION(BMLAS_UI_GetMenuPosX), asCALL_CDECL},
+    {"float GetMenuPosY()", "BML::Bui::GetMenuPosY", asFUNCTION(BMLAS_UI_GetMenuPosY), asCALL_CDECL},
+    {"float GetMenuSizeX()", "BML::Bui::GetMenuSizeX", asFUNCTION(BMLAS_UI_GetMenuSizeX), asCALL_CDECL},
+    {"float GetMenuSizeY()", "BML::Bui::GetMenuSizeY", asFUNCTION(BMLAS_UI_GetMenuSizeY), asCALL_CDECL},
+    {"int CalcPageCount(int totalCount, int pageSize)", "BML::Bui::CalcPageCount", asFUNCTION(BMLAS_UI_CalcPageCount), asCALL_CDECL},
+    {"bool CanPrevPage(int pageIndex)", "BML::Bui::CanPrevPage", asFUNCTION(BMLAS_UI_CanPrevPage), asCALL_CDECL},
+    {"bool CanNextPage(int pageIndex, int totalCount, int pageSize)", "BML::Bui::CanNextPage", asFUNCTION(BMLAS_UI_CanNextPage), asCALL_CDECL},
+    {"bool MainButton(const string &in label)", "BML::Bui::MainButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_MainButton), asCALL_GENERIC},
+    {"bool OkButton(const string &in label)", "BML::Bui::OkButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_OkButton), asCALL_GENERIC},
+    {"bool BackButton(const string &in label)", "BML::Bui::BackButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_BackButton), asCALL_GENERIC},
+    {"bool OptionButton(const string &in label)", "BML::Bui::OptionButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_OptionButton), asCALL_GENERIC},
+    {"bool LevelButton(const string &in label)", "BML::Bui::LevelButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_LevelButton), asCALL_GENERIC},
+    {"bool LevelButton(const string &in label, bool &inout selected)", "BML::Bui::LevelButton(selected)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_LevelButtonSelected), asCALL_GENERIC},
+    {"bool SmallButton(const string &in label)", "BML::Bui::SmallButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_SmallButton), asCALL_GENERIC},
+    {"bool SmallButton(const string &in label, bool &inout selected)", "BML::Bui::SmallButton(selected)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_SmallButtonSelected), asCALL_GENERIC},
+    {"bool LeftButton(const string &in label)", "BML::Bui::LeftButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_LeftButton), asCALL_GENERIC},
+    {"bool RightButton(const string &in label)", "BML::Bui::RightButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_RightButton), asCALL_GENERIC},
+    {"bool PlusButton(const string &in label)", "BML::Bui::PlusButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_PlusButton), asCALL_GENERIC},
+    {"bool MinusButton(const string &in label)", "BML::Bui::MinusButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_MinusButton), asCALL_GENERIC},
+    {"bool KeyButton(const string &in label, bool &inout toggled, int &inout keyChord)", "BML::Bui::KeyButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_KeyButton), asCALL_GENERIC},
+    {"void Title(const string &in text, float y = 0.13f, float scale = 1.5f)", "BML::Bui::Title", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_Title), asCALL_GENERIC},
+    {"void WrappedText(const string &in text, float width, float baseX = 0.0f, float scale = 1.0f)", "BML::Bui::WrappedText", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_WrappedText), asCALL_GENERIC},
+    {"bool NavLeft(float x = 0.36f, float y = 0.124f)", "BML::Bui::NavLeft", asFUNCTION(BMLAS_UI_NavLeft), asCALL_CDECL},
+    {"bool NavRight(float x = 0.6038f, float y = 0.124f)", "BML::Bui::NavRight", asFUNCTION(BMLAS_UI_NavRight), asCALL_CDECL},
+    {"bool NavBack(float x = 0.4031f, float y = 0.85f)", "BML::Bui::NavBack", asFUNCTION(BMLAS_UI_NavBack), asCALL_CDECL},
+    {"bool YesNoButton(const string &in label, bool &inout value)", "BML::Bui::YesNoButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_YesNoButton), asCALL_GENERIC},
+    {"bool RadioButtonText(const string &in label, int &inout currentItem, const string &in items)", "BML::Bui::RadioButtonText", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_RadioButtonText), asCALL_GENERIC},
+    {"bool InputTextButton(const string &in label, string &inout value, int maxLength = 256)", "BML::Bui::InputTextButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_InputTextButton), asCALL_GENERIC},
+    {"bool InputIntButton(const string &in label, int &inout value, int step = 1, int stepFast = 100)", "BML::Bui::InputIntButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_InputIntButton), asCALL_GENERIC},
+    {"bool InputFloatButton(const string &in label, float &inout value, float step = 0.0f, float stepFast = 0.0f)", "BML::Bui::InputFloatButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_InputFloatButton), asCALL_GENERIC},
+    {"bool ColorButton(const string &in label, ImVec4 &inout color)", "BML::Bui::ColorButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_ColorButton), asCALL_GENERIC},
+    {"bool SearchBar(string &inout text, float x = 0.4f, float y = 0.18f, float width = 0.2f)", "BML::Bui::SearchBar", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_SearchBar), asCALL_GENERIC},
+    {"void PlayMenuClickSound()", "BML::Bui::PlayMenuClickSound", asFUNCTION(BMLAS_UI_PlayMenuClickSound), asCALL_CDECL},
+    {"int CKKeyToImGuiKey(CKKEYBOARD key)", "BML::Bui::CKKeyToImGuiKey", asFUNCTION(BMLAS_UI_CKKeyToImGuiKey), asCALL_CDECL},
+    {"CKKEYBOARD ImGuiKeyToCKKey(int key)", "BML::Bui::ImGuiKeyToCKKey", asFUNCTION(BMLAS_UI_ImGuiKeyToCKKey), asCALL_CDECL},
+    {"string KeyChordToString(int keyChord)", "BML::Bui::KeyChordToString", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_KeyChordToString), asCALL_GENERIC},
+    {"bool SetKeyChordFromIO(int &inout keyChord)", "BML::Bui::SetKeyChordFromIO", asFUNCTION(BMLAS_UI_SetKeyChordFromIO), asCALL_CDECL},
+    {"float GetButtonSizeX(ButtonType type)", "BML::Bui::GetButtonSizeX", asFUNCTION(BMLAS_UI_GetButtonSizeX), asCALL_CDECL},
+    {"float GetButtonSizeY(ButtonType type)", "BML::Bui::GetButtonSizeY", asFUNCTION(BMLAS_UI_GetButtonSizeY), asCALL_CDECL},
+    {"float GetButtonIndent(ButtonType type)", "BML::Bui::GetButtonIndent", asFUNCTION(BMLAS_UI_GetButtonIndent), asCALL_CDECL},
+    {"float GetButtonSizeCoordX(ButtonType type)", "BML::Bui::GetButtonSizeCoordX", asFUNCTION(BMLAS_UI_GetButtonSizeCoordX), asCALL_CDECL},
+    {"float GetButtonSizeCoordY(ButtonType type)", "BML::Bui::GetButtonSizeCoordY", asFUNCTION(BMLAS_UI_GetButtonSizeCoordY), asCALL_CDECL},
+    {"float GetButtonIndentCoord(ButtonType type)", "BML::Bui::GetButtonIndentCoord", asFUNCTION(BMLAS_UI_GetButtonIndentCoord), asCALL_CDECL},
 };
 
 static const ScriptGlobalFunctionRegistration kGlobalFunctionRegistrations[] = {
@@ -2170,8 +2170,8 @@ bool CheckScriptFacadeRegistrationSurface() {
     }
 
     for (const ScriptUiEnumValueRegistration &registration : kUiButtonTypeRegistrations) {
-        if (!CheckRegistrationSurfaceText("UI enum value", "BML::UI::ButtonType", registration.Name) ||
-            !CheckRegistrationSurfaceText("UI enum diagnostic", "BML::UI::ButtonType", registration.DiagnosticName)) {
+        if (!CheckRegistrationSurfaceText("UI enum value", "BML::Bui::ButtonType", registration.Name) ||
+            !CheckRegistrationSurfaceText("UI enum diagnostic", "BML::Bui::ButtonType", registration.DiagnosticName)) {
             return false;
         }
     }
@@ -2179,7 +2179,7 @@ bool CheckScriptFacadeRegistrationSurface() {
     for (const ScriptUiFunctionRegistration &registration : kUiFunctionRegistrations) {
         if (!CheckRegistrationSurfaceText("UI function declaration", nullptr, registration.Declaration) ||
             !CheckRegistrationSurfaceText("UI function diagnostic", nullptr, registration.DiagnosticName) ||
-            !CheckNoNativeScriptStringBoundary("UI function", "BML::UI", registration.Declaration, registration.CallConvention)) {
+            !CheckNoNativeScriptStringBoundary("UI function", "BML::Bui", registration.Declaration, registration.CallConvention)) {
             return false;
         }
     }
@@ -2577,13 +2577,13 @@ int RegisterScriptGlobalFunctions(asIScriptEngine *engine, const char **errorMes
 }
 
 int RegisterScriptUiFacade(asIScriptEngine *engine, const char **errorMessage) {
-    BML_AS_REGISTER(engine->SetDefaultNamespace("BML::UI"), "namespace BML::UI");
-    BML_AS_REGISTER(engine->RegisterEnum("ButtonType"), "enum BML::UI::ButtonType");
+    BML_AS_REGISTER(engine->SetDefaultNamespace("BML::Bui"), "namespace BML::Bui");
+    BML_AS_REGISTER(engine->RegisterEnum("ButtonType"), "enum BML::Bui::ButtonType");
     for (const ScriptUiEnumValueRegistration &registration : kUiButtonTypeRegistrations) {
         BML_AS_REGISTER(engine->RegisterEnumValue("ButtonType", registration.Name, registration.Value), registration.DiagnosticName);
     }
     for (const ScriptUiFunctionRegistration &registration : kUiFunctionRegistrations) {
-        if (!CheckNoNativeScriptStringBoundary("UI function", "BML::UI", registration.Declaration, registration.CallConvention)) {
+        if (!CheckNoNativeScriptStringBoundary("UI function", "BML::Bui", registration.Declaration, registration.CallConvention)) {
             engine->SetDefaultNamespace("");
             if (errorMessage) *errorMessage = g_LastRegistrationError.c_str();
             return asERROR;
