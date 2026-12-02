@@ -230,7 +230,7 @@ class EchoScript {
         }
     }
 
-    void OnLoad(const BML::ModContext &in ctx) {
+    void OnLoad(const BML::Context &in ctx) {
         Example::Echo::Handlers handlers;
         @handlers.Echo = Example::Echo::EchoHandler(this.HandleEcho);
         int status = provider.Start(ctx, handlers);
@@ -240,7 +240,7 @@ class EchoScript {
         @changed = Example::Echo::SubscribeChanged(ctx, callback, 64);
     }
 
-    void OnUnload(const BML::ModContext &in ctx) {
+    void OnUnload(const BML::Context &in ctx) {
         if (changed !is null) changed.Cancel();
         @changed = null;
         provider.Close();
@@ -261,7 +261,7 @@ so `Close` removes only its routes and is safe from one of its own handlers.
 Unregistering that individual route from inside the handler still returns
 `BML_ERROR_BUSY`; retry it after the callback or close the whole Provider.
 
-Names under `BML::Detail` and underscore-prefixed methods on `ModContext` are
+Names under `BML::Detail` and underscore-prefixed methods on `BML::Context` are
 generated-code plumbing. Do not call them from handwritten scripts. A native
 and a script implementation are interchangeable at the wire boundary because
 both are generated from the same `.imc` and `.imc.lock`.

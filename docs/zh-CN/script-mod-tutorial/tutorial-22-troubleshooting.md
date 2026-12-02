@@ -24,9 +24,9 @@
 ```angelscript
 private bool processLogged = false;
 
-void OnProcess(const BML::ModContext &in ctx) {
+void OnProcess(const BML::Context &in ctx) {
     if (!processLogged) {
-        ctx.LogInfo("OnProcess first frame");
+        ctx.Log().Info("OnProcess first frame");
         processLogged = true;
     }
     // ... 其余代码
@@ -181,10 +181,10 @@ void OnProcess(const BML::ModContext &in ctx) {
 ### 回调签名不匹配
 
 ```text
-[ModLoader/WARN]: No matching signatures to 'OnLoad(const BML::ModContext&in)'
+[ModLoader/WARN]: No matching signatures to 'OnLoad(const BML::Context&in)'
 ```
 
-不会编译失败，但回调不会被调用。签名必须精确：`void OnLoad(const BML::ModContext &in ctx)`。缺少 `const`、缺少 `&in`、多余参数都会导致不匹配。
+不会编译失败，但回调不会被调用。签名必须精确：`void OnLoad(const BML::Context &in ctx)`。缺少 `const`、缺少 `&in`、多余参数都会导致不匹配。
 
 ### &in 与 &inout 混用
 
@@ -229,12 +229,12 @@ void OnProcess(const BML::ModContext &in ctx) {
 
 **排查清单**：
 
-- 函数签名必须精确匹配：`void OnLoad(const BML::ModContext &in ctx)`
+- 函数签名必须精确匹配：`void OnLoad(const BML::Context &in ctx)`
 - 以下变体全部无效，BML 不会调用：
   - `void OnLoaded(...)`：函数名错
   - `void OnLoad()`：缺参数
   - `int OnLoad(...)`：返回值类型错
-  - `void OnLoad(BML::ModContext &in ctx)`：缺 `const`
+  - `BML::Context &in ctx`：缺 `const`
 - `[bml.mod ...]` 必须紧邻并附加到入口 class
 - 最小化验证：OnLoad 只留一行日志，确认能执行再加回代码
 
@@ -268,20 +268,20 @@ ImGui::End();  // 必须在 if 外面
 - 确认 `RegisterCommand` 在 OnLoad 里调用
 - 日志中如果出现 `Command 'xxx' already registered, skipping` 说明重复注册
 - 命令栏输入的是 `def.Name` 或 `def.Alias`，不是 AngelScript 函数名
-- 确认 `BML::CommandExecute@` 绑定了正确的成员函数
+- 确认 `BML::CommandHandler@` 或 `BML::CommandAction@` 绑定了正确的成员函数
 - 补全不出现：检查补全函数第三个参数是否为 `BML::CommandCompletion &inout`
 
 ---
 
 ## 对象查找失败
 
-`BML::Scene::FindObject(...) 与 BML::Engine::BorrowObject(...)` 或 `BML::Scene::FindObject(...) 与 BML::Engine::BorrowObject(...)` 返回 `null`。
+`ctx.Scene().FindObject(...)` 未命中或 `BML::Engine::BorrowObject(...)` 未借用到有效对象。
 
 **排查清单**：
 
-- **时机**：菜单阶段查找关卡对象一定返回 null。必须在 `OnGameEvent` 收到 `BML::GAME_EVENT_START_LEVEL` 之后查找
+- **时机**：菜单阶段查找关卡对象一定失败。必须在关卡开始后（例如通过 `ctx.Events().OnStartLevel` 订阅的回调）再查找
 - **名字大小写**：`PC_Checkpoints` 和 `pc_checkpoints` 是不同的名字。Ballance 命名约定：`P_` 物理实体，`PR_` 复活点，`PC_` 检查点
-- **函数选择**：组用 `BorrowGroupByName`，3D 实体用 `Borrow3dEntityByName`，用错函数一定返回 null
+- **类型与 classId**：组传 `CKCID_GROUP`，3D 实体传 `CKCID_3DENTITY`；`FindObject` 与 `BorrowObject` 传错类型一定失败
 - **关卡切换后重新查找**：旧句柄在新关卡中无效，每次进关需要重新获取
 
 添加诊断日志定位具体原因：
@@ -290,13 +290,13 @@ ImGui::End();  // 必须在 if 外面
 CKGroup@ checkpoints;
 BML::ObjectRef checkpointsRef;
 CKObject@ checkpointsObject;
-if (BML::Scene::FindObject("PC_Checkpoints", CKCID_GROUP, checkpointsRef) == BML::ERROR_OK &&
+if (ctx.Scene().FindObject("PC_Checkpoints", CKCID_GROUP, checkpointsRef) == BML::ERROR_OK &&
     BML::Engine::BorrowObject(ctx, checkpointsRef, CKCID_GROUP, checkpointsObject) == BML::ERROR_OK)
     @checkpoints = cast<CKGroup>(checkpointsObject);
 if (checkpoints is null) {
     BML::Gameplay::State state;
-    if (BML::Gameplay::ReadState(state) == BML::ERROR_OK)
-        ctx.LogInfo("PC_Checkpoints not found, IsInLevel=" + (state.Playing || state.Paused));
+    if (ctx.Gameplay().ReadState(state) == BML::ERROR_OK)
+        ctx.Log().Info("PC_Checkpoints not found, IsInLevel=" + (state.Playing || state.Paused));
 }
 ```
 
@@ -339,20 +339,25 @@ Impulse/SetForce 没效果。
 
 切关后脚本行为异常或崩溃。
 
-- 在 `GAME_EVENT_PRE_EXIT_LEVEL` 中清理句柄：`@spawnedBall = null`
+- 在 `ctx.Events().OnPreExitLevel` 回调中清理句柄：`@spawnedBall = null`
 - 持续力在关卡退出前必须 `ClearForce`
 - 关卡相关的状态变量（计数器、标志位）需要重置
 - 安全模板：
 
 ```angelscript
-void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
-    if (event == BML::GAME_EVENT_START_LEVEL) {
-        SetupLevel(ctx);
-    } else if (event == BML::GAME_EVENT_PRE_EXIT_LEVEL ||
-               event == BML::GAME_EVENT_PRE_LOAD_LEVEL ||
-               event == BML::GAME_EVENT_EXIT_GAME) {
-        CleanupLevel(ctx);
-    }
+void RegisterLevelEvents(const BML::Context &in ctx) {
+    ctx.Events().OnStartLevel(BML::EventCallback(this.OnStartLevel));
+    ctx.Events().OnPreExitLevel(BML::EventCallback(this.CleanupLevel));
+    ctx.Events().OnPreLoadLevel(BML::EventCallback(this.CleanupLevel));
+    ctx.Events().OnExitGame(BML::EventCallback(this.CleanupLevel));
+}
+
+void OnStartLevel(const BML::Context &in ctx) {
+    SetupLevel(ctx);
+}
+
+void CleanupLevel(const BML::Context &in ctx) {
+    // 释放当前关卡借用与临时对象
 }
 ```
 

@@ -39,23 +39,23 @@ void DrawChild(BML::MenuPageFrame &inout frame) {
 
 [bml.mod id="example.menu.script" name="Menu Example" version="1.0.0"]
 class MenuExampleMod {
-  BML::MenuPageRef@ entryPage;
-  BML::MenuPageRef@ childPage;
+  BML::MenuPageHandle@ entryPage;
+  BML::MenuPageHandle@ childPage;
 
-  void OnLoad(const BML::ModContext &in ctx) {
+  void OnLoad(const BML::Context &in ctx) {
     BML::MenuPageDefinition entry;
     entry.Id = "overview";
     entry.Label = "Overview";
-    @entryPage = ctx.RegisterMenuPage(entry, DrawEntry);
+    ctx.Menu().RegisterPage(entry, BML::MenuPageDraw(DrawEntry), entryPage);
 
     BML::MenuPageDefinition child;
     child.Id = "child";
     child.Label = "Details";
     child.ShowInDetails = false;
-    @childPage = ctx.RegisterMenuPage(child, DrawChild);
+    ctx.Menu().RegisterPage(child, BML::MenuPageDraw(DrawChild), childPage);
   }
 
-  void OnUnload(const BML::ModContext &in ctx) {
+  void OnUnload(const BML::Context &in ctx) {
     if (childPage !is null) childPage.Unregister();
     if (entryPage !is null) entryPage.Unregister();
   }
@@ -64,7 +64,7 @@ class MenuExampleMod {
 
 `Push` 保留返回历史，`Replace` 替换当前页，`Back` 返回，`Close` 关闭 Mods 菜单。
 页面 id 最多 255 字节，只能路由到当前 Mod 注册的页面。卸载或成功热重载时自动注销；
-旧 `MenuPageRef` 随移除失效。绘制回调运行在 Mods 菜单的内容区域，直接提交控件，
+旧 `MenuPageHandle` 随移除失效。绘制回调运行在 Mods 菜单的内容区域，直接提交控件，
 不要再次创建顶层 ImGui 窗口。普通 ImGui 绘制在 `OnProcess`，菜单回调使用其自己的
 有效绘制作用域。
 

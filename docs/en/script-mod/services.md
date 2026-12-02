@@ -1,7 +1,9 @@
 # Services for script Mods
 
-Use the explicit `BML::ModContext` supplied to callbacks. `ctx.Config()`,
-`ctx.Input()`, `ctx.Timers()` and `ctx.Commands()` return views of the same
+Use the explicit `BML::Context` supplied to callbacks. `ctx.Config()`,
+`ctx.Input()`, `ctx.Timers()`, `ctx.Commands()`, `ctx.Events()`, `ctx.HUD()`,
+`ctx.Menu()`, `ctx.Scene()`, `ctx.Gameplay()`, `ctx.Time()`, `ctx.Speedrun()`,
+`ctx.Mods()`, `ctx.Resources()`, and `ctx.DataShare()` return views of the same
 Loader capabilities used by native Mods. A view remains valid throughout its
 physical script runtime, including after `OnLoad` updates diagnostic generation
 counters. Unload or replacement retires it permanently. A rollback binds a new
@@ -20,20 +22,15 @@ aliases, overloads or registration adapters. See [migration](migration.md).
 ## Configuration
 
 ```angelscript
-BML::ConfigProperty@ enabled;
+BML::ConfigBool@ enabled;
 
-void Setup(const BML::ModContext &in ctx) {
-    BML::ConfigPropertyDefinition definition;
-    definition.Category = "General";
-    definition.Key = "Enabled";
-    definition.DefaultValue = BML::ConfigValue(true);
-    definition.Comment = "Enable this feature";
-    int code = ctx.Config().DeclareProperty(definition, enabled);
-    if (code != BML::ERROR_OK) {
-        ctx.LogError("DeclareProperty failed: " + code);
+void Setup(const BML::Context &in ctx) {
+    @enabled = ctx.Config().Bool("General", "Enabled", true, "Enable this feature");
+    if (enabled is null || !enabled.IsValid()) {
+        ctx.Log().Error("Config property unavailable");
         return;
     }
-    bool active = enabled.GetBoolean(true);
+    bool active = enabled.Get();
 }
 ```
 
@@ -60,16 +57,15 @@ typed declaration or `SetDefault` is unconditionally non-destructive.
 ## Input
 
 ```angelscript
-void Poll(const BML::ModContext &in ctx) {
-    BML::KeyboardState@ keyboard;
-    if (ctx.Input().ReadKeyboard(keyboard) == BML::ERROR_OK &&
-        keyboard.IsKeyPressed(uint(CKKEY_F9))) {
-        ctx.LogInfo("F9 pressed");
+void Poll(const BML::Context &in ctx) {
+    if (ctx.Input().IsKeyPressed(BML::Key::F9)) {
+        ctx.Log().Info("F9 pressed");
     }
 }
 ```
 
-`ReadKeyboard`, `ReadMouse` and `ReadJoystick` are the three state reads. Pass
+Use `ctx.Input().IsKeyDown/Up/Pressed/Toggled(BML::Key::...)` for direct key
+checks, or `ReadKeyboard`, `ReadMouse` and `ReadJoystick` for full snapshots. Pass
 `uint(BML::INPUT_RAW)` to read beneath blocking. Neither form processes the
 engine or consumes its event queue. An absent device is a successful snapshot
 with `Attached == false`; an absent input manager is `ERROR_UNAVAILABLE`.
@@ -83,7 +79,7 @@ predicates use `IsKeyUp == true` and the other four predicates false out of rang
 Native C/C++ keyboard spans still expire at the outer host invocation boundary.
 
 ```angelscript
-BML::InputBlock@ keyboardBlock;
+BML::InputBlockHandle@ keyboardBlock;
 int code = ctx.Input().AcquireBlock(uint(BML::INPUT_BLOCK_KEYBOARD), keyboardBlock);
 if (code == BML::ERROR_OK) {
     // Release when the UI no longer needs the block.
@@ -91,7 +87,7 @@ if (code == BML::ERROR_OK) {
 }
 ```
 
-Dropping a script Ref does not release its block. Explicit `Release` or runtime
+Dropping a script handle does not release its block. Explicit `Release` or runtime
 retirement does. Each runtime releases only its own requests; nested blocks and
 other owners remain intact. Pause, cursor visibility/shape and keyboard
 repetition retain their shared-state semantics: callers must restore them.
@@ -99,78 +95,75 @@ repetition retain their shared-state semantics: callers must restore them.
 ## Timers
 
 ```angelscript
-BML::TimerRef@ timer;
-void SetupTimer(const BML::ModContext &in ctx) {
-    int code = ctx.Timers().SetIntervalTicks(
+BML::TimerHandle@ timer;
+void SetupTimer(const BML::Context &in ctx) {
+    int code = ctx.Timers().EveryTicks(
         1, BML::TimerLoopCallback(OnTick), timer, "heartbeat");
-    if (code != BML::ERROR_OK) ctx.LogError("Timer registration failed: " + code);
+    if (code != BML::ERROR_OK) ctx.Log().Error("Timer registration failed: " + code);
 }
-bool OnTick(const BML::ModContext &in ctx, const BML::TimerEvent &in event) {
+bool OnTick(const BML::Context &in ctx, const BML::TimerEvent &in event) {
     BML::TimerInfo info;
     if (event.Read(info) != BML::ERROR_OK) return false;
     return info.CompletedIterations < 10;
 }
 ```
 
-`Register(TimerDefinition, TimerLoopCallback, TimerRef &out)` supplies type,
-time base, delay, repeat count, priority and start-paused state. Timeout helpers
-use void callbacks; interval helpers use bool callbacks. Zero delay is accepted
+`After`, `Every`, `AfterTicks`, `EveryTicks` and `Register(TimerDefinition, ...)`
+supply type, time base, delay, repeat count, priority and start-paused state. Timeout helpers
+use void callbacks (`TimerAction` / `TimerCallback`); interval helpers use bool callbacks (`TimerLoopAction` / `TimerLoopCallback`). Zero delay is accepted
 and executes in a later timer pump, never during registration. Milliseconds are
 finite, nonnegative doubles; ticks and notification counters retain 64 bits.
 DEBOUNCE/THROTTLE remain unimplemented by the existing scheduler.
 
 `TimerEvent.Read` reads a captured value, including after its owner retires.
-`TimerRef.Read`, `Pause` and `Resume` require a live owning runtime. `Cancel`
+`TimerHandle.Read`, `Pause` and `Resume` require a live owning runtime. `Cancel`
 stops new dispatch; an already-entered callback may finish. Returning true from
-that callback cannot restart a cancelled timer. Dropping a script TimerRef does
+that callback cannot restart a cancelled timer. Dropping a script `TimerHandle` does
 not cancel; native C++ registrations retain their existing RAII cancellation.
 
 ## Commands
 
 ```angelscript
-BML::CommandRef@ command;
-void SetupCommand(const BML::ModContext &in ctx) {
+BML::CommandHandle@ command;
+void SetupCommand(const BML::Context &in ctx) {
     BML::CommandDefinition definition;
     definition.Name = "example";
     int code = ctx.Commands().Register(
-        definition, BML::CommandExecute(Execute), command);
-    if (code != BML::ERROR_OK) ctx.LogError("Command registration failed: " + code);
+        definition, BML::CommandHandler(Execute), command);
+    if (code != BML::ERROR_OK) ctx.Log().Error("Command registration failed: " + code);
 }
-int Execute(const BML::ModContext &in ctx, const BML::CommandInvocation &in call) {
+int Execute(const BML::CommandCall &in call) {
     string argument;
     if (call.ArgumentCount != 0) call.ReadArgument(0, argument);
     return call.Write("input: " + call.Input) == BML::ERROR_OK ? 0 : 1;
 }
 ```
 
-The execute callback returns a nonnegative command status; a negative return
-becomes command failure. `Commands.ExecuteLine(line, status &out)` separately
-returns an API status. `HasInput` distinguishes no pipe from an empty pipe.
+The execute callback returns a nonnegative command status (`CommandHandler`) or
+`void` (`CommandAction`); a negative return becomes command failure.
+`Commands.Execute(line, status &out)` separately returns an API status. `HasInput` distinguishes no pipe from an empty pipe.
 `Name` is canonical; `InvokedAs` is the typed name or alias. `ReadArgument`
-uses zero-based arguments after the command name.
+uses zero-based arguments after the command name. `call.BorrowContext(ctx)` borrows the owning `BML::Context` when needed.
 
 The optional complete delegate is
-`int Complete(const BML::ModContext &in, const BML::CommandCompletionRequest &in, const BML::CommandCompletion &in)`.
+`int Complete(const BML::Context &in, const BML::CommandCompletionRequest &in, const BML::CommandCompletion &in)`.
 It can inspect active argument and prefix and add/read candidates through the
-existing collector. Failure discards this completion's candidates. Invocation,
+existing collector. Failure discards this completion's candidates. Call,
 request and completion copies expire together on callback return. Later sink
 operations return `ERROR_INVALID_HANDLE`; copy text to retain it.
 
-`Find` reads one `CommandInfo`. For collections pass an actual
-`array<BML::CommandInfo>` object to `ReadCommands(? &out)`. Similarly, pass
-`array<BML::ModInfo>` to `ctx.ReadMods(? &out)`. The runtime checks the exact
-array type. A correct output is empty on failure and complete on success;
-wrong types return `ERROR_TYPE_MISMATCH` without array writes.
+`Find` reads one `CommandInfo`. For collections pass a `BML::CommandList@` handle to
+`ctx.Commands().List(list)` (or `BML::ModList@` to `ctx.Mods().List(mods)`).
 
 ## Resources, objects and cleanup
 
-`ctx.Owner`, `FindMod`, `GetDirectory`, `GetResourcePath`, `ReadResource` and
-`ResourceExists` use status plus outputs. `DIR_MOD_ROOT` is the entry/package
-root, including for scripts. `GetResourcePath` resolves existing files only;
+`ctx.Mods().Id()`, `ctx.Mods().Self`, `Find`, `ctx.Resources().GetDirectory`,
+`GetPath`, `Exists` and `Read` use status plus outputs. `DIR_MOD_ROOT` is the entry/package
+root, including for scripts. `GetPath` resolves existing files only;
 use the existing Path helpers to construct a path for a future file.
 
-Use the Scene, Gameplay, Time, Speedrun, UI and Engine namespaces for their
-capabilities. `BML::ObjectRef` is the existing domain/slot/generation identity,
+Use `ctx.Scene()`, `ctx.Gameplay()`, `ctx.Time()`, `ctx.Speedrun()`, `ctx.HUD()`,
+`ctx.Menu()`, and `BML::Engine` for their capabilities. `BML::ObjectRef` is the existing domain/slot/generation identity,
 not an engine pointer. Borrowed CK objects and managers remain engine-owned;
 references reject deleted/reused objects and world resets. An owned record
 snapshot does not keep its engine objects alive.

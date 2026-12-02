@@ -12,10 +12,10 @@ SDL 原生 Mod 使用版本化的 `bml.mod` C 协议。C++ SDK 是头文件内�
 class MyMod final : public BML::Mod::Instance {
 public:
     void OnLoad(const BML::Mod::Context &ctx) override {
-        (void)ctx.LogInfo("My Mod 已装载");
+        ctx.Log().Info("My Mod 已装载");
     }
     void OnStartLevel(const BML::Mod::Context &ctx) override {
-        (void)ctx.LogInfo("关卡开始");
+        ctx.Log().Info("关卡开始");
     }
 };
 
@@ -64,7 +64,7 @@ OnProcess 在有效 ImGui 帧内运行，位于引擎管理器 PostProcess 和 B
 Timer、IMC、脚本 pump 保持原顺序，随后完成延迟输入清理和快照更新。
 此时仍在 CKContext::Process 内，尚未返回。OnRender 不建立 ImGui 帧，也不推进计时器。
 Process 与 Render 可以分开调用；UI::SkipNextRender(ctx) 在下一次 Render 消费请求，
-不会按 Process 间隔代替跳帧。
+不会按 Process 间隔代替跳帧（可通过 `ctx.HUD().SkipNextRender()` 发起）。
 
 常用服务可直接通过 `ctx.Config()`、`ctx.Input()`、`ctx.Timers()`、`ctx.Commands()` 取得。
 它们是复用既有 wrapper 的轻量非拥有视图，Mod.hpp 已提供这些入口，不隐式包含引擎或 ImGui。
@@ -82,30 +82,33 @@ false 结束。失败的 Result 取值仍属于 std::bad_optional_access 异常�
 | Input.h/.hpp | 原始/过滤快照、设备屏蔽、光标、键盘重复 |
 | Command.h/.hpp | 控制台命令、参数、补全、shell 状态、管道 |
 | Behavior.h/.hpp、Behavior/Blocks/ | 原型、执行、Frames、脚本根和可逆图编辑 |
-| Scene.h、Gameplay.h、Time.h/.hpp、Speedrun.h、UI.h | 场景和游戏状态、时钟、游戏注册、渲染选项、HUD 和 Loader 菜单 |
-| ModMenu.h/.hpp | 归属 Mod 的可见/隐藏页面、Push/Replace/Back/Close 路由 |
+| Scene.h/.hpp、Gameplay.h/.hpp、Time.h/.hpp、Speedrun.h/.hpp | 场景和游戏状态、时钟、游戏注册与计速器视图 |
+| UI.h、HUD.hpp、ModMenu.h、Menu.hpp | Loader HUD/消息、渲染选项及 Mod 详情页导航 |
 | Bui.h/.hpp | Ballance 风格即时控件及本地 Window/Page/Menu |
-| Gui.h/.hpp、Gui/*.h | 本地 BGui 控制器和宿主持有的引擎 UI 元素 |
+| Gui.h | 保留给历史纯 C 消费者的 `bml.gui` 二进制兼容表 |
 | DataShare.h/.hpp | 保留原 request/cleanup 约定的命名字节共享 |
 | Imc.h/.hpp、ImcWire.hpp | 生成的跨 Mod RPC、future、Topic |
 | Interface.h/.hpp | 声明 provider 依赖的进程内 C 表 |
 | BML.h | 既有内存、编码、路径、文件、ZIP 工具 |
 | Engine.h/.hpp、ImGui.h/.hpp | 显式选择的 CK2/VxMath 和宿主 ImGui 互操作 |
 
-服务 `.h` 可用 C11 编译，`.hpp` 提供模块内 C++20 包装。
+服务 `.h` 可用纯 C11 编译（不含 C++ 包装命名空间），`.hpp` 提供模块内 C++20 包装
+（通过 `Context::Scene()`、`Gameplay()`、`Time()`、`Speedrun()`、`HUD()`、`Menu()` 访问）。
 BMLAll.h 汇总核心接口，不隐式包含引擎或 ImGui 头。
-IMod、IBML、IMessageReceiver、IConfig、IProperty、ICommand、ILogger 连同私有实现
-均已移除。InputHook 留在 Loader 私有实现；旧 ExecuteBB 作者接口已移除，脚本便捷
-引擎调用归 ScriptEngineCalls。已有 Mod 参照[迁移说明](native-mod-migration.md)。
+IMod、IBML、IMessageReceiver、IConfig、IProperty、ICommand、ILogger 连同 `Gui.hpp`、
+`Gui/*`（BGui）、`ModMenu.hpp` 均已移除。InputHook 留在 Loader 私有实现；旧 ExecuteBB
+作者接口已移除，脚本便捷引擎调用归 ScriptEngineCalls。已有 Mod 参照[迁移说明](native-mod-migration.md)。
 
 Context/Config/Input/Timer/Command 作者接口中，无业务返回值的可失败操作
 统一返回 `Result<void>`，包括 Set、Pause、Cancel、Release 和 Unregister。
-可检查结果，也可调用 `.Take()` 通过现有 Mod 回调边界报告错误。读取/创建使用 `Result<T>`，
-纯局部谓词仍返回 bool，`Get<T>` 保留既有的检查后直接取值用法。
+可检查结果，也可调用 `.Value()` 抛出携带错误码的 `BML::ResultError`。读取/创建使用
+`Result<T>`；对临时结果调用 `.Value()`，或对具名结果调用 `std::move(result).Value()`
+提取 move-only 值。纯局部谓词仍返回 bool，`Get<T>` 保留既有的检查后直接取值用法。
 补全回调返回 `Result<void>`；命令执行回调返回的是 shell 业务状态。C 表继续返回整数错误码。
 
-UI 同时提供 `BML::Bui`、`BML::Gui` 入口，直接引用原有 `Bui`/`BGui` 实现和对象；
-原命名空间及 GUI 虚函数签名继续保留，兼容已有源码。
+UI 作者接口使用 `BML::Bui`（`Bui.hpp`）进行即时绘制，使用 `ctx.Menu()`（`Menu.hpp`）
+注册 Mod 详情页面；旧 C++ `Gui.hpp` / `BGui::`、`ModMenu.hpp` 及全局 `namespace Bui`
+别名已移除，纯 C 接口 `Gui.h`（`bml.gui`）保留用于二进制兼容。
 
 ## 配置
 
@@ -113,9 +116,9 @@ UI 同时提供 `BML::Bui`、`BML::Gui` 入口，直接引用原有 `Bui`/`BGui`
 #include <BML/Config.hpp>
 
 auto config = ctx.Config();
-auto enabled = config.DeclareProperty({"General", "Enabled", true}).Take();
+auto enabled = config.DeclareProperty({"General", "Enabled", true}).Value();
 const bool value = enabled.Get<bool>();
-enabled.Set(false).Take();
+enabled.Set(false).Value();
 ```
 
 声明成功后宿主复制元数据。同 category/key/type 的重复声明返回原属性，不覆盖当前值；
@@ -134,10 +137,10 @@ Read 返回拥有型 Info，Get 按类型读值并可指定回退值。Property 
 #include <BML/Timer.hpp>
 
 // 在 Instance 成员中保留；丢弃原生 Registration 会请求取消。
-auto result = ctx.Timers().SetTimeoutTicks(1, [ctx] {
-    (void)ctx.LogInfo("下一次 timer pump");
+auto result = ctx.Timers().AfterTicks(1, [ctx] {
+    ctx.Log().Info("下一次 timer pump");
 });
-BML::Timer::Registration timer = result.Take();
+auto timer = std::move(result).Value();
 ```
 
 方法名区分毫秒和 tick。TIME、REALTIME 的 Definition 也使用毫秒。
@@ -146,7 +149,7 @@ INT32_MAX 后饱和。零延迟也从后续 pump 开始。DEBOUNCE/THROTTLE 枚�
 创建返回 NOT_IMPLEMENTED。Priority 钳制到 -128..127。
 
 Registration 为 move-only RAII。回调内 Cancel 会阻止后续调用，返回 true 不能复活它。
-原生和脚本通过同一私有注册表完成句柄检查、终结和释放。脚本 TimerRef 的原有语义保留：
+原生和脚本通过同一私有注册表完成句柄检查、终结和释放。脚本 TimerHandle 的原有语义保留：
 丢弃 VM 引用不自动取消注册。
 
 新增 C 注册只在成功后移交一份 userdata Release 责任，失败仍归调用方。
@@ -160,9 +163,9 @@ Release 等待在途回调和借用退出。显式取消失败保留 wrapper 以
 #include <BML/Input.hpp>
 
 auto input = ctx.Input();
-auto raw = input.ReadKeyboard(BML_INPUT_RAW).Take();
-auto filtered = input.ReadKeyboard().Take();
-auto block = input.AcquireBlock(BML_INPUT_BLOCK_KEYBOARD).Take();
+auto raw = input.ReadKeyboard(BML_INPUT_RAW).Value();
+auto filtered = input.ReadKeyboard().Value();
+auto block = input.AcquireBlock(BML_INPUT_BLOCK_KEYBOARD).Value();
 const bool down = raw.IsKeyDown(30); // CK 键码，无需引擎头
 ```
 
@@ -177,18 +180,14 @@ KeyboardState 中的 span 在所属 Mod/服务回调内借用。同回调重复�
 
 ## UI 与引擎互操作
 
-Bui、ImGui 在 OnProcess 绘制。Bui 的 Window/Page/Menu 留在模块内部，构造时传入 Context。
-Bui::At 恢复光标后在模块内重新抛出本地异常。Begin/End 必须配对，折叠时同样如此；
+Bui、ImGui 在 OnProcess 绘制。`BML::Bui` 的 Window/Page/Menu 留在模块内部，构造时传入 Context。
+`BML::Bui::At` 恢复光标后在模块内重新抛出本地异常。Begin/End 必须配对，折叠时同样如此；
 其他 owner 或嵌套绘制作用域不能结束你的窗口。
 
-BGui::Gui、Element、Panel、Text、Label、Button、Input、KeyInput 也显式接收 Context，
-业务回调不跨模块传递 C++ 对象。宿主持有主/附属 CK 对象，在删除和世界重置时使引用失效。
-组合 Add 中途失败会回收尚未发布的元素。三类字体分别负责：Label 用游戏字体，Text 用
-CKSpriteText 字体，overlay 用 ImGui 字体。
-
-UI.h 控制 Loader 自己的 HUD、消息和菜单；不等同于 Bui/BGui 绘制。
-ModMenu::Page 在 Mod 详情增加入口。Page 在注销前保持存活；需要 Bui 时，派生类按值保存
-Context，在 OnLoad/OnUnload 注册/注销。可见/隐藏路由、代次检查及原 C Page 回调保持原样。
+`HUD.hpp`（`ctx.HUD()`）控制 Loader 自己的 HUD、消息和内建菜单（底层为纯 C `UI.h`），
+与 `BML::Bui` 分离。`ctx.Menu().Register(...)`（`Menu.hpp`，底层为纯 C `ModMenu.h`）
+在 Mod 详情增加可见或隐藏页面并支持 Push/Replace/Back/Close；保持返回的句柄存活直到不再需要。
+纯 C 消费者可继续通过 `Gui.h`（`bml.gui`）使用二进制兼容的 2D UI 接口。
 
 直接操作 CK 对象时包含 Engine.hpp 并链接 BML::Engine。
 BorrowContext、BorrowRenderContext、BorrowObject 返回非拥有 CK 指针，ReferenceObject
@@ -197,7 +196,7 @@ BorrowContext、BorrowRenderContext、BorrowObject 返回非拥有 CK 指针，R
 属于引擎相关便利层；ScriptHelper 在 Mod 内执行。
 
 直接使用宿主 ImGui 需链接 BML::ImGui 并包含 ImGui.hpp，不得静态编译第二份 ImGui。
-Bui/ImGui.hpp 保留高级 ImGui flags/callback 重载，Gui/Engine.hpp 提供 Vx/CK 便利函数。
+`Bui/ImGui.hpp` 保留高级 ImGui flags/callback 重载。
 纹理复用 CKTexture/CKSprite 和已有对象引用，不暴露 rasterizer ABI，也不设计第二套纹理句柄。
 自有 draw callback、userdata 和纹理必须活到本帧后端提交或丢弃之后。
 
@@ -215,7 +214,7 @@ ModHandle 仅用于观察，不是 instance 指针或操作其他 Mod 的权限�
 DataShare/IMC 继续遵循各自已有线程约定。
 
 Result 在调用方保存其值，但值中的 span、view 或句柄仍遵循各自的借用寿命，
-Take/移动 Result 不会把输入或事件借用数据变成拥有存储。失败无可读 Value。
+使用 `std::move(result).Value()` 不会把输入或事件借用数据变成拥有存储。失败无可读 Value。
 普通服务错误由调用方处理。
 主通知或 Timer callback 失败会停止该 owner 的普通分派，在安全点清理，当前事件仍继续其他 Mod。
 C++ trampoline 在模块内部捕获异常并记录可用诊断，不把异常跨 C seam 传播。

@@ -28,9 +28,9 @@ ModLoader/Configs/hello.script.cfg
 
 配置项的完整流程分三步：
 
-1. **声明并设默认值**（`DeclareProperty`）， 告诉 BML "这个配置项是布尔型，默认是 true"
-2. **读取当前值**（`GetBoolean`）， BML 返回文件里保存的值，如果文件里没有就返回默认值
-3. **运行时写回**（`SetBoolean`）， 脚本修改了配置，BML 写入文件，下次启动生效
+1. **声明并设默认值**（`ctx.Config().Bool(...)`）， 告诉 BML "这个配置项是布尔型，默认是 true"
+2. **读取当前值**（`Get()`）， BML 返回文件里保存的值，如果文件里没有就返回默认值
+3. **运行时写回**（`Set(bool)`）， 脚本修改了配置，BML 写入文件，下次启动生效
 
 理解这个流程后，下面的代码就不会感到陌生。
 
@@ -38,7 +38,7 @@ ModLoader/Configs/hello.script.cfg
 
 ```angelscript
 private bool messagesEnabled = true;
-private BML::ConfigProperty@ messagesEnabledProp;
+private BML::ConfigBool@ messagesEnabledProp;
 ```
 
 `messagesEnabled` 是运行时用的开关。`messagesEnabledProp` 是配置项的句柄，写回时需要它。
@@ -48,43 +48,38 @@ private BML::ConfigProperty@ messagesEnabledProp;
 在 `OnLoad` 最前面读取配置：
 
 ```angelscript
-void OnLoad(const BML::ModContext &in ctx) {
+void OnLoad(const BML::Context &in ctx) {
     LoadConfig(ctx);
     RegisterCommands(ctx);
     StartTimers(ctx);
 
-    ctx.LogInfo("HelloMod loaded messagesEnabled=" + BoolText(messagesEnabled));
+    ctx.Log().Info("HelloMod loaded messagesEnabled=" + BoolText(messagesEnabled));
     if (messagesEnabled) {
-        BML::UI::AddMessage("HelloMod loaded.");
+        ctx.HUD().ShowMessage("HelloMod loaded.");
     }
 }
 
-private void LoadConfig(const BML::ModContext &in ctx) {
+private void LoadConfig(const BML::Context &in ctx) {
     BML::Config@ config = ctx.Config();
-    if (config is null) {
-        ctx.LogWarn("HelloMod config is not available");
+    if (config is null || !config.IsValid()) {
+        ctx.Log().Warn("HelloMod config is not available");
         return;
     }
 
     config.SetCategoryComment("Hello", "HelloMod settings");
-
-    BML::ConfigPropertyDefinition definition;
-    definition.Category = "Hello";
-    definition.Key = "MessagesEnabled";
-    definition.DefaultValue = BML::ConfigValue(true);
-    definition.Comment = "Show HelloMod in-game messages.";
-    if (config.DeclareProperty(definition, messagesEnabledProp) != BML::ERROR_OK) return;
-    messagesEnabled = messagesEnabledProp.GetBoolean(true);
+    messagesEnabledProp = config.Bool("Hello", "MessagesEnabled", true,
+                                      "Show HelloMod in-game messages.");
+    if (messagesEnabledProp is null || !messagesEnabledProp.IsValid()) return;
+    messagesEnabled = messagesEnabledProp.Get();
 }
 ```
 
 逐行解读：
 
-- `ctx.Config()` ， 借当前 mod 的配置对象。每个 mod 有自己独立的配置空间，不会互相干扰。
+- `ctx.Config()` ， 获取当前 mod 的配置服务视图。每个 mod 有自己独立的配置空间，不会互相干扰。
 - `config.SetCategoryComment("Hello", "HelloMod settings")` ， 在配置文件里创建一个 `[Hello]` 分类，并写上注释。玩家打开 `.cfg` 文件时会看到这个注释，帮助理解这一段是什么。
-- `config.DeclareProperty(definition, messagesEnabledProp)` ， 在 `Hello` 分类下取名为 `MessagesEnabled` 的配置项。如果文件里还没有，BML 会新建。
-- `definition.DefaultValue = BML::ConfigValue(true)` ， 声明默认值。第一次运行时文件里会写入 `MessagesEnabled = true`。
-- `messagesEnabledProp.GetBoolean(true)` ， 读取当前值。参数 `true` 是兜底默认值，当配置文件损坏或配置项不存在时返回它。
+- `config.Bool("Hello", "MessagesEnabled", true, ...)` ， 在 `Hello` 分类下声明布尔配置项 `MessagesEnabled` 与默认值 `true`。如果文件里还没有，BML 会新建并返回类型化句柄 `BML::ConfigBool@`。
+- `messagesEnabledProp.Get()` ， 读取当前值。文件损坏或未成功读取时返回默认值 `true`。
 
 运行一次后，打开 `ModLoader/Configs/hello.script.cfg`，会看到类似：
 
@@ -100,24 +95,24 @@ MessagesEnabled = true
 当玩家用命令切换开关时，要同时修改两个地方：
 
 ```angelscript
-private void ToggleMessages(const BML::ModContext &in ctx) {
+private void ToggleMessages(const BML::Context &in ctx) {
     messagesEnabled = !messagesEnabled;
 
     if (messagesEnabledProp !is null && messagesEnabledProp.IsValid()) {
-        messagesEnabledProp.Set(BML::ConfigValue(messagesEnabled));
+        messagesEnabledProp.Set(messagesEnabled);
     }
 
-    ctx.LogInfo("HelloMod messages=" + BoolText(messagesEnabled));
+    ctx.Log().Info("HelloMod messages=" + BoolText(messagesEnabled));
     if (messagesEnabled) {
-        BML::UI::AddMessage("HelloMod messages=" + BoolText(messagesEnabled));
+        ctx.HUD().ShowMessage("HelloMod messages=" + BoolText(messagesEnabled));
     }
 }
 ```
 
 为什么两边都要改？
 
-- 只改 `messagesEnabled` 不调 `SetBoolean`：本次运行里逻辑正确，但重启后丢失修改。
-- 只调 `Set(ConfigValue(...))` 不改 `messagesEnabled`：文件里的值变了，但本次运行里脚本还在用旧值，要到下次启动才生效。
+- 只改 `messagesEnabled` 不调 `Set(...)`：本次运行里逻辑正确，但重启后丢失修改。
+- 只调 `Set(...)` 不改 `messagesEnabled`：文件里的值变了，但本次运行里脚本还在用旧值，要到下次启动才生效。
 
 两边同步修改，才能保证"改完立刻生效，下次启动也记住"。
 
@@ -126,14 +121,16 @@ private void ToggleMessages(const BML::ModContext &in ctx) {
 在 `OnHelloCommand` 里增加 `messages` 分支：
 
 ```angelscript
-private int OnHelloCommand(const BML::ModContext &in ctx,
-                           const BML::CommandInvocation &in call) {
+private int OnHelloCommand(const BML::CommandCall &in call) {
+    BML::Context ctx;
+    if (!call.BorrowContext(ctx)) return 1;
+
     string action = "status";
     if (call.ArgumentCount > 0) call.ReadArgument(0, action);
     lastCommand = call.InvokedAs + " " + action;
     if (action == "messages") ToggleMessages(ctx);
     else if (action == "toggle") showWindow = !showWindow;
-    if (messagesEnabled) BML::UI::AddMessage("Command: " + lastCommand);
+    if (messagesEnabled) ctx.HUD().ShowMessage("Command: " + lastCommand);
     return 0;
 }
 ```
@@ -141,7 +138,7 @@ private int OnHelloCommand(const BML::ModContext &in ctx,
 补全也加上 `messages`：
 
 ```angelscript
-private int CompleteHelloCommand(const BML::ModContext &in ctx,
+private int CompleteHelloCommand(const BML::Context &in ctx,
                                  const BML::CommandCompletionRequest &in request,
                                  const BML::CommandCompletion &in completions) {
     int code = completions.Add("status");
@@ -185,74 +182,74 @@ Timer 把"到时间再调用我"这件事交给 BML 管理。你只需要说"100
 
 | 类型 | 行为 | 用途举例 |
 | --- | --- | --- |
-| `SetTimeout` | 到时间执行一次，然后结束 | 延迟显示欢迎消息 |
-| `SetInterval` | 每隔固定时间重复执行 | 定期刷新状态、循环检测 |
+| `After` | 到时间执行一次，然后结束 | 延迟显示欢迎消息 |
+| `Every` | 每隔固定时间重复执行 | 定期刷新状态、循环检测 |
 
 两者都不会创建新线程。BML 在游戏主循环里检查时间，到了就调用脚本函数，和 `OnProcess` 在同一个线程。
 
 ### 增加成员变量
 
 ```angelscript
-private BML::TimerRef@ statusTimer;
-private BML::TimerRef@ commandTimer;
+private BML::TimerHandle@ statusTimer;
+private BML::TimerHandle@ commandTimer;
 private int timerTicks = 0;
 private string lastTimer = "not started";
 ```
 
-`TimerRef` 是 Timer 的句柄，可以用来取消尚未触发的 Timer。
+`TimerHandle` 是 Timer 的句柄，可以用来取消尚未触发的 Timer。
 
 ### 启动 Timer
 
 ```angelscript
-private void StartTimers(const BML::ModContext &in ctx) {
+private void StartTimers(const BML::Context &in ctx) {
     // 一次性：1 秒后执行一次
     BML::TimerCallback@ commandCallback = BML::TimerCallback(this.OnCommandTimer);
-    int onceCode = ctx.Timers().SetTimeout(1000.0, commandCallback, commandTimer, "hello-command");
+    int onceCode = ctx.Timers().After(1000.0, commandCallback, commandTimer, "hello-command");
     if (onceCode != BML::ERROR_OK) return;
 
     // 循环：每 2 秒执行一次
     BML::TimerLoopCallback@ statusCallback = BML::TimerLoopCallback(this.OnStatusTimer);
-    int loopCode = ctx.Timers().SetInterval(2000.0, statusCallback, statusTimer, "hello-status");
+    int loopCode = ctx.Timers().Every(2000.0, statusCallback, statusTimer, "hello-status");
     if (loopCode != BML::ERROR_OK) return;
 
-    ctx.LogInfo("HelloMod timers started");
+    ctx.Log().Info("HelloMod timers started");
 }
 ```
 
 参数说明：
 
-- 第一个参数：时间，单位毫秒。`1000.0f` = 1 秒，`2000.0f` = 2 秒。
-- 第二个参数：回调函数的委托。注意一次性用 `BML::TimerCallback`，循环用 `BML::TimerLoopCallback`，两者签名不同，不能混用。
-- 第三个参数：out TimerRef；第四个参数是名字，出现在 TimerEvent.Read(info) 的 info.Name 中，用于调试日志区分哪个 Timer 触发了。
+- 第一个参数：时间，单位毫秒。`1000.0` = 1 秒，`2000.0` = 2 秒。
+- 第二个参数：回调函数的委托。注意一次性用 `BML::TimerCallback`（不读 `TimerEvent` 时也可用 `BML::TimerAction`），循环用 `BML::TimerLoopCallback`（或 `BML::TimerLoopAction`），两者签名不同，不能混用。
+- 第三个参数：out `TimerHandle`；第四个参数是名字，出现在 `TimerEvent.Read(info)` 的 `info.Name` 中，用于调试日志区分哪个 Timer 触发了。
 
 ### 一次性 Timer 回调
 
 ```angelscript
-private void OnCommandTimer(const BML::ModContext &in ctx,
+private void OnCommandTimer(const BML::Context &in ctx,
                             const BML::TimerEvent &in event) {
     BML::TimerInfo info;
     if (event.Read(info) != BML::ERROR_OK) return;
     lastTimer = "timeout: " + info.Name;
-    ctx.LogInfo("HelloMod timer " + lastTimer);
+    ctx.Log().Info("HelloMod timer " + lastTimer);
     int status = 0;
-    int code = ctx.Commands().ExecuteLine("hello status", status);
+    int code = ctx.Commands().Execute("hello status", status);
 }
 ```
 
-签名要求：返回 `void`，接受 `ModContext` 和 `TimerEvent`。`event.Read(info)` 成功后的 `info.Name` 就是注册时传入的 `"hello-command"`。
+签名要求：返回 `void`，接受 `BML::Context` 和 `TimerEvent`。`event.Read(info)` 成功后的 `info.Name` 就是注册时传入的 `"hello-command"`。
 
 执行完后 Timer 自动销毁，不需要手动清理。
 
 ### 循环 Timer 回调
 
 ```angelscript
-private bool OnStatusTimer(const BML::ModContext &in ctx,
+private bool OnStatusTimer(const BML::Context &in ctx,
                            const BML::TimerEvent &in event) {
     BML::TimerInfo info;
     if (event.Read(info) != BML::ERROR_OK) return false;
     timerTicks++;
     lastTimer = "tick " + timerTicks + " from " + info.Name;
-    ctx.LogInfo("HelloMod timer " + lastTimer);
+    ctx.Log().Info("HelloMod timer " + lastTimer);
 
     return timerTicks < 3;
 }
@@ -339,9 +336,9 @@ ImGui::End();
 | 现象 | 检查方向 |
 | --- | --- |
 | 没有生成 `.cfg` 文件 | 确认 `LoadConfig(ctx)` 在 `OnLoad` 里被调用了 |
-| 命令改了但重启后丢失 | 确认 `SetBoolean` 被调用，检查是否漏写了那一行 |
+| 命令改了但重启后丢失 | 确认 `Set(...)` 被调用，检查是否漏写了那一行 |
 | `config is null` | mod 文件名或 id 格式有误，BML 无法创建配置空间 |
-| 配置值读出来总是默认值 | 确认 `DeclareProperty` 在 `GetBoolean` 之前调用 |
+| 配置值读出来总是默认值 | 确认 `config.Bool(...)` 在读取 `Get()` 之前调用 |
 
 ### Timer 问题
 

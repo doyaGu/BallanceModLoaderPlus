@@ -81,9 +81,9 @@ SDK 的 `examples/script-mod` 还提供三个完整的后续示例，分别演�
 
 教程中遇到不认识的 API 或概念时来这里查。
 
-- [生命周期与事件](ref-lifecycle.md) | 回调签名、GameEvent 枚举、执行顺序
-- [ModContext 方法](ref-modcontext.md) | 常用方法、服务与借用规则
-- [命令、配置、定时器](ref-commands-config-timer.md) | 注册、回调签名、ConfigProperty
+- [生命周期与事件](ref-lifecycle.md) | 回调签名、事件订阅、执行顺序
+- [Context 与服务](ref-modcontext.md) | 常用方法、服务视图与借用规则
+- [命令、配置、定时器](ref-commands-config-timer.md) | 注册、回调签名、Config 视图与句柄
 - [输入与 ImGui](ref-input-imgui.md) | 键盘 API、窗口模板、每帧模型
 - [对象与组](ref-objects-groups.md) | 查找、层级、句柄、组遍历
 - [DataArray](ref-dataarray.md) | 读写 API、已知表、回滚模板

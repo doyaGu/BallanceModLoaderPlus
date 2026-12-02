@@ -1,23 +1,23 @@
 # 生命周期与事件
 
-## 回调签名
+## 入口回调签名
 
 ```angelscript
-void OnLoad(const BML::ModContext &in ctx)
-void OnUnload(const BML::ModContext &in ctx)
-void OnProcess(const BML::ModContext &in ctx)
-void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event)
-void OnRender(const BML::ModContext &in ctx, const BML::RenderEvent &in event)
-void OnCommandEvent(const BML::ModContext &in ctx, const BML::CommandEvent &in event)
-void OnModifyConfig(const BML::ModContext &in ctx, const BML::ConfigEvent &in event)
-void OnLoadObject(const BML::ModContext &in ctx, const BML::LoadObjectEvent &in event)
-void OnLoadScript(const BML::ModContext &in ctx, const BML::LoadScriptEvent &in event)
-void OnPhysicalize(const BML::ModContext &in ctx, const BML::PhysicalizeEvent &in event)
-void OnUnphysicalize(const BML::ModContext &in ctx, const BML::ObjectEvent &in event)
-void OnCheatEnabled(const BML::ModContext &in ctx, const BML::CheatEvent &in event)
+void OnLoad(const BML::Context &in ctx)
+void OnUnload(const BML::Context &in ctx)
+void OnProcess(const BML::Context &in ctx)
+void OnRender(const BML::Context &in ctx, const BML::RenderEvent &in event)
 ```
 
-签名必须完全匹配，否则 BML 不会调用。
+签名必须完全匹配，否则 BML 不会调用。关卡与引擎事件在 `OnLoad` 内通过
+`ctx.Events()` 显式订阅（支持返回 `BML::EventHandle@` 以提前 `Cancel()`）：
+
+```angelscript
+ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+ctx.Events().OnPhysicalize(BML::PhysicalizeEventCallback(this.HandlePhysicalize));
+ctx.Events().OnConfigChanged(BML::ConfigEventCallback(this.HandleConfig));
+ctx.Events().OnAnyGameEvent(BML::AnyGameEventCallback(this.HandleAnyGameEvent));
+```
 
 热重载状态迁移使用三个可选方法：
 
@@ -29,22 +29,22 @@ void RestoreState(BML::StateBag@ state)
 
 这些方法不是普通回调。只有热重载需要迁移脚本字段时才实现它们。
 
-## 回调时机
+## 回调与事件时机
 
-| Callback | 触发时机 | 典型用途 |
-|----------|----------|----------|
-| `OnLoad` | Mod 加载完成 | 初始化配置、注册命令、启动计时器 |
+| 回调 / 订阅 | 触发时机 | 典型用途 |
+| --- | --- | --- |
+| `OnLoad` | Mod 加载完成 | 初始化配置、注册命令/事件、启动计时器 |
 | `OnUnload` | Mod 即将卸载 | 清理资源 |
 | `OnProcess` | 每帧调用 | ImGui 绘制、输入处理、状态刷新 |
-| `OnGameEvent` | 游戏事件发生 | 关卡开始时查找对象、退出时清理 |
 | `OnRender` | 渲染阶段 | 观察渲染状态 |
-| `OnCommandEvent` | 命令执行 | 观察命令执行流程 |
-| `OnModifyConfig` | 配置变更 | 同步成员变量 |
-| `OnLoadObject` | 对象加载 | 观察对象进入场景 |
-| `OnLoadScript` | 行为脚本加载 | 观察脚本加载 |
-| `OnPhysicalize` | 对象物理化 | 记录物理参数 |
-| `OnUnphysicalize` | 对象取消物理化 | 清理物理相关状态 |
-| `OnCheatEnabled` | 作弊开关切换 | 切换调试功能 |
+| `ctx.Events().On*` / `OnAnyGameEvent` | 游戏事件发生 | 关卡开始时查找对象、退出时清理 |
+| `ctx.Events().OnCommand` / `OnPreCommand` / `OnPostCommand` | 命令执行前后 | 观察命令执行流程 |
+| `ctx.Events().OnConfigChanged` | 配置变更 | 同步成员变量 |
+| `ctx.Events().OnLoadObject` | 对象加载 | 观察对象进入场景 |
+| `ctx.Events().OnLoadScript` | 行为脚本加载 | 观察脚本加载 |
+| `ctx.Events().OnPhysicalize` | 对象物理化 | 记录物理参数 |
+| `ctx.Events().OnUnphysicalize` | 对象取消物理化 | 清理物理相关状态 |
+| `ctx.Events().OnCheatEnabled` | 作弊开关切换 | 切换调试功能 |
 
 ## GameEvent 枚举
 
@@ -170,8 +170,8 @@ BML 不会在状态迁移方法里封锁其他脚本 API；“只搬运纯数据
 
 ## 规则
 
-- 不要在 `GAME_EVENT_START_LEVEL` 之前查询关卡对象
-- 在 `PRE_EXIT_LEVEL` 或 `PRE_LOAD_LEVEL` 时清除关卡状态
+- 不要在进入关卡事件（`OnStartLevel` / `GAME_EVENT_START_LEVEL`）之前查询关卡对象
+- 在 `OnPreExitLevel` 或 `OnPreLoadLevel` 时清除关卡状态
 - 禁止在 `OnProcess` 中每帧打日志
 - 成员变量在帧之间持久存在
 - 回调签名必须精确匹配，否则 BML 不会调用

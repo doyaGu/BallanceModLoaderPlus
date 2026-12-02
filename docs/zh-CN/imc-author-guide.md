@@ -188,7 +188,7 @@ class EchoScript {
         }
     }
 
-    void OnLoad(const BML::ModContext &in ctx) {
+    void OnLoad(const BML::Context &in ctx) {
         Example::Echo::Handlers handlers;
         @handlers.Echo = Example::Echo::EchoHandler(this.HandleEcho);
         int status = provider.Start(ctx, handlers);
@@ -198,7 +198,7 @@ class EchoScript {
         @changed = Example::Echo::SubscribeChanged(ctx, callback, 64);
     }
 
-    void OnUnload(const BML::ModContext &in ctx) {
+    void OnUnload(const BML::Context &in ctx) {
         if (changed !is null) changed.Cancel();
         @changed = null;
         provider.Close();
@@ -217,7 +217,7 @@ BML 会关闭该 Mod 拥有的 IMC 资源。
 在 Handler 内注销当前这一个 Route 仍会返回 `BML_ERROR_BUSY`；应在回调返回后重试，
 或直接关闭整个 Provider。
 
-`BML::Detail` 和 `ModContext` 上下划线开头的方法只属于生成代码，不应由手写脚本调用。
+`BML::Detail` 和 `BML::Context` 上下划线开头的方法只属于生成代码，不应由手写脚本调用。
 原生实现与脚本实现可以在传输边界互换，因为两者来自同一份 `.imc` 和 `.imc.lock`。
 
 ## 3. 实现 Provider

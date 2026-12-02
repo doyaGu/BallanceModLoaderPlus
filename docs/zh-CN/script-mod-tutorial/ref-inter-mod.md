@@ -10,33 +10,23 @@ Client 或 Provider，并共享相同的 Record、路由、状态码和版本规
 
 ```angelscript
 BML::Gameplay::State state;
-if (BML::Gameplay::ReadState(state) == BML::ERROR_OK && (state.Playing || state.Paused)) {
+if (ctx.Gameplay().ReadState(state) == BML::ERROR_OK && (state.Playing || state.Paused)) {
   // 当前在关卡内，可继续读取 Gameplay 数据。
 }
 
-int checkpointCount = 0;
-if (BML::Gameplay::ReadCheckpointCount(checkpointCount) == BML::ERROR_OK) {
-  for (int i = 0; i < checkpointCount; ++i) {
-    BML::Gameplay::Checkpoint checkpoint;
-    if (BML::Gameplay::ReadCheckpoint(i, checkpoint) == BML::ERROR_OK) {
-      CKObject@ object = checkpoint.BorrowObject();
-    }
-  }
+BML::Gameplay::LevelState level;
+if (ctx.Gameplay().ReadLevel(level) == BML::ERROR_OK) {
+  CKObject@ ball = level.BorrowActiveBall();
 }
 ```
 
-可用的内置命名空间包括 `BML::Gameplay`、`BML::UI` 和
-`BML::Speedrun`。状态、时钟和作弊状态分别从 Gameplay、Time 命名空间读取。
-Virtools 场景查找和对象标识应使用 CKAngelScript 的 `Scene` 命名空间及其
-可重新验证的引用类型。Gameplay 读取直接复用进程内的数据读取器，但对应的 Ballance
+可用的内置服务视图包括 `ctx.Gameplay()`、`ctx.HUD()`、`ctx.Time()`、`ctx.Speedrun()`、
+`ctx.Scene()` 和 `ctx.DataShare()`。状态、时钟和作弊状态分别从 `ctx.Gameplay()`、`ctx.Time()` 读取。
+Virtools 场景查找和对象标识应使用 `ctx.Scene()`、`BML::Engine::Borrow*` 或 CKAngelScript 的 `Scene` 命名空间。Gameplay 读取直接复用进程内的数据读取器，但对应的 Ballance
 数据数组可能尚不可用或布局不受支持，因此仍返回明确的状态码。脚本只处理
-类型化数据，不直接管理原始消息或原生 IMC 句柄。目录、检查点和重置点使用
-`Read*Count` 加 `Read*(index, value)` 读取；count 是当次读取的行数，随后每次
-按索引读取都会重新检查当前数据数组，关卡切换后失效的索引会返回
-`BML::ERROR_NOT_FOUND`。需要跨回调保留数据时，应复制实际需要的值，不要长期
-缓存行号。
+类型化数据，不直接管理原始消息或原生 IMC 句柄。
 
-Loader 事件通过 `OnGameEvent` 同步回调到达。需要跨回调保留信息时，只复制
+Loader 事件通过 `ctx.Events()` 订阅的同步回调到达。需要跨回调保留信息时，只复制
 Mod 后续真正需要的状态；脚本侧没有需要打开或轮询的事件队列。
 
 两个脚本 Mod 只需交换少量状态时，使用 DataShare。DataShare 适合有明确
@@ -54,7 +44,7 @@ Mod 后续真正需要的状态；脚本侧没有需要打开或轮询的事件�
 `SCRIPT_OUTPUT_DIR` 生成 `*_imc.as`。脚本入口在 `[bml.mod]` 之前包含该文件，
 然后使用生成的 `Is*Available`、`BeginCall*`、`Subscribe*`、`Publish*`、
 `Handlers` 和 `Provider`。不要直接使用 `BML::Detail` 或下划线开头的
-`ModContext` 方法，它们只服务于生成代码。
+`Context` 方法，它们只服务于生成代码。
 
 脚本 RPC 一律异步发起，回调和脚本 Provider Handler 一律在游戏线程执行。
 需要 caller-thread Handler、高频循环或原生内存所有权时，把实现放在原生 Mod；

@@ -13,7 +13,7 @@ Mod 必须重新编译；独立原 Windows 分支的 ABI 不在本次迁移范�
 | OnLoad/OnUnload/OnProcess | 名称保留，增加 const Mod::Context & |
 | 各游戏事件 override | 名称保留，默认 OnGameEvent 分派到原有具名方法 |
 | 引擎事件的裸 CK 参数 | 具名记录、ObjectRef、借用 span |
-| GetLogger()->Info/Warn/Error | ctx.LogInfo/LogWarn/LogError，UTF-8 文本 |
+| GetLogger()->Info/Warn/Error | `ctx.Log().Info/Warn/Error`，UTF-8 文本 |
 | GetConfig/GetProperty、IProperty | Config::View(ctx)、DeclareProperty/FindProperty、Property 值 |
 | SetDefaultInteger/Float/Boolean/String/Key | Property::SetDefault，分别用 int32_t/float/bool/string/uint32_t |
 | SetInteger/Float/Boolean/String/Key | Property::Set，使用相同的类型 |
@@ -25,7 +25,7 @@ Mod 必须重新编译；独立原 Windows 分支的 ABI 不在本次迁移范�
 | IsIngame/IsPaused/IsPlaying、作弊、分数 | Gameplay 的状态、作弊、energy/highscore 接口 |
 | ExitGame、类型注册、渲染选项 | 显式接收 Context 的 Gameplay 方法 |
 | SetIC/RestoreIC/Show | Context + ObjectRef 的 Scene 方法 |
-| Bui.h、BGui 构造 | Bui.hpp/Gui.hpp，传入 Context；高级适配头单独包含 |
+| Bui.h、BGui、ModMenu::Page | `Bui.hpp`（`BML::Bui`）与 `Menu.hpp`（`ctx.Menu()`）；纯 C `Gui.h` 保留用于二进制兼容 |
 | ExecuteBB | Behavior Session/Blocks/Call/Task/Instance；ScriptHelper 是本地引擎 helper |
 | 旧 C++ provider bootstrap | 声明 provider 依赖，复用 Interface.h/.hpp 的 C 表 |
 
@@ -42,7 +42,7 @@ ICommand.h、ILogger.h、InputHook.h、ExecuteBB.h、ModInterface.hpp 和 RefCou
 
 | 已移除导出 | 替代用法 |
 | --- | --- |
-| BML_GetLoaderPathW/Utf8、BML_GetModRootW/Utf8 | `ctx.GetDirectory(BML_DIR_*)` / `ctx.GetDirectory(BML_MOD_DIRECTORY_ROOT)` |
+| BML_GetLoaderPathW/Utf8、BML_GetModRootW/Utf8 | `ctx.Resources().Directory(BML::Directory::*)` |
 | BML_UnregisterCommand | 保留 `Command::Registration`，调用 `Unregister()` |
 | BML_SetCommandStatus | 命令回调直接返回 shell 状态 |
 | BML_GetCommandInput | `Command::Invocation::Input()` |
@@ -60,7 +60,7 @@ ICommand.h、ILogger.h、InputHook.h、ExecuteBB.h、ModInterface.hpp 和 RefCou
 宿主在 Destroy 前清理剩余 SDK 归属注册。
 
 Timer 回调内可自 Cancel。自然完成和重复 wrapper Cancel 是幂等的；真实取消失败仍返回错误并保留
-释放责任。原始 C Cancel 对未知句柄继续返回 INVALID_HANDLE。脚本 TimerRef 的丢弃行为不变。
+释放责任。原始 C Cancel 对未知句柄继续返回 INVALID_HANDLE。脚本 TimerHandle 的丢弃行为不变。
 
 核心只需 BML::BML；直接 CK/ImGui 调用才增加 BML::Engine、BML::ImGui，匹配其完整依赖 ABI。
 引擎、SDL 和 ImGui 的共享状态归 Player 进程，不要再次静态链接一份。

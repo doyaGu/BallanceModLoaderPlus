@@ -17,7 +17,7 @@
 - 打印日志、显示 BML 消息
 - 注册命令、读取配置
 - Timer 定时输出
-- 只读查找对象（`BorrowXxxByName` 后只读取不修改）
+- 只读查找对象（`ctx.Scene().FindObject` + `BML::Engine::BorrowObject` 后只读取不修改）
 - 只读打印 group 成员数量
 - 只读打印 DataArray 内容
 
@@ -74,25 +74,25 @@
 
 ```angelscript
 // 对象验证：使用前必须通过所有检查
-private bool ValidateTarget(const BML::ModContext &in ctx,
+private bool ValidateTarget(const BML::Context &in ctx,
                             CK3dEntity@ target,
                             const string &in expectedName) {
     // 检查 1：是否为 null
     if (target is null) {
-        ctx.LogWarn("Target is null");
+        ctx.Log().Warn("Target is null");
         return false;
     }
 
     // 检查 2：对象是否仍然有效（可能已被引擎销毁）
     if (!BML::CK::IsValid(target)) {
-        ctx.LogWarn("Target is no longer valid");
+        ctx.Log().Warn("Target is no longer valid");
         return false;
     }
 
     // 检查 3：名字是否匹配预期
     string actualName = BML::CK::GetName(target);
     if (actualName != expectedName) {
-        ctx.LogWarn("Name mismatch: expected=" + expectedName
+        ctx.Log().Warn("Name mismatch: expected=" + expectedName
                      + " actual=" + actualName);
         return false;
     }
@@ -124,27 +124,27 @@ private bool ValidateTarget(const BML::ModContext &in ctx,
 ### 读取前验证
 
 ```angelscript
-private bool ValidateTableForRead(const BML::ModContext &in ctx,
+private bool ValidateTableForRead(const BML::Context &in ctx,
                                    const string &in tableName,
                                    int expectedColumns,
                                    int minRows) {
     CKDataArray@ table;
     BML::ObjectRef tableRef;
     CKObject@ tableObject;
-        if (BML::Scene::FindObject(tableName, CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject(tableName, CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
         BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
         @table = cast<CKDataArray>(tableObject);
 
     // 表是否存在
     if (table is null) {
-        ctx.LogWarn("Table not found: " + tableName);
+        ctx.Log().Warn("Table not found: " + tableName);
         return false;
     }
 
     // 列数是否匹配预期
     int cols = BML::CK::GetColumnCount(table);
     if (cols < expectedColumns) {
-        ctx.LogWarn(tableName + " columns=" + cols
+        ctx.Log().Warn(tableName + " columns=" + cols
                      + " expected>=" + expectedColumns);
         return false;
     }
@@ -152,7 +152,7 @@ private bool ValidateTableForRead(const BML::ModContext &in ctx,
     // 行数是否满足最低要求
     int rows = BML::CK::GetRowCount(table);
     if (rows < minRows) {
-        ctx.LogWarn(tableName + " rows=" + rows
+        ctx.Log().Warn(tableName + " rows=" + rows
                      + " expected>=" + minRows);
         return false;
     }
@@ -177,22 +177,22 @@ private bool ValidateTableForRead(const BML::ModContext &in ctx,
 在对任何对象执行物理操作前：
 
 ```angelscript
-private bool ValidateForPhysics(const BML::ModContext &in ctx,
+private bool ValidateForPhysics(const BML::Context &in ctx,
                                  CK3dEntity@ target,
                                  bool knownPhysicalized) {
     if (target is null || !BML::CK::IsValid(target)) {
-        ctx.LogWarn("Physics target invalid");
+        ctx.Log().Warn("Physics target invalid");
         return false;
     }
 
     // 目标必须是 CK3dEntity（不是 CK2dEntity、不是 CKGroup）
-    // 如果你是通过 BorrowXxxByName 取得的，类型已经确定
+    // 如果你是按目标 CKCID 通过 FindObject + BorrowObject 取得的，类型已经确定
     // 如果是通过遍历得到的 CKObject@，必须先 cast
 
     // 脚本 API 没有“是否已物理化”的查询函数。
     // 自己创建的对象应保存 PhysicalizeBall 的返回值。
     if (!knownPhysicalized) {
-        ctx.LogWarn(BML::CK::GetName(target) + " is not physicalized");
+        ctx.Log().Warn(BML::CK::GetName(target) + " is not physicalized");
         return false;
     }
 
@@ -225,7 +225,7 @@ private bool ValidateForPhysics(const BML::ModContext &in ctx,
    |-- 否
    v
 [我操作的对象是自己创建的？]
-   |-- 是 -> 中风险。确保有清理逻辑（OnGameEvent + OnUnload）。
+   |-- 是 -> 中风险。确保有清理逻辑（Events 清理回调 + OnUnload）。
    |
    |-- 否
    v

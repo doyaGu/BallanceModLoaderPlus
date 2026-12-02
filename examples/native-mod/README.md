@@ -7,7 +7,7 @@ ownership; the host cleans them before destroying the Instance.
 
 只需 Mod.hpp 和核心 BML::BML。通过 ctx.Config()/Input()/Timers()/Commands() 取得服务，
 BML_DEFINE_MOD 直接填写元数据，无需额外 Define 函数；一次写完配置默认值和说明。普通 lambda 可作为定时器回调，注册成员明确表达所有权。
-失败的 Take() 会携带错误码进入当前回调诊断，异常不跨 C ABI。
+失败的 `Value()` 会在本地转换为携带错误码与诊断信息的 `BML::ResultError`；异常不跨 C ABI。
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/installed/sdk -DCMAKE_BUILD_TYPE=Release

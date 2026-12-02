@@ -22,13 +22,13 @@
 
 BML 靠函数名匹配。函数名、返回值、参数类型全部对上，BML 才会认。拼错名字或者参数类型不对，回调不会被调用，日志里通常会出现签名不匹配的提示。
 
-本章覆盖五个固定回调：`OnLoad`、`OnProcess`、`OnUnload`、`OnGameEvent`、`OnRender`。
+本章覆盖四个固定入口回调（`OnLoad`、`OnProcess`、`OnUnload`、`OnRender`）以及通过 `ctx.Events()` 订阅的游戏事件回调。
 
 ### 注册回调
 
-函数名可以自由取，注册时把函数交给 BML。前面的命令回调就是注册回调，`RegisterCommand` 注册，玩家输入命令时 BML 才调用。
+函数名可以自由取，注册时把函数交给 BML。前面的命令回调就是注册回调，`ctx.Commands().Register` 注册，玩家输入命令时 BML 才调用。
 
-下一章还会见到 Timer 回调（`SetTimeout` / `SetInterval` 注册，时间到了 BML 调用）。
+下一章还会见到 Timer 回调（`After` / `Every` 注册，时间到了 BML 调用）。
 
 ---
 
@@ -51,7 +51,7 @@ BML 靠函数名匹配。函数名、返回值、参数类型全部对上，BML 
   └─ 回到下一帧
 
 游戏事件发生（关卡开始、重生等）
-  └─ OnGameEvent <- 事件触发时
+  └─ ctx.Events().On* 订阅的事件回调 <- 事件触发时
 
 游戏退出
   └─ OnUnload <- 执行一次
@@ -66,7 +66,7 @@ ImGui 并结束输入快照。`OnProcess` 仍在 `CKContext::Process` 内部。�
 ## OnLoad
 
 ```angelscript
-void OnLoad(const BML::ModContext &in ctx)
+void OnLoad(const BML::Context &in ctx)
 ```
 
 **触发时机**：脚本被 BML 加载后，执行且仅执行一次。
@@ -79,10 +79,10 @@ void OnLoad(const BML::ModContext &in ctx)
 - 写一条启动日志
 
 ```angelscript
-void OnLoad(const BML::ModContext &in ctx) {
+void OnLoad(const BML::Context &in ctx) {
     LoadConfig(ctx);
     RegisterCommands(ctx);
-    ctx.LogInfo("MyMod loaded");
+    ctx.Log().Info("MyMod loaded");
 }
 ```
 
@@ -97,7 +97,7 @@ void OnLoad(const BML::ModContext &in ctx) {
 ## OnProcess
 
 ```angelscript
-void OnProcess(const BML::ModContext &in ctx)
+void OnProcess(const BML::Context &in ctx)
 ```
 
 **触发时机**：游戏运行时，每一帧调用一次。如果游戏跑 60 fps，这个函数每秒被调 60 次。
@@ -109,7 +109,7 @@ void OnProcess(const BML::ModContext &in ctx)
 - 提交 ImGui 窗口
 
 ```angelscript
-void OnProcess(const BML::ModContext &in ctx) {
+void OnProcess(const BML::Context &in ctx) {
     HandleWindowToggle(ctx);
     UpdateFps();
     DrawWindow();
@@ -135,7 +135,7 @@ void OnProcess(const BML::ModContext &in ctx) {
 ## OnUnload
 
 ```angelscript
-void OnUnload(const BML::ModContext &in ctx)
+void OnUnload(const BML::Context &in ctx)
 ```
 
 **触发时机**：脚本被 BML 卸载时，执行且仅执行一次。通常发生在游戏退出时。
@@ -146,11 +146,11 @@ void OnUnload(const BML::ModContext &in ctx)
 - 写一条卸载日志
 
 ```angelscript
-void OnUnload(const BML::ModContext &in ctx) {
+void OnUnload(const BML::Context &in ctx) {
     if (statusTimer !is null && statusTimer.IsValid()) {
         statusTimer.Cancel();
     }
-    ctx.LogInfo("MyMod unloaded");
+    ctx.Log().Info("MyMod unloaded");
 }
 ```
 
@@ -162,15 +162,21 @@ void OnUnload(const BML::ModContext &in ctx) {
 
 ---
 
-## OnGameEvent
+## 游戏事件订阅（ctx.Events()）
 
 ```angelscript
-void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event)
+// 在 OnLoad 中订阅常用关卡事件或通用游戏事件
+ctx.Events().OnStartLevel(BML::EventCallback(this.OnStartLevel));
+ctx.Events().OnAnyGameEvent(BML::AnyGameEventCallback(this.OnAnyGameEvent));
+
+// 回调签名
+void OnStartLevel(const BML::Context &in ctx)
+void OnAnyGameEvent(const BML::Context &in ctx, BML::GameEvent event)
 ```
 
 **触发时机**：游戏状态发生变化时，关卡开始、关卡结束、玩家重生等。
 
-注意参数 `event` 是按值传递的，没有 `const &in`。这和其他回调不同。
+注意 `OnAnyGameEvent` 的参数 `event` 是按值传递的，没有 `const &in`；单事件快捷订阅（如 `OnStartLevel`、`OnPreExitLevel`）只接收 `const BML::Context &in ctx`。
 
 **适合做的事**：
 
@@ -179,15 +185,15 @@ void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event)
 - 关卡结束时汇总信息
 
 ```angelscript
-void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
+void OnAnyGameEvent(const BML::Context &in ctx, BML::GameEvent event) {
     // 根据 event 判断发生了什么，再执行对应逻辑
-    ctx.LogInfo("Game event received");
+    ctx.Log().Info("Game event received");
 }
 ```
 
 **不要做的事**：
 
-- 不判断事件类型就执行逻辑（你会在关卡结束时也执行关卡开始的代码）
+- 在 `OnAnyGameEvent` 里不判断事件类型就执行逻辑（你会在关卡结束时也执行关卡开始的代码）
 - 假设此时一定有关卡对象（某些事件类型在关卡卸载后触发）
 
 ---
@@ -195,7 +201,7 @@ void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event) {
 ## OnRender
 
 ```angelscript
-void OnRender(const BML::ModContext &in ctx, const BML::RenderEvent &in event)
+void OnRender(const BML::Context &in ctx, const BML::RenderEvent &in event)
 ```
 
 **触发时机**：每帧的 Virtools 渲染阶段，在 `OnProcess` 之后。
@@ -213,22 +219,22 @@ ImGui 窗口和 `BML::UI` 控件都应在这里提交。`OnRender` 用于接收 
 
 ## ctx：服务入口
 
-每个回调都收到 `const BML::ModContext &in ctx`。它是当前脚本的服务入口，通过它借日志、借输入管理器、注册命令。
+每个回调都收到 `const BML::Context &in ctx`。它是当前脚本的服务入口，通过它获取日志、输入、配置、定时器和命令等服务视图。
 
 几个要点：
 
 1. **不要存起来**。BML 每次调用回调时传入 `ctx`，保证这一次调用期间有效。不要把它保存到成员变量留着下次用。
 2. **每个回调都有**。无论 `OnLoad` 还是 `OnProcess`，拿到的 `ctx` 指向同一个 mod 的服务。
 3. **往下传就行**。需要使用 Mod 服务的 helper 函数，把 `ctx` 当参数传进去即可；
-   简单日志直接调用 `ctx.LogInfo(...)`。
+   简单日志直接调用 `ctx.Log().Info(...)`。
 
 ### 已经用过的服务
 
 | 写法 | 用途 |
 | --- | --- |
-| `ctx.LogInfo/LogWarn/LogError()` | 日志 |
-| `ctx.Input().ReadKeyboard(out)` | 输入 |
-| `BML::UI::AddMessage(...)` | 游戏内消息 |
+| `ctx.Log().Info/Warn/Error()` | 日志 |
+| `ctx.Input().IsKeyPressed(...)` / `ReadKeyboard(out)` | 输入 |
+| `ctx.HUD().ShowMessage(...)` | 游戏内消息 |
 | `ctx.Commands().Register(...)` | 注册命令 |
 
 ### 下一章将用到的服务
@@ -236,8 +242,8 @@ ImGui 窗口和 `BML::UI` 控件都应在这里提交。`OnRender` 用于接收 
 | 写法 | 用途 |
 | --- | --- |
 | `ctx.Config()` | 配置 |
-| `ctx.Timers().SetTimeout(...)` | 一次性 Timer |
-| `ctx.Timers().SetInterval(...)` | 循环 Timer |
+| `ctx.Timers().After(...)` | 一次性 Timer |
+| `ctx.Timers().Every(...)` | 循环 Timer |
 
 ---
 
@@ -250,9 +256,9 @@ BML 通过函数名和完整签名来匹配固定回调。如果你的函数签�
 | 错误写法 | 问题 |
 | --- | --- |
 | `void onLoad(...)` | 小写 `o`，BML 不认识 |
-| `void OnLoad(BML::ModContext &in ctx)` | 少了 `const` |
+| `void OnLoad(BML::Context &in ctx)` | 少了 `const` |
 | `int OnProcess(...)` | 返回值不是 `void` |
-| `void OnGameEvent(const BML::ModContext &in ctx, const BML::GameEvent &in event)` | `event` 不是 `const &in`，是按值传 |
+| `void OnAnyGameEvent(const BML::Context &in ctx, const BML::GameEvent &in event)` | `event` 不是 `const &in`，是按值传 |
 
 如果一个回调看起来永远不被调用，首先检查签名是否和本章列出的完全一致。
 
@@ -271,9 +277,9 @@ BML 通过函数名和完整签名来匹配固定回调。如果你的函数签�
 - `OnLoad` 里有异常导致脚本被卸载。先确认 `OnLoad` 的日志出现
 - 脚本在加载阶段就失败了。看 BML 日志里有没有报错
 
-### OnGameEvent 没有收到事件
+### Events 订阅回调 没有收到事件
 
-- 签名错误（最常见：给 `event` 加了 `const &in`）
+- 忘记在 `OnLoad` 中调用 `ctx.Events().On*` 订阅，或委托函数签名不匹配（例如给 `event` 加了 `const &in`）
 - 当前没有进入关卡（主菜单里不会有关卡事件）
 
 ### ImGui 窗口不显示
@@ -298,6 +304,6 @@ BML 通过函数名和完整签名来匹配固定回调。如果你的函数签�
 
 ## 完成状态
 
-理解了回调模型后，前面写过的窗口、输入、命令都能串起来：`OnLoad` 做一次初始化，`OnProcess` 每帧更新，`OnUnload` 清理退出，`OnGameEvent` 响应关卡变化，`OnRender` 对接 Virtools 渲染阶段。固定回调靠名字匹配，注册回调靠 `RegisterCommand` / `SetTimeout` / `SetInterval` 交出函数引用。
+理解了回调模型后，前面写过的窗口、输入、命令都能串起来：`OnLoad` 做一次初始化，`OnProcess` 每帧更新，`OnUnload` 清理退出，`ctx.Events()` 订阅响应关卡变化，`OnRender` 对接 Virtools 渲染阶段。固定回调靠名字匹配，注册回调靠 `ctx.Commands().Register` / `ctx.Timers().After` / `Every` 交出函数引用。
 
 下一步：[07 配置与 Timer](tutorial-07-config-timer.md)

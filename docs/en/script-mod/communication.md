@@ -18,24 +18,26 @@ Use DataShare for small named scalar or byte values in the same process.
 Synchronous typed read:
 
 ```angelscript
-bool enabled = BML::DataShareGetBool("feature.enabled", false, "BML");
-int size = BML::DataShareSizeOf("feature.enabled", "BML");
+bool enabled = false;
+ctx.DataShare("BML").ReadBool("feature.enabled", enabled);
+uint size = 0;
+ctx.DataShare("BML").SizeOf("feature.enabled", size);
 ```
 
 Use a callback request when the value may not exist yet:
 
 ```angelscript
-void ReceiveGreeting(const BML::ModContext &in ctx,
+void ReceiveGreeting(const BML::Context &in ctx,
                      const BML::DataShareEvent &in event) {
-  ctx.LogInfo(
+  ctx.Log().Info(
       event.Exists ? event.StringValue : "missing " + event.Key);
 }
 
-void OnLoad(const BML::ModContext &in ctx) {
-  BML::DataShareRequestRef@ request = ctx.RequestDataShare(
-      "remote.greeting", BML::DATASHARE_STRING, ReceiveGreeting);
-  if (request is null)
-    ctx.LogWarn("failed to request remote.greeting");
+void OnLoad(const BML::Context &in ctx) {
+  BML::DataShareHandle@ request;
+  if (ctx.DataShare("remote").RequestOnce("greeting",
+          BML::DataShareCallback(this.ReceiveGreeting), request) != BML::ERROR_OK)
+    ctx.Log().Warn("failed to request remote.greeting");
 }
 ```
 
@@ -87,7 +89,7 @@ The generated script facade provides:
 - `ImcRequestRef` and `ImcSubscriptionRef` lifetime handles.
 
 Include the generated file before the `[bml.mod]` metadata. Do not call the
-underscore-prefixed `ModContext` methods or `BML::Detail` codec types yourself;
+underscore-prefixed `Context` methods or `BML::Detail` codec types yourself;
 they are the stable bridge used by generated code. See
 [Inter-mod communication](../imc.md) and
 [Create a typed IMC API](../imc-author-guide.md).

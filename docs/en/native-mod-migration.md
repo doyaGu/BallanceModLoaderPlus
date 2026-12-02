@@ -16,7 +16,7 @@ privately. This migration changes how a Mod reaches them.
 | OnLoad/OnUnload/OnProcess | Same names with `const Mod::Context &` |
 | Game event overrides | Same names with Context; the default OnGameEvent dispatches them |
 | Raw CK arguments to engine events | Named event records with checked ObjectRefs and borrowed spans |
-| `GetLogger()->Info/Warn/Error` | `ctx.LogInfo/LogWarn/LogError` with UTF-8 text |
+| `GetLogger()->Info/Warn/Error` | `ctx.Log().Info/Warn/Error` with UTF-8 text |
 | GetConfig/GetProperty, IProperty | `Config::View(ctx)`, DeclareProperty/FindProperty and typed Property values |
 | SetDefaultInteger/Float/Boolean/String/Key | `Property::SetDefault` with int32_t/float/bool/string/uint32_t |
 | SetInteger/Float/Boolean/String/Key | `Property::Set` with the same typed value |
@@ -28,7 +28,7 @@ privately. This migration changes how a Mod reaches them.
 | IsIngame/IsPaused/IsPlaying, cheat and scores | Gameplay state/cheat/energy/highscore interfaces |
 | ExitGame, registration and render options | Gameplay methods taking explicit Context |
 | SetIC/RestoreIC/Show | Scene methods taking Context and ObjectRef |
-| Bui.h and BGui constructors | Bui.hpp/Gui.hpp with Context; advanced adapters are optional headers |
+| Bui.h, BGui, and ModMenu::Page | `Bui.hpp` (`BML::Bui`) and `Menu.hpp` (`ctx.Menu()`); pure C `Gui.h` retained for binary compatibility |
 | ExecuteBB | Behavior Session/Blocks/Call/Task/Instance; ScriptHelper is a local engine helper |
 | Public C++ provider type bootstrap | Declared provider dependency plus existing Interface.h/.hpp C tables |
 
@@ -48,7 +48,7 @@ and `DECLARE_BML_VERSION` macros are removed. Use `BML_DEFINE_MOD` for C++ or
 
 | Removed export | Replacement |
 | --- | --- |
-| BML_GetLoaderPathW/Utf8, BML_GetModRootW/Utf8 | `ctx.GetDirectory(BML_DIR_*)` / `ctx.GetDirectory(BML_MOD_DIRECTORY_ROOT)` |
+| BML_GetLoaderPathW/Utf8, BML_GetModRootW/Utf8 | `ctx.Resources().Directory(BML::Directory::*)` |
 | BML_UnregisterCommand | Retained `Command::Registration::Unregister()` |
 | BML_SetCommandStatus | Return the shell exit status from the command callback |
 | BML_GetCommandInput | `Command::Invocation::Input()` |
@@ -72,7 +72,7 @@ owned SDK registrations before Destroy.
 Timer Cancel is safe from its callback. Normal completion and repeated wrapper
 Cancel are harmless; a real cancellation failure remains visible and retains
 release responsibility. A raw C caller still gets INVALID_HANDLE for an unknown
-handle. Script TimerRef dropping semantics are unchanged.
+handle. Script TimerHandle dropping semantics are unchanged.
 
 Core headers need only `BML::BML`; add `BML::Engine` and/or `BML::ImGui` explicitly
 for direct CK/ImGui calls. Match those extensions' exact dependency/compiler ABI.

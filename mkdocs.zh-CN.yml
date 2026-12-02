@@ -53,7 +53,7 @@ nav:
               - 22 排错: script-mod-tutorial/tutorial-22-troubleshooting.md
           - 参考:
               - 生命周期与事件: script-mod-tutorial/ref-lifecycle.md
-              - ModContext 方法: script-mod-tutorial/ref-modcontext.md
+              - Context 方法: script-mod-tutorial/ref-modcontext.md
               - 命令、配置、定时器: script-mod-tutorial/ref-commands-config-timer.md
               - 输入与 ImGui: script-mod-tutorial/ref-input-imgui.md
               - 对象与组: script-mod-tutorial/ref-objects-groups.md

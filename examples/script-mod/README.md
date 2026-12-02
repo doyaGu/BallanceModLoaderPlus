@@ -19,6 +19,6 @@ the template, then copy only the part you need. The full guides are under
 
 These examples use the aligned authoring API. Service operations return an int
 status plus out values; success is BML::ERROR_OK. Keep the explicit callback
-Context and use Config/Input/Timers/Commands views. A script Ref is not RAII: end
+`BML::Context` and use Config/Input/Timers/Commands views. A script Handle is not RAII: end
 requests explicitly or let its runtime retire them. See the migration guide in
 share/BML/docs/en/script-mod/migration.md; no old aliases are registered.

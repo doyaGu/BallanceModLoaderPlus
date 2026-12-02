@@ -13,10 +13,10 @@ function pointers. The original Windows backend is maintained on its own branch.
 class MyMod final : public BML::Mod::Instance {
 public:
     void OnLoad(const BML::Mod::Context &ctx) override {
-        (void)ctx.LogInfo("My Mod loaded");
+        ctx.Log().Info("My Mod loaded");
     }
     void OnStartLevel(const BML::Mod::Context &ctx) override {
-        (void)ctx.LogInfo("Level started");
+        ctx.Log().Info("Level started");
     }
 };
 
@@ -92,9 +92,9 @@ false to finish. Result access failures retain `std::bad_optional_access` as
 the exception family and report the status and any supplied diagnostic.
 
 Commands also provides `Find(name) -> Result<Command::Info>`,
-`ReadCommands() -> Result<vector<Command::Info>>` and
-`ExecuteLine(line) -> Result<int>`. Metadata snapshots own their strings.
-The ExecuteLine Result reports API failure separately from its command exit
+`List() -> Result<vector<Command::Info>>` and
+`Execute(line) -> Result<int>`. Metadata snapshots own their strings.
+The Execute Result reports API failure separately from its command exit
 status. Use the explicit Context for registration and queries; the old public
 namespace-level command and timer entry points are removed. The C ABI tables
 and native registration RAII contracts remain unchanged. See the
@@ -110,35 +110,41 @@ and native registration RAII contracts remain unchanged. See the
 | `Input.h/.hpp` | Raw/filtered snapshots, device blocks, cursor and repetition |
 | `Command.h/.hpp` | Console registration, arguments, completion, shell status and pipelines |
 | `Behavior.h/.hpp`, `Behavior/Blocks/` | Prototypes, execution, Frames, scripts and reversible graph editing |
-| `Scene.h`, `Gameplay.h`, `Time.h/.hpp`, `Speedrun.h`, `UI.h` | Scene/game state, clocks, game registration, render options, HUD and loader menus |
-| `ModMenu.h/.hpp` | Owner-scoped visible/hidden pages with Push/Replace/Back/Close navigation |
+| `Scene.h/.hpp`, `Gameplay.h/.hpp`, `Time.h/.hpp`, `Speedrun.h/.hpp` | Scene/game state, clocks, game registration and speedrun views |
+| `UI.h`, `HUD.hpp`, `ModMenu.h`, `Menu.hpp` | Loader HUD/messages, render options, and owner-scoped menu pages |
 | `Bui.h/.hpp` | Ballance-styled immediate controls and local Window/Page/Menu helpers |
-| `Gui.h/.hpp`, `Gui/*.h` | Local BGui controllers backed by owned engine UI elements |
+| `Gui.h` | Pure C `bml.gui` compatibility table for legacy C consumers |
 | `DataShare.h/.hpp` | Named bytes with the existing request/cleanup contract |
 | `Imc.h/.hpp`, `ImcWire.hpp` | Generated inter-Mod RPC, futures and Topics |
 | `Interface.h/.hpp` | Required-provider process-local C tables |
 | `BML.h` | Existing allocation, encoding, path, file and ZIP utilities |
 | `Engine.h/.hpp`, `ImGui.h/.hpp` | Explicit optional CK2/VxMath and host ImGui interoperability |
 
-`.h` service tables compile as C11. `.hpp` files provide module-local C++20
-wrappers. `BMLAll.h` collects the core surface and does not include engine or
-ImGui headers. `IMod`, `IBML`, `IMessageReceiver`, `IConfig`, `IProperty`,
-`ICommand` and `ILogger` have been removed, including their private
-implementations. Internal identities compose a `ModRecord`. `InputHook` is a
-private input adapter; the old ExecuteBB adapter is gone. Script-only CK calls
-use private `ScriptEngineCalls`. See the [migration guide](native-mod-migration.md).
+`.h` service tables compile as pure C11 (without C++ wrapper namespaces). `.hpp`
+files provide module-local C++20 wrappers (`Context::Scene()`, `Gameplay()`,
+`Time()`, `Speedrun()`, `HUD()`, `Menu()`). `BMLAll.h` collects the core
+surface and does not include engine or ImGui headers. `IMod`, `IBML`,
+`IMessageReceiver`, `IConfig`, `IProperty`, `ICommand`, `ILogger`, `Gui.hpp`,
+`Gui/*` (`BGui`), and `ModMenu.hpp` have been removed, including their private
+implementations where applicable. Internal identities compose a `ModRecord`.
+`InputHook` is a private input adapter; the old ExecuteBB adapter is gone.
+Script-only CK calls use private `ScriptEngineCalls`. See the
+[migration guide](native-mod-migration.md).
 
 Status-only operations in the new Context/Config/Input/Timer/Command authoring
 layer return `Result<void>`, including Set, Pause, Cancel, Release and Unregister.
-Inspect the result or call `.Take()` to propagate its error through the existing
-Mod callback barrier. Value-producing reads/creation use `Result<T>`; local
+Inspect the result or call `.Value()` to check and propagate errors (throwing
+`BML::ResultError` inside the Mod callback barrier). Value-producing
+reads/creation use `Result<T>`; move-only values are extracted from temporaries
+with `.Value()` or from named results with `std::move(result).Value()`. Local
 predicates remain bool. `Get<T>` is the existing checked value convenience.
 Completion callbacks return `Result<void>`; command execution callbacks still
 return the shell's business status. C tables keep integer error codes.
 
-UI is also available as `BML::Bui` and `BML::Gui`. These names refer to the existing
-`Bui`/`BGui` implementations and objects; both original namespaces and their GUI
-virtual signatures remain available for source compatibility.
+UI authoring uses `BML::Bui` (`Bui.hpp`) for immediate-mode overlays and
+`ctx.Menu()` (`Menu.hpp`) for Mod details pages; the legacy C++ `Gui.hpp` /
+`BGui::` and `ModMenu.hpp` wrappers and the global `Bui` namespace alias are
+removed, while pure C `Gui.h` (`bml.gui`) remains for binary compatibility.
 
 ## Configuration
 
@@ -146,9 +152,9 @@ virtual signatures remain available for source compatibility.
 #include <BML/Config.hpp>
 
 auto config = ctx.Config();
-auto enabled = config.DeclareProperty({"General", "Enabled", true}).Take();
+auto enabled = config.DeclareProperty({"General", "Enabled", true}).Value();
 const bool value = enabled.Get<bool>();
-enabled.Set(false).Take();
+enabled.Set(false).Value();
 ```
 
 A declaration copies its metadata. Repeating the same category/key/type returns
@@ -170,10 +176,10 @@ it does not require keeping a Mod module loaded solely for file I/O.
 #include <BML/Timer.hpp>
 
 // Keep this as an Instance member; discarding the returned registration cancels.
-auto result = ctx.Timers().SetTimeoutTicks(1, [ctx] {
-    (void)ctx.LogInfo("Next timer pump");
+auto result = ctx.Timers().AfterTicks(1, [ctx] {
+    ctx.Log().Info("Next timer pump");
 });
-BML::Timer::Registration timer = result.Take();
+auto timer = std::move(result).Value();
 ```
 
 Timeout/interval methods use milliseconds or explicitly named ticks. TIME and
@@ -184,7 +190,7 @@ reports NOT_IMPLEMENTED. Priority is clamped to -128..127.
 
 Registration is move-only RAII. Cancel inside its callback prevents later calls;
 returning true cannot resurrect it. Cancellation, natural completion and owner
-cleanup share one release path with the script adapter. Script TimerRef retains
+cleanup share one release path with the script adapter. Script TimerHandle retains
 its VM semantics: dropping the reference does not cancel the registration.
 
 At the new C seam, successful Register transfers exactly one userdata Release
@@ -200,9 +206,9 @@ cleanup/Retain rules; do not apply Timer ownership to those protocols.
 #include <BML/Input.hpp>
 
 auto input = ctx.Input();
-auto raw = input.ReadKeyboard(BML_INPUT_RAW).Take();
-auto filtered = input.ReadKeyboard().Take();
-auto block = input.AcquireBlock(BML_INPUT_BLOCK_KEYBOARD).Take();
+auto raw = input.ReadKeyboard(BML_INPUT_RAW).Value();
+auto filtered = input.ReadKeyboard().Value();
+auto block = input.AcquireBlock(BML_INPUT_BLOCK_KEYBOARD).Value();
 const bool down = raw.IsKeyDown(30); // CK keyboard code; no engine header needed.
 ```
 
@@ -220,22 +226,19 @@ lifetime. Store an owning copy only when work must outlive the callback.
 
 ## UI and engine access
 
-Draw Bui and ImGui in OnProcess. `Bui::Window`, Page and Menu remain module-local;
-construct them with Context. Bui::At restores its cursor and propagates local
-C++ exceptions after returning from the C seam. Begin/End must pair even for a
-collapsed window. Another owner or nested drawing scope cannot end your window.
+Draw Bui and ImGui in OnProcess. `BML::Bui::Window`, Page and Menu remain
+module-local; construct them with Context. `BML::Bui::At` restores its cursor
+and propagates local C++ exceptions after returning from the C seam. Begin/End
+must pair even for a collapsed window. Another owner or nested drawing scope
+cannot end your window.
 
-`BGui::Gui`, Element, Panel, Text, Label, Button, Input and KeyInput also take
-Context. Their callbacks stay in the Mod. The host owns their main and auxiliary
-CK objects and invalidates them on deletion/reset. A failed composite Add rolls
-back its temporary elements. Keep the three font domains separate: retail game
-fonts for Label, CKSpriteText fonts for Text, ImGui fonts for the overlay.
-
-`UI.h` controls the loader's HUD/messages/menus; it is separate from Bui and BGui.
-`ModMenu::Page` adds an entry under the owning Mod. Keep the Page alive until
-unregistered, pass the owner’s Context to your Page subclass for Bui drawing, and
-register/unregister it in OnLoad/OnUnload. Visible and hidden routes, generation
-checks and existing C Page callbacks remain unchanged.
+`HUD.hpp` (`ctx.HUD()`) controls the loader's HUD, ingame messages, and built-in
+menus, backed by the pure C `UI.h` table; it is separate from `BML::Bui`.
+`ctx.Menu().Register(...)` (`Menu.hpp`, backed by pure C `ModMenu.h`) adds
+owner-scoped pages under your Mod's details with visible/hidden routes and
+Push/Replace/Back/Close navigation; keep the returned handle alive as long as
+the page should stay registered. For raw C consumers, `Gui.h` (`bml.gui`)
+exposes the binary-compatible 2D element table.
 
 For direct engine access, include `Engine.hpp` and link `BML::Engine`.
 `Engine::BorrowContext`, BorrowRenderContext and BorrowObject return checked,
@@ -246,7 +249,7 @@ and TypeConvert are engine-dependent conveniences; ScriptHelper executes locally
 
 Direct ImGui additionally requires `BML::ImGui` and `ImGui.hpp`. Use the host
 context; never compile a second ImGui instance. `Bui/ImGui.hpp` retains advanced
-ImGui flags/callback overloads, and `Gui/Engine.hpp` supplies Vx/CK conveniences.
+ImGui flags/callback overloads.
 Textures reuse CKTexture/CKSprite and existing object references. No rasterizer
 ABI or second texture-handle family is exposed. Own draw callbacks, userdata and
 textures must remain alive until that frame's backend submission or discard.
@@ -267,9 +270,10 @@ copying Context does not authorize worker-thread calls. DataShare/IMC keep their
 existing thread contracts.
 
 `Result<T>` stores its value in the caller module; a value containing a span,
-view or handle still follows that type’s borrowing rules. Taking or moving the
-Result does not turn borrowed input/event data into owning storage. Failed
-results have no value; check before Value/Take. Ordinary service errors remain
+view or handle still follows that type’s borrowing rules. Moving the Result with
+`std::move(result).Value()` does not turn borrowed input/event data into owning
+storage. Failed results have no value; check before calling `.Value()`. Ordinary
+service errors remain
 caller-handled. A failed main notification or Timer callback stops that owner's
 ordinary dispatch and cleans up at a safe point; remaining Mods still receive
 the event. C++ trampolines contain exceptions inside the module.

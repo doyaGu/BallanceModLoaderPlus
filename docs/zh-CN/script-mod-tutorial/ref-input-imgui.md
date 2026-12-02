@@ -1,14 +1,17 @@
 # 输入与 ImGui
 
-## 快照读取
+## 按键与快照读取
 
 ```angelscript
+if (ctx.Input().IsKeyPressed(BML::Key::F9)) ctx.Log().Info("F9 pressed");
+
 BML::KeyboardState@ keyboard;
 if (ctx.Input().ReadKeyboard(keyboard) != BML::ERROR_OK) return;
-if (keyboard.IsKeyPressed(uint(CKKEY_F9))) ctx.LogInfo("F9 pressed");
+if (keyboard.IsKeyPressed(uint(CKKEY_F9))) ctx.Log().Info("F9 pressed");
 ```
 
-ReadKeyboard、ReadMouse、ReadJoystick 是三个状态读取入口。读取不处理引擎、不消费事件。
+`ctx.Input().IsKeyDown/Up/Pressed/Toggled(BML::Key::...)` 提供直接按键查询；
+`ReadKeyboard`、`ReadMouse`、`ReadJoystick` 是三个整帧状态快照入口。读取不处理引擎、不消费事件。
 默认读取经过屏蔽的状态；最后一个 flags 参数传 uint(BML::INPUT_RAW) 可读取原始状态。
 没有设备时成功且 Attached=false；没有输入管理器时 ERROR_UNAVAILABLE。
 
@@ -20,15 +23,15 @@ IsKeyPressed 用于开关，IsKeyDown 用于持续操作。ReadKey/ReadEvent 提
 ## 屏蔽与释放
 
 ```angelscript
-BML::InputBlock@ block;
+BML::InputBlockHandle@ block;
 int code = ctx.Input().AcquireBlock(uint(BML::INPUT_BLOCK_KEYBOARD), block);
 // 关闭界面时：
 if (code == BML::ERROR_OK) code = block.Release();
 ```
 
-掩码包括 INPUT_BLOCK_KEYBOARD/MOUSE/JOYSTICK/ALL。保存 InputBlock，显式 Release 或由
-原运行期退休清理；丢弃脚本 Ref 不释放。多次请求按计数叠加，只释放自己的请求。
-同 owner 重复结束成功，异 owner 无权操作。InputBlock.IsValid() 检查当前运行期。
+掩码包括 INPUT_BLOCK_KEYBOARD/MOUSE/JOYSTICK/ALL。保存 InputBlockHandle，显式 Release 或由
+原运行期退休清理；丢弃脚本句柄不释放。多次请求按计数叠加，只释放自己的请求。
+同 owner 重复结束成功，异 owner 无权操作。`InputBlockHandle.IsValid()` 检查当前运行期。
 
 ImGui 独立观察 SDL 事件，可在游戏被屏蔽时继续操作菜单。Pause、键盘重复、光标可见性
 和形状是共享状态，修改者负责恢复。屏蔽本身不改变引擎 Pause。旧 InputHook/token

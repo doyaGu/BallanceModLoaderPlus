@@ -11,21 +11,20 @@ C11 作者直接使用同一份 .h 表。原生和脚本共享同一份 Loader �
 | 一次、循环、有限重复计时器 | Timer::Registration，显式毫秒/tick |
 | 键鼠/手柄快照、计数屏蔽 | Input::View / Block，RAW 读取原始状态 |
 | 命令与补全 | Command::Registration |
-| 对象身份、场景状态 | Scene.h、已有 ObjectRef |
-| 游戏、作弊、分数、能量、关卡数据 | Gameplay.h |
-| CK 时钟/tick、计速器 | Time.h/.hpp、Speedrun.h |
-| 装载阶段球/地面/机关类型注册 | Gameplay 定义和显式 Context |
-| 下一次 Render 跳帧、宽屏 | UI::SkipNextRender / SetWidescreenAdjustment |
-| 初始条件、可见性 | Scene::SetIC / RestoreIC / Show |
-| 消息、HUD、Loader 菜单 | UI.h |
-| Mod 详情的自定义页面 | ModMenu::Page |
-| Ballance 风格即时 UI | Bui.hpp、本地 Window/Page/Menu |
-| 引擎 2D UI | Gui.hpp、本地 BGui 控制器 |
+| 对象身份、场景状态 | `Scene.h/.hpp`（`ctx.Scene()`）、已有 ObjectRef |
+| 游戏、作弊、分数、能量、关卡数据 | `Gameplay.h/.hpp`（`ctx.Gameplay()`） |
+| CK 时钟/tick、计速器 | `Time.h/.hpp`（`ctx.Time()`）、`Speedrun.h/.hpp`（`ctx.Speedrun()`） |
+| 装载阶段球/地面/机关类型注册 | 通过 `ctx.Gameplay()` 提交 Gameplay 定义 |
+| 下一次 Render 跳帧、宽屏 | `ctx.HUD().SkipNextRender()` / `SetWidescreenAdjustment(...)` |
+| 初始条件、可见性 | `ctx.Scene().SetIC` / `RestoreIC` / `Show` |
+| 消息、HUD、Loader 菜单 | `HUD.hpp`（`ctx.HUD()`）或纯 C `UI.h` |
+| Mod 详情的自定义页面 | `Menu.hpp`（`ctx.Menu()`）或纯 C `ModMenu.h` |
+| Ballance 风格即时 UI | `Bui.hpp`（`BML::Bui`）、本地 Window/Page/Menu |
+| 历史纯 C `bml.gui` 2D UI 表 | 纯 C `Gui.h`（面向纯 C 二进制兼容消费者） |
 | 原型、Block、执行、图编辑 | Behavior.hpp、Behavior/Blocks |
 | 直接 CK 对象/管理器 | Engine.hpp + BML::Engine，然后复用现有 CK2 API |
 | 直接使用宿主 ImGui | ImGui.hpp + BML::ImGui |
 | 高级控件 flags/callback | Bui/ImGui.hpp，依赖 Engine + ImGui |
-| BGui 的 Vx/CK 便利操作 | Gui/Engine.hpp，依赖 Engine |
 | 命名字节共享 | DataShare |
 | 原生/脚本类型化服务 | 生成的 IMC RPC/Topic/future |
 | 原生 provider 进程内 C 表 | Interface.hpp，并声明 provider 依赖 |

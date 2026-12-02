@@ -39,35 +39,36 @@ CKAngelScript runtime scripts use their own `[script.depends]` metadata.
 
 ## Callbacks
 
-BML+ recognizes these exact signatures:
+BML+ recognizes these entry-class lifecycle callbacks:
 
 ```angelscript
-void OnLoad(const BML::ModContext &in ctx);
-void OnUnload(const BML::ModContext &in ctx);
-void OnProcess(const BML::ModContext &in ctx);
-void OnRender(const BML::ModContext &in ctx, const BML::RenderEvent &in event);
-void OnGameEvent(const BML::ModContext &in ctx, BML::GameEvent event);
-void OnCheatEnabled(const BML::ModContext &in ctx, const BML::CheatEvent &in event);
-void OnLoadObject(const BML::ModContext &in ctx, const BML::LoadObjectEvent &in event);
-void OnLoadScript(const BML::ModContext &in ctx, const BML::LoadScriptEvent &in event);
-void OnCommandEvent(const BML::ModContext &in ctx, const BML::CommandEvent &in event);
-void OnModifyConfig(const BML::ModContext &in ctx, const BML::ConfigEvent &in event);
-void OnPhysicalize(const BML::ModContext &in ctx, const BML::PhysicalizeEvent &in event);
-void OnUnphysicalize(const BML::ModContext &in ctx, const BML::ObjectEvent &in event);
+void OnLoad(const BML::Context &in ctx);
+void OnUnload(const BML::Context &in ctx);
+void OnProcess(const BML::Context &in ctx);
+void OnRender(const BML::Context &in ctx, const BML::RenderEvent &in event);
 ```
 
-| Callback | Use |
+Subscribe to gameplay, engine, config, and command events inside `OnLoad` via `ctx.Events()`:
+
+```angelscript
+ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+ctx.Events().OnPhysicalize(BML::PhysicalizeEventCallback(this.HandlePhysicalize));
+ctx.Events().OnConfigChanged(BML::ConfigEventCallback(this.HandleConfig));
+ctx.Events().OnAnyGameEvent(BML::AnyGameEventCallback(this.HandleAnyGameEvent));
+```
+
+| Callback / Subscription | Use |
 | --- | --- |
-| `OnLoad` | Create config, commands, timers, DataShare requests, hooks, and registered content. A failure fails the script mod load. |
+| `OnLoad` | Create config, commands, timers, DataShare requests, event subscriptions, hooks, and registered content. A failure fails the script mod load. |
 | `OnUnload` | Undo script-authored world changes and clear local state. BML+ also removes script-owned registrations. |
 | `OnProcess` | Per-tick logic, input handling, and BML/ImGui drawing. |
 | `OnRender` | Observe the engine post-render callback. Do not draw BML/ImGui UI here. |
-| `OnGameEvent` | Handle level, reset, pause, finish, ball, and navigation events. |
-| `OnCheatEnabled` | Observe cheat-state changes. |
-| `OnLoadObject` / `OnLoadScript` | Observe object and behavior-script loading. |
-| `OnCommandEvent` | Observe pre/post command execution. |
-| `OnModifyConfig` | React to a changed category and key. Same-key re-entry is suppressed. |
-| `OnPhysicalize` / `OnUnphysicalize` | Observe physics operations. |
+| `ctx.Events().On*` / `OnAnyGameEvent` | Handle level, reset, pause, finish, ball, and navigation events. |
+| `ctx.Events().OnCheatEnabled` | Observe cheat-state changes. |
+| `ctx.Events().OnLoadObject` / `OnLoadScript` | Observe object and behavior-script loading. |
+| `ctx.Events().OnCommand` / `OnPreCommand` / `OnPostCommand` | Observe pre/post command execution. |
+| `ctx.Events().OnConfigChanged` | React to a changed category and key. Same-key re-entry is suppressed. |
+| `ctx.Events().OnPhysicalize` / `OnUnphysicalize` | Observe physics operations. |
 
 Event objects copy scalar, string, and list data. Their `Borrow*` methods resolve
 non-owning CK handles that may become null or stale after the callback. Store a
@@ -204,12 +205,12 @@ Debug in this order:
    reference error.
 5. Reproduce with a minimal package before restoring unrelated features.
 
-An optional individual game callback has the signature
-`void OnStartLevel(const BML::ModContext &in ctx)`, with the existing native event
-names from OnPreStartMenu through OnPostLifeUp. If OnGameEvent exists it takes
-precedence; the individual callback is not also called. OnCommandEvent similarly
-takes precedence over OnPreCommandExecute/OnPostCommandExecute, whose payload is
-the same CommandEvent. Existing Process/Render dispatch order is unchanged.
+All game/engine event callbacks are registered explicitly with `ctx.Events()`
+(such as `OnStartLevel` through `OnPostLifeUp`, `OnPreCommand`,
+`OnPostCommand`, `OnPhysicalize`, etc.) using delegates whose first
+parameter is `const BML::Context &in ctx`. Entry-class legacy methods such as
+`OnGameEvent` or `OnStartLevel` are rejected during load. Existing Process/Render
+dispatch order is unchanged.
 
 ## Lifetime rules
 

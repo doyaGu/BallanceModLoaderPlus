@@ -13,21 +13,20 @@ loader state and one set of host services shared with scripts.
 | One-shot/loop/finite timer | Timer::Registration; explicit ms/ticks |
 | Keyboard, mouse, controller, counted blocking | Input::View / Block, RAW for original queries |
 | Console command and completion | Command::Registration |
-| Checked object identity and scene state | Scene.h and existing ObjectRef |
-| Game, cheat, highscore, energy, level data | Gameplay.h |
-| CK clock/tick and speedrun timer | Time.h/.hpp and Speedrun.h |
-| Load-time ball/floor/module registration | Gameplay registration definitions with Context |
-| One pending Render skip / widescreen correction | UI::SkipNextRender / SetWidescreenAdjustment |
-| Initial conditions / object visibility | Scene::SetIC / RestoreIC / Show |
-| Messages, built-in HUD and menus | UI.h |
-| Add an entry to your Mod details | ModMenu::Page |
-| Ballance-style immediate UI | Bui.hpp; local Window/Page/Menu |
-| Engine-backed 2D UI | Gui.hpp and local BGui controllers |
+| Checked object identity and scene state | Scene.h/.hpp (`ctx.Scene()`) and existing ObjectRef |
+| Game, cheat, highscore, energy, level data | Gameplay.h/.hpp (`ctx.Gameplay()`) |
+| CK clock/tick and speedrun timer | Time.h/.hpp (`ctx.Time()`) and Speedrun.h/.hpp (`ctx.Speedrun()`) |
+| Load-time ball/floor/module registration | Gameplay definitions via `ctx.Gameplay()` |
+| One pending Render skip / widescreen correction | `ctx.HUD().SkipNextRender()` / `SetWidescreenAdjustment(...)` |
+| Initial conditions / object visibility | `ctx.Scene().SetIC` / `RestoreIC` / `Show` |
+| Messages, built-in HUD and menus | `HUD.hpp` (`ctx.HUD()`) or pure C `UI.h` |
+| Add an entry to your Mod details | `Menu.hpp` (`ctx.Menu()`) or pure C `ModMenu.h` |
+| Ballance-style immediate UI | `Bui.hpp` (`BML::Bui`); local Window/Page/Menu |
+| Legacy C `bml.gui` 2D UI table | Pure C `Gui.h` (for existing pure C consumers) |
 | Prototypes, Blocks, execution and graph editing | Behavior.hpp and Behavior/Blocks |
 | Direct CK objects/managers | Engine.hpp + BML::Engine, then existing CK2 APIs |
 | Direct host ImGui | ImGui.hpp + BML::ImGui |
 | Advanced widget flags/callbacks | Bui/ImGui.hpp (Engine + ImGui) |
-| Vx/CK conveniences for BGui | Gui/Engine.hpp (Engine) |
 | Small named bytes shared by Mods | DataShare |
 | Typed services between native and scripts | Generated IMC RPC/Topics/futures |
 | Native provider's process-local C table | Interface.hpp and a declared provider dependency |

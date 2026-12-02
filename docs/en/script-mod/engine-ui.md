@@ -22,7 +22,7 @@ of building overlapping wrappers:
 | Add BML+ config, commands, resources, lifecycle, or loader UI | BML+ script mod APIs |
 | Patch engine internals or expose a native service | Native plugin with a guarded CKAS extension if scripts need it |
 
-BML+ callbacks receive `BML::ModContext`, not `ScriptContext` or
+BML+ callbacks receive `BML::Context`, not `ScriptContext` or
 `CKBehaviorContext`. Use `BML::Engine::BorrowContext(ctx, ck)` only with APIs that accept a
 `CKContext@`. Do not fake one context as another.
 
@@ -42,13 +42,13 @@ Prefer CKAS references for identity that crosses callbacks:
 ```angelscript
 Entity3DRef@ ball;
 
-void OnLoad(const BML::ModContext &in ctx) {
+void OnLoad(const BML::Context &in ctx) {
   CKContext@ ck;
   if (BML::Engine::BorrowContext(ctx, ck) != BML::ERROR_OK) return;
   @ball = Scene::FindEntity3D(ck, "Ball");
 }
 
-void OnProcess(const BML::ModContext &in ctx) {
+void OnProcess(const BML::Context &in ctx) {
   CKContext@ ck;
   if (BML::Engine::BorrowContext(ctx, ck) != BML::ERROR_OK) return;
   if (ck is null || ball is null || !ball.valid)
@@ -73,10 +73,10 @@ before passing a stored raw handle to the other `BML::CK` helpers.
 `BML::CK` contains small stateless helpers, not a second complete Virtools API:
 
 ```angelscript
-void OnLoad(const BML::ModContext &in ctx) {
+void OnLoad(const BML::Context &in ctx) {
   BML::ObjectRef reference;
   CKObject@ object;
-  if (BML::Scene::FindObject("Some_Array", CKCID_DATAARRAY, reference) != BML::ERROR_OK ||
+  if (ctx.Scene().FindObject("Some_Array", CKCID_DATAARRAY, reference) != BML::ERROR_OK ||
       BML::Engine::BorrowObject(ctx, reference, CKCID_DATAARRAY, object) != BML::ERROR_OK) return;
   CKDataArray@ data = cast<CKDataArray>(object);
   int column = BML::CK::FindColumn(data, "Name");
@@ -91,14 +91,14 @@ void OnLoad(const BML::ModContext &in ctx) {
 
 ## Content registration
 
-`BML::Gameplay::RegisterBallType`, `RegisterFloorType`, `RegisterModuleBall`,
+`ctx.Gameplay().RegisterBallType`, `RegisterFloorType`, `RegisterModuleBall`,
 `RegisterModuleConvex`, `RegisterTrafo` and `RegisterModule` expose common
 Ballance content registration. Call them from `OnLoad`; late registration
 returns `ERROR_ACCESS_DENIED`.
 
 ```angelscript
-void OnLoad(const BML::ModContext &in ctx) {
-  BML::BallTypeDefinition ball;
+void OnLoad(const BML::Context &in ctx) {
+  BML::Gameplay::BallTypeDefinition ball;
   ball.BallId = "example.ball";
   ball.BallName = "Example Ball";
   ball.BallFile = "Resources/example_ball.nmo";
@@ -107,8 +107,8 @@ void OnLoad(const BML::ModContext &in ctx) {
   ball.Elasticity = 0.2f;
   ball.Mass = 1.0f;
   ball.Radius = 2.0f;
-  if (BML::Gameplay::RegisterBallType(ctx, ball) != BML::ERROR_OK)
-    ctx.LogWarn("failed to register ball type");
+  if (ctx.Gameplay().RegisterBallType(ball) != BML::ERROR_OK)
+    ctx.Log().Warn("failed to register ball type");
 }
 ```
 
@@ -130,24 +130,29 @@ semantics. See [Behavior authoring](../behavior-authoring.md) section 10.
 ## Hook Block
 
 Hook Block inserts a callback at a known point in an existing Virtools behavior
-graph. `InsertHookBlock*` places the block through the Script Mod's Behavior
-Session and splices it into one Link with a Patch, so removing the hook or
-unloading the Mod restores the original Link. Prefer `BML::Behavior` Hook /
-Before / After when the change belongs to a larger Patch or must follow a
-Script into later worlds through a Plan. CKAngelScript should find the owner
-script and Building Blocks.
+graph. `BML::Hook::InsertAfter` / `InsertBefore` / `InsertBetween` place the
+block through the Script Mod's Behavior Session and splice it into one Link with
+a Patch, so removing the hook or unloading the Mod restores the original Link.
+Prefer `BML::Behavior` Hook / Before / After when the change belongs to a larger
+Patch or must follow a Script into later worlds through a Plan. CKAngelScript
+should find the owner script and Building Blocks.
 
 ```angelscript
 BML::HookBlockRef@ hook;
 
-int OnBallHook(const BML::ModContext &in ctx,
+int OnBallHook(const BML::Context &in ctx,
                const BML::HookBlockEvent &in event) {
-  ctx.LogInfo("Hooked " + event.BlockName);
+  ctx.Log().Info("Hooked " + event.BlockName);
   return CKBR_OK;
 }
 
-void OnLoad(const BML::ModContext &in ctx) {
-  CKBehavior@ owner = ctx.BorrowScriptByName("Gameplay_Ingame");
+void OnLoad(const BML::Context &in ctx) {
+  BML::ObjectRef ownerRef;
+  CKObject@ ownerObject;
+  if (ctx.Scene().FindObject("Gameplay_Ingame", CKCID_BEHAVIOR, ownerRef) != BML::ERROR_OK ||
+      BML::Engine::BorrowObject(ctx, ownerRef, CKCID_BEHAVIOR, ownerObject) != BML::ERROR_OK)
+    return;
+  CKBehavior@ owner = cast<CKBehavior>(ownerObject);
   if (owner is null)
     return;
 
@@ -162,7 +167,7 @@ void OnLoad(const BML::ModContext &in ctx) {
   if (source is null)
     return;
 
-  @hook = ctx.InsertHookBlockAfter(owner, source, OnBallHook, "example hook");
+  @hook = BML::Hook::InsertAfter(owner, source, BML::HookBlockCallback(OnBallHook), "example hook");
 }
 ```
 
@@ -171,9 +176,8 @@ The example searches direct children with existing CKBehavior methods; replace
 `FindSubBehaviorByName` helper. For nested or ambiguous graphs, use the existing
 Behavior inspection/selectors to choose the exact node.
 
-`CreateHookBlock` creates an unattached block. `InsertHookBlockAfter`,
-`InsertHookBlockBefore`, and `InsertHookBlockBetween` cover common one-input,
-one-output patches. If several links match, find a more specific source or
+`BML::Hook::Create` creates an unattached block. `BML::Hook::InsertAfter`,
+`InsertBefore`, and `InsertBetween` cover common one-input, one-output patches. If several links match, find a more specific source or
 target before insertion.
 
 By default the block activates all outputs after the callback. Set
@@ -194,7 +198,7 @@ no level is loaded or the target is null. It does not expose private PhysicsRT
 manager types.
 
 ```angelscript
-void MakeBallPhysical(const BML::ModContext &in ctx, CK3dEntity@ target) {
+void MakeBallPhysical(const BML::Context &in ctx, CK3dEntity@ target) {
   BML::PhysicalizeDefinition def;
   def.Fixed = false;
   def.Friction = 0.4f;
@@ -205,7 +209,7 @@ void MakeBallPhysical(const BML::ModContext &in ctx, CK3dEntity@ target) {
 
   if (!BML::Physics::PhysicalizeBall(
           target, def, VxVector(0.0f, 0.0f, 0.0f), 2.0f))
-    ctx.LogWarn("physicalize failed");
+    ctx.Log().Warn("physicalize failed");
 }
 ```
 
@@ -215,11 +219,9 @@ materials explicitly.
 
 ## BML UI
 
-`BML::UI` contains two kinds of operation:
-
-- messages, menu state, and HUD commands that can run from normal callbacks;
-- drawing controls that require the active ImGui frame and must run from
-  `OnProcess`.
+Use `ctx.HUD()` for messages, menu state, and HUD commands from normal callbacks,
+and `BML::UI` immediate drawing controls inside an active ImGui frame from
+`OnProcess`.
 
 ```angelscript
 bool enabled = true;
@@ -227,11 +229,11 @@ int count = 3;
 string search = "";
 ImVec4 accent = ImVec4(0.38f, 0.69f, 0.94f, 1.0f);
 
-void OnProcess(const BML::ModContext &in ctx) {
+void OnProcess(const BML::Context &in ctx) {
   BML::UI::Title("Example Script");
   BML::UI::WrappedText("BML controls", 360.0f);
   if (BML::UI::MainButton("Click"))
-    ctx.LogInfo("clicked");
+    ctx.Log().Info("clicked");
   BML::UI::YesNoButton("Enabled", enabled);
   BML::UI::InputIntButton("Count", count);
   BML::UI::ColorButton("Accent", accent);
@@ -251,7 +253,7 @@ and `ImGuiStyle@` are valid only for the current frame.
 ```angelscript
 string filter = "";
 
-void OnProcess(const BML::ModContext &in ctx) {
+void OnProcess(const BML::Context &in ctx) {
   if (ImGui::Begin("Advanced ImGui")) {
     ImGui::TextUnformatted("Custom script UI");
     ImGui::InputText("Filter", filter, 128);

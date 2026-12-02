@@ -194,19 +194,19 @@ if (event == BML::GAME_EVENT_START_LEVEL) {
     CK3dEntity@ ball;
     BML::ObjectRef ballRef;
     CKObject@ ballObject;
-        if (BML::Scene::FindObject("Ball", CKCID_3DENTITY, ballRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject("Ball", CKCID_3DENTITY, ballRef) == BML::ERROR_OK &&
         BML::Engine::BorrowObject(ctx, ballRef, CKCID_3DENTITY, ballObject) == BML::ERROR_OK)
         @ball = cast<CK3dEntity>(ballObject);
-    ctx.LogInfo("Ball: " + (ball is null ? "null" : "found"));
+    ctx.Log().Info("Ball: " + (ball is null ? "null" : "found"));
 
     // 验证 DataArray 存在
     CKDataArray@ table;
     BML::ObjectRef tableRef;
     CKObject@ tableObject;
-        if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
+        if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
         BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
         @table = cast<CKDataArray>(tableObject);
-    ctx.LogInfo("CurrentLevel: " + (table is null ? "null" : "found"));
+    ctx.Log().Info("CurrentLevel: " + (table is null ? "null" : "found"));
 }
 ```
 

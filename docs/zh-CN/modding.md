@@ -6,7 +6,7 @@
 
 | 路线 | 入口 | 构建与部署 |
 | --- | --- | --- |
-| 脚本 | `[bml.mod]` 类和 `BML::ModContext` 回调 | 配套 CKAngelScript；`.mod.as`、目录或 ZIP |
+| 脚本 | `[bml.mod]` 类和 `BML::Context` 回调 | 配套 CKAngelScript；`.mod.as`、目录或 ZIP |
 | 原生 C++20 | `BML::Mod::Instance` + `BML_DEFINE_MOD` | 版本化 C 入口；内嵌 ABI 的单文件 `.bmodp` |
 | 原生 C11 | `Mod.h` 的 `BML_GetModInterface` | 同一 C 协议与内嵌 ABI |
 | 原生/脚本服务 | 生成式 IMC RPC 和 Topic | `.imc`、审查后的 lock、语言绑定 |

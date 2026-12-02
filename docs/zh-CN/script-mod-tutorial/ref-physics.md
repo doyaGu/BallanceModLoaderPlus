@@ -111,12 +111,14 @@ if (ball !is null && BML::CK::IsValid(ball)) {
 @ball = null;
 ```
 
-清理时机：`GAME_EVENT_PRE_EXIT_LEVEL`、`GAME_EVENT_PRE_LOAD_LEVEL`、`OnUnload`。
+清理时机：`ctx.Events().OnPreExitLevel`、`ctx.Events().OnPreLoadLevel`、`OnUnload`。
 
-## OnPhysicalize 回调
+## PhysicalizeEvent 与 OnPhysicalize 回调
+
+通过 `ctx.Events().OnPhysicalize(BML::PhysicalizeEventCallback(this.HandlePhysicalize))` 订阅：
 
 ```angelscript
-void OnPhysicalize(const BML::ModContext &in ctx, const BML::PhysicalizeEvent &in event)
+void HandlePhysicalize(const BML::Context &in ctx, const BML::PhysicalizeEvent &in event)
 ```
 
 ### PhysicalizeEvent 属性
@@ -136,7 +138,7 @@ void OnPhysicalize(const BML::ModContext &in ctx, const BML::PhysicalizeEvent &i
 | LinearDamp | float |
 | RotDamp | float |
 | CollisionSurface | string |
-| MassCenter | VxVector |
+| MassCenter | BML::Vec3 |
 | SphereCount | int |
 | ConvexCount | int |
 | ConcaveCount | int |
@@ -153,8 +155,10 @@ CKMesh@ event.BorrowConcaveMesh(int index);
 
 ## OnUnphysicalize 回调
 
+通过 `ctx.Events().OnUnphysicalize(...)` 订阅：
+
 ```angelscript
-void OnUnphysicalize(const BML::ModContext &in ctx, const BML::ObjectEvent &in event)
+void HandleUnphysicalize(const BML::Context &in ctx, const BML::ObjectEvent &in event)
 // event.TargetId, event.TargetName, event.BorrowTarget()
 ```
 

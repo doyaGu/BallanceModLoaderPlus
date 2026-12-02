@@ -23,7 +23,7 @@ BML 的命令栏（按 `/` 打开）提供了运行时入口。本章为 HelloMo
 一个完整命令包含：
 
 1. **定义（CommandDefinition）**：描述命令的名字、别名、说明、用法
-2. **执行回调（CommandExecute）**：玩家回车后执行的逻辑
+2. **执行回调（CommandAction / CommandHandler）**：玩家回车后执行的逻辑
 3. **补全回调（CommandComplete）**：输入过程中提供候选词
 
 三者在 `OnLoad` 里组装并注册到 BML。
@@ -45,13 +45,13 @@ BML 的命令栏（按 `/` 打开）提供了运行时入口。本章为 HelloMo
 ```angelscript
 private string lastCommand = "none";
 
-void OnLoad(const BML::ModContext &in ctx) {
+void OnLoad(const BML::Context &in ctx) {
     RegisterCommands(ctx);
-    ctx.LogInfo("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
-    BML::UI::AddMessage("HelloMod loaded.");
+    ctx.Log().Info("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
+    ctx.HUD().ShowMessage("HelloMod loaded.");
 }
 
-private void RegisterCommands(const BML::ModContext &in ctx) {
+private void RegisterCommands(const BML::Context &in ctx) {
     BML::CommandDefinition def;
     def.Name = "hello";
     def.Alias = "h";
@@ -60,18 +60,18 @@ private void RegisterCommands(const BML::ModContext &in ctx) {
     def.Category = "Tutorial";
     def.Enabled = true;
 
-    BML::CommandExecute@ execute = BML::CommandExecute(this.OnHelloCommand);
+    BML::CommandHandler@ execute = BML::CommandHandler(this.OnHelloCommand);
     BML::CommandComplete@ complete = BML::CommandComplete(this.CompleteHelloCommand);
 
-    BML::CommandRef@ command;
+    BML::CommandHandle@ command;
     int code = ctx.Commands().Register(def, execute, command, complete);
     if (code != BML::ERROR_OK) {
-        ctx.LogWarn("HelloMod command registration failed");
+        ctx.Log().Warn("HelloMod command registration failed");
         return;
     }
     BML::CommandInfo info;
     if (command.Read(info) == BML::ERROR_OK)
-        ctx.LogInfo("HelloMod command registered: " + info.Name);
+        ctx.Log().Info("HelloMod command registered: " + info.Name);
 }
 ```
 
@@ -89,28 +89,27 @@ private void RegisterCommands(const BML::ModContext &in ctx) {
 ### 理解 funcdef 与回调
 
 ```angelscript
-BML::CommandExecute@ execute = BML::CommandExecute(this.OnHelloCommand);
+BML::CommandHandler@ execute = BML::CommandHandler(this.OnHelloCommand);
 ```
 
-这一行涉及 AngelScript 的 **funcdef（函数类型定义）** 概念。`BML::CommandExecute` 是 BML 预定义的函数类型，它规定了"执行回调必须长什么样"（参数列表和返回值）。
+这一行涉及 AngelScript 的 **funcdef（函数类型定义）** 概念。`BML::CommandHandler`（或无返回值的 `BML::CommandAction`）是 BML 预定义的函数类型，它规定了"执行回调必须长什么样"（参数列表和返回值）。
 
 `@` 表示这是一个函数句柄。注册命令时，脚本把 `this.OnHelloCommand` 交给 BML；玩家执行命令时，BML 再调用这个函数。
 
-补全回调 `BML::CommandComplete` 同理，只是参数列表多了一个 `completions`，用于写入候选词。
+补全回调 `BML::CommandComplete` 同理，只是参数列表还包含请求和 `completions` 收集器，用于写入候选词。
 
-### CommandRef 返回值
+### CommandHandle 返回值
 
-Register 返回错误码，CommandRef 通过 out 接收。只有 code == BML::ERROR_OK 才成功；
-失败 out 为 null。后续使用 IsValid() 判活，Read(CommandInfo &out) 读取拥有数据的元信息。
-丢弃脚本 Ref 不注销，显式 Unregister 或由运行期退休清理。
+Register 返回错误码，`CommandHandle` 通过 out 接收。只有 `code == BML::ERROR_OK` 才成功；
+失败 out 为 null。后续使用 `IsValid()` 判活，`Read(CommandInfo &out)` 读取拥有数据的元信息。
+丢弃脚本句柄不注销，显式 `Cancel()` 或由运行期退休清理。
 
 ---
 
 ## 执行回调
 
 ```angelscript
-private int OnHelloCommand(const BML::ModContext &in ctx,
-                           const BML::CommandInvocation &in call) {
+private int OnHelloCommand(const BML::CommandCall &in call) {
     string action = "status";
     if (call.ArgumentCount > 0) call.ReadArgument(0, action);
     lastCommand = call.InvokedAs;
@@ -120,24 +119,26 @@ private int OnHelloCommand(const BML::ModContext &in ctx,
         lastCommand += " " + argument;
     }
     if (action == "toggle") showWindow = !showWindow;
-    BML::UI::AddMessage("Command: " + lastCommand);
+    BML::Context ctx;
+    if (call.BorrowContext(ctx))
+        ctx.HUD().ShowMessage("Command: " + lastCommand);
     return 0;
 }
 ```
 
-### CommandInvocation 字段
+### CommandCall 字段
 
 Name 是注册的规范名，InvokedAs 是输入的名称或别名。ArgumentCount 与 ReadArgument
 使用不含命令名的零基参数。Input/HasInput() 区分管道输入与空输入，Write 输出到当前
-管道。回调返回非负业务状态，0 通常表示成功；API 调用的错误码另行检查。保存副本
-不能延长 sink 或请求的回调寿命。OnCommandEvent 仍是独立的前后通知协议。
+管道，需要服务上下文时调用 `call.BorrowContext(ctx)`。回调返回非负业务状态，0 通常表示成功；API 调用的错误码另行检查。保存副本
+不能延长 sink 或请求的回调寿命。CommandEvent 仍通过 `ctx.Events().OnCommand` / `OnPreCommand` / `OnPostCommand` 订阅。
 
 ---
 
 ## 补全回调
 
 ```angelscript
-private int CompleteHelloCommand(const BML::ModContext &in ctx,
+private int CompleteHelloCommand(const BML::Context &in ctx,
                                  const BML::CommandCompletionRequest &in request,
                                  const BML::CommandCompletion &in completions) {
     int code = completions.Add("status");
@@ -189,7 +190,7 @@ ImGui::TextUnformatted("Last command: " + lastCommand);
 | 日志中没有注册成功的信息 | 确认 `RegisterCommands(ctx)` 在 `OnLoad` 中被调用；检查是否有编译错误导致脚本未加载 |
 | 日志显示 "registration failed" | `command is null` 或 `!command.IsValid()` 为真。检查是否有其他 Mod 已注册同名命令 |
 | 命令栏输入后无反应 | 确认输入格式正确（`hello` 而非 `/hello`，命令栏已自动添加 `/`）；确认 `def.Enabled = true` |
-| 没有补全候选词出现 | 确认命令名后输入了空格；确认 `complete` 句柄传给了 `RegisterCommand` 的第三个参数 |
+| 没有补全候选词出现 | 确认命令名后输入了空格；确认 `complete` 句柄传给了 `ctx.Commands().Register` 的第四个参数 |
 | 补全列表为空但不报错 | 确认 `CompleteHelloCommand` 内部调用了 `completions.Add(...)`；检查函数签名是否匹配 funcdef |
 | toggle 无效果但无报错 | 确认 `showWindow` 变量在类中声明为 `private bool showWindow = true`（上一章内容） |
 

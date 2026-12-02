@@ -101,7 +101,7 @@ auto result = session.Apply(
     "My edit", Behavior::EditOwnership::Submission,
     Behavior::On(Behavior::Scripts::One("Levelinit_build"), edit));
 if (result) {
-    auto submission = result.Take();
+    auto submission = std::move(result).Value();
     auto updated = submission.SetInput(input, false);
     if (updated) {
         auto installation = submission.Find();
@@ -145,15 +145,15 @@ using namespace BML::Behavior;
 
 auto opened = Session::Open();
 if (!opened) {
-    (void)ctx.LogError("Behavior unavailable: " + opened.GetStatus().Message);
+    ctx.Log().Error("Behavior unavailable: " + opened.GetStatus().Message);
     return;
 }
-m_Behavior = opened.Take();
+m_Behavior = std::move(opened).Value();
 ```
 
 The Loader verifies the calling module and binds the Session to the current Mod generation. A Session survives world reset; runs, Scripts, Watches, and Patches tied to that world do not. On Mod unload, the Loader stops new admission and retires callbacks and native Behaviors before unloading the module.
 
-`Behavior::Result<T>` is an alias of the shared `BML::Result<T, Behavior::Status>`; only the diagnostic remains Behavior-specific. `Result<T>::Value()` borrows from a named Result; a temporary Result may return a copyable value directly. Use `Take()` when ownership of a move-only domain object leaves a successful Result. `Take()` clears the stored value, while keeping `Code()` and `GetStatus()` available for diagnostics.
+`Behavior::Result<T>` is an alias of the shared `BML::Result<T, Behavior::Status>`; only the diagnostic remains Behavior-specific. Call `Result<T>::Value()` on a temporary Result or `std::move(result).Value()` to move ownership of a move-only domain object out of a named Result; moving via rvalue `Value()` clears the stored value, while keeping `Code()` and `GetStatus()` available for diagnostics.
 
 Objects created through a Session retain their own Session lease. Moving or `Reset()`-ing the original `Session` value releases that value's lease but does not invalidate a live Block, run, Script, Watch, Patch, or Plan. The native Session closes when its last lease is released.
 
@@ -412,7 +412,7 @@ graph.Bind(left, 2.0f)
 auto created = m_Behavior.CreateScript(owner, "My Script", body);
 if (!created)
     return;
-Script script = created.Take();
+Script script = std::move(created).Value();
 script.Activate();
 ```
 
@@ -617,7 +617,7 @@ auto submitted = session.Plan(
     "custom-level-route",
     On(Scripts::One("Levelinit_build"), levelEdit));
 if (submitted) {
-    Plan plan = submitted.Take();
+    Plan plan = std::move(submitted).Value();
     auto instances = plan.Instances();
     if (instances && instances->size() == 1) {
         Plan::Instance instance = std::move(instances->front());
@@ -698,7 +698,7 @@ auto spawned = m_Behavior.SpawnIn(script, Hook([](const HookEvent &event) {
 }), shape);
 if (!spawned)
     return;
-Instance hook = spawned.Take();
+Instance hook = std::move(spawned).Value();
 ```
 
 `HookBlock` sets the number of Ins and Outs and whether the Block activates every Out after the callback. With `ActivatesOutputs = false`, the callback activates the Outs it chooses on the Block that `HookEvent::Block` names. A callback that did not complete still passes the activation to every Out, so a faulted hook never stalls the graph. Only the placed Block is bound to the callback: a copy of it, or a Block saved and loaded again, passes every activation through.
@@ -775,7 +775,7 @@ options.FontIndex = 2;
 
 auto made = Blocks::Text2D::Make(m_Behavior, options);
 if (made) {
-    auto text = made.Take().SpawnIn(graph);
+    auto text = std::move(made).Value().SpawnIn(graph);
 }
 ```
 

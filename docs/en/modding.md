@@ -7,7 +7,7 @@ extensions or a measured performance need.
 
 | Route | Entry | Build/deployment |
 | --- | --- | --- |
-| Script | `[bml.mod]` class and `BML::ModContext` callbacks | Matching CKAngelScript runtime; `.mod.as`, directory or ZIP |
+| Script | `[bml.mod]` class and `BML::Context` callbacks | Matching CKAngelScript runtime; `.mod.as`, directory or ZIP |
 | Native C++20 | `BML::Mod::Instance` + `BML_DEFINE_MOD` | Versioned C entry; self-contained `.bmodp` with embedded ABI |
 | Native C11 | `BML_GetModInterface` in `Mod.h` | Same C protocol and embedded ABI |
 | Native/script service | Generated IMC RPC and Topics | `.imc`, reviewed lock, generated language bindings |

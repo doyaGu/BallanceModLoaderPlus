@@ -41,24 +41,24 @@ void DrawChild(BML::MenuPageFrame &inout frame) {
 
 [bml.mod id="example.menu.script" name="Menu Example" version="1.0.0"]
 class MenuExampleMod {
-  BML::MenuPageRef@ entryPage;
-  BML::MenuPageRef@ childPage;
+  BML::MenuPageHandle@ entryPage;
+  BML::MenuPageHandle@ childPage;
 
-  void OnLoad(const BML::ModContext &in ctx) {
+  void OnLoad(const BML::Context &in ctx) {
     BML::MenuPageDefinition entry;
     entry.Id = "overview";
     entry.Label = "Overview";
-    int code = ctx.RegisterMenuPage(entry, DrawEntry, entryPage);
+    int code = ctx.Menu().RegisterPage(entry, BML::MenuPageDraw(DrawEntry), entryPage);
     if (code != BML::ERROR_OK) return;
 
     BML::MenuPageDefinition child;
     child.Id = "child";
     child.Label = "Details";
     child.ShowInDetails = false;
-    code = ctx.RegisterMenuPage(child, DrawChild, childPage);
+    code = ctx.Menu().RegisterPage(child, BML::MenuPageDraw(DrawChild), childPage);
   }
 
-  void OnUnload(const BML::ModContext &in ctx) {
+  void OnUnload(const BML::Context &in ctx) {
     if (childPage !is null) childPage.Unregister();
     if (entryPage !is null) entryPage.Unregister();
   }
@@ -69,7 +69,7 @@ class MenuExampleMod {
 adding history; `Close` exits the Mods menu. Page IDs are at most 255 bytes,
 and targets resolve only within the registering Mod. Pages are also
 unregistered automatically before a Script Mod is unloaded or hot-reloaded.
-A `MenuPageRef` becomes invalid after removal
+A `MenuPageHandle` becomes invalid after removal
 or replacement, and its callbacks are not called again after unregistration.
 Draw callbacks run inside the Mods menu's central, scrollable ImGui content
 region; do not start or end a frame. The loader supplies the native Back

@@ -5,7 +5,7 @@
 ```angelscript
 BML::ObjectRef reference;
 CKObject@ object;
-if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, reference) == BML::ERROR_OK &&
+if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, reference) == BML::ERROR_OK &&
     BML::Engine::BorrowObject(ctx, reference, CKCID_DATAARRAY, object) == BML::ERROR_OK) {
     CKDataArray@ table = cast<CKDataArray>(object);
 }
@@ -63,7 +63,7 @@ void BML::CK::RestoreIC(CKBeObject@ object, bool hierarchy = false);
 CKGroup@ group;
 BML::ObjectRef groupRef;
 CKObject@ groupObject;
-if (BML::Scene::FindObject("P_Extra_Point", CKCID_GROUP, groupRef) == BML::ERROR_OK &&
+if (ctx.Scene().FindObject("P_Extra_Point", CKCID_GROUP, groupRef) == BML::ERROR_OK &&
     BML::Engine::BorrowObject(ctx, groupRef, CKCID_GROUP, groupObject) == BML::ERROR_OK)
     @group = cast<CKGroup>(groupObject);
 if (group is null) return;

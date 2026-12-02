@@ -6,7 +6,7 @@
 CKDataArray@ table;
 BML::ObjectRef tableRef;
 CKObject@ tableObject;
-if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
+if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
     BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
     @table = cast<CKDataArray>(tableObject);
 int BML::CK::GetRowCount(CKDataArray@ table);
@@ -35,7 +35,7 @@ bool BML::CK::SetBool(CKDataArray@ table, int row, int col, bool value);
 CKDataArray@ table;
 BML::ObjectRef tableRef;
 CKObject@ tableObject;
-if (BML::Scene::FindObject("CurrentLevel", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
+if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
     BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
     @table = cast<CKDataArray>(tableObject);
 if (table is null) return;
@@ -74,6 +74,6 @@ BML::CK::SetInt(table, 0, col, oldValue);
 
 - 行列索引从 0 开始
 - 用 FindColumn 按名字查列，不要硬编码列号
-- 每次操作前重新 BorrowDataArrayByName
+- 每次操作前重新通过 `ctx.Scene().FindObject` + `BML::Engine::BorrowObject` 解析句柄
 - 写入前必须备份，退出关卡时回滚
 - 读取安全，写入有风险

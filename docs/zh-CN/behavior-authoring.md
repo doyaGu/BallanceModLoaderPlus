@@ -105,7 +105,7 @@ auto result = session.Apply(
     "My edit", Behavior::EditOwnership::Submission,
     Behavior::On(Behavior::Scripts::One("Levelinit_build"), edit));
 if (result) {
-    auto submission = result.Take();
+    auto submission = std::move(result).Value();
     auto updated = submission.SetInput(input, false);
     if (updated) {
         auto installation = submission.Find();
@@ -142,15 +142,15 @@ using namespace BML::Behavior;
 
 auto opened = Session::Open();
 if (!opened) {
-    (void)ctx.LogError("Behavior unavailable: " + opened.GetStatus().Message);
+    ctx.Log().Error("Behavior unavailable: " + opened.GetStatus().Message);
     return;
 }
-m_Behavior = opened.Take();
+m_Behavior = std::move(opened).Value();
 ```
 
 Loader 会核对调用模块，并把 Session 绑定到当前 Mod generation。Session 跨 world reset 保持有效；run、Script、Watch 和 Patch 等 world-bound 对象不会。Mod 卸载时，Loader 会先停止新 admission，并在 模块释放前完成 callback 和 native Behavior 的退役。
 
-`Behavior::Result<T>` 是共用 `BML::Result<T, Behavior::Status>` 的别名，只有诊断信息属于 Behavior。对具名 Result 调用 `Result<T>::Value()` 只借用其中的值；临时 Result 可以直接按值返回可复制对象。move-only 领域对象需要转移所有权时使用 `Take()`。`Take()` 会清空结果中的值，但 `Code()` 和 `GetStatus()` 仍可用于读取诊断。
+`Behavior::Result<T>` 是共用 `BML::Result<T, Behavior::Status>` 的别名，只有诊断信息属于 Behavior。对具名 Result 调用 `Result<T>::Value()` 会借用其中的值；对临时 Result 调用 `.Value()` 或对具名 Result 调用 `std::move(result).Value()` 会把 move-only 领域对象的所有权移出，同时清空 Result 中保存的值并保留 `Code()` 与 `GetStatus()` 供诊断读取。
 
 由 Session 创建的对象持有自己所需的 Session lease。移动或对最初的 `Session` 值调用 `Reset()`，只会释放这个值持有的 lease，不会使仍存活的 Block、run、Script、Watch、Patch 或 Plan 失效。最后一个 lease 释放时，native Session 才关闭。
 
@@ -394,7 +394,7 @@ graph.Bind(left, 2.0f)
 auto created = m_Behavior.CreateScript(owner, "My Script", body);
 if (!created)
     return;
-Script script = created.Take();
+Script script = std::move(created).Value();
 script.Activate();
 ```
 
@@ -573,7 +573,7 @@ auto submitted = session.Plan(
     "custom-level-route",
     On(Scripts::One("Levelinit_build"), levelEdit));
 if (submitted) {
-    Plan plan = submitted.Take();
+    Plan plan = std::move(submitted).Value();
     auto instances = plan.Instances();
     if (instances && instances->size() == 1) {
         Plan::Instance instance = std::move(instances->front());
@@ -639,7 +639,7 @@ auto spawned = m_Behavior.SpawnIn(script, Hook([](const HookEvent &event) {
 }), shape);
 if (!spawned)
     return;
-Instance hook = spawned.Take();
+Instance hook = std::move(spawned).Value();
 ```
 
 `HookBlock` 设置 In 与 Out 的数量，以及 callback 之后是否激活全部 Out。`ActivatesOutputs = false` 时，由 callback 在 `HookEvent::Block` 指向的 Block 上激活它选择的 Out。callback 没有完成时，这次激活仍会传给全部 Out，出错的 hook 不会让 graph 停住。只有放置出来的那个 Block 绑定到 callback：它的副本，或保存后重新载入的 Block，会把每次激活原样传下去。
@@ -712,7 +712,7 @@ options.FontIndex = 2;
 
 auto made = Blocks::Text2D::Make(m_Behavior, options);
 if (made) {
-    auto text = made.Take().SpawnIn(graph);
+    auto text = std::move(made).Value().SpawnIn(graph);
 }
 ```
 

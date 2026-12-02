@@ -17,7 +17,7 @@ native and script mods.
 | --- | --- |
 | Create, load, and package the first script mod | This page |
 | Declare dependencies, implement callbacks, or use hot reload | [Lifecycle and reload](lifecycle.md) |
-| Use ModContext, config, logging, input, timers, or commands | [BML services](services.md) |
+| Use BML::Context, config, logging, input, timers, or commands | [BML services](services.md) |
 | Work with CK objects, behavior graphs, physics, Hook Block, or UI | [Engine and UI](engine-ui.md) |
 | Share data or design a reusable cross-mod service | [Communication](communication.md) |
 | Look up exact declarations | [Script API reference](api.md) |
@@ -70,9 +70,9 @@ manually remains supported. The underlying entry is deliberately small:
          description="Minimal BML+ script mod"
          bml="0.4.0"]
 class HelloScript {
-    void OnLoad(const BML::ModContext &in ctx) {
-        ctx.LogInfo("Hello Script loaded");
-        BML::UI::AddMessage("Hello from your first script mod!");
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Log().Info("Hello Script loaded");
+        ctx.HUD().ShowMessage("Hello from your first script mod!");
     }
 }
 ```

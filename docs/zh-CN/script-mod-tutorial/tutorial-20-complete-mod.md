@@ -27,11 +27,11 @@
 | 回调 | 触发时机 | 适合做什么 |
 | --- | --- | --- |
 | `OnLoad` | 脚本被加载时执行一次 | 读配置、注册命令，这些只做一次的初始化 |
-| `OnGameEvent` | 游戏状态变化时 | 关卡开始/退出时创建或清理对象 |
+| `ctx.Events().On*` | 游戏状态变化时 | 关卡开始/退出时创建或清理对象 |
 | `OnProcess` | 每一帧 | 输入检测、持续力倒计时、绘制窗口 |
 | `OnUnload` | 脚本卸载前 | 最终清理，释放所有资源 |
 
-为什么不把所有逻辑放在 `OnProcess` 里？因为帧回调每秒执行几十次，把"读配置"这种一次性工作放在里面既浪费又容易出错。分离关注点让每个回调的责任清晰：`OnLoad` 保证初始化只跑一次，`OnGameEvent` 保证场景切换时资源被正确管理，`OnProcess` 专注于持续性的每帧行为。
+为什么不把所有逻辑放在 `OnProcess` 里？因为帧回调每秒执行几十次，把"读配置"这种一次性工作放在里面既浪费又容易出错。分离关注点让每个回调的责任清晰：`OnLoad` 保证初始化只跑一次，`ctx.Events()` 注册的事件回调保证场景切换时资源被正确管理，`OnProcess` 专注于持续性的每帧行为。
 
 ### 为什么把逻辑拆分成 private 方法
 
@@ -51,17 +51,17 @@
 
 `OnLoad` 只做两件事：读配置和注册命令。这里不会创建任何游戏对象，因为此时关卡可能尚未加载，`CurrentLevel` 和当前玩家球都还不存在。如果在这里就尝试读取 `CurrentLevel.ActiveBall`，得到的会是 `null`。
 
-`OnGameEvent` 监听三个清理时机（退出关卡前、加载新关卡前、退出游戏）和一个创建时机（关卡开始）。三个清理事件看似重复，但它们覆盖了不同的退出路径，玩家可能通过菜单退出关卡、可能因死亡触发重载、也可能直接关闭游戏。任何一个路径遗漏都会导致残留对象。
+`OnLoad` 注册了四个关卡事件回调：三个清理时机（`OnPreExitLevel`、`OnPreLoadLevel`、`OnExitGame`）和一个创建时机（`OnStartLevel`）。三个清理事件看似重复，但它们覆盖了不同的退出路径，玩家可能通过菜单退出关卡、可能因死亡触发重载、也可能直接关闭游戏。任何一个路径遗漏都会导致残留对象。
 
 `OnProcess` 每帧执行，先处理输入，再推进持续力计时器，最后绘制窗口。顺序有讲究：先处理输入可以让本帧的操作立即反映到窗口显示中。
 
-`OnUnload` 先清理球体再注销命令。注意 `commandRef` 的空值检查，如果 `RegisterCommand` 因某种原因失败（比如命令名冲突），`commandRef` 可能是 `null`。
+`OnUnload` 先清理球体再取消命令。注意 `commandHandle` 的空值检查，如果 `ctx.Commands().Register` 因某种原因失败（比如命令名冲突），`commandHandle` 可能是 `null`。
 
 ### 配置系统
 
-`LoadConfig` 获取配置对象后，为每个属性设定默认值和注释。`GetBoolean(true)` 中的参数 `true` 是默认值，如果配置文件中没有这个条目，返回 `true`。定义的 DefaultValue 使用 ConfigValue(true)，声明成功后读取回退值。第一次具体类型声明可能替换异型加载值，旧类型迁移应先 NONE 声明并严格 Read。
+`LoadConfig` 通过 `ctx.Config().Bool(...)` 声明布尔配置项并读取当前值。参数中的 `true` 是默认值，如果配置文件中没有这个条目，返回 `true` 并写入配置文件。
 
-`SaveBoolean` 在用户通过命令切换窗口开关时调用，确保偏好在下次启动时仍然有效。
+`ToggleWindow` 在用户通过命令切换窗口开关时调用 `showWindowProp.Set(...)`，确保偏好在下次启动时仍然有效。
 
 ### 命令系统
 
@@ -203,7 +203,7 @@ ImGui 按钮 Despawn ─┤
 
 **退出关卡后球体仍然可见**
 
-检查 `OnGameEvent` 是否确实被触发，在 `CleanupBall` 的 `SetLast` 输出中应该看到 `cleaned by game-event`。如果没有这条日志，说明事件未到达。可能是脚本加载顺序问题导致事件在你的回调注册之前就已经发出。
+检查 `OnPreExitLevel` / `OnPreLoadLevel` / `OnExitGame` 订阅回调是否确实被触发，在 `CleanupBall` 的 `SetLast` 输出中应该看到 `cleaned by event`。如果没有这条日志，说明事件未到达或订阅未保留有效状态。
 
 **ImGui 窗口不显示**
 
@@ -217,7 +217,7 @@ ImGui 按钮 Despawn ─┤
 
 完整 mod 骨架完成。你已经掌握了：
 
-- 生命周期管理：`OnLoad` 初始化、`OnGameEvent` 响应场景变化、`OnProcess` 处理帧逻辑、`OnUnload` 清理
+- 生命周期管理：`OnLoad` 初始化、`ctx.Events()` 订阅响应场景变化、`OnProcess` 处理帧逻辑、`OnUnload` 清理
 - 配置系统：注册属性、读取默认值、运行时写回
 - 命令系统：定义、分发、Tab 补全
 - ImGui 窗口：状态显示和交互按钮
