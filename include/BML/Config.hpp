@@ -136,14 +136,22 @@ BML_DETAIL_MODULE_LOCAL inline void LogDeclareFailure(const Mod::Context &ctx,
             if (loggedKeys.size() >= 256 || !loggedKeys.emplace(std::move(dedupeKey)).second)
                 return;
         }
+        const auto appendSanitized = [](std::string &out, std::string_view text) {
+            for (const char ch : text) {
+                if (ch == '\0')
+                    out.append("\\0");
+                else
+                    out.push_back(ch);
+            }
+        };
         std::string message;
         message.reserve(64 + owner.size() + category.size() + key.size());
         message.append("Config declare failed for owner='");
-        message.append(owner);
+        appendSanitized(message, owner);
         message.append("' category='");
-        message.append(category);
+        appendSanitized(message, category);
         message.append("' key='");
-        message.append(key);
+        appendSanitized(message, key);
         message.append("' code=");
         message.append(std::to_string(code));
         const char *errorText = BML_GetErrorString(code);

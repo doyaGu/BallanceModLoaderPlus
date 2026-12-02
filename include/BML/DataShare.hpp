@@ -487,7 +487,8 @@ public:
                                                                    request) != 0
                                    ? BML_OK
                                    : BML_ERROR_NOT_FOUND;
-                    });
+                    },
+                    m_Context.Handle());
                 uint64_t regId = 0;
                 uint64_t regGen = 0;
                 const int reserveStatus = slot.Owned.Reserve(control, regId, regGen);

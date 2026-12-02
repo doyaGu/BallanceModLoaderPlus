@@ -221,8 +221,11 @@ public:
     using CallbackFn = std::function<void(const char *, const void *, size_t)>;
     using CancelHostFn = std::function<int(BML_DataShareRequest)>;
 
-    DataShareRequestControl(CallbackFn callback, CancelHostFn cancelHost) noexcept
-        : m_Callback(std::move(callback)), m_CancelHost(std::move(cancelHost)) {}
+    DataShareRequestControl(CallbackFn callback, CancelHostFn cancelHost,
+                            BML_ModContextHandle contextHandle = 0) noexcept
+        : m_Callback(std::move(callback)),
+          m_CancelHost(std::move(cancelHost)),
+          m_ContextHandle(contextHandle) {}
 
     void BindReservation(OwnedRegistry *registry, uint64_t reservationId) noexcept {
         std::lock_guard lock(m_Mutex);
@@ -248,9 +251,16 @@ public:
             ++m_InFlight;
         }
 
-        try {
-            m_Callback(key, data, size);
-        } catch (...) {
+        if (m_ContextHandle != 0) {
+            (void)GuardCallback(m_ContextHandle, [&] {
+                m_Callback(key, data, size);
+                return BML_OK;
+            });
+        } else {
+            try {
+                m_Callback(key, data, size);
+            } catch (...) {
+            }
         }
 
         CallbackFn toDestroy;
@@ -460,6 +470,7 @@ private:
     CallbackFn m_Callback;
     CancelHostFn m_CancelHost;
     std::weak_ptr<OwnedRegistry::State> m_RegistryState;
+    BML_ModContextHandle m_ContextHandle = 0;
     uint64_t m_ReservationId = 0;
     BML_DataShareRequest m_HostRequestId = BML_DATASHARE_INVALID_REQUEST;
     std::shared_ptr<DataShareRequestControl> m_HostRef;
