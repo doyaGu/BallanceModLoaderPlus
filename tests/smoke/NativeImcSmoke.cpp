@@ -28,7 +28,7 @@ public:
     static BML::Mod::Definition Define(){
         return {"BMLNativeImcSmoke","BML Native IMC Smoke","1.0.0","BML","Validates BML native IMC interfaces in Player",BML_VERSION,{{"BML","",false},{"BMLNativeOptionalDependencySmoke","",true}}};
     }
-    void OnLoad(const BML::Mod::Context &context) override {
+    void OnLoad(const BML::Context &context) override {
         m_Context=context;
         (void)m_Context.Events().OnExitGame([this] {
             Log("BML native IMC smoke exit callback: received=true passed=%s",
@@ -40,7 +40,7 @@ public:
         m_ImcPassed = CheckImc();
     }
 
-    void OnProcess(const BML::Mod::Context &context) override {
+    void OnProcess(const BML::Context &context) override {
         if (m_ExitRequested)
             return;
 
@@ -62,7 +62,7 @@ public:
         (void)m_Context.Gameplay().ExitGame();
     }
 
-    void OnUnload(const BML::Mod::Context &context) override {
+    void OnUnload(const BML::Context &context) override {
         (void)m_ImcNotices.Close();
         (void)m_ImcClient.Close();
         (void)m_ImcProvider.Close();
@@ -70,7 +70,7 @@ public:
     }
 
 private:
-    BML::Mod::Context m_Context;
+    BML::Context m_Context;
     void Log(const char *message) { m_Context.Log().Info(message); }
     template <class... Args>
         requires (sizeof...(Args) > 0)

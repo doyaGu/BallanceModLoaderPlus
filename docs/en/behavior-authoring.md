@@ -136,7 +136,7 @@ entry points use the same submission and recovery implementation.
 
 ## 2. Open a Session
 
-Open a `Session` inside `OnLoad(const BML::Mod::Context &ctx)`;
+Open a `Session` inside `OnLoad(const BML::Context &ctx)`;
 `m_Behavior` below is a `Session` member of the Mod:
 
 ```cpp

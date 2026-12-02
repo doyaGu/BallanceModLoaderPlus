@@ -26,7 +26,7 @@ namespace {
 class PostProcessProbe final : public BML::Mod::Instance {
 public:
     static BML::Mod::Definition Define(){return {"SdlPostProcessProbe","SDL PostProcess regression","1.0.0","BML tests","Checks the shipped loader frame ordering and input edges",BML_VERSION,{}};}
-    void OnLoad(const BML::Mod::Context &context) override {
+    void OnLoad(const BML::Context &context) override {
         m_Context=context;
         Require(context.Mods().Find("BML").Value().Read().Value().Definition.Id == "BML" &&
                 context.Mods().Find("NewBallType").Value().Read().Value().Definition.Id == "NewBallType",
@@ -70,13 +70,13 @@ public:
             }
         });
     }
-    void OnRender(const BML::Mod::Context &,const BML::Mod::RenderEvent &) override { ++m_Renders; }
-    void OnUnload(const BML::Mod::Context &) override {
+    void OnRender(const BML::Context &,const BML::Mod::RenderEvent &) override { ++m_Renders; }
+    void OnUnload(const BML::Context &) override {
         (void)m_Block.Release().Code();
         Write(m_ResultPath + ".unloaded", "unloaded\n");
     }
 
-    void OnProcess(const BML::Mod::Context &) override {
+    void OnProcess(const BML::Context &) override {
         if (m_Finished)
             return;
         ++m_Frames;
@@ -808,7 +808,7 @@ private:
     std::string m_ApiBenchmark;
     uint64_t m_ApiBenchmarkChecksum = 0;
     std::string m_ResultPath;
-    BML::Mod::Context m_Context;
+    BML::Context m_Context;
     BML::Behavior::Edit m_SymbolEdit;
     BML::Behavior::Edit::Node m_SymbolNode;
     BML::Behavior::Edit::Port m_SymbolPort;

@@ -16,7 +16,7 @@ int Increment(const Service::IncrementRequestValue &request, Service::IncrementR
 
 class HelloMod final : public BML::Mod::Instance {
 public:
-    void OnLoad(const BML::Mod::Context &ctx) override {
+    void OnLoad(const BML::Context &ctx) override {
         Service::Provider::Handlers handlers{};
         handlers.Increment = &Increment;
         const int status = m_Provider.Start(handlers);
@@ -26,7 +26,7 @@ public:
                        std::to_string(status));
     }
 
-    void OnUnload(const BML::Mod::Context &ctx) override {
+    void OnUnload(const BML::Context &ctx) override {
         const int status = m_Provider.Close();
         if (status != BML_OK && status != BML_ERROR_NOT_FOUND)
             throw std::runtime_error("Registration cleanup failed: " + std::to_string(status));

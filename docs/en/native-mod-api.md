@@ -13,7 +13,7 @@ function pointers. The original Windows backend is maintained on its own branch.
 
 class MyMod final : public BML::Mod::Instance {
 public:
-    void OnLoad(const BML::Mod::Context &ctx) override {
+    void OnLoad(const BML::Context &ctx) override {
         ctx.Log().Info("My Mod loaded");
         m_StartLevel = ctx.Events().OnStartLevel([ctx](const auto &) {
             ctx.Log().Info("Level started");

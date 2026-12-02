@@ -8,7 +8,7 @@ namespace {
 
 class ValueConsumer final : public BML::Mod::Instance {
   public:
-    void OnLoad(const BML::Mod::Context &ctx) override {
+    void OnLoad(const BML::Context &ctx) override {
         const int openStatus = m_Value.Open();
         if (openStatus != BML_OK)
             throw std::runtime_error("Value interface lookup failed: " +
@@ -22,7 +22,7 @@ class ValueConsumer final : public BML::Mod::Instance {
             throw std::runtime_error("Value interface read failed");
     }
 
-    void OnUnload(const BML::Mod::Context &ctx) override { m_Value.Reset(); }
+    void OnUnload(const BML::Context &ctx) override { m_Value.Reset(); }
 
   private:
     BML::Interfaces::Reference<BML_ExampleValueTraits> m_Value;

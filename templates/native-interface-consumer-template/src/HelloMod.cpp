@@ -8,7 +8,7 @@ namespace {
 
 class HelloMod final : public BML::Mod::Instance {
 public:
-    void OnLoad(const BML::Mod::Context &ctx) override {
+    void OnLoad(const BML::Context &ctx) override {
         const int openStatus = m_Value.Open();
         if (openStatus != BML_OK)
             throw std::runtime_error("Value interface lookup failed: " +
@@ -22,7 +22,7 @@ public:
             throw std::runtime_error("Value interface read failed");
     }
 
-    void OnUnload(const BML::Mod::Context &ctx) override {
+    void OnUnload(const BML::Context &ctx) override {
         m_Value.Reset();
         ctx.Log().Info("Native profile interface consumer: reset=true");
     }

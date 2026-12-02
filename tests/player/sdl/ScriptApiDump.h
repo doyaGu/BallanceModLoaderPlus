@@ -122,7 +122,7 @@ inline std::string DumpBmlScriptApiFromEngine(asIScriptEngine *engine) {
 }
 
 #ifndef BML_SCRIPT_API_DUMP_ENGINE_ONLY
-inline std::string DumpBmlScriptApi(const BML::Mod::Context &context) {
+inline std::string DumpBmlScriptApi(const BML::Context &context) {
     std::string file = context.Resources().Directory(BML::Directory::Game).Value() + "/BuildingBlocks/";
 #if defined(_WIN32)
     file += "AngelScript.dll";

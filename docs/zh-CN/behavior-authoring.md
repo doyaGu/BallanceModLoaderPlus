@@ -133,7 +133,7 @@ AngelScript 使用 `edit.Apply(name, graph, ownership)` 或 `edit.Apply(name, sc
 
 ## 2. 打开 Session
 
-在 `OnLoad(const BML::Mod::Context &ctx)` 内打开 `Session`，
+在 `OnLoad(const BML::Context &ctx)` 内打开 `Session`，
 `m_Behavior` 是 Mod 的 `Session` 成员：
 
 ```cpp

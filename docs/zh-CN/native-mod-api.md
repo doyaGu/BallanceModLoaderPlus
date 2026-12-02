@@ -12,7 +12,7 @@ SDL 原生 Mod 使用版本化的 `bml.mod` C 协议。C++ SDK 是头文件内�
 
 class MyMod final : public BML::Mod::Instance {
 public:
-    void OnLoad(const BML::Mod::Context &ctx) override {
+    void OnLoad(const BML::Context &ctx) override {
         ctx.Log().Info("My Mod 已装载");
         m_StartLevel = ctx.Events().OnStartLevel([ctx](const auto &) {
             ctx.Log().Info("关卡开始");

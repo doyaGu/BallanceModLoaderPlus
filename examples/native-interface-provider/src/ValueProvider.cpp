@@ -18,7 +18,7 @@ constexpr auto kValueInterface = BML::Interfaces::MakeInterface<BML_ExampleValue
 
 class ValueProvider final : public BML::Mod::Instance {
   public:
-    void OnLoad(const BML::Mod::Context &ctx) override {
+    void OnLoad(const BML::Context &ctx) override {
         const int status = m_Value.Open(kValueInterface);
         if (status != BML_OK)
             throw std::runtime_error("Interface publication failed: " + std::to_string(status));
@@ -26,7 +26,7 @@ class ValueProvider final : public BML::Mod::Instance {
                        std::to_string(status));
     }
 
-    void OnUnload(const BML::Mod::Context &ctx) override {
+    void OnUnload(const BML::Context &ctx) override {
         const int status = m_Value.Close();
         if (status != BML_OK && status != BML_ERROR_NOT_FOUND)
             throw std::runtime_error("Registration cleanup failed: " + std::to_string(status));
