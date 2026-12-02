@@ -123,7 +123,6 @@ set(BML_PUBLIC_HEADERS
         ${BML_INCLUDE_DIR}/BML/UI.h
         ${BML_INCLUDE_DIR}/BML/HUD.hpp
         ${BML_INCLUDE_DIR}/BML/ModMenu.h
-        ${BML_INCLUDE_DIR}/BML/ModMenu.hpp
         ${BML_INCLUDE_DIR}/BML/Menu.hpp
         ${BML_INCLUDE_DIR}/BML/Speedrun.h
         ${BML_INCLUDE_DIR}/BML/Speedrun.hpp
@@ -131,7 +130,6 @@ set(BML_PUBLIC_HEADERS
         ${BML_INCLUDE_DIR}/BML/Bui/ImGui.hpp
         ${BML_INCLUDE_DIR}/BML/Bui.hpp
         ${BML_INCLUDE_DIR}/BML/Bui.h
-        ${BML_INCLUDE_DIR}/BML/Gui.h
 
         ${BML_INCLUDE_DIR}/BML/ScriptHelper.h
         ${BML_INCLUDE_DIR}/BML/Guids.h
@@ -182,7 +180,6 @@ set(BML_API_SOURCES
         Api/Behavior/Payload.cpp
         Api/Behavior/Table.cpp
         Api/BmlApi.cpp
-        Api/GuiApi.cpp
         Api/BuiApi.cpp
         Api/ModApi.cpp
         Api/ConfigApi.cpp
@@ -391,7 +388,6 @@ set(BML_UI_PRIVATE_HEADERS
         UI/Ime/State.h
         UI/FontRuntime.h
         UI/GameFontCatalog.h
-        UI/Gui/LegacyTextFont.h
         UI/ImGuiStateRecovery.h
         UI/Overlay.h
         UI/OverlayPlatformInput.h
@@ -414,15 +410,6 @@ set(BML_UI_SOURCES
         UI/Overlay.cpp
         UI/PaletteCommand.cpp
         UI/ScriptImGui.cpp
-        UI/Gui/Button.cpp
-        UI/Gui/Element.cpp
-        UI/Gui/Gui.cpp
-        UI/Gui/Input.cpp
-        UI/Gui/KeyInput.cpp
-        UI/Gui/Label.cpp
-        UI/Gui/LegacyTextFont.cpp
-        UI/Gui/Panel.cpp
-        UI/Gui/Text.cpp
 )
 
 set(BML_HOOK_PRIVATE_HEADERS

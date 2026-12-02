@@ -89,7 +89,7 @@ owner-local id. Visible pages appear in the Mod details list; hidden pages are
 reachable only through another page of that Mod. Bui::Menu owns the Push,
 Replace, Back, and Close route history. Registration generations prevent an
 old route from invoking a replacement page. The Native C ABI lives in
-ModMenu.h, its C++ authoring layer in ModMenu.hpp, and Script Mod delegates
+ModMenu.h, its C++ authoring layer in Menu.hpp, and Script Mod delegates
 use the same private page registry.
 
 ## Built-in gameplay features

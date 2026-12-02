@@ -23,7 +23,6 @@ loader state and one set of host services shared with scripts.
 | Messages, built-in HUD and menus | `HUD.hpp` (`ctx.HUD()`) or pure C `UI.h` |
 | Add an entry to your Mod details | `Menu.hpp` (`ctx.Menu()`) or pure C `ModMenu.h` |
 | Ballance-style immediate UI | `Bui.hpp` (`BML::Bui`); local Window/Page/Menu |
-| Legacy C `bml.gui` 2D UI table | Pure C `Gui.h` (for existing pure C consumers) |
 | Prototypes, Blocks, execution and graph editing | Behavior.hpp and Behavior/Blocks |
 | Direct CK objects/managers | Engine.hpp + BML::Engine, then existing CK2 APIs |
 | Direct host ImGui | ImGui.hpp + BML::ImGui |

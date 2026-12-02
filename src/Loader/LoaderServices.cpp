@@ -28,7 +28,6 @@
 #include "UI/FontCommand.h"
 #include "UI/FontRuntime.h"
 #include "UI/GameFontCatalog.h"
-#include "UI/GuiHost.h"
 #include "UI/PaletteCommand.h"
 #if BML_ENABLE_UI_AUTOMATION
 #include "player/UiAutomation.h"
@@ -262,7 +261,6 @@ void LoaderServices::OnLoadObject(const char *filename) {
     m_CustomMaps.OnLoadObject(filename);
 
     if (!std::strcmp(filename, "3D Entities\\Menu.nmo")) {
-        BGuiHost::Gui::InitMaterials();
         BuiHost::InitSounds(m_CKContext);
     }
 }

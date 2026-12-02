@@ -22,7 +22,6 @@
 #include "Api/CommandApi.h"
 #include "Api/ModApi.h"
 #include "Api/BuiApi.h"
-#include "Api/GuiApi.h"
 #include "Api/InteropApi.h"
 #include "Api/GameplayRegistrationApi.h"
 #include "Api/InterfaceRegistry.h"
@@ -462,7 +461,6 @@ struct InterfaceEntry {
 };
 
 const InterfaceEntry kInterfaces[] = {
-    {BML_GUI_INTERFACE_ID, BML_GUI_INTERFACE_MAJOR, &BML::Api::GuiInterface()},
     {BML_BUI_INTERFACE_ID, BML_BUI_INTERFACE_MAJOR, &BML::Api::BuiInterface()},
     {BML_ENGINE_INTERFACE_ID, BML_ENGINE_INTERFACE_MAJOR, &BML::Api::EngineInterface()},
     {BML_IMGUI_INTERFACE_ID, BML_IMGUI_INTERFACE_MAJOR, &BML::Api::ImGuiInterface()},

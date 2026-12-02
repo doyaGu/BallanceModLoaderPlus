@@ -21,7 +21,6 @@ C11 作者直接使用同一份 .h 表。原生和脚本共享同一份 Loader �
 | 消息、HUD、Loader 菜单 | `HUD.hpp`（`ctx.HUD()`）或纯 C `UI.h` |
 | Mod 详情的自定义页面 | `Menu.hpp`（`ctx.Menu()`）或纯 C `ModMenu.h` |
 | Ballance 风格即时 UI | `Bui.hpp`（`BML::Bui`）、本地 Window/Page/Menu |
-| 历史纯 C `bml.gui` 2D UI 表 | 纯 C `Gui.h`（面向纯 C 二进制兼容消费者） |
 | 原型、Block、执行、图编辑 | Behavior.hpp、Behavior/Blocks |
 | 直接 CK 对象/管理器 | Engine.hpp + BML::Engine，然后复用现有 CK2 API |
 | 直接使用宿主 ImGui | ImGui.hpp + BML::ImGui |

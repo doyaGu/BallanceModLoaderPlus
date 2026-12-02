@@ -36,6 +36,5 @@
 #include "BML/Speedrun.hpp"
 
 #include "BML/Bui.hpp"
-#include "BML/Gui.h"
 
 #endif // BMLALL_H

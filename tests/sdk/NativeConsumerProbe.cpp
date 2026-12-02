@@ -1,5 +1,5 @@
 #include <BML/BML.h>
-#include <BML/Gui.h>
+#include <BML/Bui.h>
 #include <BML/Mod.h>
 
 #include <filesystem>
@@ -135,9 +135,13 @@ namespace {
 
     void CheckCompatCMod(const Library &loader, const Path &module) {
         const auto getInterface = loader.Get<decltype(&BML_GetInterface)>("BML_GetInterface");
-        const void *guiInterface = nullptr;
-        Require(getInterface(BML_GUI_INTERFACE_ID, 1, &guiInterface) == BML_OK && guiInterface != nullptr,
-                "Missing legacy GUI v1 C interface on Loader");
+        const void *buiInterface = nullptr;
+        Require(getInterface(BML_BUI_INTERFACE_ID, 1, &buiInterface) == BML_OK && buiInterface != nullptr,
+                "Missing BUI v1 C interface on Loader");
+        const void *removedInterface = nullptr;
+        Require(getInterface("bml.gui", 1, &removedInterface) == BML_ERROR_NOT_FOUND &&
+                    removedInterface == nullptr,
+                "Removed bml.gui interface must not be registered");
 
         const Library compat(module);
         const auto *mod = Query(compat);

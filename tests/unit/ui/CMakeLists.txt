@@ -107,14 +107,6 @@ add_bml_test(GameFontCatalogTest
         ${BML_SOURCE_DIR}/UI/GameFontCatalog.cpp
 )
 
-add_bml_test(LegacyTextFontTest
-        SOURCES
-        LegacyTextFontTest.cpp
-        ${BML_SOURCE_DIR}/UI/Gui/LegacyTextFont.cpp
-        DEPENDENCIES
-        CK2 VxMath
-)
-
 add_bml_test(AnsiTextTest
         SOURCES
         AnsiTextTest.cpp

@@ -95,10 +95,9 @@ def main() -> int:
     assert f'set(PACKAGE_VERSION "{release}")' in package_version
     for name in ("IMod.h", "IBML.h", "IConfig.h", "ICommand.h", "ILogger.h",
                  "IMessageReceiver.h", "InputHook.h", "ExecuteBB.h", "ModInterface.hpp", "RefCount.h",
-                 "Gui.hpp", "Gui/Engine.hpp", "Gui/Gui.h"):
+                 "Gui.h", "Gui.hpp", "Gui/Engine.hpp", "Gui/Gui.h", "ModMenu.hpp"):
         assert not (sdk / "include/BML" / name).exists(), name
-    assert (sdk / "include/BML/Gui.h").exists()
-    assert (sdk / "include/BML/ModMenu.hpp").exists()
+    assert (sdk / "include/BML/ModMenu.h").exists()
     assert (sdk / "include/BML/Menu.hpp").exists()
 
     # The inspection process is compiled for the SDK target. The orchestration

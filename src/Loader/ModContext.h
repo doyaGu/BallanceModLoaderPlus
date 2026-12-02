@@ -33,7 +33,6 @@ struct SDL_IOStream;
 #include "Api/TimerApi.h"
 #include "Api/InputApi.h"
 #include "Api/BuiApi.h"
-#include "Api/GuiApi.h"
 #include "Loader/ModLoader.h"
 #include "DataShare/DataShare.h"
 #include "Console/CommandContext.h"
@@ -218,7 +217,6 @@ public:
     Config *AddConfig(std::unique_ptr<Config> config);
     bool RemoveConfig(Config *config);
     Config *GetConfig(ModRecord *mod);
-    BML::Api::GuiApi &GetGuiApi() noexcept { return m_GuiApi; }
     BML::Api::BuiApi &GetBuiApi() noexcept { return m_BuiApi; }
     BML::Api::InputApi &GetInputApi() noexcept { return m_InputApi; }
     BML::Api::TimerApi &GetTimerApi() noexcept { return m_TimerApi; }
@@ -587,7 +585,6 @@ private:
     mutable BML::ModInvocationGate m_CommandInvocationGate;
     mutable std::mutex m_CommandMutex;
     mutable std::mutex m_ConfigMutex;
-    BML::Api::GuiApi m_GuiApi;
     BML::Api::BuiApi m_BuiApi;
     BML::Api::InputApi m_InputApi;
     BML::Api::TimerApi m_TimerApi;

@@ -607,7 +607,6 @@ void ModContext::ResetVirtoolsWorld() {
     m_GamePhase = GamePhase::FrontEnd;
     // Runtime owners close native state first. Public object references belong
     // to the API seam and are reset only after internal teardown is complete.
-    m_GuiApi.ResetWorld();
 #if BML_ENABLE_ANGELSCRIPT
     m_ScriptEngineCalls.Reset();
 #endif
@@ -628,7 +627,6 @@ void ModContext::VirtoolsObjectsToBeDeleted(const CK_ID *ids, int count) {
     BML::Behavior::Internal::ReleaseScope releases;
     // Runtime owners observe the deletion first; public references are the
     // final observer because they do not participate in native teardown.
-    m_GuiApi.ObjectsToBeDeleted(ids, count);
     m_PhysicsForce.ObjectsToBeDeleted(ids, count);
     if (ids && count > 0) {
         for (int index = 0; index < count; ++index)
@@ -1475,7 +1473,6 @@ void ModContext::OnProcess() {
     BML_TryRegisterAngelScriptBindings(this);
     m_Loader.ProcessScriptState();
 #endif
-    m_GuiApi.Collect();
     m_ImcRuntime.Pump();
     TimerScheduler::ProcessAll(m_TimeManager->GetMainTickCount(),
                                m_TimeManager->GetAbsoluteTime() / 1000.0f);
@@ -1996,7 +1993,6 @@ bool ModContext::PrepareModUnload(const std::string &ownerId) {
         m_TimerApi.CleanupOwner(*owner);
         m_InputApi.CleanupOwner(*this, *owner);
         m_BuiApi.CleanupOwner(*owner);
-        (void)m_GuiApi.CleanupOwner(*owner);
     }
     if (!RetireBehaviorState(ownerId, BehaviorRetirement::Unload))
         return false;

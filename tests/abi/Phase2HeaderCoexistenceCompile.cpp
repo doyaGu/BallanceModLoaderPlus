@@ -1,6 +1,5 @@
 #include <BML/Mod.hpp>
-#include <BML/Gui.h>
-#include <BML/ModMenu.hpp>
+#include <BML/Menu.hpp>
 #include <BML/Bui/ImGui.hpp>
 #include <BML/Behavior.hpp>
 #include <BML/Engine.hpp>
@@ -35,8 +34,6 @@ public:
         (void)objRef;
         ProbeImcClient imcClient;
         (void)imcClient;
-        BML_GuiElementInfo guiInfo = BML_GUI_ELEMENT_INFO_INIT;
-        (void)guiInfo;
         CoexistenceWindow w1(ctx);
         (void)w1;
     }

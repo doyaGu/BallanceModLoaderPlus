@@ -87,9 +87,8 @@ false 结束。失败的 Result 取值抛出 `BML::ResultError`（派生自 `std
 | Command.h/.hpp | 控制台命令、参数、补全、shell 状态、管道 |
 | Behavior.h/.hpp、Behavior/Blocks/ | 原型、执行、Frames、脚本根和可逆图编辑 |
 | Scene.h/.hpp、Gameplay.h/.hpp、Time.h/.hpp、Speedrun.h/.hpp | 场景和游戏状态、时钟、游戏注册与计速器视图 |
-| `UI.h`、`HUD.hpp`、`ModMenu.h`、`Menu.hpp` | Loader HUD/消息、渲染选项及 Mod 详情页导航（`ModMenu.hpp` 为可选旧兼容头） |
+| `UI.h`、`HUD.hpp`、`ModMenu.h`、`Menu.hpp` | Loader HUD/消息、渲染选项及 Mod 详情页导航 |
 | Bui.h/.hpp | Ballance 风格即时控件及本地 Window/Page/Menu |
-| Gui.h | 保留给历史纯 C 消费者的 `bml.gui` 二进制兼容表 |
 | DataShare.h/.hpp | 保留原 request/cleanup 约定的命名字节共享 |
 | Imc.h/.hpp、ImcWire.hpp | 生成的跨 Mod RPC、future、Topic |
 | Interface.h/.hpp | 声明 provider 依赖的进程内 C 表 |
@@ -99,8 +98,8 @@ false 结束。失败的 Result 取值抛出 `BML::ResultError`（派生自 `std
 服务 `.h` 可用纯 C11 编译（不含 C++ 包装命名空间），`.hpp` 提供模块内 C++20 包装
 （通过 `Context::Scene()`、`Gameplay()`、`Time()`、`Speedrun()`、`HUD()`、`Menu()` 访问）。
 BMLAll.h 汇总核心接口，不隐式包含引擎或 ImGui 头。
-IMod、IBML、IMessageReceiver、IConfig、IProperty、ICommand、ILogger 连同 `Gui.hpp`、
-`Gui/*`（BGui）均已移除；`ModMenu.hpp` 保留为可选旧版兼容头。InputHook 留在 Loader 私有实现；旧 ExecuteBB
+IMod、IBML、IMessageReceiver、IConfig、IProperty、ICommand、ILogger 连同 `Gui.h`、`Gui.hpp`、
+`ModMenu.hpp`、`Gui/*`（BGui）均已移除。InputHook 留在 Loader 私有实现；旧 ExecuteBB
 作者接口已移除，脚本便捷引擎调用归 ScriptEngineCalls。已有 Mod 参照[迁移说明](native-mod-migration.md)。
 
 Context/Config/Input/Timer/Command 作者接口中，无业务返回值的可失败操作
@@ -111,8 +110,8 @@ Context/Config/Input/Timer/Command 作者接口中，无业务返回值的可失
 补全回调返回 `Result<void>`；命令执行回调返回的是 shell 业务状态。C 表继续返回整数错误码。
 
 UI 作者接口使用 `BML::Bui`（`Bui.hpp`）进行即时绘制，使用 `ctx.Menu()`（`Menu.hpp`）
-注册 Mod 详情页面；旧 C++ `Gui.hpp` / `BGui::` 及全局 `namespace Bui` 别名已移除，
-`ModMenu.hpp` 仅作可选兼容包装保留，纯 C 接口 `Gui.h`（`bml.gui`）保留用于二进制兼容。
+注册 Mod 详情页面；旧 `Gui.h`（`bml.gui`）、`Gui.hpp` / `BGui::`、`ModMenu.hpp` 及全局
+`namespace Bui` 别名均已移除。
 
 ## 配置
 
@@ -192,7 +191,6 @@ Bui、ImGui 在 OnProcess 绘制。`BML::Bui` 的 Window/Page/Menu 留在模块�
 `HUD.hpp`（`ctx.HUD()`）控制 Loader 自己的 HUD、消息和内建菜单（底层为纯 C `UI.h`），
 与 `BML::Bui` 分离。`ctx.Menu().Register(...)`（`Menu.hpp`，底层为纯 C `ModMenu.h`）
 在 Mod 详情增加可见或隐藏页面并支持 Push/Replace/Back/Close；保持返回的句柄存活直到不再需要。
-纯 C 消费者可继续通过 `Gui.h`（`bml.gui`）使用二进制兼容的 2D UI 接口。
 
 直接操作 CK 对象时包含 Engine.hpp 并链接 BML::Engine。
 BorrowContext、BorrowRenderContext、BorrowObject 返回非拥有 CK 指针，ReferenceObject

@@ -728,33 +728,8 @@ private:
         mouse.State.StructSize = BML_INPUT_MOUSE_STATE_1_0_SIZE - 1;
         Require(input->ReadMouse(m_Context.Handle(), 0, &mouse.State) == BML_ERROR_INVALID_PARAMETER && mouse.Tail == 0xdeadbeef, "short output rejection");
 
-        Require(BML_GetInterface(BML_GUI_INTERFACE_ID, 1, &raw) == BML_OK, "GUI C binding");
-        const auto *gui = static_cast<const BML_GuiInterface *>(raw);
-        for (uint32_t kind = BML_GUI_PANEL; kind <= BML_GUI_ELEMENT; ++kind) {
-            BML_ObjectRef object{};
-            Require(gui->CreateElement(m_Context.Handle(), kind, "NativeContractElement", &object) == BML_OK, "GUI construction");
-            BML_GuiElementInfo info = BML_GUI_ELEMENT_INFO_INIT;
-            Require(gui->ReadElement(m_Context.Handle(), object, &info) == BML_OK && info.Kind == kind, "GUI read");
-            if (kind == BML_GUI_TEXT) {
-                Require(gui->SetSize(m_Context.Handle(), object, {.15f, .03f}) == BML_OK, "GUI text resize");
-                Require(gui->SetSize(m_Context.Handle(), object, {1e30f, .1f}) == BML_ERROR_INVALID_PARAMETER, "GUI overflow rejection");
-            }
-            if (kind == BML_GUI_INPUT) {
-                Require(gui->SetText(m_Context.Handle(), object, "ABC") == BML_OK, "GUI input text");
-                Require(gui->SetFocused(m_Context.Handle(), object, 1) == BML_OK, "GUI input focus");
-                BML_GuiEvent event = BML_GUI_EVENT_INIT;
-                Require(gui->OnCharTyped(m_Context.Handle(), object, CKKEY_BACK, &event) == BML_OK, "GUI backspace");
-                char text[16]; size_t required = 0;
-                Require(gui->GetText(m_Context.Handle(), object, text, sizeof text, &required) == BML_OK && std::string_view(text) == "AB", "GUI text editing");
-            }
-            if (kind == BML_GUI_PANEL) {
-                auto entity = BML::Engine::BorrowObject<CK2dEntity>(m_Context, object).Value();
-                engine->DestroyObject(entity->GetID());
-                Require(gui->ReadElement(m_Context.Handle(), object, &info) == BML_ERROR_OBJECT_INVALID, "GUI engine deletion");
-            }
-            const int destroyed = gui->DestroyElement(m_Context.Handle(), object);
-            Require(destroyed == BML_OK || (kind == BML_GUI_PANEL && destroyed == BML_ERROR_OBJECT_INVALID), "GUI destruction");
-        }
+        Require(BML_GetInterface("bml.gui", 1, &raw) == BML_ERROR_NOT_FOUND,
+                "Removed bml.gui interface must not be registered");
         struct Window : BML::Bui::Window { using BML::Bui::Window::Window; void OnDraw() override {} };
         Window window(m_Context, "Native API contract");
         window.Show();

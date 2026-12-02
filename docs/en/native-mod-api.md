@@ -115,9 +115,8 @@ and native registration RAII contracts remain unchanged. See the
 | `Command.h/.hpp` | Console registration, arguments, completion, shell status and pipelines |
 | `Behavior.h/.hpp`, `Behavior/Blocks/` | Prototypes, execution, Frames, scripts and reversible graph editing |
 | `Scene.h/.hpp`, `Gameplay.h/.hpp`, `Time.h/.hpp`, `Speedrun.h/.hpp` | Scene/game state, clocks, game registration and speedrun views |
-| `UI.h`, `HUD.hpp`, `ModMenu.h`, `Menu.hpp` | Loader HUD/messages, render options, and owner-scoped menu pages (`ModMenu.hpp` opt-in legacy compat) |
+| `UI.h`, `HUD.hpp`, `ModMenu.h`, `Menu.hpp` | Loader HUD/messages, render options, and owner-scoped menu pages |
 | `Bui.h/.hpp` | Ballance-styled immediate controls and local Window/Page/Menu helpers |
-| `Gui.h` | Pure C `bml.gui` compatibility table for legacy C consumers |
 | `DataShare.h/.hpp` | Named bytes with the existing request/cleanup contract |
 | `Imc.h/.hpp`, `ImcWire.hpp` | Generated inter-Mod RPC, futures and Topics |
 | `Interface.h/.hpp` | Required-provider process-local C tables |
@@ -128,10 +127,9 @@ and native registration RAII contracts remain unchanged. See the
 files provide module-local C++20 wrappers (`Context::Scene()`, `Gameplay()`,
 `Time()`, `Speedrun()`, `HUD()`, `Menu()`). `BMLAll.h` collects the core
 surface and does not include engine or ImGui headers. `IMod`, `IBML`,
-`IMessageReceiver`, `IConfig`, `IProperty`, `ICommand`, `ILogger`, `Gui.hpp`, and
+`IMessageReceiver`, `IConfig`, `IProperty`, `ICommand`, `ILogger`, `Gui.h`, `Gui.hpp`, `ModMenu.hpp`, and
 `Gui/*` (`BGui`) have been removed, including their private
-implementations where applicable. `ModMenu.hpp` remains available as an opt-in
-legacy compatibility header alongside `Menu.hpp`. Internal identities compose a `ModRecord`.
+implementations where applicable. Internal identities compose a `ModRecord`.
 `InputHook` is a private input adapter; the old ExecuteBB adapter is gone.
 Script-only CK calls use private `ScriptEngineCalls`. See the
 [migration guide](native-mod-migration.md).
@@ -147,10 +145,9 @@ Completion callbacks return `Result<void>`; command execution callbacks still
 return the shell's business status. C tables keep integer error codes.
 
 UI authoring uses `BML::Bui` (`Bui.hpp`) for immediate-mode overlays and
-`ctx.Menu()` (`Menu.hpp`) for Mod details pages; legacy C++ `Gui.hpp` /
-`BGui::` wrappers and the global `Bui` namespace alias are removed, while
-`ModMenu.hpp` remains as an opt-in compatibility wrapper and pure C `Gui.h`
-(`bml.gui`) remains for binary compatibility.
+`ctx.Menu()` (`Menu.hpp`) for Mod details pages; legacy `Gui.h` (`bml.gui`),
+`Gui.hpp` / `BGui::` wrappers, `ModMenu.hpp`, and the global `Bui` namespace
+alias are removed.
 
 ## Configuration
 
@@ -245,8 +242,7 @@ menus, backed by the pure C `UI.h` table; it is separate from `BML::Bui`.
 `ctx.Menu().Register(...)` (`Menu.hpp`, backed by pure C `ModMenu.h`) adds
 owner-scoped pages under your Mod's details with visible/hidden routes and
 Push/Replace/Back/Close navigation; keep the returned handle alive as long as
-the page should stay registered. For raw C consumers, `Gui.h` (`bml.gui`)
-exposes the binary-compatible 2D element table.
+the page should stay registered.
 
 For direct engine access, include `Engine.hpp` and link `BML::Engine`.
 `Engine::BorrowContext`, BorrowRenderContext and BorrowObject return checked,
