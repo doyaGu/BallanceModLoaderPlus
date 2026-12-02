@@ -56,8 +56,8 @@ class MenuExampleMod {
   }
 
   void OnUnload(const BML::Context &in ctx) {
-    if (childPage !is null) childPage.Unregister();
-    if (entryPage !is null) entryPage.Unregister();
+    if (childPage !is null) childPage.Cancel();
+    if (entryPage !is null) entryPage.Cancel();
   }
 }
 ```

@@ -7,12 +7,13 @@ loader state and one set of host services shared with scripts.
 
 | Need | Use |
 | --- | --- |
-| Identity, lifecycle, existing game event names | Mod.h/.hpp, Instance, immutable Definition |
+| Identity, lifecycle, frame hooks | `Mod.h/.hpp`, `Instance` (`OnLoad`/`OnUnload`/`OnProcess`/`OnRender`), immutable `Definition` |
+| Game, engine, config, and command events | `Events.hpp` (`ctx.Events().On*`, returning `Events::Handle` / `BML::Scoped<Events::Handle>`) |
 | Log, directory, Mod query, packaged resource | Mod::Context |
 | Typed configuration and menu editor metadata | Config::View / Property |
-| One-shot/loop/finite timer | Timer::Registration; explicit ms/ticks |
-| Keyboard, mouse, controller, counted blocking | Input::View / Block, RAW for original queries |
-| Console command and completion | Command::Registration |
+| One-shot/loop/finite timer | `Timer::Handle` / `BML::Scoped<Timer::Handle>`; explicit ms/ticks |
+| Keyboard, mouse, controller, counted blocking | `Input::View` / `Input::Block` (or `ScopedBlock`), RAW for original queries |
+| Console command and completion | `Command::Handle` / `BML::Scoped<Command::Handle>` |
 | Checked object identity and scene state | Scene.h/.hpp (`ctx.Scene()`) and existing ObjectRef |
 | Game, cheat, highscore, energy, level data | Gameplay.h/.hpp (`ctx.Gameplay()`) |
 | CK clock/tick and speedrun timer | Time.h/.hpp (`ctx.Time()`) and Speedrun.h/.hpp (`ctx.Speedrun()`) |

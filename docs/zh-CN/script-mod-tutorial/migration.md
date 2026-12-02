@@ -141,14 +141,14 @@ span 和命令 sink 保留各自较短的借用寿命。诊断 Generation 属性
 | `bool UnregisterCommand(const string &in name) const` | 迁移 | `CommandHandle.Cancel()`；自行保存注册句柄 | 2819 |
 | `MenuPageRef@ RegisterMenuPage(const MenuPageDefinition &in definition, MenuPageDraw@+ draw, MenuPageEnter@+ enter = null, MenuPageLeave@+ leave = null) const` | 迁移 | `ctx.Menu().RegisterPage(definition, draw, out, enter, leave)` | 2820 |
 | `bool UnregisterMenuPage(const string &in id) const` | 迁移 | `MenuPageHandle.Cancel()`；自行保存注册句柄 | 2821 |
-| `DataShareRequestRef@ RequestDataShare(DataShareRequest@+ request) const` | 保留 | DataShareRequestRef@ RequestDataShare(DataShareRequest@+ request) const，现有专用能力 | 2822 |
-| `DataShareRequestRef@ RequestDataShare(const string &in key, int type, DataShareCallback@+ callback, const string &in name = "") const` | 保留 | DataShareRequestRef@ RequestDataShare(const string &in key, int type, DataShareCallback@+ callback, const string &in name = "") const，现有专用能力 | 2823 |
-| `int _IsImcRpcAvailable(const string &in route, bool &out available) const` | 保留 | int _IsImcRpcAvailable(const string &in route, bool &out available) const，现有专用能力 | 2824 |
-| `ImcRequestRef@ _CallImc(const string &in route, const string &in requestPayload, const string &in responsePayload, const BML::Detail::ImcRecord &in request, BML::Detail::ImcCompletion@+ callback, uint timeoutMs = 5000) const` | 保留 | ImcRequestRef@ _CallImc(const string &in route, const string &in requestPayload, const string &in responsePayload, const BML::Detail::ImcRecord &in request, BML::Detail::ImcCompletion@+ callback, uint timeoutMs = 5000) const，现有专用能力 | 2825 |
-| `ImcSubscriptionRef@ _SubscribeImc(const string &in topic, const string &in payload, BML::Detail::ImcTopicCallback@+ callback, uint capacity = 256) const` | 保留 | ImcSubscriptionRef@ _SubscribeImc(const string &in topic, const string &in payload, BML::Detail::ImcTopicCallback@+ callback, uint capacity = 256) const，现有专用能力 | 2826 |
-| `int _PublishImc(const string &in topic, const string &in payload, const BML::Detail::ImcRecord &in message, uint64 &out delivered) const` | 保留 | int _PublishImc(const string &in topic, const string &in payload, const BML::Detail::ImcRecord &in message, uint64 &out delivered) const，现有专用能力 | 2827 |
-| `int _GetImcSubscriberCount(const string &in topic, uint64 &out count) const` | 保留 | int _GetImcSubscriberCount(const string &in topic, uint64 &out count) const，现有专用能力 | 2828 |
-| `BML::Detail::ImcProviderRef@ _OpenImcProvider() const` | 保留 | BML::Detail::ImcProviderRef@ _OpenImcProvider() const，现有专用能力 | 2829 |
+| `DataShareRequestRef@ RequestDataShare(DataShareRequest@+ request) const` | 迁移 | `ctx.DataShare(scope).RequestOnce(key, callback, handle, outcome)` | 2822 |
+| `DataShareRequestRef@ RequestDataShare(const string &in key, int type, DataShareCallback@+ callback, const string &in name = "") const` | 迁移 | `ctx.DataShare(scope).RequestOnce(key, callback, handle, outcome)` | 2823 |
+| `int _IsImcRpcAvailable(const string &in route, bool &out available) const` | 迁移 | 已迁入 `BML::Detail::IsImcRpcAvailable`（由生成的 IMC 门面内部调用） | 2824 |
+| `ImcRequestRef@ _CallImc(const string &in route, const string &in requestPayload, const string &in responsePayload, const BML::Detail::ImcRecord &in request, BML::Detail::ImcCompletion@+ callback, uint timeoutMs = 5000) const` | 迁移 | 已迁入 `BML::Detail::CallImc`（由生成的 IMC 门面内部调用） | 2825 |
+| `ImcSubscriptionRef@ _SubscribeImc(const string &in topic, const string &in payload, BML::Detail::ImcTopicCallback@+ callback, uint capacity = 256) const` | 迁移 | 已迁入 `BML::Detail::SubscribeImc`（由生成的 IMC 门面内部调用） | 2826 |
+| `int _PublishImc(const string &in topic, const string &in payload, const BML::Detail::ImcRecord &in message, uint64 &out delivered) const` | 迁移 | 已迁入 `BML::Detail::PublishImc`（由生成的 IMC 门面内部调用） | 2827 |
+| `int _GetImcSubscriberCount(const string &in topic, uint64 &out count) const` | 迁移 | 已迁入 `BML::Detail::GetImcSubscriberCount`（由生成的 IMC 门面内部调用） | 2828 |
+| `BML::Detail::ImcProviderRef@ _OpenImcProvider() const` | 迁移 | 已迁入 `BML::Detail::OpenImcProvider`（由生成的 IMC 门面内部调用） | 2829 |
 | `HookBlockRef@ CreateHookBlock(CKBehavior@ ownerScript, HookBlockCallback@+ callback, const string &in name = "", int inputCount = 1, int outputCount = 1) const` | 保留 | HookBlockRef@ CreateHookBlock(CKBehavior@ ownerScript, HookBlockCallback@+ callback, const string &in name = "", int inputCount = 1, int outputCount = 1) const，现有专用能力 | 2830 |
 | `HookBlockRef@ InsertHookBlockAfter(CKBehavior@ ownerScript, CKBehavior@ source, HookBlockCallback@+ callback, const string &in name = "", int sourceOutput = 0, int targetInput = -1) const` | 保留 | HookBlockRef@ InsertHookBlockAfter(CKBehavior@ ownerScript, CKBehavior@ source, HookBlockCallback@+ callback, const string &in name = "", int sourceOutput = 0, int targetInput = -1) const，现有专用能力 | 2831 |
 | `HookBlockRef@ InsertHookBlockBefore(CKBehavior@ ownerScript, CKBehavior@ target, HookBlockCallback@+ callback, const string &in name = "", int sourceOutput = -1, int targetInput = 0) const` | 保留 | HookBlockRef@ InsertHookBlockBefore(CKBehavior@ ownerScript, CKBehavior@ target, HookBlockCallback@+ callback, const string &in name = "", int sourceOutput = -1, int targetInput = 0) const，现有专用能力 | 2832 |
@@ -163,7 +163,7 @@ span 和命令 sink 保留各自较短的借用寿命。诊断 Generation 属性
 | `string ResolveModPathUtf8(const string &in relativePath) const` | 迁移 | `ctx.Resources().GetPath(relative, out)`，新入口要求文件存在 | 2841 |
 | `bool ModFileExistsUtf8(const string &in relativePath) const` | 迁移 | `ctx.Resources().Exists(relative, out)` | 2842 |
 | `bool ModDirectoryExistsUtf8(const string &in relativePath) const` | 迁移 | `Path::IsDirectory`（由 `GetDirectory` 与 `Path::Combine` 得到的目录路径） | 2843 |
-| `string ReadModTextFileUtf8(const string &in relativePath, const string &in defaultValue = "") const` | 迁移 | `ctx.Resources().Read(relative, bytes)`，按 UTF-8 解码 | 2844 |
+| `string ReadModTextFileUtf8(const string &in relativePath, const string &in defaultValue = "") const` | 迁移 | `ctx.Resources().ReadText(relative, text)` 或 `ctx.Resources().ReadBytes(relative, bytes)` | 2844 |
 | `int GetCommandCount() const` | 迁移 | `ctx.Commands().List(commands)` 后读取 `Length` | 2845 |
 | `string GetCommandName(int index) const` | 迁移 | CommandInfo.Name | 2846 |
 | `string GetCommandAlias(int index) const` | 迁移 | CommandInfo.Alias | 2847 |

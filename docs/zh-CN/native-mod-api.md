@@ -7,16 +7,20 @@ SDL 原生 Mod 使用版本化的 `bml.mod` C 协议。C++ SDK 是头文件内�
 ## 入口与事件
 
 ```cpp
+#include <BML/Events.hpp>
 #include <BML/Mod.hpp>
 
 class MyMod final : public BML::Mod::Instance {
 public:
     void OnLoad(const BML::Mod::Context &ctx) override {
         ctx.Log().Info("My Mod 已装载");
+        m_StartLevel = ctx.Events().OnStartLevel([ctx](const auto &) {
+            ctx.Log().Info("关卡开始");
+        }).Value();
     }
-    void OnStartLevel(const BML::Mod::Context &ctx) override {
-        ctx.Log().Info("关卡开始");
-    }
+
+private:
+    BML::Scoped<BML::Events::Handle> m_StartLevel;
 };
 
 BML_DEFINE_MOD(MyMod, {
@@ -43,47 +47,47 @@ Instance 必须可默认构造，业务资源在 OnLoad 中注册。分配实例
 计算元数据时继续支持 `BML_DEFINE_MOD(MyMod, DefineMyMod)`。
 两种写法均在首次成功查询时生成一次声明，异常由入口捕获；不增加 DLL 装载期初始化或 C ABI。
 
-Id、Name、Version 必填，Author、Description 可为空。版本使用无前导零、无后缀的
-`MAJOR.MINOR.PATCH`。required/optional 依赖写入 Definition.Dependencies；
+Id、Name、Version 必填，Author、Description 可为空。Mod 版本与依赖下限接受语义化版本
+（例如 `2.0.0-beta.1+build.5`：先行版优先级低于正式版，构建元数据不参与比较）；
+`MinimumLoaderVersion` 使用 `MAJOR.MINOR.PATCH`。required/optional 依赖写入 Definition.Dependencies；
 最低版本为空表示没有版本下限。不要在 OnProcess 中补注册依赖，SDK 也不会自动提高最低 Loader 版本。
 
-按需重写回调，现有事件名称保留：
+在 `Mod::Instance` 上按需重写 4 个生命周期与帧钩子（`OnLoad`、`OnUnload`、`OnProcess`、`OnRender`），
+其余游戏、引擎、配置、作弊与命令通知统一通过 `ctx.Events()`（`Events.hpp`）动态订阅：
 
-- OnLoad、OnUnload、OnProcess、OnRender；
-- OnLoadObject、OnLoadScript、OnPhysicalize、OnUnphysicalize；
-- OnModifyConfig、OnCheatEnabled、OnPreCommandExecute、OnPostCommandExecute；
-- 原有菜单、关卡、检查点、球、导航、计数器和生命事件，包括 OnStartLevel、OnDead、
-  OnPauseLevel、OnUnpauseLevel。
+- `OnLoadObject`、`OnLoadScript`、`OnPhysicalize`、`OnUnphysicalize`；
+- `OnModifyConfig`、`OnCheatEnabled`、`OnPreCommandExecute`、`OnPostCommandExecute`；
+- 原有菜单、关卡、检查点、球、导航、计数器和生命事件，包括 `OnStartLevel`、`OnDead`、
+  `OnPauseLevel`、`OnUnpauseLevel`。
 
-第一个参数统一为 `const Mod::Context &`。引擎通知使用 Mod.hpp 的具名事件记录，
-对象用 ObjectRef 标识，字符串和数组用借用视图表示。C 协议通过 OnGameEvent、
-OnCommandEvent 表达游戏事件和命令阶段；C++ 基类默认分派到各原有具名回调。
-重写组合回调后，如仍需具名回调，应调用基类实现。
+各事件处理函数接收 `const Mod::Context &` 及对应的类型化事件记录（如 `LoadObjectEvent`、
+`ConfigEvent`、`CommandEvent` 或空游戏事件视图）；引擎对象用 `ObjectRef` 标识，字符串和数组用借用视图表示。
+所有事件订阅都返回受 `ModSlot` 管理的 `Events::Handle`（配合 `BML::Scoped<Events::Handle>` 可实现 RAII 取消）。
 
 OnProcess 在有效 ImGui 帧内运行，位于引擎管理器 PostProcess 和 Behavior 安全点之后。
 Timer、IMC、脚本 pump 保持原顺序，随后完成延迟输入清理和快照更新。
 此时仍在 CKContext::Process 内，尚未返回。OnRender 不建立 ImGui 帧，也不推进计时器。
-Process 与 Render 可以分开调用；UI::SkipNextRender(ctx) 在下一次 Render 消费请求，
-不会按 Process 间隔代替跳帧（可通过 `ctx.HUD().SkipNextRender()` 发起）。
+Process 与 Render 可以分开调用；`ctx.HUD().SkipNextRender()` 在下一次 Render 消费请求，
+不会按 Process 间隔代替跳帧。
 
 常用服务可直接通过 `ctx.Config()`、`ctx.Input()`、`ctx.Timers()`、`ctx.Commands()` 取得。
 它们是复用既有 wrapper 的轻量非拥有视图，Mod.hpp 已提供这些入口，不隐式包含引擎或 ImGui。
-完整示例见 examples/native-mod/Mod.cpp：配置一次写完默认值和说明，命令返回拥有型 Registration，
+完整示例见 examples/native-mod/Mod.cpp：配置一次写完默认值和说明，命令返回受 `ModSlot` 管理的 `Command::Handle`，
 定时器可用无参数 lambda 或完整 Context/Event 回调。void 循环回调持续到取消，bool 回调可返回
-false 结束。失败的 Result 取值仍属于 std::bad_optional_access 异常族，并包含错误码及已有诊断。
+false 结束。失败的 Result 取值抛出 `BML::ResultError`（派生自 `std::runtime_error`），并包含错误码及已有诊断。
 
 ## 功能入口
 
 | 头文件 | 用途 |
 | --- | --- |
-| Mod.h/.hpp | 主协议、Context、元数据、Mod 查询、事件、日志、资源 |
+| `Mod.h/.hpp`、`Events.hpp` | 主协议、Context、元数据、Mod 查询、事件订阅、日志、资源 |
 | Config.h/.hpp | 类型化声明、非拥有 Property 视图 |
-| Timer.h/.hpp | 拥有型注册、超时、循环、有限重复 |
+| `Timer.h/.hpp` | 受 `ModSlot` 管理的定时器句柄、超时、循环、有限重复 |
 | Input.h/.hpp | 原始/过滤快照、设备屏蔽、光标、键盘重复 |
 | Command.h/.hpp | 控制台命令、参数、补全、shell 状态、管道 |
 | Behavior.h/.hpp、Behavior/Blocks/ | 原型、执行、Frames、脚本根和可逆图编辑 |
 | Scene.h/.hpp、Gameplay.h/.hpp、Time.h/.hpp、Speedrun.h/.hpp | 场景和游戏状态、时钟、游戏注册与计速器视图 |
-| UI.h、HUD.hpp、ModMenu.h、Menu.hpp | Loader HUD/消息、渲染选项及 Mod 详情页导航 |
+| `UI.h`、`HUD.hpp`、`ModMenu.h`、`Menu.hpp` | Loader HUD/消息、渲染选项及 Mod 详情页导航（`ModMenu.hpp` 为可选旧兼容头） |
 | Bui.h/.hpp | Ballance 风格即时控件及本地 Window/Page/Menu |
 | Gui.h | 保留给历史纯 C 消费者的 `bml.gui` 二进制兼容表 |
 | DataShare.h/.hpp | 保留原 request/cleanup 约定的命名字节共享 |
@@ -96,7 +100,7 @@ false 结束。失败的 Result 取值仍属于 std::bad_optional_access 异常�
 （通过 `Context::Scene()`、`Gameplay()`、`Time()`、`Speedrun()`、`HUD()`、`Menu()` 访问）。
 BMLAll.h 汇总核心接口，不隐式包含引擎或 ImGui 头。
 IMod、IBML、IMessageReceiver、IConfig、IProperty、ICommand、ILogger 连同 `Gui.hpp`、
-`Gui/*`（BGui）、`ModMenu.hpp` 均已移除。InputHook 留在 Loader 私有实现；旧 ExecuteBB
+`Gui/*`（BGui）均已移除；`ModMenu.hpp` 保留为可选旧版兼容头。InputHook 留在 Loader 私有实现；旧 ExecuteBB
 作者接口已移除，脚本便捷引擎调用归 ScriptEngineCalls。已有 Mod 参照[迁移说明](native-mod-migration.md)。
 
 Context/Config/Input/Timer/Command 作者接口中，无业务返回值的可失败操作
@@ -107,8 +111,8 @@ Context/Config/Input/Timer/Command 作者接口中，无业务返回值的可失
 补全回调返回 `Result<void>`；命令执行回调返回的是 shell 业务状态。C 表继续返回整数错误码。
 
 UI 作者接口使用 `BML::Bui`（`Bui.hpp`）进行即时绘制，使用 `ctx.Menu()`（`Menu.hpp`）
-注册 Mod 详情页面；旧 C++ `Gui.hpp` / `BGui::`、`ModMenu.hpp` 及全局 `namespace Bui`
-别名已移除，纯 C 接口 `Gui.h`（`bml.gui`）保留用于二进制兼容。
+注册 Mod 详情页面；旧 C++ `Gui.hpp` / `BGui::` 及全局 `namespace Bui` 别名已移除，
+`ModMenu.hpp` 仅作可选兼容包装保留，纯 C 接口 `Gui.h`（`bml.gui`）保留用于二进制兼容。
 
 ## 配置
 
@@ -136,11 +140,11 @@ Read 返回拥有型 Info，Get 按类型读值并可指定回退值。Property 
 ```cpp
 #include <BML/Timer.hpp>
 
-// 在 Instance 成员中保留；丢弃原生 Registration 会请求取消。
+// 可直接按值保存（生命周期随 ModSlot），或用 BML::Scoped<BML::Timer::Handle> 包装实现析构自动取消。
 auto result = ctx.Timers().AfterTicks(1, [ctx] {
     ctx.Log().Info("下一次 timer pump");
 });
-auto timer = std::move(result).Value();
+BML::Scoped<BML::Timer::Handle> timer(result.Value());
 ```
 
 方法名区分毫秒和 tick。TIME、REALTIME 的 Definition 也使用毫秒。
@@ -148,9 +152,10 @@ auto timer = std::move(result).Value();
 INT32_MAX 后饱和。零延迟也从后续 pump 开始。DEBOUNCE/THROTTLE 枚举保留，
 创建返回 NOT_IMPLEMENTED。Priority 钳制到 -128..127。
 
-Registration 为 move-only RAII。回调内 Cancel 会阻止后续调用，返回 true 不能复活它。
-原生和脚本通过同一私有注册表完成句柄检查、终结和释放。脚本 TimerHandle 的原有语义保留：
-丢弃 VM 引用不自动取消注册。
+`Timer::Handle` 是受 `ModSlot` 生命周期管理的可拷贝弱句柄（丢弃句柄本身不会取消；
+需要析构时自动取消请包装为 `BML::Scoped<BML::Timer::Handle>`）。回调内 Cancel 会阻止后续调用，返回 true 不能复活它。
+原生和脚本通过同一私有注册表完成句柄检查、终结和释放。脚本 `TimerHandle` 与原生句柄一样遵循 VM 语义：
+丢弃引用不自动取消注册。
 
 新增 C 注册只在成功后移交一份 userdata Release 责任，失败仍归调用方。
 Release 等待在途回调和借用退出。显式取消失败保留 wrapper 以便重试；析构无法取消时

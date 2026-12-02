@@ -5,12 +5,13 @@ C11 作者直接使用同一份 .h 表。原生和脚本共享同一份 Loader �
 
 | 需要 | 使用 |
 | --- | --- |
-| 身份、生命周期、原有游戏事件名 | Mod.h/.hpp、Instance、不可变 Definition |
+| 身份、生命周期与帧钩子 | `Mod.h/.hpp`、`Instance`（`OnLoad`/`OnUnload`/`OnProcess`/`OnRender`）、不可变 `Definition` |
+| 游戏、引擎、配置与命令事件 | `Events.hpp`（`ctx.Events().On*`，返回 `Events::Handle` / `BML::Scoped<Events::Handle>`） |
 | 日志、目录、Mod 查询、资源 | Mod::Context |
 | 配置值和菜单编辑元数据 | Config::View / Property |
-| 一次、循环、有限重复计时器 | Timer::Registration，显式毫秒/tick |
-| 键鼠/手柄快照、计数屏蔽 | Input::View / Block，RAW 读取原始状态 |
-| 命令与补全 | Command::Registration |
+| 一次、循环、有限重复计时器 | `Timer::Handle` / `BML::Scoped<Timer::Handle>`，显式毫秒/tick |
+| 键鼠/手柄快照、计数屏蔽 | `Input::View` / `Input::Block`（或 `ScopedBlock`），RAW 读取原始状态 |
+| 命令与补全 | `Command::Handle` / `BML::Scoped<Command::Handle>` |
 | 对象身份、场景状态 | `Scene.h/.hpp`（`ctx.Scene()`）、已有 ObjectRef |
 | 游戏、作弊、分数、能量、关卡数据 | `Gameplay.h/.hpp`（`ctx.Gameplay()`） |
 | CK 时钟/tick、计速器 | `Time.h/.hpp`（`ctx.Time()`）、`Speedrun.h/.hpp`（`ctx.Speedrun()`） |

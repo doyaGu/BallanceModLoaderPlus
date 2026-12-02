@@ -294,9 +294,8 @@ of the capture-time references:
 auto loaded = frame.Pout<ObjectList>("Loaded Objects");
 if (loaded) {
     for (ObjectRef object : loaded.Value()) {
-        BML::Scene::ObjectInfo info;
-        if (BML::Scene::ReadObject(object, info) == BML_OK)
-            Use(static_cast<CK_ID>(info.Id));
+        if (auto info = ctx.Scene().ReadObject(object))
+            Use(static_cast<CK_ID>(info.Value().Id));
     }
 }
 ```

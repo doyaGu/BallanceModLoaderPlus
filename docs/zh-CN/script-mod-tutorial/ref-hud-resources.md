@@ -54,7 +54,7 @@ int code = ctx.Resources().GetDirectory(BML::DIR_MOD_ROOT, root);
 code = ctx.Resources().Exists("data/message.txt", exists);
 if (code == BML::ERROR_OK && exists) {
     code = ctx.Resources().GetPath("data/message.txt", path);
-    code = ctx.Resources().Read("data/message.txt", bytes);
+    code = ctx.Resources().ReadBytes("data/message.txt", bytes);
 }
 ```
 

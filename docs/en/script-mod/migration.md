@@ -9,7 +9,7 @@ persistent bytecode cache.
 
 | Previous entry | Current entry |
 | --- | --- |
-| C++ `Command::Registration::Register` | `ctx.Commands().Register`, returning `Result<CommandHandle>` |
+| C++ `Command::Registration::Register` | `ctx.Commands().Register`, returning `Result<Command::Handle>` |
 | C++ global `Command::Find`/`List`/`Execute` | `ctx.Commands().Find`/`List`/`Execute` |
 | C++ global Timer helpers / `Registration::Register` | `ctx.Timers()` helpers (`After`, `Every`, `Register`) |
 | Script `BorrowLogger` / `ctx.LogInfo` | `ctx.Log().Info`/`Warn`/`Error` |

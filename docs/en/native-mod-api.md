@@ -8,16 +8,20 @@ function pointers. The original Windows backend is maintained on its own branch.
 ## Entry and events
 
 ```cpp
+#include <BML/Events.hpp>
 #include <BML/Mod.hpp>
 
 class MyMod final : public BML::Mod::Instance {
 public:
     void OnLoad(const BML::Mod::Context &ctx) override {
         ctx.Log().Info("My Mod loaded");
+        m_StartLevel = ctx.Events().OnStartLevel([ctx](const auto &) {
+            ctx.Log().Info("Level started");
+        }).Value();
     }
-    void OnStartLevel(const BML::Mod::Context &ctx) override {
-        ctx.Log().Info("Level started");
-    }
+
+private:
+    BML::Scoped<BML::Events::Handle> m_StartLevel;
 };
 
 BML_DEFINE_MOD(MyMod, {
@@ -58,38 +62,38 @@ metadata does not affect precedence. `MinimumLoaderVersion` uses
 empty minimum version imposes no version floor. Do not register dependencies from
 OnProcess. The SDK does not silently raise the minimum loader version.
 
-Override only the callbacks needed. Their existing names remain available:
+Override only the lifecycle hooks needed on `Mod::Instance` (`OnLoad`, `OnUnload`,
+`OnProcess`, and `OnRender`). Game, engine, config, cheat, and command
+notifications are subscribed dynamically through `ctx.Events()` (`Events.hpp`):
 
-- OnLoad, OnUnload, OnProcess and OnRender;
-- OnLoadObject, OnLoadScript, OnPhysicalize and OnUnphysicalize;
-- OnModifyConfig, OnCheatEnabled, OnPreCommandExecute and OnPostCommandExecute;
-- the existing menu, level, checkpoint, ball, navigation, counter and life
-  callbacks, including OnStartLevel, OnDead, OnPauseLevel and OnUnpauseLevel.
+- `OnLoadObject`, `OnLoadScript`, `OnPhysicalize`, and `OnUnphysicalize`;
+- `OnModifyConfig`, `OnCheatEnabled`, `OnPreCommandExecute`, and `OnPostCommandExecute`;
+- the existing menu, level, checkpoint, ball, navigation, counter, and life
+  events, including `OnStartLevel`, `OnDead`, `OnPauseLevel`, and `OnUnpauseLevel`.
 
-Each receives `const Mod::Context &` first. Engine notifications carry the named
-records in `Mod.hpp`, using checked ObjectRefs and borrowed spans/string_views.
-The C protocol combines game notifications in OnGameEvent and command phases
-in OnCommandEvent. The C++ default dispatch preserves the individual names; an
-override of the combined callback should call the base implementation when it
-also wants those convenience overrides.
+Each handler receives `const Mod::Context &` and its typed event record (for
+example `LoadObjectEvent`, `ConfigEvent`, `CommandEvent`, or an empty game-event
+view). Engine notifications use checked ObjectRefs and borrowed spans/string_views,
+while all registrations are tracked as `ModSlot`-managed `Events::Handle` values
+(pair with `BML::Scoped<Events::Handle>` for RAII cancellation).
 
 OnProcess runs inside the active ImGui frame, after the engine managers'
 PostProcess and the Behavior safe point. Timer/IMC/script pumps retain their
 existing order. BML then finishes deferred input cleanup and updates snapshots.
 This occurs inside CKContext::Process, before it returns. OnRender does not
 create an ImGui frame or advance timers. Render and Process may run separately;
-`UI::SkipNextRender(ctx)` consumes its request at the next Render, not at
+`ctx.HUD().SkipNextRender()` consumes its request at the next Render, not at
 the next Process.
 
 Context binds the common services as `ctx.Config()`, `ctx.Input()`,
 `ctx.Timers()` and `ctx.Commands()`. These are cheap non-owning views over the
 existing wrappers. `<BML/Mod.hpp>` supplies this common surface without engine
 or ImGui headers. See the complete `examples/native-mod/Mod.cpp`: declarations
-include defaults/comments together, commands return an owned Registration, and
+include defaults/comments together, commands return a `ModSlot`-managed `Command::Handle`, and
 timers accept either a no-argument lambda or the full Context/Event callback.
 Void interval callbacks continue until cancellation; bool callbacks may return
-false to finish. Result access failures retain `std::bad_optional_access` as
-the exception family and report the status and any supplied diagnostic.
+false to finish. Result access failures throw `BML::ResultError` (derived from
+`std::runtime_error`) and report the status and any supplied diagnostic.
 
 Commands also provides `Find(name) -> Result<Command::Info>`,
 `List() -> Result<vector<Command::Info>>` and
@@ -104,14 +108,14 @@ and native registration RAII contracts remain unchanged. See the
 
 | Headers | Authoring surface |
 | --- | --- |
-| `Mod.h/.hpp` | Protocol, Context, metadata, Mod queries, events, logging and resources |
+| `Mod.h/.hpp`, `Events.hpp` | Protocol, Context, metadata, Mod queries, event subscriptions, logging and resources |
 | `Config.h/.hpp` | Typed declarations and non-owning Property views |
-| `Timer.h/.hpp` | Owned registrations, timeouts, intervals and finite repeats |
+| `Timer.h/.hpp` | ModSlot-managed timer handles, timeouts, intervals and finite repeats |
 | `Input.h/.hpp` | Raw/filtered snapshots, device blocks, cursor and repetition |
 | `Command.h/.hpp` | Console registration, arguments, completion, shell status and pipelines |
 | `Behavior.h/.hpp`, `Behavior/Blocks/` | Prototypes, execution, Frames, scripts and reversible graph editing |
 | `Scene.h/.hpp`, `Gameplay.h/.hpp`, `Time.h/.hpp`, `Speedrun.h/.hpp` | Scene/game state, clocks, game registration and speedrun views |
-| `UI.h`, `HUD.hpp`, `ModMenu.h`, `Menu.hpp` | Loader HUD/messages, render options, and owner-scoped menu pages |
+| `UI.h`, `HUD.hpp`, `ModMenu.h`, `Menu.hpp` | Loader HUD/messages, render options, and owner-scoped menu pages (`ModMenu.hpp` opt-in legacy compat) |
 | `Bui.h/.hpp` | Ballance-styled immediate controls and local Window/Page/Menu helpers |
 | `Gui.h` | Pure C `bml.gui` compatibility table for legacy C consumers |
 | `DataShare.h/.hpp` | Named bytes with the existing request/cleanup contract |
@@ -124,9 +128,10 @@ and native registration RAII contracts remain unchanged. See the
 files provide module-local C++20 wrappers (`Context::Scene()`, `Gameplay()`,
 `Time()`, `Speedrun()`, `HUD()`, `Menu()`). `BMLAll.h` collects the core
 surface and does not include engine or ImGui headers. `IMod`, `IBML`,
-`IMessageReceiver`, `IConfig`, `IProperty`, `ICommand`, `ILogger`, `Gui.hpp`,
-`Gui/*` (`BGui`), and `ModMenu.hpp` have been removed, including their private
-implementations where applicable. Internal identities compose a `ModRecord`.
+`IMessageReceiver`, `IConfig`, `IProperty`, `ICommand`, `ILogger`, `Gui.hpp`, and
+`Gui/*` (`BGui`) have been removed, including their private
+implementations where applicable. `ModMenu.hpp` remains available as an opt-in
+legacy compatibility header alongside `Menu.hpp`. Internal identities compose a `ModRecord`.
 `InputHook` is a private input adapter; the old ExecuteBB adapter is gone.
 Script-only CK calls use private `ScriptEngineCalls`. See the
 [migration guide](native-mod-migration.md).
@@ -142,9 +147,10 @@ Completion callbacks return `Result<void>`; command execution callbacks still
 return the shell's business status. C tables keep integer error codes.
 
 UI authoring uses `BML::Bui` (`Bui.hpp`) for immediate-mode overlays and
-`ctx.Menu()` (`Menu.hpp`) for Mod details pages; the legacy C++ `Gui.hpp` /
-`BGui::` and `ModMenu.hpp` wrappers and the global `Bui` namespace alias are
-removed, while pure C `Gui.h` (`bml.gui`) remains for binary compatibility.
+`ctx.Menu()` (`Menu.hpp`) for Mod details pages; legacy C++ `Gui.hpp` /
+`BGui::` wrappers and the global `Bui` namespace alias are removed, while
+`ModMenu.hpp` remains as an opt-in compatibility wrapper and pure C `Gui.h`
+(`bml.gui`) remains for binary compatibility.
 
 ## Configuration
 
@@ -175,11 +181,11 @@ it does not require keeping a Mod module loaded solely for file I/O.
 ```cpp
 #include <BML/Timer.hpp>
 
-// Keep this as an Instance member; discarding the returned registration cancels.
+// Store Handle directly (lifetime tied to ModSlot) or wrap in BML::Scoped<Handle> for RAII cancel.
 auto result = ctx.Timers().AfterTicks(1, [ctx] {
     ctx.Log().Info("Next timer pump");
 });
-auto timer = std::move(result).Value();
+BML::Scoped<BML::Timer::Handle> timer(result.Value());
 ```
 
 Timeout/interval methods use milliseconds or explicitly named ticks. TIME and
@@ -188,10 +194,12 @@ infinite RemainingIterations is -1. Counts saturate at INT32_MAX. A zero delay
 runs in a later pump. DEBOUNCE/THROTTLE enum values remain reserved and creation
 reports NOT_IMPLEMENTED. Priority is clamped to -128..127.
 
-Registration is move-only RAII. Cancel inside its callback prevents later calls;
+`Timer::Handle` is a copyable weak handle tied to `ModSlot` lifetime (dropping
+it does not cancel; wrap it in `BML::Scoped<BML::Timer::Handle>` when RAII
+cancellation on destruction is desired). Cancel inside its callback prevents later calls;
 returning true cannot resurrect it. Cancellation, natural completion and owner
-cleanup share one release path with the script adapter. Script TimerHandle retains
-its VM semantics: dropping the reference does not cancel the registration.
+cleanup share one release path with the script adapter. Script `TimerHandle` shares
+that same VM handle semantics: dropping the reference does not cancel the registration.
 
 At the new C seam, successful Register transfers exactly one userdata Release
 responsibility. Failure leaves it with the caller. Release waits for active

@@ -10,22 +10,22 @@ Mod 必须重新编译；独立原 Windows 分支的 ABI 不在本次迁移范�
 | GetID/GetName/GetVersion/GetAuthor/GetDescription/GetBMLVersion | BML_DEFINE_MOD 的命名字段（或 Mod::Definition 工厂） |
 | BMLEntry/BMLExit | BML_DEFINE_MOD(Type, Factory)，或 Mod.h 中的纯 C 表 |
 | RegisterDependency/RegisterOptionalDependency | Create 前的 Definition.Dependencies |
-| OnLoad/OnUnload/OnProcess | 名称保留，增加 const Mod::Context & |
-| 各游戏事件 override | 名称保留，默认 OnGameEvent 分派到原有具名方法 |
+| OnLoad/OnUnload/OnProcess/OnRender | 名称保留，增加 const Mod::Context & |
+| 各游戏事件 override | 通过 `ctx.Events().On*`（`Events.hpp`）订阅，返回受 `ModSlot` 管理的 `Events::Handle` |
 | 引擎事件的裸 CK 参数 | 具名记录、ObjectRef、借用 span |
 | GetLogger()->Info/Warn/Error | `ctx.Log().Info/Warn/Error`，UTF-8 文本 |
 | GetConfig/GetProperty、IProperty | Config::View(ctx)、DeclareProperty/FindProperty、Property 值 |
 | SetDefaultInteger/Float/Boolean/String/Key | Property::SetDefault，分别用 int32_t/float/bool/string/uint32_t |
 | SetInteger/Float/Boolean/String/Key | Property::Set，使用相同的类型 |
-| AddTimer/AddTimerLoop | 保留 Timer::Registration，显式区分毫秒/tick |
+| AddTimer/AddTimerLoop | `Timer::Handle`（析构自动取消可搭配 `BML::Scoped<Handle>`），显式区分毫秒/tick |
 | InputHook 普通/原始查询 | Input::View 的 ReadKeyboard/ReadMouse/ReadJoystick，可选 INPUT_RAW |
-| Block/Unblock | 保留 Input::Block，每次获取对应一份独立计数 |
+| Block/Unblock | `Input::Block`（或 `Input::ScopedBlock`），每次获取对应一份独立计数 |
 | GetCKContext/GetRenderContext | 可选 Engine::BorrowContext/BorrowRenderContext |
 | Get*ByName 后直接操作对象 | Scene ObjectRef，或显式 Engine 下 CKContext 的原有查询 |
 | IsIngame/IsPaused/IsPlaying、作弊、分数 | Gameplay 的状态、作弊、energy/highscore 接口 |
-| ExitGame、类型注册、渲染选项 | 显式接收 Context 的 Gameplay 方法 |
+| ExitGame、类型注册、渲染选项 | 显式接收 Context 的 Gameplay 方法（跳过下一帧渲染改用 `ctx.HUD().SkipNextRender()`） |
 | SetIC/RestoreIC/Show | Context + ObjectRef 的 Scene 方法 |
-| Bui.h、BGui、ModMenu::Page | `Bui.hpp`（`BML::Bui`）与 `Menu.hpp`（`ctx.Menu()`）；纯 C `Gui.h` 保留用于二进制兼容 |
+| Bui.h、BGui、ModMenu::Page | `Bui.hpp`（`BML::Bui`）与 `Menu.hpp`（`ctx.Menu()`）；`ModMenu.hpp` 仅作可选兼容头，纯 C `Gui.h` 保留用于二进制兼容 |
 | ExecuteBB | Behavior Session/Blocks/Call/Task/Instance；ScriptHelper 是本地引擎 helper |
 | 旧 C++ provider bootstrap | 声明 provider 依赖，复用 Interface.h/.hpp 的 C 表 |
 
@@ -43,16 +43,16 @@ ICommand.h、ILogger.h、InputHook.h、ExecuteBB.h、ModInterface.hpp 和 RefCou
 | 已移除导出 | 替代用法 |
 | --- | --- |
 | BML_GetLoaderPathW/Utf8、BML_GetModRootW/Utf8 | `ctx.Resources().Directory(BML::Directory::*)` |
-| BML_UnregisterCommand | 保留 `Command::Registration`，调用 `Unregister()` |
+| BML_UnregisterCommand | `Command::Handle::Cancel()`（可选用 `BML::Scoped<Command::Handle>` 包装） |
 | BML_SetCommandStatus | 命令回调直接返回 shell 状态 |
-| BML_GetCommandInput | `Command::Invocation::Input()` |
+| BML_GetCommandInput | `Command::Call::Input()` |
 | BML_Get/SetConfigPropertyEditor、BML_GetConfigPropertyChoiceCount/Choice、BML_SetConfigPropertyChoices | `Config::Property::Read()` / `SetEditor()` / `SetChoices()` |
 | ExecuteBB 的 C++ 导出 | Behavior Session/Blocks/Call/Task/Instance |
 
 `BML_DIR_*` 目录编号保留在 `Mod.h`。`BML.h` 中独立的内存、文件、ZIP 和编码工具继续可用。
 脚本接口和既有配置文件格式保持原样。
 
-推荐将 Command/Timer/Input 拥有型注册放在 Instance 成员中。
+推荐将 `BML::Scoped<Handle>`（或仅由宿主在卸载时清理的 `Handle`）放在 Instance 成员中。
 跨回调需要 Context 时保存值，后续回调优先使用自己的 Context 参数。
 不要捕获事件 string_view/span 或裸 CK 指针用于延迟工作：复制确有需要的数据，
 或保留 ObjectRef/CKObjectHandle，在使用时重新解析。

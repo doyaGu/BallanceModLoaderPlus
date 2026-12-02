@@ -13,22 +13,22 @@ privately. This migration changes how a Mod reaches them.
 | GetID/GetName/GetVersion/GetAuthor/GetDescription/GetBMLVersion | Named fields in `BML_DEFINE_MOD` (or a `Mod::Definition` factory) |
 | BMLEntry/BMLExit | `BML_DEFINE_MOD(Type, Factory)` or the C table in `Mod.h` |
 | RegisterDependency/RegisterOptionalDependency | `Definition::Dependencies` before Create |
-| OnLoad/OnUnload/OnProcess | Same names with `const Mod::Context &` |
-| Game event overrides | Same names with Context; the default OnGameEvent dispatches them |
+| OnLoad/OnUnload/OnProcess/OnRender | Same names with `const Mod::Context &` |
+| Game event overrides | `ctx.Events().On*` (`Events.hpp`), returning `ModSlot`-managed `Events::Handle` |
 | Raw CK arguments to engine events | Named event records with checked ObjectRefs and borrowed spans |
 | `GetLogger()->Info/Warn/Error` | `ctx.Log().Info/Warn/Error` with UTF-8 text |
 | GetConfig/GetProperty, IProperty | `Config::View(ctx)`, DeclareProperty/FindProperty and typed Property values |
 | SetDefaultInteger/Float/Boolean/String/Key | `Property::SetDefault` with int32_t/float/bool/string/uint32_t |
 | SetInteger/Float/Boolean/String/Key | `Property::Set` with the same typed value |
-| AddTimer/AddTimerLoop | Retained `Timer::Registration`, explicit milliseconds/ticks |
+| AddTimer/AddTimerLoop | `Timer::Handle` (pair with `BML::Scoped<Handle>` for RAII cancel), explicit milliseconds/ticks |
 | InputHook's ordinary/original queries | `Input::View(ctx).ReadKeyboard/ReadMouse/ReadJoystick`, optionally INPUT_RAW |
-| Block/Unblock | Retained `Input::Block`; each acquisition is one counted share |
+| Block/Unblock | `Input::Block` (or `Input::ScopedBlock`); each acquisition is one counted share |
 | GetCKContext/GetRenderContext | Optional `Engine::BorrowContext/BorrowRenderContext` |
 | Get*ByName + immediate engine operations | Scene ObjectRefs, or optional CKContext public lookup |
 | IsIngame/IsPaused/IsPlaying, cheat and scores | Gameplay state/cheat/energy/highscore interfaces |
-| ExitGame, registration and render options | Gameplay methods taking explicit Context |
+| ExitGame, registration and render options | Gameplay methods taking explicit Context (`ctx.HUD().SkipNextRender()` for render skipping) |
 | SetIC/RestoreIC/Show | Scene methods taking Context and ObjectRef |
-| Bui.h, BGui, and ModMenu::Page | `Bui.hpp` (`BML::Bui`) and `Menu.hpp` (`ctx.Menu()`); pure C `Gui.h` retained for binary compatibility |
+| Bui.h, BGui, and ModMenu::Page | `Bui.hpp` (`BML::Bui`) and `Menu.hpp` (`ctx.Menu()`); `ModMenu.hpp` kept as opt-in legacy compat, pure C `Gui.h` for binary compatibility |
 | ExecuteBB | Behavior Session/Blocks/Call/Task/Instance; ScriptHelper is a local engine helper |
 | Public C++ provider type bootstrap | Declared provider dependency plus existing Interface.h/.hpp C tables |
 
@@ -49,9 +49,9 @@ and `DECLARE_BML_VERSION` macros are removed. Use `BML_DEFINE_MOD` for C++ or
 | Removed export | Replacement |
 | --- | --- |
 | BML_GetLoaderPathW/Utf8, BML_GetModRootW/Utf8 | `ctx.Resources().Directory(BML::Directory::*)` |
-| BML_UnregisterCommand | Retained `Command::Registration::Unregister()` |
+| BML_UnregisterCommand | `Command::Handle::Cancel()` (optionally wrapped in `BML::Scoped<Command::Handle>`) |
 | BML_SetCommandStatus | Return the shell exit status from the command callback |
-| BML_GetCommandInput | `Command::Invocation::Input()` |
+| BML_GetCommandInput | `Command::Call::Input()` |
 | BML_Get/SetConfigPropertyEditor, BML_GetConfigPropertyChoiceCount/Choice, BML_SetConfigPropertyChoices | `Config::Property::Read()` / `SetEditor()` / `SetChoices()` |
 | ExecuteBB C++ exports | Behavior Session/Blocks/Call/Task/Instance |
 
@@ -61,7 +61,7 @@ interfaces and configuration data formats are unchanged.
 
 ## Recommended ownership pattern
 
-Keep Command/Timer/Input registrations as Instance members. Capture callback
+Keep `BML::Scoped<Handle>` (or `Handle` if host teardown on unload suffices) on Instance members. Capture callback
 Context by value only when needed across callbacks; preferably use the Context
 supplied to the next callback. Do not capture an event string_view/span or raw
 CK pointer for delayed work. Copy data, or retain an ObjectRef/CKObjectHandle and

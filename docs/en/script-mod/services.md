@@ -119,7 +119,7 @@ DEBOUNCE/THROTTLE remain unimplemented by the existing scheduler.
 `TimerHandle.Read`, `Pause` and `Resume` require a live owning runtime. `Cancel`
 stops new dispatch; an already-entered callback may finish. Returning true from
 that callback cannot restart a cancelled timer. Dropping a script `TimerHandle` does
-not cancel; native C++ registrations retain their existing RAII cancellation.
+not cancel; native C++ `BML::Timer::Handle` values are copyable `ModSlot`-managed handles (pair with `BML::Scoped<Handle>` for RAII cancellation).
 
 ## Commands
 
@@ -158,7 +158,7 @@ operations return `ERROR_INVALID_HANDLE`; copy text to retain it.
 ## Resources, objects and cleanup
 
 `ctx.Mods().Id()`, `ctx.Mods().Self`, `Find`, `ctx.Resources().GetDirectory`,
-`GetPath`, `Exists` and `Read` use status plus outputs. `DIR_MOD_ROOT` is the entry/package
+`GetPath`, `Exists`, `ReadBytes`, and `ReadText` use status plus outputs. `DIR_MOD_ROOT` is the entry/package
 root, including for scripts. `GetPath` resolves existing files only;
 use the existing Path helpers to construct a path for a future file.
 

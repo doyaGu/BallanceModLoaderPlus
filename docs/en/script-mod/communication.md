@@ -29,8 +29,12 @@ Use a callback request when the value may not exist yet:
 ```angelscript
 void ReceiveGreeting(const BML::Context &in ctx,
                      const BML::DataShareEvent &in event) {
-  ctx.Log().Info(
-      event.Exists ? event.StringValue : "missing " + event.Key);
+  string text;
+  if (event.HasBytes && event.ReadString(text) == BML::ERROR_OK) {
+    ctx.Log().Info("demo.greeting = " + text);
+  } else {
+    ctx.Log().Info("missing " + event.Key);
+  }
 }
 
 void OnLoad(const BML::Context &in ctx) {
@@ -46,8 +50,12 @@ the request or native trigger call stack. A request becomes inert after
 completion, cancellation, unload, or successful reload replacement. Pending
 callbacks are cancelled when their owner unloads.
 
-Implement `BML::DataShareRequest` instead of a delegate when the request owns
-state or needs explicit `Key`, `Type`, and optional namespace getters.
+`BML::DataShareEvent` inspects the entry in callback (`Key`, `HasBytes`,
+`ReadBytes`, `ReadString`, `ReadInt`, and the remaining typed readers). Call
+`handle.Cancel()` to cancel a pending request before delivery or re-request
+later.
+
+For scoped stores call `ctx.DataShare("MyScope")` instead of the global loader store.
 
 DataShare is not a schema system. Both sides must agree on the name, namespace,
 and value type. Use it for a small piece of state, not request routing, event
@@ -89,7 +97,7 @@ The generated script facade provides:
 - `ImcRequestRef` and `ImcSubscriptionRef` lifetime handles.
 
 Include the generated file before the `[bml.mod]` metadata. Do not call the
-underscore-prefixed `Context` methods or `BML::Detail` codec types yourself;
+internal `BML::Detail` IMC helpers or codec types yourself;
 they are the stable bridge used by generated code. See
 [Inter-mod communication](../imc.md) and
 [Create a typed IMC API](../imc-author-guide.md).
