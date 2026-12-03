@@ -85,10 +85,10 @@ BML_BEGIN_CDECLS
 #define BML_OBJECT_EVENT_1_0_SIZE                                                                  \
     (offsetof(BML_ObjectEvent, Object) + sizeof(((BML_ObjectEvent *)0)->Object))
 #define BML_OBJECT_EVENT_INIT {.StructSize = sizeof(BML_ObjectEvent)}
-#define BML_UI_DRAW_EVENT_1_0_SIZE                                                                 \
-    (offsetof(BML_UiDrawEvent, WantCaptureKeyboard) +                                              \
-     sizeof(((BML_UiDrawEvent *)0)->WantCaptureKeyboard))
-#define BML_UI_DRAW_EVENT_INIT {.StructSize = sizeof(BML_UiDrawEvent)}
+#define BML_GUI_EVENT_1_0_SIZE                                                                     \
+    (offsetof(BML_GUIEvent, WantCaptureKeyboard) +                                                 \
+     sizeof(((BML_GUIEvent *)0)->WantCaptureKeyboard))
+#define BML_GUI_EVENT_INIT {.StructSize = sizeof(BML_GUIEvent)}
 
 #define BML_GAME_EVENT_SUBSCRIPTION_1_0_SIZE                                                       \
     (offsetof(BML_GameEventSubscription, Release) +                                                \
@@ -125,15 +125,15 @@ BML_BEGIN_CDECLS
     (offsetof(BML_ObjectEventSubscription, Release) +                                              \
      sizeof(((BML_ObjectEventSubscription *)0)->Release))
 #define BML_OBJECT_EVENT_SUBSCRIPTION_INIT {.StructSize = sizeof(BML_ObjectEventSubscription)}
-#define BML_UI_DRAW_EVENT_SUBSCRIPTION_1_0_SIZE                                                    \
-    (offsetof(BML_UiDrawEventSubscription, Release) +                                              \
-     sizeof(((BML_UiDrawEventSubscription *)0)->Release))
-#define BML_UI_DRAW_EVENT_SUBSCRIPTION_INIT {.StructSize = sizeof(BML_UiDrawEventSubscription)}
+#define BML_GUI_EVENT_SUBSCRIPTION_1_0_SIZE                                                        \
+    (offsetof(BML_GUIEventSubscription, Release) +                                                 \
+     sizeof(((BML_GUIEventSubscription *)0)->Release))
+#define BML_GUI_EVENT_SUBSCRIPTION_INIT {.StructSize = sizeof(BML_GUIEventSubscription)}
 #define BML_EVENT_INTERFACE_1_0_SIZE                                                               \
     (offsetof(BML_EventInterface, Unsubscribe) + sizeof(((BML_EventInterface *)0)->Unsubscribe))
 #define BML_EVENT_INTERFACE_1_1_SIZE                                                               \
-    (offsetof(BML_EventInterface, SubscribeUiDraw) +                                               \
-     sizeof(((BML_EventInterface *)0)->SubscribeUiDraw))
+    (offsetof(BML_EventInterface, SubscribeGUI) +                                                  \
+     sizeof(((BML_EventInterface *)0)->SubscribeGUI))
 
 #pragma pack(push, 8)
 
@@ -224,7 +224,7 @@ typedef struct BML_ObjectEvent {
     BML_ObjectRef Object;
 } BML_ObjectEvent;
 
-typedef struct BML_UiDrawEvent {
+typedef struct BML_GUIEvent {
     size_t StructSize;
     BML_UiFrame Frame;
     uint64_t FrameSequence;
@@ -232,7 +232,7 @@ typedef struct BML_UiDrawEvent {
     BML_Vec2 ViewportSize;
     uint32_t WantCaptureMouse;
     uint32_t WantCaptureKeyboard;
-} BML_UiDrawEvent;
+} BML_GUIEvent;
 
 typedef int(BML_CDECL *BML_GameEventCallback)(void *userData, BML_ModContextHandle context,
                                               const BML_GameEventPayload *event);
@@ -250,8 +250,8 @@ typedef int(BML_CDECL *BML_PhysicalizeEventCallback)(void *userData, BML_ModCont
                                                      const BML_PhysicalizeEvent *event);
 typedef int(BML_CDECL *BML_ObjectEventCallback)(void *userData, BML_ModContextHandle context,
                                                 const BML_ObjectEvent *event);
-typedef int(BML_CDECL *BML_UiDrawEventCallback)(void *userData, BML_ModContextHandle context,
-                                                const BML_UiDrawEvent *event);
+typedef int(BML_CDECL *BML_GUIEventCallback)(void *userData, BML_ModContextHandle context,
+                                             const BML_GUIEvent *event);
 
 typedef struct BML_GameEventSubscription {
     size_t StructSize;
@@ -313,12 +313,12 @@ typedef struct BML_ObjectEventSubscription {
     BML_EventReleaseCallback Release;
 } BML_ObjectEventSubscription;
 
-typedef struct BML_UiDrawEventSubscription {
+typedef struct BML_GUIEventSubscription {
     size_t StructSize;
-    BML_UiDrawEventCallback Callback;
+    BML_GUIEventCallback Callback;
     void *UserData;
     BML_EventReleaseCallback Release;
-} BML_UiDrawEventSubscription;
+} BML_GUIEventSubscription;
 
 typedef struct BML_EventInterface {
     BML_InterfaceHeader Header;
@@ -348,9 +348,9 @@ typedef struct BML_EventInterface {
                                            BML_EventHandle *outHandle);
     int(BML_CDECL *Unsubscribe)(BML_ModContextHandle context, BML_EventHandle handle);
     /* Added in 1.1 */
-    int(BML_CDECL *SubscribeUiDraw)(BML_ModContextHandle context,
-                                    const BML_UiDrawEventSubscription *subscription,
-                                    BML_EventHandle *outHandle);
+    int(BML_CDECL *SubscribeGUI)(BML_ModContextHandle context,
+                                 const BML_GUIEventSubscription *subscription,
+                                 BML_EventHandle *outHandle);
 } BML_EventInterface;
 
 #pragma pack(pop)

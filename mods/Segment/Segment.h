@@ -27,6 +27,7 @@ public:
 
     void OnLoad(const BML::Context &ctx) override;
     void OnProcess(const BML::Context &ctx) override;
+    void OnGUI(const BML::Context &ctx, BML::Bui::Frame &frame) override;
 
     void ClearHistory() const {
         if (session_)

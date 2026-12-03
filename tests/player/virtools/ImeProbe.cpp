@@ -25,12 +25,12 @@ public:
             stage = 1;
             when = Clock::now();
         });
-        (void)ctx.Events().OnUiDraw([this](const BML::Context &, BML::Bui::Frame &frame) {
-            if (stage == 0)
-                return;
-            BML::Bui::ImGuiContextScope scope(frame);
-            if (!scope.IsActive())
-                return;
+    }
+
+    void OnGUI(const BML::Context &, BML::Bui::Frame &frame) override {
+        if (stage == 0)
+            return;
+        (void)BML::ImGui::WithContext(frame, [&] {
             ImGui::Begin("Virtools Unicode input acceptance");
             if (stage == 1)
                 ImGui::SetKeyboardFocusHere();

@@ -27,6 +27,7 @@ namespace BML {
 namespace {
 
 struct TrackedBinding {
+    Api::EventFamily Family = Api::EventFamily::Game;
     asIScriptFunction *Callback = nullptr;
     std::shared_ptr<ScriptControlTicket> Ticket;
 };
@@ -35,8 +36,10 @@ struct ScriptEventBinding {
     std::weak_ptr<ScriptEventServiceState> State;
     Api::EventFamily Family = Api::EventFamily::Game;
     bool WildcardGame = false;
+    bool GuiTakesFrame = true;
     asIScriptFunction *Callback = nullptr;
     bool OwnsFunctionRef = false;
+    std::function<bool(ScriptUiFrameView *, ScriptDiagnostic &)> EntryGuiInvoker;
     std::shared_ptr<ScriptControlTicket> Ticket;
     BML_EventHandle HostHandle = BML_EVENT_INVALID_HANDLE;
 #ifdef BML_TEST
@@ -168,7 +171,7 @@ int InvokeScriptBinding(void *userData, BML_ModContextHandle, const void *payloa
     }
 #endif
 
-    if (!binding->Callback || !contextView)
+    if ((!binding->Callback && !binding->EntryGuiInvoker) || !contextView)
         return BML_OK;
 
     struct CallScopeGuard {
@@ -292,7 +295,7 @@ int InvokeScriptBinding(void *userData, BML_ModContextHandle, const void *payloa
             });
     }
     case Api::EventFamily::UiDraw: {
-        const auto &draw = *static_cast<const BML_UiDrawEvent *>(payload);
+        const auto &draw = *static_cast<const BML_GUIEvent *>(payload);
         ScriptUiFrameView view(draw);
         struct InvalidateGuard {
             ScriptUiFrameView &View;
@@ -301,15 +304,43 @@ int InvokeScriptBinding(void *userData, BML_ModContextHandle, const void *payloa
         ScriptCurrentModScope currentMod(owner);
         BMLImGuiASCallbackRecoveryScope recovery;
         recovery.Begin();
-        const int status = ExecuteScriptEventCallback(
-            owner, binding->Callback, "OnUiDraw listener failed",
-            [contextView, &view](asIScriptContext *ctx) -> int {
-                int code = ctx->SetArgObject(0, contextView);
-                if (code >= 0)
-                    code = ctx->SetArgObject(1, &view);
-                return code;
-            });
-        recovery.End(owner ? owner->GetID() : nullptr, "OnUiDraw");
+        int status = BML_OK;
+        if (binding->EntryGuiInvoker) {
+            try {
+                ScriptDiagnostic diagnostic;
+                if (!binding->EntryGuiInvoker(&view, diagnostic)) {
+                    if (owner)
+                        owner->ReportCallbackFailure(diagnostic);
+                    status = BML_ERROR_SCRIPT_EXECUTION;
+                }
+            } catch (...) {
+                if (owner) {
+                    try {
+                        owner->ReportCallbackFailure(MakeScriptDiagnostic(
+                            ScriptDiagnosticPhase::Callback,
+                            "OnGUI failed: unexpected host exception."));
+                    } catch (...) {
+                    }
+                }
+                status = BML_ERROR_SCRIPT_EXECUTION;
+            }
+        } else if (binding->GuiTakesFrame) {
+            status = ExecuteScriptEventCallback(
+                owner, binding->Callback, "OnGUI listener failed",
+                [contextView, &view](asIScriptContext *ctx) -> int {
+                    int code = ctx->SetArgObject(0, contextView);
+                    if (code >= 0)
+                        code = ctx->SetArgObject(1, &view);
+                    return code;
+                });
+        } else {
+            status = ExecuteScriptEventCallback(
+                owner, binding->Callback, "OnGUI listener failed",
+                [contextView](asIScriptContext *ctx) -> int {
+                    return ctx->SetArgObject(0, contextView);
+                });
+        }
+        recovery.End(owner ? owner->GetID() : nullptr, "OnGUI");
         return status;
     }
     default:
@@ -317,7 +348,7 @@ int InvokeScriptBinding(void *userData, BML_ModContextHandle, const void *payloa
     }
 }
 
-bool HasUiDrawSignature(asIScriptFunction *callback) {
+bool HasGUISignature(asIScriptFunction *callback) {
     if (!callback)
         return false;
     const ScriptFunctionParam params[] = {
@@ -383,20 +414,23 @@ int CancelTrackedHandle(const std::shared_ptr<ScriptEventServiceState> &state,
     return status;
 }
 
-int SubscribeScriptEvent(const std::shared_ptr<ScriptEventServiceState> &state,
-                         Api::EventFamily family,
-                         uint32_t filterCode,
-                         bool wildcardGame,
-                         asIScriptFunction *callback,
-                         ScriptEventHandle *&outHandle) {
-    outHandle = nullptr;
+int RegisterScriptBinding(
+    const std::shared_ptr<ScriptEventServiceState> &state,
+    Api::EventFamily family,
+    uint32_t filterCode,
+    bool wildcardGame,
+    asIScriptFunction *callback,
+    bool guiTakesFrame,
+    std::function<bool(ScriptUiFrameView *, ScriptDiagnostic &)> entryGuiInvoker,
+    ScriptEventHandle **outHandle) {
+    if (outHandle)
+        *outHandle = nullptr;
     if (!state)
         return BML_ERROR_INVALID_HANDLE;
-    if (!callback)
+    if (!callback && !entryGuiInvoker)
         return BML_ERROR_INVALID_PARAMETER;
 
     ModContext *context = nullptr;
-    ScriptMod *owner = nullptr;
     ModRecord *ownerRecord = nullptr;
     Api::EventRegistry *registry = nullptr;
     BML_ModContextHandle ownerContext = 0;
@@ -410,7 +444,6 @@ int SubscribeScriptEvent(const std::shared_ptr<ScriptEventServiceState> &state,
         if (!state->Accepting)
             return BML_ERROR_FROZEN;
         context = state->Context;
-        owner = state->Owner;
         ownerRecord = state->OwnerRecord;
         registry = state->Registry;
         ownerContext = state->OwnerContext;
@@ -428,9 +461,14 @@ int SubscribeScriptEvent(const std::shared_ptr<ScriptEventServiceState> &state,
     binding->State = state;
     binding->Family = family;
     binding->WildcardGame = wildcardGame;
-    callback->AddRef();
-    binding->Callback = callback;
-    binding->OwnsFunctionRef = true;
+    binding->GuiTakesFrame = guiTakesFrame;
+    if (callback) {
+        callback->AddRef();
+        binding->Callback = callback;
+        binding->OwnsFunctionRef = true;
+    } else {
+        binding->EntryGuiInvoker = std::move(entryGuiInvoker);
+    }
     binding->Ticket = std::make_shared<ScriptControlTicket>(authorScope);
 
     Api::EventRegistry::RegisterRequest req;
@@ -451,13 +489,16 @@ int SubscribeScriptEvent(const std::shared_ptr<ScriptEventServiceState> &state,
     }
     binding->HostHandle = hostHandle;
 
-    auto *handle = new (std::nothrow) ScriptEventHandle(state, hostHandle);
-    if (!handle) {
-        (void)registry->Unsubscribe(ownerContext, hostHandle);
-        (void)registry->Resources().PumpFinalReleases();
-        return BML_ERROR_OUT_OF_MEMORY;
+    ScriptEventHandle *handle = nullptr;
+    if (outHandle) {
+        handle = new (std::nothrow) ScriptEventHandle(state, hostHandle);
+        if (!handle) {
+            (void)registry->Unsubscribe(ownerContext, hostHandle);
+            (void)registry->Resources().PumpFinalReleases();
+            return BML_ERROR_OUT_OF_MEMORY;
+        }
+        handle->Ticket = binding->Ticket;
     }
-    handle->Ticket = binding->Ticket;
 
     int raceErr = BML_OK;
     {
@@ -466,7 +507,8 @@ int SubscribeScriptEvent(const std::shared_ptr<ScriptEventServiceState> &state,
             state->OwnerContext != ownerContext) {
             raceErr = state->Active ? BML_ERROR_FROZEN : BML_ERROR_INVALID_HANDLE;
         } else {
-            state->ActiveBindings.emplace(hostHandle, TrackedBinding{callback, binding->Ticket});
+            state->ActiveBindings.emplace(hostHandle,
+                                          TrackedBinding{family, callback, binding->Ticket});
         }
     }
     if (raceErr != BML_OK) {
@@ -476,8 +518,45 @@ int SubscribeScriptEvent(const std::shared_ptr<ScriptEventServiceState> &state,
         return raceErr;
     }
 
-    outHandle = handle;
+    if (outHandle)
+        *outHandle = handle;
     return BML_OK;
+}
+
+int SubscribeScriptEvent(const std::shared_ptr<ScriptEventServiceState> &state,
+                         Api::EventFamily family,
+                         uint32_t filterCode,
+                         bool wildcardGame,
+                         asIScriptFunction *callback,
+                         ScriptEventHandle *&outHandle,
+                         bool guiTakesFrame = true) {
+    return RegisterScriptBinding(state, family, filterCode, wildcardGame, callback, guiTakesFrame,
+                                 {}, &outHandle);
+}
+
+bool MatchesScriptCallback(const asIScriptFunction *registered,
+                           const asIScriptFunction *target,
+                           const void *expectedObject) {
+    if (!registered || !target)
+        return false;
+    if (registered == target)
+        return expectedObject == nullptr;
+    if (registered->GetFuncType() != asFUNC_DELEGATE)
+        return false;
+    if (expectedObject != nullptr && registered->GetDelegateObject() != expectedObject)
+        return false;
+    const asIScriptFunction *delegateFn = registered->GetDelegateFunction();
+    if (!delegateFn)
+        return false;
+    if (delegateFn == target)
+        return true;
+    const asITypeInfo *regType = delegateFn->GetObjectType();
+    const asITypeInfo *targetType = target->GetObjectType();
+    if (!regType || regType != targetType)
+        return false;
+    const char *regDecl = delegateFn->GetDeclaration(true, true, false);
+    const char *targetDecl = target->GetDeclaration(true, true, false);
+    return regDecl && targetDecl && std::string(regDecl) == targetDecl;
 }
 
 } // namespace
@@ -778,11 +857,23 @@ int ScriptEventService::OnUnphysicalize(asIScriptFunction *callback,
                                 outHandle);
 }
 
-int ScriptEventService::OnUiDraw(asIScriptFunction *callback, ScriptEventHandle *&outHandle) {
+int ScriptEventService::OnGUI(asIScriptFunction *callback, ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
-    if (!HasUiDrawSignature(callback))
-        return BML_ERROR_INVALID_PARAMETER;
-    return SubscribeScriptEvent(m_State, Api::EventFamily::UiDraw, 0, false, callback, outHandle);
+    if (HasGUISignature(callback)) {
+        return SubscribeScriptEvent(m_State, Api::EventFamily::UiDraw, 0, false, callback,
+                                    outHandle, true);
+    }
+    if (HasGameEventSignature(callback, false)) {
+        return SubscribeScriptEvent(m_State, Api::EventFamily::UiDraw, 0, false, callback,
+                                    outHandle, false);
+    }
+    return BML_ERROR_INVALID_PARAMETER;
+}
+
+int ScriptEventService::RegisterEntryGUI(
+    std::function<bool(ScriptUiFrameView *, ScriptDiagnostic &)> invoker) {
+    return RegisterScriptBinding(m_State, Api::EventFamily::UiDraw, 0, false, nullptr, true,
+                                 std::move(invoker), nullptr);
 }
 
 bool ScriptEventService::HasRegisteredDelegate(const asIScriptFunction *callback) const {
@@ -790,13 +881,22 @@ bool ScriptEventService::HasRegisteredDelegate(const asIScriptFunction *callback
         return false;
     std::lock_guard<std::mutex> guard(m_State->Mutex);
     for (const auto &entry : m_State->ActiveBindings) {
-        const asIScriptFunction *fn = entry.second.Callback;
-        if (!fn)
-            continue;
-        if (fn == callback ||
-            (fn->GetFuncType() == asFUNC_DELEGATE && fn->GetDelegateFunction() == callback)) {
+        if (MatchesScriptCallback(entry.second.Callback, callback, nullptr))
             return true;
-        }
+    }
+    return false;
+}
+
+bool ScriptEventService::HasRegisteredGUIDelegate(const asIScriptFunction *callback,
+                                                  const void *expectedObject) const {
+    if (!callback || !m_State)
+        return false;
+    std::lock_guard<std::mutex> guard(m_State->Mutex);
+    for (const auto &entry : m_State->ActiveBindings) {
+        if (entry.second.Family != Api::EventFamily::UiDraw)
+            continue;
+        if (MatchesScriptCallback(entry.second.Callback, callback, expectedObject))
+            return true;
     }
     return false;
 }
@@ -880,7 +980,8 @@ int ScriptEventService::AddTestGameEventListener(ScriptGameEvent event,
         if (!m_State->Active || !m_State->Accepting) {
             raceErr = m_State->Active ? BML_ERROR_FROZEN : BML_ERROR_INVALID_HANDLE;
         } else {
-            m_State->ActiveBindings.emplace(hostHandle, TrackedBinding{nullptr, binding->Ticket});
+            m_State->ActiveBindings.emplace(
+                hostHandle, TrackedBinding{Api::EventFamily::Game, nullptr, binding->Ticket});
         }
     }
     if (raceErr != BML_OK) {
@@ -931,8 +1032,8 @@ bool ScriptEventService::DispatchGameEvent(ScriptGameEvent event) {
     return ok;
 }
 
-int ScriptEventService::AddTestUiDrawListener(std::function<void()> callback,
-                                              ScriptEventHandle *&outHandle) {
+int ScriptEventService::AddTestGUIListener(std::function<void()> callback,
+                                           ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
     if (!m_State)
         return BML_ERROR_INVALID_HANDLE;
@@ -997,7 +1098,8 @@ int ScriptEventService::AddTestUiDrawListener(std::function<void()> callback,
         if (!m_State->Active || !m_State->Accepting) {
             raceErr = m_State->Active ? BML_ERROR_FROZEN : BML_ERROR_INVALID_HANDLE;
         } else {
-            m_State->ActiveBindings.emplace(hostHandle, TrackedBinding{nullptr, binding->Ticket});
+            m_State->ActiveBindings.emplace(
+                hostHandle, TrackedBinding{Api::EventFamily::UiDraw, nullptr, binding->Ticket});
         }
     }
     if (raceErr != BML_OK) {
@@ -1011,7 +1113,7 @@ int ScriptEventService::AddTestUiDrawListener(std::function<void()> callback,
     return BML_OK;
 }
 
-bool ScriptEventService::DispatchUiDraw(const BML_UiDrawEvent &event) {
+bool ScriptEventService::DispatchGUI(const BML_GUIEvent &event) {
     if (!m_State)
         return true;
 

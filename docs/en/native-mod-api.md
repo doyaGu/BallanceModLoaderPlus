@@ -70,13 +70,13 @@ dynamically through the versioned `bml.event` C table (`Events.h`) or `ctx.Event
 
 - `OnLoadObject`, `OnLoadScript`, `OnPhysicalize`, and `OnUnphysicalize`;
 - `OnModifyConfig`, `OnCheatEnabled`, `OnPreCommandExecute`, and `OnPostCommandExecute`;
-- `OnUiDraw` for immediate-mode `BML::Bui` and optional `BML::ImGui` overlay drawing;
+- `OnGUI` for immediate-mode `BML::Bui` and optional `BML::ImGui` overlay drawing (also available as an optional `Mod::Instance::OnGUI(ctx, frame)` override that auto-subscribes on `bml.event`);
 - the existing menu, level, checkpoint, ball, navigation, counter, and life
   events, including `OnStartLevel`, `OnDead`, `OnPauseLevel`, and `OnUnpauseLevel`.
 
 Each handler receives `const BML::Context &` and its typed event record (for
 example `LoadObjectEvent`, `ConfigEvent`, `CommandEvent`, `Bui::Frame &` for
-`OnUiDraw`, or an empty game-event view). Engine notifications use checked
+`OnGUI`, or an empty game-event view). Engine notifications use checked
 ObjectRefs and borrowed spans/string_views, and pure-C11 Mods can subscribe to
 multiple listeners and independently unsubscribe them via `BML_EVENT_INTERFACE_ID`
 without any C++ module-local event bus (see `examples/native-c-mod/Mod.c`). In
@@ -89,7 +89,7 @@ watches, and script pumps. During ordinary tick logic, inspect the last
 published UI capture flags with `ctx.HUD().ReadInputCapture()`. After normal
 tick work completes, BML opens one ImGui frame, processes queued platform input,
 draws built-in UI (HUD, Mod Menu, Console, script tools, and debug panels),
-dispatches `OnUiDraw` listeners in topological owner order, and publishes the
+dispatches `OnGUI` listeners in topological owner order, and publishes the
 frame's draw data and capture snapshot. This occurs inside `CKContext::Process`,
 before it returns. `OnRender` does not create an ImGui frame or advance timers.
 Render and Process may run separately; `ctx.Scene().SkipNextRender()` consumes
@@ -242,7 +242,8 @@ lifetime. Store an owning copy only when work must outlive the callback.
 
 ## UI and engine access
 
-Draw Bui and ImGui inside `ctx.Events().OnUiDraw(...)` or a Mod Menu page draw
+Draw Bui and ImGui inside `Mod::Instance::OnGUI`, `ctx.Events().OnGUI(...)`
+(accepting `()`, `(ctx)`, `(frame)`, or `(ctx, frame)`), or a Mod Menu page draw
 callback (`Menu::Definition::OnDraw`), using the callback-scoped `BML::Bui::Frame&`
 passed by the host (never in `OnProcess` or `OnRender`). `BML::Bui::Window`,
 Page and Menu remain module-local; construct them with Context or Frame.
@@ -275,9 +276,10 @@ come from CKContext's existing methods. `Behavior/Blocks`, ScriptHelper, Guids
 and TypeConvert are engine-dependent conveniences; ScriptHelper executes locally.
 
 Direct ImGui additionally requires `BML::ImGui` and `ImGui.hpp`. Use the host
-context via `BML::ImGui::BorrowContext(ctx, frame)` (or
-`BML::Bui::ImGuiContextScope(ctx, frame)`), which succeeds only on the game
-thread during your active UI draw callback (returning `BML_ERROR_FROZEN`
+context via `BML::ImGui::WithContext(frame, [&] { ... })`,
+`BML::ImGui::ContextScope(frame)`, or `BML::ImGui::BorrowContext(ctx, frame)`,
+which succeeds only on the game thread during your active `OnGUI` or Mod Menu
+page draw callback (returning `BML_ERROR_FROZEN`
 outside a frame or inside nested ordinary callbacks, `BML_ERROR_INVALID_HANDLE`
 for expired/foreign tokens, and `BML_ERROR_WRONG_THREAD` off the game thread);
 never compile a second ImGui instance or call `ImGui::NewFrame()`/`Render()`.

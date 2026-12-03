@@ -344,6 +344,16 @@ bool ScriptMod::LoadCurrentRuntime(bool validateHostRegistrations,
         cleanupFailedPrepare();
         return false;
     }
+    const std::string entryTypeName =
+        m_Definition.ClassNamespace.empty()
+            ? m_Definition.ClassName
+            : (m_Definition.ClassNamespace + "::" + m_Definition.ClassName);
+    std::string entryGuiError;
+    if (!m_Callbacks.ValidateEntryGUI(entryTypeName, entryGuiError)) {
+        Fail(MakeScriptDiagnostic(ScriptDiagnosticPhase::MethodLookup, entryGuiError));
+        cleanupFailedPrepare();
+        return false;
+    }
     if (!RebindServices()) {
         cleanupFailedPrepare();
         return false;
@@ -435,18 +445,42 @@ bool ScriptMod::LoadCurrentRuntime(bool validateHostRegistrations,
             return false;
         }
     }
-    const std::string entryTypeName =
-        m_Definition.ClassNamespace.empty()
-            ? m_Definition.ClassName
-            : (m_Definition.ClassNamespace + "::" + m_Definition.ClassName);
-    m_Callbacks.DiagnoseLegacyEventMethods(
-        &m_Events, entryTypeName, [this](const ScriptDiagnostic &warnDiag) {
-            Record(warnDiag);
-            if (m_Context && m_Context->GetLogger()) {
-                m_Context->GetLogger()->Warn("Script mod %s: %s", GetID(),
-                                             warnDiag.Message.c_str());
-            }
-        });
+    auto reportWarning = [this](const ScriptDiagnostic &warnDiag) {
+        Record(warnDiag);
+        if (m_Context && m_Context->GetLogger()) {
+            m_Context->GetLogger()->Warn("Script mod %s: %s", GetID(),
+                                         warnDiag.Message.c_str());
+        }
+    };
+
+    bool hasEntryGui = false;
+    bool entryGuiTakesFrame = false;
+    if (!m_Callbacks.DiscoverEntryGUI(&m_Events, entryTypeName, hasEntryGui, entryGuiTakesFrame,
+                                      entryGuiError, reportWarning)) {
+        Fail(MakeScriptDiagnostic(ScriptDiagnosticPhase::MethodLookup, entryGuiError));
+        CleanupFailedLoad();
+        return false;
+    }
+    if (hasEntryGui) {
+        if (!m_Callbacks.BindEntryGUI(entryGuiTakesFrame, diagnostic)) {
+            Fail(diagnostic);
+            CleanupFailedLoad();
+            return false;
+        }
+        const int guiRegStatus = m_Events.RegisterEntryGUI(
+            [this](ScriptUiFrameView *frameView, ScriptDiagnostic &callDiag) {
+                return m_Callbacks.CallEntryGUI(frameView, callDiag);
+            });
+        if (guiRegStatus != BML_OK) {
+            Fail(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
+                                      "Failed to register entry OnGUI callback (status=" +
+                                          std::to_string(guiRegStatus) + ")."));
+            CleanupFailedLoad();
+            return false;
+        }
+    }
+
+    m_Callbacks.DiagnoseLegacyEventMethods(&m_Events, entryTypeName, reportWarning);
     m_PendingFailureCleanup.store(false, std::memory_order_release);
     TouchRuntimeGeneration();
     TouchModGeneration();

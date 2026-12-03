@@ -531,16 +531,18 @@ bool ScriptModRuntime::ReleaseMethod(CKContext *context,
     return false;
 }
 
-bool ScriptModRuntime::CallMethod(CKContext *context,
-                                  CKAngelScriptMethod *method,
-                                  CKAngelScriptWriteArgsCallback writeArgs,
-                                  CKAngelScriptReadResultCallback readResult,
-                                  CKAngelScriptContextCallback configureContext,
-                                  CKAngelScriptContextCallback readContextResult,
-                                  void *userData,
-                                  ScriptDiagnosticPhase phase,
-                                  const char *failurePrefix,
-                                  ScriptDiagnostic &diagnostic) {
+bool ScriptModRuntime::ExecuteMethod(CKContext *context,
+                                     CKAngelScriptMethod *method,
+                                     CKAngelScriptWriteArgsCallback writeArgs,
+                                     CKAngelScriptReadResultCallback readResult,
+                                     CKAngelScriptContextCallback configureContext,
+                                     CKAngelScriptContextCallback readContextResult,
+                                     void *userData,
+                                     ScriptDiagnosticPhase phase,
+                                     const char *failurePrefix,
+                                     bool suspendUiDraw,
+                                     ScriptDiagnostic &diagnostic) {
+    diagnostic = ScriptDiagnostic();
     if (!method)
         return true;
     if (!m_Object) {
@@ -577,13 +579,45 @@ bool ScriptModRuntime::CallMethod(CKContext *context,
         return false;
     }
     ScriptCurrentModScope callScope(m_Owner);
-    Overlay::ScopedSuspendUiDraw suspendUiDraw;
-    const CKAS_STATUS status = m_Api->CallObjectMethod(m_AngelScript, &options, &result);
+    CKAS_STATUS status = CKAS_OK;
+    if (suspendUiDraw) {
+        Overlay::ScopedSuspendUiDraw suspendGuard;
+        status = m_Api->CallObjectMethod(m_AngelScript, &options, &result);
+    } else {
+        status = m_Api->CallObjectMethod(m_AngelScript, &options, &result);
+    }
     if (status == CKAS_OK)
         return true;
 
     diagnostic = MakeScriptDiagnostic(phase, status, result, failurePrefix);
     return false;
+}
+
+bool ScriptModRuntime::CallMethod(CKContext *context,
+                                  CKAngelScriptMethod *method,
+                                  CKAngelScriptWriteArgsCallback writeArgs,
+                                  CKAngelScriptReadResultCallback readResult,
+                                  CKAngelScriptContextCallback configureContext,
+                                  CKAngelScriptContextCallback readContextResult,
+                                  void *userData,
+                                  ScriptDiagnosticPhase phase,
+                                  const char *failurePrefix,
+                                  ScriptDiagnostic &diagnostic) {
+    return ExecuteMethod(context, method, writeArgs, readResult, configureContext,
+                         readContextResult, userData, phase, failurePrefix, true, diagnostic);
+}
+
+bool ScriptModRuntime::CallGuiMethod(CKContext *context,
+                                     const ScriptMethodCall &call,
+                                     ScriptDiagnostic &diagnostic) {
+    if (!call.Method) {
+        diagnostic = MakeScriptDiagnostic(call.Phase, "Script object or method handle is null.");
+        diagnostic.Status = CKAS_INVALIDARGUMENT;
+        return false;
+    }
+    return ExecuteMethod(context, call.Method, call.WriteArgs, call.ReadResult,
+                         call.ConfigureContext, call.ReadContextResult, call.UserData, call.Phase,
+                         call.FailurePrefix, false, diagnostic);
 }
 
 bool ScriptModRuntime::CallMethod(CKContext *context,

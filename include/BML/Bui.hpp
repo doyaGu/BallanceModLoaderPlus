@@ -187,7 +187,7 @@ auto At(const BML::Context &ctx, BML_Vec2 p, bool pixels, F &&f) -> std::invoke_
 }
 } // namespace Detail
 
-// Non-copyable UI draw capability exposed to OnUiDraw and Menu::Definition::OnDraw.
+// Non-copyable UI draw capability exposed to OnGUI and Menu::Definition::OnDraw.
 // Bound to the active host ImGui frame, owner, generation, and listener/page;
 // invalidated immediately when the callback returns. Does not expose Menu page
 // navigation (only Menu::PageContext owns route actions).

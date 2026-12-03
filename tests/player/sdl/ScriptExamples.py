@@ -51,7 +51,7 @@ def stage_examples(mods, tutorials=False):
     for index, source in enumerate(variants):
         identity = f"examples.reload.compile.{index}"
         text = re.sub(r'(\[bml\.mod\s+id=")[^"]+', r'\g<1>' + identity, source.read_text(), count=1)
-        text = re.sub(r'\b(OnLoad|OnUnload|OnProcess|SaveState|MigrateState|RestoreState)\b',
+        text = re.sub(r'\b(OnLoad|OnUnload|OnProcess|OnGUI|SaveState|MigrateState|RestoreState)\b',
                       r'CompileOnly\1', text)
         (mods / f"{identity}.mod.as").write_text(text)
         identities.append(identity)

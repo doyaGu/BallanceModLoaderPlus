@@ -7,9 +7,11 @@
 #include "BML/Types.hpp"
 #include <imgui.h>
 
+#include <functional>
 #include <new>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace BML::ImGui {
 namespace Detail {
@@ -60,6 +62,85 @@ inline const BML_ImGuiInterface *Api() noexcept {
 
 [[nodiscard]] inline Result<ImGuiContext *> BorrowContext(const BML::Bui::Frame &frame) {
     return BorrowContext(frame.Context(), frame.NativeHandle());
+}
+
+// Lightweight RAII scope activating the borrowed host ImGui context for the
+// current OnGUI or Mod Menu page draw callback (no Engine.hpp dependency).
+class BML_DETAIL_MODULE_LOCAL ContextScope final {
+public:
+    explicit ContextScope(const BML::Bui::Frame &frame) noexcept {
+        Activate(BorrowContext(frame));
+    }
+
+    ContextScope(const BML::Context &ctx, BML_UiFrame frame) noexcept {
+        Activate(BorrowContext(ctx, frame));
+    }
+
+    explicit ContextScope(const BML::Context &ctx) noexcept {
+        Activate(BorrowContext(ctx));
+    }
+
+    ~ContextScope() {
+        if (m_Active)
+            ::ImGui::SetCurrentContext(m_Previous);
+    }
+
+    ContextScope(const ContextScope &) = delete;
+    ContextScope &operator=(const ContextScope &) = delete;
+
+    [[nodiscard]] bool IsActive() const noexcept { return m_Active; }
+    [[nodiscard]] explicit operator bool() const noexcept { return m_Active; }
+    [[nodiscard]] int Status() const noexcept { return m_Status; }
+    [[nodiscard]] ImGuiContext *Get() const noexcept { return m_Context; }
+
+private:
+    void Activate(const Result<ImGuiContext *> &borrowed) noexcept {
+        if (!borrowed) {
+            m_Status = borrowed.Code();
+            return;
+        }
+        if (borrowed.Value() == nullptr) {
+            m_Status = BML_ERROR_FAIL;
+            return;
+        }
+        m_Previous = ::ImGui::GetCurrentContext();
+        m_Context = borrowed.Value();
+        ::ImGui::SetCurrentContext(m_Context);
+        m_Status = BML_OK;
+        m_Active = true;
+    }
+
+    ImGuiContext *m_Previous = nullptr;
+    ImGuiContext *m_Context = nullptr;
+    int m_Status = BML_ERROR_UNAVAILABLE;
+    bool m_Active = false;
+};
+
+template <class Fn>
+inline Result<void> WithContext(const BML::Bui::Frame &frame, Fn &&fn) {
+    ContextScope scope(frame);
+    if (!scope)
+        return BML::Detail::ToResult(scope.Status());
+    std::invoke(std::forward<Fn>(fn));
+    return Result<void>::Success();
+}
+
+template <class Fn>
+inline Result<void> WithContext(const BML::Context &ctx, BML_UiFrame frame, Fn &&fn) {
+    ContextScope scope(ctx, frame);
+    if (!scope)
+        return BML::Detail::ToResult(scope.Status());
+    std::invoke(std::forward<Fn>(fn));
+    return Result<void>::Success();
+}
+
+template <class Fn>
+inline Result<void> WithContext(const BML::Context &ctx, Fn &&fn) {
+    ContextScope scope(ctx);
+    if (!scope)
+        return BML::Detail::ToResult(scope.Status());
+    std::invoke(std::forward<Fn>(fn));
+    return Result<void>::Success();
 }
 
 // Renders a loader-styled button background into `list`. Enforces active host

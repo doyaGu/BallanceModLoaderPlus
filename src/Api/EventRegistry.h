@@ -48,7 +48,7 @@ public:
         BML_ConfigEventCallback Config;
         BML_PhysicalizeEventCallback Physicalize;
         BML_ObjectEventCallback Object;
-        BML_UiDrawEventCallback UiDraw;
+        BML_GUIEventCallback UiDraw;
     };
 
     struct Entry {

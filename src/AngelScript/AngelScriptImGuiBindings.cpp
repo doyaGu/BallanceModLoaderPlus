@@ -33,7 +33,7 @@ bool BMLImGuiASActivateContext(ImGuiContext *&previous, bool &changed, bool repo
         if (reportOutsideFrame && !loggedOutsideFrame) {
             loggedOutsideFrame = true;
             BMLImGuiASReportRuntimeWarning(
-                "ImGui calls require an active UI draw callback (OnUiDraw or Mod Menu page Draw).");
+                "ImGui calls require an active UI draw callback (OnGUI or Mod Menu page Draw).");
         }
         return false;
     }

@@ -458,7 +458,7 @@ CK3dEntity *ScriptObjectEventView::BorrowTarget() const {
     return static_cast<CK3dEntity *>(ResolveObject(m_TargetRef, CKCID_3DENTITY));
 }
 
-ScriptUiFrameView::ScriptUiFrameView(const BML_UiDrawEvent &event) noexcept
+ScriptUiFrameView::ScriptUiFrameView(const BML_GUIEvent &event) noexcept
     : m_Active(event.Frame.Token != 0),
       m_FrameSequence(event.FrameSequence),
       m_ViewportPos(event.ViewportPos),

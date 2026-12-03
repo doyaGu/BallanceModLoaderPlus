@@ -202,7 +202,7 @@ TEST(ScriptEventServiceTest, FreezeAndReleaseRejectNewSubscriptions) {
     handle->Release();
 }
 
-TEST(ScriptEventServiceTest, UiDrawListenersDispatchCancelAndRelease) {
+TEST(ScriptEventServiceTest, GUIListenersDispatchCancelAndRelease) {
     ScriptModContextView contextView;
     ScriptEventService service;
     ASSERT_TRUE(service.Bind(nullptr, nullptr, nullptr, &contextView));
@@ -212,17 +212,17 @@ TEST(ScriptEventServiceTest, UiDrawListenersDispatchCancelAndRelease) {
     ScriptEventHandle *secondHandle = nullptr;
 
     ASSERT_EQ(BML_OK,
-              service.AddTestUiDrawListener([&]() { log.push_back("first"); }, firstHandle));
+              service.AddTestGUIListener([&]() { log.push_back("first"); }, firstHandle));
     ASSERT_EQ(BML_OK,
-              service.AddTestUiDrawListener([&]() { log.push_back("second"); }, secondHandle));
+              service.AddTestGUIListener([&]() { log.push_back("second"); }, secondHandle));
     EXPECT_EQ(2u, service.GetListenerCount());
 
-    BML_UiDrawEvent event{};
+    BML_GUIEvent event{};
     event.StructSize = sizeof(event);
     event.Frame = {42u};
     event.FrameSequence = 7u;
 
-    EXPECT_TRUE(service.DispatchUiDraw(event));
+    EXPECT_TRUE(service.DispatchGUI(event));
     ASSERT_EQ(2u, log.size());
     EXPECT_EQ("first", log[0]);
     EXPECT_EQ("second", log[1]);
@@ -232,7 +232,7 @@ TEST(ScriptEventServiceTest, UiDrawListenersDispatchCancelAndRelease) {
     EXPECT_TRUE(secondHandle->IsValid());
 
     log.clear();
-    EXPECT_TRUE(service.DispatchUiDraw(event));
+    EXPECT_TRUE(service.DispatchGUI(event));
     ASSERT_EQ(1u, log.size());
     EXPECT_EQ("second", log[0]);
 

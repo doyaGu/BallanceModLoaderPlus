@@ -848,7 +848,7 @@ bool BMLAS_UI_BeginRenderCall() {
         logged = true;
         if (ctx && ctx->GetLogger()) {
             ctx->GetLogger()->Warn(
-                "BML::Bui drawing calls require an active UI draw callback (OnUiDraw or Mod Menu page Draw).");
+                "BML::Bui drawing calls require an active UI draw callback (OnGUI or Mod Menu page Draw).");
         }
     }
     return false;
@@ -1467,7 +1467,7 @@ static const ScriptFuncdefRegistration kFuncdefRegistrations[] = {
     {"void ConfigEventCallback(const BML::Context &in, const BML::ConfigEvent &in)", "funcdef ConfigEventCallback"},
     {"void PhysicalizeEventCallback(const BML::Context &in, const BML::PhysicalizeEvent &in)", "funcdef PhysicalizeEventCallback"},
     {"void ObjectEventCallback(const BML::Context &in, const BML::ObjectEvent &in)", "funcdef ObjectEventCallback"},
-    {"void UiDrawCallback(const BML::Context &in, BML::UiFrame &inout)", "funcdef UiDrawCallback"},
+    {"void GUICallback(const BML::Context &in, BML::UiFrame &inout)", "funcdef GUICallback"},
     {"void MenuPageDraw(BML::MenuPageFrame &inout)", "funcdef MenuPageDraw"},
     {"void MenuPageEnter(BML::MenuPageEnterReason)", "funcdef MenuPageEnter"},
     {"void MenuPageLeave(BML::MenuPageLeaveReason)", "funcdef MenuPageLeave"},

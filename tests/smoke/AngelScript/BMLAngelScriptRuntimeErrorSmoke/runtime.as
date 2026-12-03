@@ -7,11 +7,10 @@ class BMLRuntimeErrorSmokeMod {
   void OnLoad(const BML::Context &in ctx) {
     if (ctx.IsValid()) {
       ctx.Log().Info("BML runtime error smoke loaded");
-      ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw));
     }
   }
 
-  private void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+  void OnGUI(const BML::Context &in ctx) {
     if (!firstProcess) {
       return;
     }

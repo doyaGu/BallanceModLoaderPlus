@@ -81,6 +81,7 @@ static const LegacyEventMethodSpec kLegacyEventMethodSpecs[] = {
 struct ContextOnlyCallArgs {
     const ::CKAngelScriptAdapter::Api *Api = nullptr;
     void *ContextView = nullptr;
+    void **OutThisPointer = nullptr;
 };
 
 struct EventCallArgs {
@@ -88,6 +89,13 @@ struct EventCallArgs {
     void *ContextView = nullptr;
     void *EventView = nullptr;
 };
+
+static CKAS_STATUS CaptureContextThisPointer(asIScriptContext *context, void *userData) {
+    auto *args = static_cast<ContextOnlyCallArgs *>(userData);
+    if (context && args && args->OutThisPointer)
+        *args->OutThisPointer = context->GetThisPointer();
+    return CKAS_OK;
+}
 
 static CKAS_STATUS WriteContextOnlyArgs(CKAngelScriptArgWriter *writer, void *userData) {
     auto *args = static_cast<ContextOnlyCallArgs *>(userData);
@@ -107,6 +115,17 @@ static CKAS_STATUS WriteEventObjectArgs(CKAngelScriptArgWriter *writer, void *us
     if (status != CKAS_OK)
         return status;
     return args->Api->ArgSetBorrowedObject(writer, 1, args->EventView);
+}
+
+static CKAS_STATUS ConfigureGuiEventArgs(asIScriptContext *context, void *userData) {
+    auto *args = static_cast<EventCallArgs *>(userData);
+    if (!context || !args || !args->ContextView || !args->EventView)
+        return CKAS_INVALIDARGUMENT;
+    if (context->SetArgObject(0, args->ContextView) < 0)
+        return CKAS_TYPEMISMATCH;
+    if (context->SetArgObject(1, args->EventView) < 0)
+        return CKAS_TYPEMISMATCH;
+    return CKAS_OK;
 }
 
 static const ScriptCallbackDescriptor *FindCallbackDescriptor(ScriptCallbackId id) {
@@ -197,6 +216,86 @@ static bool HasLegacyEventMethodSignature(asIScriptFunction *func, LegacyEventPa
     return false;
 }
 
+static asIScriptModule *ResolveScriptModule(ScriptModRuntime *runtime, CKContext *context) {
+    if (!runtime || !context)
+        return nullptr;
+    asIScriptEngine *engine = runtime->BorrowEngine(context);
+    if (!engine)
+        return nullptr;
+    const std::string &moduleName = runtime->GetModuleName();
+    if (moduleName.empty())
+        return nullptr;
+    return engine->GetModule(moduleName.c_str());
+}
+
+static asITypeInfo *ResolveEntryType(asIScriptModule *module, const std::string &entryTypeName) {
+    if (!module || entryTypeName.empty())
+        return nullptr;
+    asITypeInfo *entryType = module->GetTypeInfoByDecl(entryTypeName.c_str());
+    if (!entryType)
+        entryType = module->GetTypeInfoByName(entryTypeName.c_str());
+    return entryType;
+}
+
+static bool InspectEntryGUIMethods(
+    asITypeInfo *entryType,
+    asIScriptFunction *&outCtxOnly,
+    asIScriptFunction *&outCtxAndFrame,
+    std::string &outError,
+    const std::function<void(const ScriptDiagnostic &)> *reportWarning) {
+    outCtxOnly = nullptr;
+    outCtxAndFrame = nullptr;
+    outError.clear();
+    if (!entryType)
+        return true;
+
+    const ScriptFunctionParam ctxOnlyParams[] = {
+        {"BML::Context", asTM_INREF | asTM_CONST},
+    };
+    const ScriptFunctionParam ctxAndFrameParams[] = {
+        {"BML::Context", asTM_INREF | asTM_CONST},
+        {"BML::UiFrame", asTM_INOUTREF},
+    };
+
+    bool warnedBadSignature = false;
+    const asUINT count = entryType->GetMethodCount();
+    for (asUINT i = 0; i < count; ++i) {
+        asIScriptFunction *func = entryType->GetMethodByIndex(i, false);
+        if (!func || func->IsPrivate() || func->IsProtected())
+            continue;
+        const char *name = func->GetName();
+        if (!name || std::string(name) != "OnGUI")
+            continue;
+
+        if (!func->IsReadOnly() &&
+            ScriptFunctionHasSignature(func, asTYPEID_VOID, ctxAndFrameParams, 2)) {
+            outCtxAndFrame = func;
+        } else if (!func->IsReadOnly() &&
+                   ScriptFunctionHasSignature(func, asTYPEID_VOID, ctxOnlyParams, 1)) {
+            outCtxOnly = func;
+        } else if (!warnedBadSignature && reportWarning && *reportWarning) {
+            warnedBadSignature = true;
+            ScriptDiagnostic diag;
+            diag.Phase = ScriptDiagnosticPhase::MethodLookup;
+            diag.Message =
+                "Public method 'OnGUI' has an unsupported signature; expected "
+                "'void OnGUI(const BML::Context &in)' or "
+                "'void OnGUI(const BML::Context &in, BML::UiFrame &inout)'.";
+            (*reportWarning)(diag);
+        }
+    }
+
+    if (outCtxOnly && outCtxAndFrame) {
+        outError =
+            "Entry class declares multiple public OnGUI overloads; declare only one of "
+            "'void OnGUI(const BML::Context &in)' or "
+            "'void OnGUI(const BML::Context &in, BML::UiFrame &inout)'.";
+        return false;
+    }
+
+    return true;
+}
+
 } // namespace
 
 void ScriptCallbackDispatcher::Bind(CKContext *context,
@@ -205,6 +304,7 @@ void ScriptCallbackDispatcher::Bind(CKContext *context,
     m_Context = context;
     m_Runtime = &runtime;
     m_ContextView = &contextView;
+    m_EntryScriptObject = nullptr;
 }
 
 bool ScriptCallbackDispatcher::Cache(ScriptDiagnostic &diagnostic) {
@@ -232,9 +332,12 @@ bool ScriptCallbackDispatcher::Cache(ScriptDiagnostic &diagnostic) {
 }
 
 bool ScriptCallbackDispatcher::Release(ScriptDiagnostic *diagnostic) {
+    m_EntryScriptObject = nullptr;
     if (!m_Runtime) {
         for (auto &method : m_Methods)
             method = nullptr;
+        m_EntryGuiMethod = nullptr;
+        m_EntryGuiTakesFrame = false;
         return true;
     }
 
@@ -248,6 +351,16 @@ bool ScriptCallbackDispatcher::Release(ScriptDiagnostic *diagnostic) {
             ok = false;
         }
     }
+    if (m_EntryGuiMethod) {
+        ScriptDiagnostic releaseDiagnostic;
+        if (!m_Runtime->ReleaseMethod(m_Context, m_EntryGuiMethod, &releaseDiagnostic)) {
+            if (ok)
+                firstFailure = releaseDiagnostic;
+            ok = false;
+        }
+    }
+    if (!m_EntryGuiMethod)
+        m_EntryGuiTakesFrame = false;
 
     if (!ok && diagnostic && firstFailure.Message.empty())
         firstFailure = MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload,
@@ -267,23 +380,121 @@ void ScriptCallbackDispatcher::GetCallbackNames(std::vector<std::string> &out) c
         if (m_Methods[descriptor.Id])
             out.emplace_back(descriptor.Name);
     }
+    if (m_EntryGuiMethod)
+        out.emplace_back("OnGUI");
+}
+
+bool ScriptCallbackDispatcher::ValidateEntryGUI(const std::string &entryTypeName,
+                                                std::string &outError) const {
+    outError.clear();
+    asIScriptModule *module = ResolveScriptModule(m_Runtime, m_Context);
+    asITypeInfo *entryType = ResolveEntryType(module, entryTypeName);
+    asIScriptFunction *ctxOnly = nullptr;
+    asIScriptFunction *ctxAndFrame = nullptr;
+    return InspectEntryGUIMethods(entryType, ctxOnly, ctxAndFrame, outError, nullptr);
+}
+
+bool ScriptCallbackDispatcher::DiscoverEntryGUI(
+    const ScriptEventService *events,
+    const std::string &entryTypeName,
+    bool &outFound,
+    bool &outTakesFrame,
+    std::string &outError,
+    const std::function<void(const ScriptDiagnostic &)> &reportWarning) const {
+    outFound = false;
+    outTakesFrame = false;
+    outError.clear();
+
+    asIScriptModule *module = ResolveScriptModule(m_Runtime, m_Context);
+    asITypeInfo *entryType = ResolveEntryType(module, entryTypeName);
+    if (!entryType)
+        return true;
+
+    asIScriptFunction *ctxOnlyFunc = nullptr;
+    asIScriptFunction *ctxAndFrameFunc = nullptr;
+    if (!InspectEntryGUIMethods(entryType, ctxOnlyFunc, ctxAndFrameFunc, outError, &reportWarning))
+        return false;
+
+    asIScriptFunction *matched = ctxAndFrameFunc ? ctxAndFrameFunc : ctxOnlyFunc;
+    if (!matched)
+        return true;
+
+    // Avoid duplicate invocation if OnLoad explicitly subscribed this same entry method to OnGUI.
+    if (events && events->HasRegisteredGUIDelegate(matched, m_EntryScriptObject))
+        return true;
+
+    outFound = true;
+    outTakesFrame = (matched == ctxAndFrameFunc);
+    return true;
+}
+
+bool ScriptCallbackDispatcher::BindEntryGUI(bool takesFrame, ScriptDiagnostic &diagnostic) {
+    if (!RequireBound(diagnostic))
+        return false;
+
+    if (m_EntryGuiMethod) {
+        if (!m_Runtime->ReleaseMethod(m_Context, m_EntryGuiMethod, &diagnostic))
+            return false;
+    }
+
+    const char *decl = takesFrame
+                           ? "void OnGUI(const BML::Context &in, BML::UiFrame &inout)"
+                           : "void OnGUI(const BML::Context &in)";
+    m_EntryGuiMethod = m_Runtime->FindMethod(m_Context, decl, diagnostic, false);
+    if (!m_EntryGuiMethod) {
+        if (diagnostic.Message.empty()) {
+            diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::MethodLookup,
+                                              std::string("Method lookup failed for ") + decl);
+        }
+        return false;
+    }
+    m_EntryGuiTakesFrame = takesFrame;
+    return true;
+}
+
+bool ScriptCallbackDispatcher::CallEntryGUI(ScriptUiFrameView *frameView,
+                                            ScriptDiagnostic &diagnostic) {
+    if (!RequireBound(diagnostic))
+        return false;
+    if (!m_EntryGuiMethod)
+        return true;
+
+    ScriptMethodCall call;
+    call.Method = m_EntryGuiMethod;
+    call.Phase = ScriptDiagnosticPhase::Callback;
+    call.FailurePrefix = "OnGUI failed";
+
+    if (m_EntryGuiTakesFrame) {
+        if (!frameView) {
+            diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Callback,
+                                              "Invalid OnGUI frame payload.");
+            return false;
+        }
+        EventCallArgs args;
+        args.Api = &m_Runtime->GetApi();
+        args.ContextView = m_ContextView;
+        args.EventView = frameView;
+        call.ConfigureContext = ConfigureGuiEventArgs;
+        call.UserData = &args;
+        return m_Runtime->CallGuiMethod(m_Context, call, diagnostic);
+    }
+
+    ContextOnlyCallArgs args;
+    args.Api = &m_Runtime->GetApi();
+    args.ContextView = m_ContextView;
+    call.WriteArgs = WriteContextOnlyArgs;
+    call.UserData = &args;
+    return m_Runtime->CallGuiMethod(m_Context, call, diagnostic);
 }
 
 void ScriptCallbackDispatcher::DiagnoseLegacyEventMethods(
     const ScriptEventService *events,
     const std::string &entryTypeName,
     const std::function<void(const ScriptDiagnostic &)> &report) const {
-    if (!report || !m_Runtime || !m_Context)
+    if (!report)
         return;
 
-    asIScriptEngine *engine = m_Runtime->BorrowEngine(m_Context);
-    if (!engine)
-        return;
-
-    const std::string &moduleName = m_Runtime->GetModuleName();
-    if (moduleName.empty())
-        return;
-    asIScriptModule *module = engine->GetModule(moduleName.c_str());
+    asIScriptModule *module = ResolveScriptModule(m_Runtime, m_Context);
     if (!module)
         return;
 
@@ -308,15 +519,10 @@ void ScriptCallbackDispatcher::DiagnoseLegacyEventMethods(
         report(diagnostic);
     };
 
-    if (!entryTypeName.empty()) {
-        asITypeInfo *entryType = module->GetTypeInfoByDecl(entryTypeName.c_str());
-        if (!entryType)
-            entryType = module->GetTypeInfoByName(entryTypeName.c_str());
-        if (entryType) {
-            const asUINT count = entryType->GetMethodCount();
-            for (asUINT i = 0; i < count; ++i)
-                checkFunction(entryType->GetMethodByIndex(i, false));
-        }
+    if (asITypeInfo *entryType = ResolveEntryType(module, entryTypeName)) {
+        const asUINT count = entryType->GetMethodCount();
+        for (asUINT i = 0; i < count; ++i)
+            checkFunction(entryType->GetMethodByIndex(i, false));
     }
 
     const asUINT funcCount = module->GetFunctionCount();
@@ -376,6 +582,10 @@ bool ScriptCallbackDispatcher::CallContextOnly(ScriptCallbackId id, ScriptDiagno
     ScriptMethodCall call;
     call.Method = m_Methods[id];
     call.WriteArgs = WriteContextOnlyArgs;
+    if (id == ScriptCallbackOnLoad) {
+        args.OutThisPointer = &m_EntryScriptObject;
+        call.ConfigureContext = CaptureContextThisPointer;
+    }
     call.UserData = &args;
     call.Phase = ScriptDiagnosticPhase::Callback;
     call.FailurePrefix = descriptor->FailurePrefix;

@@ -6,11 +6,11 @@
 void OnLoad(const BML::Context &in ctx)
 void OnUnload(const BML::Context &in ctx)
 void OnProcess(const BML::Context &in ctx)
+void OnGUI(const BML::Context &in ctx) // 或 void OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame)
 void OnRender(const BML::Context &in ctx, const BML::RenderEvent &in event)
 ```
 
-签名必须完全匹配，否则 BML 不会调用。关卡与引擎事件在 `OnLoad` 内通过
-`ctx.Events()` 显式订阅（支持返回 `BML::EventHandle@` 以提前 `Cancel()`）：
+签名必须完全匹配，否则 BML 不会调用。公开的 `OnGUI` 会在加载完成后自动接入每帧 UI 绘制通道（不要在同一个入口类同时声明两个公开 `OnGUI` 重载）；若需要多个监听或运行期取消，可在 `OnLoad` 中显式调用 `ctx.Events().OnGUI(...)`。关卡与引擎事件在 `OnLoad` 内通过 `ctx.Events()` 显式订阅（支持返回 `BML::EventHandle@` 以提前 `Cancel()`）：
 
 ```angelscript
 ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
@@ -36,7 +36,7 @@ void RestoreState(BML::StateBag@ state)
 | `OnLoad` | Mod 加载完成 | 初始化配置、注册命令/事件、启动计时器 |
 | `OnUnload` | Mod 即将卸载 | 清理资源 |
 | `OnProcess` | 每帧调用（ImGui 帧外） | 输入处理、游戏逻辑与状态刷新 |
-| `ctx.Events().OnUiDraw` | 每帧 UI 绘制阶段 | `ImGui` 与 `BML::Bui` 即时界面绘制 |
+| `OnGUI` / `ctx.Events().OnGUI` | 每帧 UI 绘制阶段 | `ImGui` 与 `BML::Bui` 即时界面绘制 |
 | `OnRender` | 渲染阶段 | 观察渲染状态 |
 | `ctx.Events().On*` / `OnAnyGameEvent` | 游戏事件发生 | 关卡开始时查找对象、退出时清理 |
 | `ctx.Events().OnCommand` / `OnPreCommand` / `OnPostCommand` | 命令执行前后 | 观察命令执行流程 |
@@ -105,7 +105,7 @@ PRE_LOAD_LEVEL -> POST_LOAD_LEVEL -> START_LEVEL
 
 SDL 后端在靠后的 `PostProcess` 中，先依次到达 Behavior 安全点、处理普通 Mod/服务（含 `OnProcess`、
 Timer、IMC 与 DataShare 观察），然后开启一次 ImGui 帧、处理累积平台输入、绘制内建 UI 并派发
-`OnUiDraw`、完成 ImGui 绘制数据并发布输入捕获快照。此时引擎已按默认调度处理管理器与物理，
+`OnGUI`、完成 ImGui 绘制数据并发布输入捕获快照。此时引擎已按默认调度处理管理器与物理，
 但仍在 `CKContext::Process` 内部，并非等它返回后才调用 Mod。
 
 Render 独立调度，`OnRender` 来自引擎的 post-render 通知，不用于画 ImGui。

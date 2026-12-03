@@ -308,10 +308,12 @@ class VNextCoverageMod {
         ctx.Menu().CloseModsMenu();
         ctx.Menu().OpenMapMenu();
         ctx.Menu().CloseMapMenu();
-        BML::EventHandle@ uiDrawHandle;
-        ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw));
-        ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw), uiDrawHandle);
-        if (uiDrawHandle !is null) uiDrawHandle.IsValid();
+        BML::EventHandle@ guiHandle;
+        ctx.Events().OnGUI(BML::GUICallback(this.OnGUI));
+        ctx.Events().OnGUI(BML::GUICallback(this.OnGUI), guiHandle);
+        ctx.Events().OnGUI(BML::EventCallback(this.OnEvent));
+        ctx.Events().OnGUI(BML::EventCallback(this.OnEvent), guiHandle);
+        if (guiHandle !is null) guiHandle.IsValid();
         BML::Gameplay::View@ gameplay = ctx.Gameplay();
         gameplay.IsValid();
         bool inLevel = gameplay.IsInLevel();
@@ -394,7 +396,7 @@ class VNextCoverageMod {
     }
 
     void OnEvent(const BML::Context &in ctx) {}
-    void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+    void OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame) {
         if (frame.IsValid() && frame.FrameSequence > 0) {
             BML::Vec2 vp = frame.ViewportPos;
             BML::Vec2 vs = frame.ViewportSize;

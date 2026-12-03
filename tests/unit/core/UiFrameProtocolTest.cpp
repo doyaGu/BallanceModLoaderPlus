@@ -162,6 +162,27 @@ public:
     };
 
     InstalledNative InstallNativeMod(const char *id, const char *name) {
+        return InstallNativeWithCallbacks(
+            id, name, "UI protocol test mod",
+            BML_ModCallbacks{sizeof(BML_ModCallbacks), nullptr, nullptr, nullptr, nullptr},
+            &CreateDummyInstance, &DestroyDummyInstance);
+    }
+
+    template <class ModType>
+    InstalledNative InstallCppMod(const char *id, const char *name) {
+        return InstallNativeWithCallbacks(
+            id, name, "C++ SDK OnGUI test mod", BML::Mod::Detail::Export<ModType>::Callbacks(),
+            &BML::Mod::Detail::Export<ModType>::Create,
+            &BML::Mod::Detail::Export<ModType>::Destroy);
+    }
+
+    InstalledNative InstallNativeWithCallbacks(const char *id,
+                                               const char *name,
+                                               const char *description,
+                                               BML_ModCallbacks callbacks,
+                                               int(BML_CDECL *createFn)(BML_ModContextHandle,
+                                                                        void **),
+                                               void(BML_CDECL *destroyFn)(void *)) {
         auto state = std::make_unique<ModStorage>();
         state->Id = id;
         state->Name = name;
@@ -170,18 +191,18 @@ public:
                       state->Name.c_str(),
                       "1.0.0",
                       "Test",
-                      "UI protocol test mod",
+                      description,
                       BML_VERSION,
                       nullptr,
                       0,
                       0};
-        state->Callbacks = {sizeof(BML_ModCallbacks), nullptr, nullptr, nullptr, nullptr};
+        state->Callbacks = callbacks;
         state->Interface = {
             BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
             &state->Def,
             &state->Callbacks,
-            &CreateDummyInstance,
-            &DestroyDummyInstance,
+            createFn,
+            destroyFn,
         };
 
         std::string diag;
@@ -319,9 +340,9 @@ TEST(UiFrameProtocolTest, BorrowContextEnforcesThreadFrameOwnershipAndNesting) {
     BML_EventHandle nestedHandle = BML_EVENT_INVALID_HANDLE;
     ASSERT_EQ(BML_OK, events->SubscribeGame(modA.Context, &nestedSub, &nestedHandle));
 
-    BML_UiDrawEventSubscription drawSubA = BML_UI_DRAW_EVENT_SUBSCRIPTION_INIT;
+    BML_GUIEventSubscription drawSubA = BML_GUI_EVENT_SUBSCRIPTION_INIT;
     drawSubA.UserData = &state;
-    drawSubA.Callback = [](void *ud, BML_ModContextHandle ctx, const BML_UiDrawEvent *ev) -> int {
+    drawSubA.Callback = [](void *ud, BML_ModContextHandle ctx, const BML_GUIEvent *ev) -> int {
         auto &s = *static_cast<State *>(ud);
         ++s.ListenerACalls;
         s.CapturedTokenA = ev->Frame;
@@ -340,7 +361,7 @@ TEST(UiFrameProtocolTest, BorrowContextEnforcesThreadFrameOwnershipAndNesting) {
         s.WrongOwnerCode = s.ImGuiApi->BorrowContextForFrame(s.CtxB, ev->Frame, &pWrong);
         EXPECT_EQ(BML_ERROR_INVALID_HANDLE, s.ImGuiApi->BorrowContext(s.CtxB, &pWrong));
 
-        // Off-thread borrow while main thread is inside OnUiDraw must still return WRONG_THREAD.
+        // Off-thread borrow while main thread is inside OnGUI must still return WRONG_THREAD.
         auto offThread = std::async(std::launch::async, [&] {
             void *pOff = nullptr;
             return s.ImGuiApi->BorrowContextForFrame(ctx, ev->Frame, &pOff);
@@ -357,11 +378,11 @@ TEST(UiFrameProtocolTest, BorrowContextEnforcesThreadFrameOwnershipAndNesting) {
         return BML_OK;
     };
     BML_EventHandle drawHandleA = BML_EVENT_INVALID_HANDLE;
-    ASSERT_EQ(BML_OK, events->SubscribeUiDraw(modA.Context, &drawSubA, &drawHandleA));
+    ASSERT_EQ(BML_OK, events->SubscribeGUI(modA.Context, &drawSubA, &drawHandleA));
 
-    BML_UiDrawEventSubscription drawSubB = BML_UI_DRAW_EVENT_SUBSCRIPTION_INIT;
+    BML_GUIEventSubscription drawSubB = BML_GUI_EVENT_SUBSCRIPTION_INIT;
     drawSubB.UserData = &state;
-    drawSubB.Callback = [](void *ud, BML_ModContextHandle ctx, const BML_UiDrawEvent *ev) -> int {
+    drawSubB.Callback = [](void *ud, BML_ModContextHandle ctx, const BML_GUIEvent *ev) -> int {
         auto &s = *static_cast<State *>(ud);
         ++s.ListenerBCalls;
         s.CapturedTokenB = ev->Frame;
@@ -377,7 +398,7 @@ TEST(UiFrameProtocolTest, BorrowContextEnforcesThreadFrameOwnershipAndNesting) {
         return BML_OK;
     };
     BML_EventHandle drawHandleB = BML_EVENT_INVALID_HANDLE;
-    ASSERT_EQ(BML_OK, events->SubscribeUiDraw(modB.Context, &drawSubB, &drawHandleB));
+    ASSERT_EQ(BML_OK, events->SubscribeGUI(modB.Context, &drawSubB, &drawHandleB));
 
     ASSERT_TRUE(Overlay::BeginHeadlessFrameForTest());
     harness.DispatchUiDraw();
@@ -463,9 +484,9 @@ TEST(UiFrameProtocolTest, UiDrawAndMenuPageShareFrameWithDistinctCapabilities) {
     };
     ASSERT_EQ(BML_OK, menu->RegisterPage(mod.Context, &page));
 
-    BML_UiDrawEventSubscription drawSub = BML_UI_DRAW_EVENT_SUBSCRIPTION_INIT;
+    BML_GUIEventSubscription drawSub = BML_GUI_EVENT_SUBSCRIPTION_INIT;
     drawSub.UserData = &probe;
-    drawSub.Callback = [](void *ud, BML_ModContextHandle ctx, const BML_UiDrawEvent *ev) -> int {
+    drawSub.Callback = [](void *ud, BML_ModContextHandle ctx, const BML_GUIEvent *ev) -> int {
         auto &p = *static_cast<Probe *>(ud);
         p.DrawToken = ev->Frame;
         p.DrawFrameSeq = ev->FrameSequence;
@@ -476,7 +497,7 @@ TEST(UiFrameProtocolTest, UiDrawAndMenuPageShareFrameWithDistinctCapabilities) {
         return BML_OK;
     };
     BML_EventHandle drawHandle = BML_EVENT_INVALID_HANDLE;
-    ASSERT_EQ(BML_OK, events->SubscribeUiDraw(mod.Context, &drawSub, &drawHandle));
+    ASSERT_EQ(BML_OK, events->SubscribeGUI(mod.Context, &drawSub, &drawHandle));
 
     ModMenuModel model(harness.Host());
     model.OnOpen();
@@ -531,9 +552,9 @@ TEST(UiFrameProtocolTest, PerListenerRecoveryAndCorruptionDiscardWholeFrame) {
         int SecondListenerCalls = 0;
     } state{imgui};
 
-    BML_UiDrawEventSubscription sub1 = BML_UI_DRAW_EVENT_SUBSCRIPTION_INIT;
+    BML_GUIEventSubscription sub1 = BML_GUI_EVENT_SUBSCRIPTION_INIT;
     sub1.UserData = &state;
-    sub1.Callback = [](void *ud, BML_ModContextHandle ctx, const BML_UiDrawEvent *ev) -> int {
+    sub1.Callback = [](void *ud, BML_ModContextHandle ctx, const BML_GUIEvent *ev) -> int {
         auto &s = *static_cast<State *>(ud);
         void *raw = nullptr;
         EXPECT_EQ(BML_OK, s.ImGuiApi->BorrowContextForFrame(ctx, ev->Frame, &raw));
@@ -549,16 +570,16 @@ TEST(UiFrameProtocolTest, PerListenerRecoveryAndCorruptionDiscardWholeFrame) {
         return BML_OK;
     };
     BML_EventHandle h1 = BML_EVENT_INVALID_HANDLE;
-    ASSERT_EQ(BML_OK, events->SubscribeUiDraw(mod1.Context, &sub1, &h1));
+    ASSERT_EQ(BML_OK, events->SubscribeGUI(mod1.Context, &sub1, &h1));
 
-    BML_UiDrawEventSubscription sub2 = BML_UI_DRAW_EVENT_SUBSCRIPTION_INIT;
+    BML_GUIEventSubscription sub2 = BML_GUI_EVENT_SUBSCRIPTION_INIT;
     sub2.UserData = &state;
-    sub2.Callback = [](void *ud, BML_ModContextHandle, const BML_UiDrawEvent *) -> int {
+    sub2.Callback = [](void *ud, BML_ModContextHandle, const BML_GUIEvent *) -> int {
         ++static_cast<State *>(ud)->SecondListenerCalls;
         return BML_OK;
     };
     BML_EventHandle h2 = BML_EVENT_INVALID_HANDLE;
-    ASSERT_EQ(BML_OK, events->SubscribeUiDraw(mod2.Context, &sub2, &h2));
+    ASSERT_EQ(BML_OK, events->SubscribeGUI(mod2.Context, &sub2, &h2));
 
     // Frame 1: Recoverable stack leak -> recovered, listener 2 runs, frame publishes.
     ASSERT_TRUE(Overlay::BeginHeadlessFrameForTest());
@@ -617,9 +638,9 @@ TEST(UiFrameProtocolTest, DeferredDrawCommandsEnforceLifetimeMultiRenderAndCallb
         int LastAddStatus = BML_OK;
     } state{imgui};
 
-    BML_UiDrawEventSubscription sub = BML_UI_DRAW_EVENT_SUBSCRIPTION_INIT;
+    BML_GUIEventSubscription sub = BML_GUI_EVENT_SUBSCRIPTION_INIT;
     sub.UserData = &state;
-    sub.Callback = [](void *ud, BML_ModContextHandle ctx, const BML_UiDrawEvent *ev) -> int {
+    sub.Callback = [](void *ud, BML_ModContextHandle ctx, const BML_GUIEvent *ev) -> int {
         auto &s = *static_cast<DeferredState *>(ud);
         void *raw = nullptr;
         EXPECT_EQ(BML_OK, s.ImGuiApi->BorrowContextForFrame(ctx, ev->Frame, &raw));
@@ -673,7 +694,7 @@ TEST(UiFrameProtocolTest, DeferredDrawCommandsEnforceLifetimeMultiRenderAndCallb
         return BML_OK;
     };
     BML_EventHandle handle = BML_EVENT_INVALID_HANDLE;
-    ASSERT_EQ(BML_OK, events->SubscribeUiDraw(mod.Context, &sub, &handle));
+    ASSERT_EQ(BML_OK, events->SubscribeGUI(mod.Context, &sub, &handle));
 
     // 1. Zero-render retirement: published frame discarded before any render runs Release once.
     state.CurrentMode = Mode::Valid;
@@ -932,6 +953,99 @@ TEST(UiFrameProtocolTest, ModMenuOpenDefersCommitUntilNextHostTick) {
     EXPECT_FALSE(modMenu.IsPendingOpen());
 }
 
+TEST(UiFrameProtocolTest, CppModOnGuiVirtualAndImGuiContextScopeWorkCleanly) {
+    HeadlessUiHost harness;
+    harness.SetUp();
+
+    struct Counters {
+        int VirtualCalls = 0;
+        int WithContextCalls = 0;
+        int ZeroArgCalls = 0;
+        int CtxOnlyCalls = 0;
+        int FrameOnlyCalls = 0;
+        int OutsideScopeStatus = BML_OK;
+    };
+    static Counters *gCounters = nullptr;
+    Counters counters;
+    gCounters = &counters;
+
+    class GuiOnlyMod final : public BML::Mod::Instance {
+    public:
+        // Intentionally does NOT override OnLoad; Export<T> must still wire OnGUI.
+        void OnProcess(const BML::Context &ctx) override {
+            BML::ImGui::ContextScope scope(ctx);
+            gCounters->OutsideScopeStatus = scope.Status();
+            EXPECT_FALSE(scope);
+        }
+
+        void OnGUI(const BML::Context &ctx, BML::Bui::Frame &frame) override {
+            ++gCounters->VirtualCalls;
+            EXPECT_TRUE(frame.IsValid());
+            auto res = BML::ImGui::WithContext(frame, [&] {
+                ++gCounters->WithContextCalls;
+                if (ImGui::Begin("CppOnGuiMod", nullptr, ImGuiWindowFlags_NoSavedSettings))
+                    ImGui::TextUnformatted("auto-bound");
+                ImGui::End();
+            });
+            EXPECT_EQ(BML_OK, res.Code());
+
+            if (!m_RegisteredExtras) {
+                m_RegisteredExtras = true;
+                EXPECT_TRUE(bool(ctx.Events().OnGUI([] { ++gCounters->ZeroArgCalls; })));
+                EXPECT_TRUE(bool(ctx.Events().OnGUI([](const BML::Context &c) {
+                    EXPECT_TRUE(c.IsValid());
+                    ++gCounters->CtxOnlyCalls;
+                })));
+                EXPECT_TRUE(bool(ctx.Events().OnGUI([](BML::Bui::Frame &f) {
+                    EXPECT_TRUE(f.IsValid());
+                    ++gCounters->FrameOnlyCalls;
+                })));
+            }
+        }
+
+    private:
+        bool m_RegisteredExtras = false;
+    };
+
+    static_assert(BML::Mod::Detail::Export<GuiOnlyMod>::Callbacks().OnLoad != nullptr);
+
+    auto mod = harness.InstallCppMod<GuiOnlyMod>("test.cpp.ongui", "CppOnGuiMod");
+    ASSERT_NE(mod.Native, nullptr);
+
+    ASSERT_NE(mod.Native->Callbacks().OnProcess, nullptr);
+    harness.Loader().InvokeAs(mod.Record, [&] {
+        EXPECT_EQ(BML_OK,
+                  mod.Native->Callbacks().OnProcess(mod.Native->Instance(), mod.Context));
+    });
+    EXPECT_EQ(BML_ERROR_FROZEN, counters.OutsideScopeStatus);
+
+    ASSERT_TRUE(Overlay::BeginHeadlessFrameForTest());
+    harness.DispatchUiDraw();
+    EXPECT_TRUE(Overlay::RenderHeadlessFrameForTest());
+    EXPECT_EQ(1, counters.VirtualCalls);
+    EXPECT_EQ(1, counters.WithContextCalls);
+    EXPECT_EQ(0, counters.ZeroArgCalls);
+
+    ASSERT_TRUE(Overlay::BeginHeadlessFrameForTest());
+    harness.DispatchUiDraw();
+    EXPECT_TRUE(Overlay::RenderHeadlessFrameForTest());
+    EXPECT_EQ(2, counters.VirtualCalls);
+    EXPECT_EQ(2, counters.WithContextCalls);
+    EXPECT_EQ(1, counters.ZeroArgCalls);
+    EXPECT_EQ(1, counters.CtxOnlyCalls);
+    EXPECT_EQ(1, counters.FrameOnlyCalls);
+
+    harness.UnloadNativeMod(mod);
+    EXPECT_FALSE(Overlay::HasPublishedContributor("test.cpp.ongui"));
+
+    ASSERT_TRUE(Overlay::BeginHeadlessFrameForTest());
+    harness.DispatchUiDraw();
+    EXPECT_TRUE(Overlay::RenderHeadlessFrameForTest());
+    EXPECT_EQ(2, counters.VirtualCalls);
+    EXPECT_EQ(1, counters.ZeroArgCalls);
+    gCounters = nullptr;
+}
+
 #if BML_ENABLE_ANGELSCRIPT
 TEST(UiFrameProtocolTest, ScriptUiDrawEnforcesVmFrameGuardAndSuspendsOnNestedCallbacks) {
     HeadlessUiHost harness;
@@ -956,8 +1070,8 @@ class UiGuardMod {
 
     void OnLoad(const BML::Context &in ctx) {
         ctx.Events().OnStartLevel(BML::EventCallback(this.OnNestedEvent));
-        ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw));
-        ctx.Commands().Register("nested_ui_cmd", "Nested command during UiDraw",
+        ctx.Events().OnGUI(BML::GUICallback(this.OnGUI));
+        ctx.Commands().Register("nested_ui_cmd", "Nested command during OnGUI",
                                 BML::CommandHandler(this.OnNestedCommand));
     }
 
@@ -985,10 +1099,10 @@ class UiGuardMod {
         return 0;
     }
 
-    void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+    void OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame) {
         uiDrawValid = frame.IsValid();
         seenFrameSeq = frame.FrameSequence;
-        uiDrawAllowed = ImGui::Begin("AllowedInUiDraw");
+        uiDrawAllowed = ImGui::Begin("AllowedInOnGUI");
         if (uiDrawAllowed) {
             ImGui::TextUnformatted("inside frame");
             ImGui::End();
@@ -1052,14 +1166,17 @@ class UiGuardMod {
 
     // 1. OnProcess runs outside any ImGui frame -> ImGui::Begin blocked at VM boundary.
     scriptMod->OnProcess();
+    EXPECT_TRUE(scriptMod->IsLoaded()) << scriptMod->GetLastDiagnostic();
 
-    // 2. Active OnUiDraw frame -> ImGui::Begin succeeds and UiFrame is valid.
+    // 2. Active OnGUI frame -> ImGui::Begin succeeds and UiFrame is valid.
     ASSERT_TRUE(Overlay::BeginHeadlessFrameForTest());
     harness.DispatchUiDraw();
+    EXPECT_TRUE(scriptMod->IsLoaded()) << scriptMod->GetLastDiagnostic();
     EXPECT_TRUE(Overlay::HasPublishedContributor("test.ui.guard.as"));
 
     // 3. Nested ordinary event while ImGui frame is open -> ImGui::Begin blocked by ScopedSuspendUiDraw.
     harness.Host().OnStartLevel();
+    EXPECT_TRUE(scriptMod->IsLoaded()) << scriptMod->GetLastDiagnostic();
 
     EXPECT_TRUE(Overlay::RenderHeadlessFrameForTest());
     EXPECT_TRUE(Overlay::HasPublishedContributor("test.ui.guard.as"));
@@ -1091,6 +1208,196 @@ class UiGuardMod {
     scriptMod.reset();
     guard.Active = false;
     EXPECT_TRUE(BML_UnregisterAngelScriptBindings(&harness.Host()));
+}
+
+TEST(UiFrameProtocolTest, ScriptEntryOnGuiAutoBindsAvoidsDuplicatesAndRejectsAmbiguity) {
+    HeadlessUiHost harness;
+    harness.SetUp();
+    ASSERT_TRUE(BML_TryRegisterAngelScriptBindings(&harness.Host()));
+    struct BindingsGuard {
+        HeadlessUiHost &Harness;
+        ~BindingsGuard() { (void)BML_UnregisterAngelScriptBindings(&Harness.Host()); }
+    } bindingsGuard{harness};
+
+    auto loadScript = [&](const char *id, const char *className, const char *code) {
+        const auto dir = harness.WorkDir() / id;
+        std::filesystem::create_directories(dir);
+        const auto file = dir / "Entry.mod.as";
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            EXPECT_TRUE(out.good());
+            out << code;
+        }
+        BML::ScriptModDefinition def;
+        def.Id = id;
+        def.Name = className;
+        def.Version = "1.0.0";
+        def.Author = "Test";
+        def.ClassName = className;
+
+        BML::ScriptModEntry entry;
+        entry.RootDirectory = utils::Utf8ToUtf16(dir.string());
+        entry.EntryPath = utils::Utf8ToUtf16(file.string());
+
+        BML::ScriptModRuntime runtime(id);
+        BML::ScriptDiagnostic diag;
+        EXPECT_TRUE(runtime.LoadModuleFromCode(harness.CK(), code, file.string(), diag))
+            << diag.Message;
+        auto mod = std::make_unique<BML::ScriptMod>(&harness.Host(), def, entry, std::move(runtime));
+        EXPECT_TRUE(harness.Loader().RegisterModForTest(&mod->Registration()));
+        harness.Loader().AddActiveModForTest(&mod->Registration());
+        mod->OnLoad();
+        return mod;
+    };
+
+    auto unloadScript = [&](std::unique_ptr<BML::ScriptMod> &mod) {
+        if (!mod)
+            return;
+        mod->OnUnload();
+        EXPECT_TRUE(harness.Loader().UnregisterModForTest(&mod->Registration()));
+        mod.reset();
+    };
+
+    // 1. Minimal script with NO OnLoad and 1-arg public OnGUI(ctx) auto-binds and draws cleanly.
+    auto modMinimal = loadScript("test.ui.entry.minimal", "MinimalGuiMod", R"AS(
+[bml.mod id="test.ui.entry.minimal" name="MinimalGuiMod" version="1.0.0" author="Test"]
+class MinimalGuiMod {
+    int count = 0;
+    void OnGUI(const BML::Context &in ctx) {
+        if (ImGui::Begin("MinimalEntryOnGUI")) {
+            ++count;
+            ImGui::TextUnformatted("auto");
+        }
+        ImGui::End();
+        ctx.DataShare().SetInt("ui.entry.minimal.count", count);
+    }
+}
+)AS");
+    ASSERT_TRUE(modMinimal->IsLoaded()) << modMinimal->GetLastDiagnostic();
+
+    // 1b. Minimal script with NO OnLoad and 2-arg public OnGUI(ctx, frame) auto-binds and sees valid UiFrame.
+    auto modWithFrame = loadScript("test.ui.entry.withframe", "WithFrameGuiMod", R"AS(
+[bml.mod id="test.ui.entry.withframe" name="WithFrameGuiMod" version="1.0.0" author="Test"]
+class WithFrameGuiMod {
+    int count = 0;
+    void OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+        if (frame.IsValid() && frame.FrameSequence > 0 && ImGui::Begin("WithFrameEntryOnGUI")) {
+            ++count;
+            ImGui::TextUnformatted("auto-frame");
+        }
+        ImGui::End();
+        ctx.DataShare().SetInt("ui.entry.withframe.count", count);
+    }
+}
+)AS");
+    ASSERT_TRUE(modWithFrame->IsLoaded()) << modWithFrame->GetLastDiagnostic();
+
+    // 2. Public OnGUI(ctx, frame) ALSO explicitly subscribed in OnLoad must fire ONCE (no duplicate),
+    //    plus an extra no-frame ctx.Events().OnGUI(EventCallback) listener fires cleanly.
+    auto modNoDup = loadScript("test.ui.entry.nodup", "NoDupGuiMod", R"AS(
+[bml.mod id="test.ui.entry.nodup" name="NoDupGuiMod" version="1.0.0" author="Test"]
+class NoDupGuiMod {
+    int mainCount = 0;
+    int extraCount = 0;
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Events().OnGUI(BML::GUICallback(this.OnGUI));
+        ctx.Events().OnGUI(BML::EventCallback(this.ExtraGui));
+    }
+    void OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+        if (frame.IsValid() && ImGui::Begin("NoDupMain")) {
+            ++mainCount;
+        }
+        ImGui::End();
+        ctx.DataShare().SetInt("ui.entry.nodup.main", mainCount);
+    }
+    private void ExtraGui(const BML::Context &in ctx) {
+        if (ImGui::Begin("NoDupExtra")) {
+            ++extraCount;
+        }
+        ImGui::End();
+        ctx.DataShare().SetInt("ui.entry.nodup.extra", extraCount);
+    }
+}
+)AS");
+    ASSERT_TRUE(modNoDup->IsLoaded()) << modNoDup->GetLastDiagnostic();
+
+    // 3. Subscribing this.OnGUI to a non-GUI event must NOT suppress entry OnGUI auto-binding.
+    auto modOtherEvent = loadScript("test.ui.entry.otherevent", "OtherEventGuiMod", R"AS(
+[bml.mod id="test.ui.entry.otherevent" name="OtherEventGuiMod" version="1.0.0" author="Test"]
+class OtherEventGuiMod {
+    int count = 0;
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Events().OnStartLevel(BML::EventCallback(this.OnGUI));
+    }
+    void OnGUI(const BML::Context &in ctx) {
+        if (ImGui::Begin("OtherEventAutoOnGUI")) {
+            ++count;
+        }
+        ImGui::End();
+        ctx.DataShare().SetInt("ui.entry.otherevent.count", count);
+    }
+}
+)AS");
+    ASSERT_TRUE(modOtherEvent->IsLoaded()) << modOtherEvent->GetLastDiagnostic();
+
+    // 4. A const public OnGUI method is unsupported: warns cleanly instead of failing load.
+    auto modConstGui = loadScript("test.ui.entry.constgui", "ConstGuiMod", R"AS(
+[bml.mod id="test.ui.entry.constgui" name="ConstGuiMod" version="1.0.0" author="Test"]
+class ConstGuiMod {
+    void OnGUI(const BML::Context &in ctx) const {}
+}
+)AS");
+    ASSERT_TRUE(modConstGui->IsLoaded()) << modConstGui->GetLastDiagnostic();
+    EXPECT_NE(modConstGui->GetLastDiagnostic().find("unsupported signature"), std::string::npos);
+
+    // 5. Declaring BOTH public OnGUI overloads fails load BEFORE OnLoad runs.
+    auto modAmbiguous = loadScript("test.ui.entry.ambiguous", "AmbiguousGuiMod", R"AS(
+[bml.mod id="test.ui.entry.ambiguous" name="AmbiguousGuiMod" version="1.0.0" author="Test"]
+class AmbiguousGuiMod {
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.DataShare().SetInt("ui.entry.ambiguous.onload_ran", 1);
+    }
+    void OnGUI(const BML::Context &in ctx) {}
+    void OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame) {}
+}
+)AS");
+    EXPECT_FALSE(modAmbiguous->IsLoaded());
+    EXPECT_NE(modAmbiguous->GetLastDiagnostic().find("multiple public OnGUI"), std::string::npos);
+
+    ASSERT_TRUE(Overlay::BeginHeadlessFrameForTest());
+    harness.DispatchUiDraw();
+    EXPECT_TRUE(Overlay::RenderHeadlessFrameForTest());
+    EXPECT_TRUE(modMinimal->IsLoaded()) << modMinimal->GetLastDiagnostic();
+    EXPECT_TRUE(modWithFrame->IsLoaded()) << modWithFrame->GetLastDiagnostic();
+    EXPECT_TRUE(modNoDup->IsLoaded()) << modNoDup->GetLastDiagnostic();
+    EXPECT_TRUE(modOtherEvent->IsLoaded()) << modOtherEvent->GetLastDiagnostic();
+    EXPECT_TRUE(modConstGui->IsLoaded()) << modConstGui->GetLastDiagnostic();
+
+    auto *share = harness.Host().GetDataShare("BML");
+    ASSERT_NE(share, nullptr);
+    auto readInt = [&](const char *key) {
+        int32_t v = -1;
+        size_t full = 0;
+        EXPECT_EQ(1, BML_DataShare_CopyEx(share, key, &v, sizeof(v), &full));
+        return v;
+    };
+    EXPECT_EQ(1, readInt("ui.entry.minimal.count"));
+    EXPECT_EQ(1, readInt("ui.entry.withframe.count"));
+    EXPECT_EQ(1, readInt("ui.entry.nodup.main"));
+    EXPECT_EQ(1, readInt("ui.entry.nodup.extra"));
+    EXPECT_EQ(1, readInt("ui.entry.otherevent.count"));
+
+    int32_t ambigOnLoad = 0;
+    size_t ambigFull = 0;
+    EXPECT_EQ(0, BML_DataShare_CopyEx(share, "ui.entry.ambiguous.onload_ran", &ambigOnLoad,
+                                      sizeof(ambigOnLoad), &ambigFull));
+
+    unloadScript(modAmbiguous);
+    unloadScript(modConstGui);
+    unloadScript(modOtherEvent);
+    unloadScript(modNoDup);
+    unloadScript(modWithFrame);
+    unloadScript(modMinimal);
 }
 #endif
 

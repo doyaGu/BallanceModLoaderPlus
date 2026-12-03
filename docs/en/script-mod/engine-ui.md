@@ -223,7 +223,9 @@ Use `ctx.HUD()` for messages, HUD mode/overrides, and published input-capture
 queries (`ReadInputCapture()`), `ctx.Menu()` for built-in menu open/close and
 Mod details pages, `ctx.Scene()` for `SkipNextRender()` and
 `SetWidescreenAdjustment(...)`, and `BML::Bui` immediate drawing controls
-inside `ctx.Events().OnUiDraw(...)` (or a Mod Menu page draw callback).
+inside your entry class's `OnGUI(const BML::Context &in ctx)` (or
+`OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame)` /
+`ctx.Events().OnGUI(...)` / a Mod Menu page draw callback).
 
 ```angelscript
 bool enabled = true;
@@ -231,11 +233,7 @@ int count = 3;
 string search = "";
 ImVec4 accent = ImVec4(0.38f, 0.69f, 0.94f, 1.0f);
 
-void OnLoad(const BML::Context &in ctx) {
-  ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw));
-}
-
-void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+void OnGUI(const BML::Context &in ctx) {
   BML::Bui::Title("Example Script");
   BML::Bui::WrappedText("BML controls", 360.0f);
   if (BML::Bui::MainButton("Click"))
@@ -247,25 +245,21 @@ void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
 }
 ```
 
-Calls made outside an active UI draw callback (`OnUiDraw` or Mod Menu page
+Calls made outside an active UI draw callback (`OnGUI` or Mod Menu page
 `Draw`) return defaults or draw nothing. This guard prevents host corruption;
 it does not make the call correct.
 
 ## Advanced ImGui
 
 Use `ImGui` for custom windows, tables, trees, images, and frame-local draw-list
-work. Call it only from `OnUiDraw` or a Mod Menu page draw callback (never from
+work. Call it only from `OnGUI` or a Mod Menu page draw callback (never from
 `OnProcess` or `OnRender`). Handles such as `ImDrawList@`, `ImGuiIO@`, and
 `ImGuiStyle@` are valid only for the current callback.
 
 ```angelscript
 string filter = "";
 
-void OnLoad(const BML::Context &in ctx) {
-  ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw));
-}
-
-void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+void OnGUI(const BML::Context &in ctx) {
   if (ImGui::Begin("Advanced ImGui")) {
     ImGui::TextUnformatted("Custom script UI");
     ImGui::InputText("Filter", filter, 128);

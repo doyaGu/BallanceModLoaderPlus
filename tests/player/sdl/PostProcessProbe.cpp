@@ -71,13 +71,13 @@ public:
                 ++m_TextNotifications;
             }
         });
-        (void)context.Events().OnUiDraw([this](const BML::Context &, BML::Bui::Frame &frame) {
+        (void)context.Events().OnGUI([this](const BML::Context &, BML::Bui::Frame &frame) {
             if (m_Finished)
                 return;
             try {
                 Require(frame.IsValid() && frame.FrameSequence() > 0, "invalid UI draw frame");
-                BML::Bui::ImGuiContextScope scope(frame);
-                Require(scope.IsActive(), "cannot borrow ImGui context in OnUiDraw");
+                BML::ImGui::ContextScope scope(frame);
+                Require(scope.IsActive(), "cannot borrow ImGui context in OnGUI");
                 if (!m_CheckedUiContract) {
                     struct Window : BML::Bui::Window {
                         using BML::Bui::Window::Window;
@@ -794,7 +794,7 @@ private:
         Require(BML_GetInterface("bml.gui", 1, &raw) == BML_ERROR_NOT_FOUND,
                 "Removed bml.gui interface must not be registered");
         Require(BML::ImGui::BorrowContext(m_Context).Code() == BML_ERROR_FROZEN,
-                "ImGui borrow must be rejected outside OnUiDraw");
+                "ImGui borrow must be rejected outside OnGUI");
         Require(bool(m_Context.HUD().ReadInputCapture()),
                 "HUD input capture snapshot must be readable in OnProcess");
     }

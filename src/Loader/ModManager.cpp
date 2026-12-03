@@ -261,7 +261,7 @@ CKERROR ModManager::PostProcess() {
     m_ModContext->OnProcess();
 
     // Stage 2: Dedicated UI draw frame (sync fonts -> platform input -> NewFrame
-    // -> built-in UI -> OnUiDraw -> IME presentation -> Render & publish).
+    // -> built-in UI -> OnGUI -> IME presentation -> Render & publish).
     auto *inputHook = m_ModContext->GetInputManager();
     const bool canProduceUiFrame = inputHook != nullptr && Overlay::IsImGuiReady() &&
                                    !Overlay::IsFrameProductionBlocked() &&

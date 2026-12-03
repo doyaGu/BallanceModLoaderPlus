@@ -464,14 +464,14 @@ TEST(InterfaceStructOffsets, EventRecordsAndInterface) {
     EXPECT_GOLDEN_OFFSET(BML_ConfigEventSubscription, Release, 20, 40);
     EXPECT_EQ(sizeof(BML_ConfigEventSubscription), AbiSize(24, 48));
 
-    EXPECT_GOLDEN_OFFSET(BML_UiDrawEvent, StructSize, 0, 0);
-    EXPECT_GOLDEN_OFFSET(BML_UiDrawEvent, Frame, 8, 8);
-    EXPECT_GOLDEN_OFFSET(BML_UiDrawEvent, FrameSequence, 16, 16);
-    EXPECT_GOLDEN_OFFSET(BML_UiDrawEvent, ViewportPos, 24, 24);
-    EXPECT_GOLDEN_OFFSET(BML_UiDrawEvent, ViewportSize, 32, 32);
-    EXPECT_GOLDEN_OFFSET(BML_UiDrawEvent, WantCaptureMouse, 40, 40);
-    EXPECT_GOLDEN_OFFSET(BML_UiDrawEvent, WantCaptureKeyboard, 44, 44);
-    EXPECT_EQ(sizeof(BML_UiDrawEvent), AbiSize(48, 48));
+    EXPECT_GOLDEN_OFFSET(BML_GUIEvent, StructSize, 0, 0);
+    EXPECT_GOLDEN_OFFSET(BML_GUIEvent, Frame, 8, 8);
+    EXPECT_GOLDEN_OFFSET(BML_GUIEvent, FrameSequence, 16, 16);
+    EXPECT_GOLDEN_OFFSET(BML_GUIEvent, ViewportPos, 24, 24);
+    EXPECT_GOLDEN_OFFSET(BML_GUIEvent, ViewportSize, 32, 32);
+    EXPECT_GOLDEN_OFFSET(BML_GUIEvent, WantCaptureMouse, 40, 40);
+    EXPECT_GOLDEN_OFFSET(BML_GUIEvent, WantCaptureKeyboard, 44, 44);
+    EXPECT_EQ(sizeof(BML_GUIEvent), AbiSize(48, 48));
 
     EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribeGame, 12, 24);
     EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribeCheat, 16, 32);
@@ -482,7 +482,7 @@ TEST(InterfaceStructOffsets, EventRecordsAndInterface) {
     EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribePhysicalize, 36, 72);
     EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribeUnphysicalize, 40, 80);
     EXPECT_GOLDEN_OFFSET(BML_EventInterface, Unsubscribe, 44, 88);
-    EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribeUiDraw, 48, 96);
+    EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribeGUI, 48, 96);
     EXPECT_EQ(sizeof(BML_EventInterface), AbiSize(52, 104));
     ExpectGrowthRules<BML_EventInterface>("bml.event", 48, 96, 0, BML_EVENT_INTERFACE_MINOR);
 }

@@ -8,20 +8,19 @@
 
 ImGui 是「即时模式」UI：每一帧你都要重新描述这一帧想显示什么。如果某一帧你没有调用 `ImGui::Begin("Hello")`，那么 Hello 窗口在这一帧就不会出现。窗口不会作为持久对象存在，它是你每帧提交的一组绘制指令。
 
-这意味着通过 `ctx.Events().OnUiDraw(...)` 订阅的 UI 绘制回调里的 ImGui 代码，每帧都会执行一遍。游戏跑 60 帧，你的窗口描述代码就执行 60 次。
+这意味着写在 `OnGUI` 里的 ImGui 代码，每帧都会执行一遍。游戏跑 60 帧，你的窗口描述代码就执行 60 次。
 
 ## 最小窗口
 
-先确认窗口能出现。在 `OnLoad` 中订阅 `OnUiDraw`，并添加绘制方法：
+先确认窗口能出现。在入口类中添加 `OnGUI` 方法（BML 会自动在每帧 UI 绘制阶段调用它）：
 
 ```angelscript
 void OnLoad(const BML::Context &in ctx) {
     ctx.Log().Info("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
     ctx.HUD().ShowMessage("HelloMod loaded.");
-    ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw));
 }
 
-private void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+void OnGUI(const BML::Context &in ctx) {
     DrawWindow();
 }
 
@@ -83,10 +82,10 @@ private void UpdateFps() {
 
 `DeltaTime` 是「上一帧到这一帧经过的秒数」。游戏运行越流畅，这个值越小。60 FPS 时约为 0.0167 秒，30 FPS 时约为 0.0333 秒。`1.0f / DeltaTime` 就是 FPS。检查 `DeltaTime > 0.0f` 是为了避免除以零（在游戏初始化的第一帧，DeltaTime 可能为 0）。
 
-把 `OnUiDraw` 改成：
+把 `OnGUI` 改成：
 
 ```angelscript
-private void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+void OnGUI(const BML::Context &in ctx) {
     UpdateFps();
     DrawWindow();
 }
@@ -124,14 +123,14 @@ private void HandleWindowToggle(const BML::Context &in ctx) {
 
 `showWindow = !showWindow` 将布尔值取反。`true` 变 `false`，`false` 变 `true`。
 
-把按键检测放在 `OnProcess`，绘制放在 `OnUiDraw`：
+把按键检测放在 `OnProcess`，绘制放在 `OnGUI`：
 
 ```angelscript
 void OnProcess(const BML::Context &in ctx) {
     HandleWindowToggle(ctx);
 }
 
-private void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+void OnGUI(const BML::Context &in ctx) {
     UpdateFps();
     DrawWindow();
 }
@@ -163,11 +162,11 @@ private void DrawWindow() {
 
 | 现象 | 可能原因 | 处理方法 |
 |------|----------|----------|
-| 窗口不出现，日志无报错 | 没有在 `OnLoad` 订阅 `ctx.Events().OnUiDraw`，或回调签名不对 | 确认订阅 `BML::UiDrawCallback(this.OnUiDraw)` 且签名为 `void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame)` |
-| 窗口闪烁后消失 | `DrawWindow` 没有每帧被调用 | 确认 `DrawWindow()` 在 `OnUiDraw` 内部，没有被条件跳过 |
+| 窗口不出现，日志无报错 | 没有声明公开的 `OnGUI` 方法，或签名不对 | 确认方法为公开的 `void OnGUI(const BML::Context &in ctx)`（或 `void OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame)`） |
+| 窗口闪烁后消失 | `DrawWindow` 没有每帧被调用 | 确认 `DrawWindow()` 在 `OnGUI` 内部，没有被条件跳过 |
 | 窗口出现但无法拖动 | 使用了 `ImGuiCond_Always` 而不是 `ImGuiCond_Once` | 检查 `SetNextWindowPos` 的第二个参数 |
 | F9 无反应 | `HandleWindowToggle` 没有被调用，或输入检测未执行 | 在 `HandleWindowToggle` 开头加日志确认是否执行到 |
-| FPS 一直显示 0 | `UpdateFps` 没有被调用，或 `ImGui::GetIO()` 在帧外调用 | 确认 `UpdateFps()` 在 `OnUiDraw` 中，且在 `DrawWindow()` 之前 |
+| FPS 一直显示 0 | `UpdateFps` 没有被调用，或 `ImGui::GetIO()` 在帧外调用 | 确认 `UpdateFps()` 在 `OnGUI` 中，且在 `DrawWindow()` 之前 |
 | 折叠窗口后崩溃 | `End()` 被放在了 `if (Begin(...))` 内部 | 将 `End()` 移到 `if` 语句外面 |
 
 ## 完整脚本
@@ -181,14 +180,13 @@ class HelloMod {
     void OnLoad(const BML::Context &in ctx) {
         ctx.Log().Info("HelloMod loaded from ModLoader/Mods/HelloMod.mod.as");
         ctx.HUD().ShowMessage("HelloMod loaded.");
-        ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw));
     }
 
     void OnProcess(const BML::Context &in ctx) {
         HandleWindowToggle(ctx);
     }
 
-    private void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+    void OnGUI(const BML::Context &in ctx) {
         UpdateFps();
         DrawWindow();
     }
@@ -229,7 +227,7 @@ class HelloMod {
 
 ## 完成状态
 
-脚本现在能在游戏画面里显示调试窗口，窗口包含 FPS，按 F9 可以切换显示。`OnProcess` 处理每帧输入和逻辑，`OnUiDraw` 负责每帧重新提交 ImGui 窗口（即时模式），成员变量跨帧保持状态（跨帧存储）。`Begin`/`End` 必须配对，`End` 必须在 `if` 外面。
+脚本现在能在游戏画面里显示调试窗口，窗口包含 FPS，按 F9 可以切换显示。`OnProcess` 处理每帧输入和逻辑，`OnGUI` 负责每帧重新提交 ImGui 窗口（即时模式），成员变量跨帧保持状态（跨帧存储）。`Begin`/`End` 必须配对，`End` 必须在 `if` 外面。
 
 下一章将利用这个窗口，实现通过命令系统与 Mod 交互。
 

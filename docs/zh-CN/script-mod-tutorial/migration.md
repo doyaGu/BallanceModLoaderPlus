@@ -389,7 +389,7 @@ span 和命令 sink 保留各自较短的借用寿命。诊断 Generation 属性
 
 Gameplay 旧 Context 注册重载迁到 `ctx.Gameplay()` 的六个具名函数；每个函数都必须经过原
 RegisterScript* 的 OnLoad/Capture/Validate 事务。原注册参数及定义类型不变。
-UI 管理函数返回错误码，控件 bool 仍表示交互。`ctx.Speedrun().ReadTimerState` 返回完整计时状态，菜单开闭归 `ctx.Menu()`，`ctx.Scene().SkipNextRender()` 与 `SetWidescreenAdjustment` 对应渲染控制，普通 ImGui/`BML::Bui` 绘制订阅 `ctx.Events().OnUiDraw`。诊断 Phase/Attempt/Generation 仅保留单一属性，不判活。
+UI 管理函数返回错误码，控件 bool 仍表示交互。`ctx.Speedrun().ReadTimerState` 返回完整计时状态，菜单开闭归 `ctx.Menu()`，`ctx.Scene().SkipNextRender()` 与 `SetWidescreenAdjustment` 对应渲染控制，普通 ImGui/`BML::Bui` 绘制直接声明入口类 `OnGUI` 或订阅 `ctx.Events().OnGUI`。诊断 Phase/Attempt/Generation 仅保留单一属性，不判活。
 
 目录功能：`DIR_MOD_ROOT` 通过 `ctx.Resources().GetDirectory(DIR_MOD_ROOT, out)` 返回 `GetEntry().RootDirectory`，与旧 `GetModRootUtf8`
 等价，不是 `SetModDataPath` 的数据路径。无需新增入口根读取函数。当前生产构造路径中

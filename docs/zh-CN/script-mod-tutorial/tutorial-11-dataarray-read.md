@@ -127,7 +127,6 @@ class DataReadMod {
     void OnLoad(const BML::Context &in ctx) {
         ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
         ctx.Events().OnPreExitLevel(BML::EventCallback(this.HandlePreExitLevel));
-        ctx.Events().OnUiDraw(BML::UiDrawCallback(this.HandleUiDraw));
     }
 
     private void HandleStartLevel(const BML::Context &in ctx) {
@@ -146,7 +145,7 @@ class DataReadMod {
         @currentLevel = null;
     }
 
-    private void HandleUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+    void OnGUI(const BML::Context &in ctx) {
         if (!showWindow || currentLevel is null) return;
 
         ImGui::SetNextWindowPos(ImVec2(10.0f, 60.0f), ImGuiCond_Once);

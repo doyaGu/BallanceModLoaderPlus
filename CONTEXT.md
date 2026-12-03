@@ -54,19 +54,21 @@ it does not access Context-owned registries or locks directly.
 (`include/BML/Events.hpp`), and AngelScript `ScriptEventService`. `BML_ModCallbacks`
 retains only lifecycle and frame entry points (`OnLoad`, `OnUnload`, `OnProcess`,
 `OnRender`); all game, cheat, object/script load, command, config, physics, and
-UI draw (`OnUiDraw`) notifications dispatch once from the host through
+UI draw (`OnGUI`) notifications dispatch once from the host through
 `ModResourceRegistry`-backed tokens in topological owner order with per-owner
 sequence upper bounds, immediate logical cancellation, and out-of-lock safepoint
 `Release`.
 
 **UI Frame Protocol** — Explicit per-listener drawing capability shared across
-`OnUiDraw` and the active Mod Menu page (`Menu::Definition::OnDraw`). Ordinary
+`OnGUI` and the active Mod Menu page (`Menu::Definition::OnDraw`). Ordinary
 `OnProcess` ticks run outside any ImGui frame and read the last published UI
 input-capture snapshot via `ctx.HUD().ReadInputCapture()`. After normal tick
 processing finishes, Overlay opens a single ImGui frame, draws built-in UI
 (HUD, Mod Menu, Console, script tools, debug overlays), and dispatches
-`OnUiDraw` with a listener-scoped frame token (`BML_UiFrame` / `BML::Bui::Frame&`
-/ `BML::UiFrame`). Nested ordinary callbacks suspend any enclosing draw
+`OnGUI` with a listener-scoped frame token (`BML_UiFrame` / `BML::Bui::Frame&`
+/ `BML::UiFrame`). Both C++ `Mod::Instance::OnGUI` and public AngelScript entry
+`OnGUI` auto-subscribe onto the host `bml.event` `OnGUI` channel without adding
+a C `BML_ModCallbacks` slot. Nested ordinary callbacks suspend any enclosing draw
 capability until they return. Optional `BML::ImGui::BorrowContext` validates
 thread, active frame, owner, and listener token; deferred draw callbacks register
 through the host trampoline and pin owner leases until the published frame is

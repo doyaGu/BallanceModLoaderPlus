@@ -147,6 +147,9 @@ public:
     bool CallMethod(CKContext *context,
                     const ScriptMethodCall &call,
                     ScriptDiagnostic &diagnostic);
+    bool CallGuiMethod(CKContext *context,
+                       const ScriptMethodCall &call,
+                       ScriptDiagnostic &diagnostic);
     bool Release(CKContext *context, ScriptDiagnostic *diagnostic = nullptr,
                  bool *outRetryable = nullptr);
     void SetSuppressDestructorRelease(bool suppress) noexcept {
@@ -166,6 +169,17 @@ public:
 #endif
 
 private:
+    bool ExecuteMethod(CKContext *context,
+                       CKAngelScriptMethod *method,
+                       CKAngelScriptWriteArgsCallback writeArgs,
+                       CKAngelScriptReadResultCallback readResult,
+                       CKAngelScriptContextCallback configureContext,
+                       CKAngelScriptContextCallback readContextResult,
+                       void *userData,
+                       ScriptDiagnosticPhase phase,
+                       const char *failurePrefix,
+                       bool suspendUiDraw,
+                       ScriptDiagnostic &diagnostic);
     void RebindCachedPointersAfterMove() noexcept;
     void ResetMovedFrom() noexcept;
 

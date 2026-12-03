@@ -16,6 +16,7 @@ class asIScriptFunction;
 
 namespace BML {
 
+struct ScriptDiagnostic;
 class ScriptMod;
 class ScriptModContextView;
 class ScriptModRuntime;
@@ -65,9 +66,12 @@ public:
     int OnConfigChanged(asIScriptFunction *callback, ScriptEventHandle *&outHandle);
     int OnPhysicalize(asIScriptFunction *callback, ScriptEventHandle *&outHandle);
     int OnUnphysicalize(asIScriptFunction *callback, ScriptEventHandle *&outHandle);
-    int OnUiDraw(asIScriptFunction *callback, ScriptEventHandle *&outHandle);
+    int OnGUI(asIScriptFunction *callback, ScriptEventHandle *&outHandle);
+    int RegisterEntryGUI(std::function<bool(ScriptUiFrameView *, ScriptDiagnostic &)> invoker);
 
     bool HasRegisteredDelegate(const asIScriptFunction *callback) const;
+    bool HasRegisteredGUIDelegate(const asIScriptFunction *callback,
+                                  const void *expectedObject = nullptr) const;
     size_t GetListenerCount() const;
 
 #ifdef BML_TEST
@@ -76,8 +80,8 @@ public:
                                  std::function<void()> callback,
                                  ScriptEventHandle *&outHandle);
     bool DispatchGameEvent(ScriptGameEvent event);
-    int AddTestUiDrawListener(std::function<void()> callback, ScriptEventHandle *&outHandle);
-    bool DispatchUiDraw(const BML_UiDrawEvent &event);
+    int AddTestGUIListener(std::function<void()> callback, ScriptEventHandle *&outHandle);
+    bool DispatchGUI(const BML_GUIEvent &event);
 #endif
 
 private:

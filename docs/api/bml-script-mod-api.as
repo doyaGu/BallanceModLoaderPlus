@@ -378,7 +378,7 @@ funcdef void PhysicalizeEventCallback(const Context&in, const PhysicalizeEvent&i
 
 funcdef void ObjectEventCallback(const Context&in, const ObjectEvent&in);
 
-funcdef void UiDrawCallback(const Context&in, UiFrame&inout);
+funcdef void GUICallback(const Context&in, UiFrame&inout);
 
 funcdef void MenuPageDraw(MenuPageFrame&inout);
 
@@ -1216,8 +1216,10 @@ class Events {
     int OnPhysicalize(BML::PhysicalizeEventCallback@+ callback, BML::EventHandle@&out handle) const;
     int OnUnphysicalize(BML::ObjectEventCallback@+ callback) const;
     int OnUnphysicalize(BML::ObjectEventCallback@+ callback, BML::EventHandle@&out handle) const;
-    int OnUiDraw(BML::UiDrawCallback@+ callback) const;
-    int OnUiDraw(BML::UiDrawCallback@+ callback, BML::EventHandle@&out handle) const;
+    int OnGUI(BML::GUICallback@+ callback) const;
+    int OnGUI(BML::GUICallback@+ callback, BML::EventHandle@&out handle) const;
+    int OnGUI(BML::EventCallback@+ callback) const;
+    int OnGUI(BML::EventCallback@+ callback, BML::EventHandle@&out handle) const;
     int OnPreStartMenu(BML::EventCallback@+ callback) const;
     int OnPreStartMenu(BML::EventCallback@+ callback, BML::EventHandle@&out handle) const;
     int OnPostStartMenu(BML::EventCallback@+ callback) const;

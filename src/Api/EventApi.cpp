@@ -265,12 +265,12 @@ int BML_CDECL SubscribeUnphysicalize(BML_ModContextHandle context,
                                sub->Release, outHandle);
 }
 
-int BML_CDECL SubscribeUiDraw(BML_ModContextHandle context,
-                              const BML_UiDrawEventSubscription *sub,
-                              BML_EventHandle *outHandle) {
+int BML_CDECL SubscribeGUI(BML_ModContextHandle context,
+                           const BML_GUIEventSubscription *sub,
+                           BML_EventHandle *outHandle) {
     if (outHandle)
         *outHandle = BML_EVENT_INVALID_HANDLE;
-    if (!sub || !outHandle || sub->StructSize < BML_UI_DRAW_EVENT_SUBSCRIPTION_1_0_SIZE ||
+    if (!sub || !outHandle || sub->StructSize < BML_GUI_EVENT_SUBSCRIPTION_1_0_SIZE ||
         !sub->Callback) {
         return BML_ERROR_INVALID_PARAMETER;
     }
@@ -304,7 +304,7 @@ const BML_EventInterface kEventInterface{
     &SubscribePhysicalize,
     &SubscribeUnphysicalize,
     &UnsubscribeEvent,
-    &SubscribeUiDraw,
+    &SubscribeGUI,
 };
 
 } // namespace
@@ -720,8 +720,8 @@ void EventApi::DispatchUiDraw(BML_Vec2 viewportPos, BML_Vec2 viewportSize,
                             break;
                         }
 
-                        const BML_UiDrawEvent event{
-                            sizeof(BML_UiDrawEvent),
+                        const BML_GUIEvent event{
+                            sizeof(BML_GUIEvent),
                             capScope.Token(),
                             capScope.FrameSequence(),
                             viewportPos,
@@ -736,14 +736,14 @@ void EventApi::DispatchUiDraw(BML_Vec2 viewportPos, BML_Vec2 viewportSize,
                             code = BML_ERROR_FAIL;
                             if (m_Context.GetLogger()) {
                                 m_Context.GetLogger()->Error(
-                                    "Exception in mod %s OnUiDraw callback: %s", owner->GetID(),
+                                    "Exception in mod %s OnGUI callback: %s", owner->GetID(),
                                     e.what());
                             }
                         } catch (...) {
                             code = BML_ERROR_FAIL;
                             if (m_Context.GetLogger()) {
                                 m_Context.GetLogger()->Error(
-                                    "Unknown exception in mod %s OnUiDraw callback",
+                                    "Unknown exception in mod %s OnGUI callback",
                                     owner->GetID());
                             }
                         }
@@ -755,29 +755,29 @@ void EventApi::DispatchUiDraw(BML_Vec2 viewportPos, BML_Vec2 viewportSize,
                     if (recovery == Overlay::ImGuiRecoveryStatus::Recovered) {
                         if (m_Context.GetLogger()) {
                             m_Context.GetLogger()->Warn(
-                                "Recovered unbalanced ImGui state after mod %s OnUiDraw callback",
+                                "Recovered unbalanced ImGui state after mod %s OnGUI callback",
                                 owner->GetID());
                         }
                     } else if (recovery == Overlay::ImGuiRecoveryStatus::Corrupted) {
                         Overlay::MarkCurrentFrameCorrupted(
-                            owner->GetID(), "unrecoverable ImGui state corruption in OnUiDraw");
+                            owner->GetID(), "unrecoverable ImGui state corruption in OnGUI");
                         if (m_Context.GetLogger()) {
                             m_Context.GetLogger()->Error(
-                                "Unrecoverable ImGui frame corruption after mod %s OnUiDraw "
+                                "Unrecoverable ImGui frame corruption after mod %s OnGUI "
                                 "callback; discarding frame",
                                 owner->GetID());
                         }
                         if (!entry->IsScript)
-                            loader.FailOwner(owner, BML_ERROR_FAIL, "OnUiDraw");
+                            loader.FailOwner(owner, BML_ERROR_FAIL, "OnGUI");
                         break;
                     }
 
                     if (code != BML_OK) {
                         if (!entry->IsScript) {
-                            loader.FailOwner(owner, code, "OnUiDraw");
+                            loader.FailOwner(owner, code, "OnGUI");
                             if (const auto *native = loader.FindNativeMod(owner)) {
                                 if (m_Context.GetLogger()) {
-                                    m_Context.GetLogger()->Error("Mod %s failed in OnUiDraw: %s",
+                                    m_Context.GetLogger()->Error("Mod %s failed in OnGUI: %s",
                                                                  owner->GetID(),
                                                                  native->Diagnostic().c_str());
                                 }
@@ -789,12 +789,12 @@ void EventApi::DispatchUiDraw(BML_Vec2 viewportPos, BML_Vec2 viewportSize,
             });
         } catch (const std::exception &e) {
             if (m_Context.GetLogger()) {
-                m_Context.GetLogger()->Error("Exception dispatching OnUiDraw to mod %s: %s",
+                m_Context.GetLogger()->Error("Exception dispatching OnGUI to mod %s: %s",
                                              owner->GetID(), e.what());
             }
         } catch (...) {
             if (m_Context.GetLogger()) {
-                m_Context.GetLogger()->Error("Unknown exception dispatching OnUiDraw to mod %s",
+                m_Context.GetLogger()->Error("Unknown exception dispatching OnGUI to mod %s",
                                              owner->GetID());
             }
         }

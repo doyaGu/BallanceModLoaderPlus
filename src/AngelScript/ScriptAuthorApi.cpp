@@ -1278,7 +1278,7 @@ public:
     BML_AS_EVENT_FORWARD(OnConfigChanged, OnConfigChanged)
     BML_AS_EVENT_FORWARD(OnPhysicalize, OnPhysicalize)
     BML_AS_EVENT_FORWARD(OnUnphysicalize, OnUnphysicalize)
-    BML_AS_EVENT_FORWARD(OnUiDraw, OnUiDraw)
+    BML_AS_EVENT_FORWARD(OnGUI, OnGUI)
 #undef BML_AS_EVENT_FORWARD
 
     template <ScriptGameEvent Event>
@@ -3347,7 +3347,8 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
     BML_AS_REGISTER_EVENT_PAIR("OnConfigChanged", "ConfigEventCallback", OnConfigChanged);
     BML_AS_REGISTER_EVENT_PAIR("OnPhysicalize", "PhysicalizeEventCallback", OnPhysicalize);
     BML_AS_REGISTER_EVENT_PAIR("OnUnphysicalize", "ObjectEventCallback", OnUnphysicalize);
-    BML_AS_REGISTER_EVENT_PAIR("OnUiDraw", "UiDrawCallback", OnUiDraw);
+    BML_AS_REGISTER_EVENT_PAIR("OnGUI", "GUICallback", OnGUI);
+    BML_AS_REGISTER_EVENT_PAIR("OnGUI", "EventCallback", OnGUI);
 #undef BML_AS_REGISTER_EVENT_PAIR
 #define BML_AS_REGISTER_GAME_EVENT_SHORTCUT(EventSuffix)                                           \
     REQUIRE(engine->RegisterObjectMethod(                                                          \

@@ -1313,31 +1313,41 @@ inline void AddButtonImage(const BML::Context &c, ImDrawList *list, const ImVec2
 
 class ImGuiContextScope {
 public:
-    explicit ImGuiContextScope(const BML::Context &c, ImGuiContext *context = nullptr)
-        : m_Previous(::ImGui::GetCurrentContext()) {
-        auto r = BML::ImGui::BorrowContext(c);
-        ImGuiContext *target = context ? context : (r ? r.Value() : nullptr);
-        m_Active = target != nullptr;
-        ::ImGui::SetCurrentContext(target);
+    explicit ImGuiContextScope(const BML::Context &c, ImGuiContext *context = nullptr) noexcept {
+        ImGuiContext *target = context;
+        if (!target) {
+            auto r = BML::ImGui::BorrowContext(c);
+            target = r ? r.Value() : nullptr;
+        }
+        Activate(target);
     }
 
-    explicit ImGuiContextScope(const BML::Bui::Frame &frame)
-        : m_Previous(::ImGui::GetCurrentContext()) {
+    explicit ImGuiContextScope(const BML::Bui::Frame &frame) noexcept {
         auto r = BML::ImGui::BorrowContext(frame);
-        ImGuiContext *target = r ? r.Value() : nullptr;
-        m_Active = target != nullptr;
-        ::ImGui::SetCurrentContext(target);
+        Activate(r ? r.Value() : nullptr);
     }
 
-    ~ImGuiContextScope() { ::ImGui::SetCurrentContext(m_Previous); }
+    ~ImGuiContextScope() {
+        if (m_Active)
+            ::ImGui::SetCurrentContext(m_Previous);
+    }
 
     ImGuiContextScope(const ImGuiContextScope &) = delete;
     ImGuiContextScope &operator=(const ImGuiContextScope &) = delete;
 
     [[nodiscard]] bool IsActive() const noexcept { return m_Active; }
+    [[nodiscard]] explicit operator bool() const noexcept { return m_Active; }
 
 private:
-    ImGuiContext *m_Previous;
+    void Activate(ImGuiContext *target) noexcept {
+        if (!target)
+            return;
+        m_Previous = ::ImGui::GetCurrentContext();
+        ::ImGui::SetCurrentContext(target);
+        m_Active = true;
+    }
+
+    ImGuiContext *m_Previous = nullptr;
     bool m_Active = false;
 };
 

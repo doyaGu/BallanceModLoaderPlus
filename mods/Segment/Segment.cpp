@@ -129,11 +129,12 @@ void Segment::OnLoad(const BML::Context &ctx) {
                 c.HUD().ShowMessage("Cheat mode disabled. Segment will now start recording.");
             }
         });
-    (void)events.OnUiDraw([this](const BML::Context &c, BML::Bui::Frame &frame) {
-        if (!c.Gameplay().IsIngame() || !session_)
-            return;
-        session_->gui.update(frame);
-    });
+}
+
+void Segment::OnGUI(const BML::Context &ctx, BML::Bui::Frame &frame) {
+    if (!ctx.Gameplay().IsIngame() || !session_)
+        return;
+    session_->gui.update(frame);
 }
 
 void Segment::OnProcess(const BML::Context &ctx) {

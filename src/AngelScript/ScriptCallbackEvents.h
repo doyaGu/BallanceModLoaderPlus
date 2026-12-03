@@ -298,7 +298,7 @@ private:
 class ScriptUiFrameView {
 public:
     ScriptUiFrameView() = default;
-    explicit ScriptUiFrameView(const BML_UiDrawEvent &event) noexcept;
+    explicit ScriptUiFrameView(const BML_GUIEvent &event) noexcept;
 
     bool IsValid() const noexcept { return m_Active; }
     void Invalidate() noexcept { m_Active = false; }

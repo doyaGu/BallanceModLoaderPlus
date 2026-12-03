@@ -504,6 +504,18 @@ bool ScriptReloadCandidateBuilder::Build(ScriptModReloadResult &result, Failure 
     if (!m_CandidateCallbacks.Cache(diagnostic))
         return FailWithDiagnostic(diagnostic, failure);
 
+    const std::string entryTypeName =
+        m_State.CandidateDefinition.ClassNamespace.empty()
+            ? m_State.CandidateDefinition.ClassName
+            : (m_State.CandidateDefinition.ClassNamespace + "::" +
+               m_State.CandidateDefinition.ClassName);
+    std::string entryGuiError;
+    if (!m_CandidateCallbacks.ValidateEntryGUI(entryTypeName, entryGuiError)) {
+        const ScriptDiagnostic entryGuiFailure =
+            MakeScriptDiagnostic(ScriptDiagnosticPhase::MethodLookup, entryGuiError);
+        return FailWithDiagnostic(entryGuiFailure, failure);
+    }
+
     std::string validationDiagnostic;
     std::vector<ScriptModReloadDiagnosticField> validationFields;
     if (!m_Mod.ValidateReloadDefinition(m_State.CandidateDefinition,

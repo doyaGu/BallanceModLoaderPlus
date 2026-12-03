@@ -117,10 +117,9 @@ class BMLBindingsSmokeMod {
                 " child=" +
                 (menuChild !is null && menuChild.IsValid() ? "true" : "false"));
     ctx.Events().OnExitGame(BML::EventCallback(this.OnExitGame));
-    ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw));
   }
 
-  void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+  void OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame) {
     if (!loggedImGuiDraw) {
       ImDrawList@ drawList = ImGui::GetForegroundDrawList();
       if (drawList !is null && frame.IsValid() && frame.FrameSequence > 0) {

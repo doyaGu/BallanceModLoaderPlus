@@ -62,7 +62,7 @@ ctx.Events().OnAnyGameEvent(BML::AnyGameEventCallback(this.HandleAnyGameEvent));
 | `OnLoad` | Create config, commands, timers, DataShare requests, event subscriptions, hooks, and registered content. A failure fails the script mod load. |
 | `OnUnload` | Undo script-authored world changes and clear local state. BML+ also removes script-owned registrations. |
 | `OnProcess` | Per-tick logic, input handling, and state updates (outside any ImGui frame). |
-| `ctx.Events().OnUiDraw` | Immediate-mode `BML::Bui` and `ImGui` drawing with a callback-scoped `BML::UiFrame`. |
+| `OnGUI` / `ctx.Events().OnGUI` | Immediate-mode `BML::Bui` and `ImGui` drawing (entry-class `OnGUI(ctx)` or `OnGUI(ctx, frame)` auto-subscribes). |
 | `OnRender` | Observe the engine post-render callback. Do not draw BML/ImGui UI here. |
 | `ctx.Events().On*` / `OnAnyGameEvent` | Handle level, reset, pause, finish, ball, and navigation events. |
 | `ctx.Events().OnCheatEnabled` | Observe cheat-state changes. |
@@ -82,9 +82,9 @@ In late `PostProcess`, after the engine’s normal manager/physics work, BML
 reaches the Behavior safe point, runs normal Mod/service processing (including
 `OnProcess`, timers, IMC, and DataShare watches) outside any ImGui frame, then
 opens one ImGui frame, processes queued platform input, draws built-in UI,
-dispatches `OnUiDraw` listeners, finalizes ImGui draw data, and publishes the
+dispatches `OnGUI` listeners, finalizes ImGui draw data, and publishes the
 input-capture snapshot. All of this is **inside** `CKContext::Process`;
-`OnProcess` and `OnUiDraw` do not run after that function returns. Physics uses
+`OnProcess` and `OnGUI` do not run after that function returns. Physics uses
 the engine’s default schedule.
 
 Render is scheduled separately. `OnRender` follows the engine’s post-render

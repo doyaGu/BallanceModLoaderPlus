@@ -44,10 +44,10 @@ ImGui 独立观察 SDL 事件，可在游戏被屏蔽时继续操作菜单。Pau
 
 ## ImGui 窗口模板
 
-在 `OnLoad` 中订阅 `ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw))`，并在回调内绘制：
+在入口类直接声明 `void OnGUI(const BML::Context &in ctx)`（需要读取帧元数据时可声明 `void OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame)`），BML 会自动接入每帧 UI 绘制；需要动态订阅或取消时再改用 `ctx.Events().OnGUI(...)`：
 
 ```angelscript
-private void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+void OnGUI(const BML::Context &in ctx) {
     ImGui::SetNextWindowPos(ImVec2(80.0f, 80.0f), ImGuiCond_Once);
     ImGui::SetNextWindowSize(ImVec2(300.0f, 0.0f), ImGuiCond_Once);
     if (ImGui::Begin("Window Title")) {
@@ -59,11 +59,11 @@ private void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
 
 ## ImGui 规则
 
-- 只能在 `ctx.Events().OnUiDraw` 或 Mod 菜单页面绘制回调中调用 `ImGui` / `BML::Bui`（不要在 `OnProcess` / `OnRender` 中绘制）
+- 只能在入口类 `OnGUI`、`ctx.Events().OnGUI` 或 Mod 菜单页面绘制回调中调用 `ImGui` / `BML::Bui`（不要在 `OnProcess` / `OnRender` 中绘制）
 - 即时模式：每帧提交内容
 - 跨帧状态必须存在成员变量中
 - Begin/End 必须配对（End 在 if 之外）
-- 不要在 `OnProcess` 或 `OnUiDraw` 里做重计算
+- 不要在 `OnProcess` 或 `OnGUI` 里做重计算
 - 在 `OnProcess` 中需要知道 UI 是否捕获键鼠时，使用 `ctx.HUD().ReadInputCapture(capture)`
 
 ## FPS 计算
@@ -78,6 +78,6 @@ if (io !is null && io.DeltaTime > 0.0f) {
 ## 每帧模型
 
 ```
-Process: 默认引擎处理 -> BML PostProcess: 读输入/更新 Mod(OnProcess)/Timer/IMC -> 开启 ImGui 帧并派发 OnUiDraw -> 发布绘制与输入捕获快照
+Process: 默认引擎处理 -> BML PostProcess: 读输入/更新 Mod(OnProcess)/Timer/IMC -> 开启 ImGui 帧并派发 OnGUI -> 发布绘制与输入捕获快照
 Render: 独立调度 -> 渲染已发布 UI 帧与 post-render 通知
 ```

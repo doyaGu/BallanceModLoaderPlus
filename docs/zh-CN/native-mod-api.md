@@ -58,12 +58,12 @@ C 侧 `BML_ModCallbacks` 表也仅保留这 4 个入口；其余游戏、引擎�
 
 - `OnLoadObject`、`OnLoadScript`、`OnPhysicalize`、`OnUnphysicalize`；
 - `OnModifyConfig`、`OnCheatEnabled`、`OnPreCommandExecute`、`OnPostCommandExecute`；
-- `OnUiDraw`（即时模式 `BML::Bui` 与可选宿主 `BML::ImGui` 叠加绘制）；
+- `OnGUI`（即时模式 `BML::Bui` 与可选宿主 `BML::ImGui` 叠加绘制；也可直接在 `Mod::Instance` 上重写 `OnGUI(ctx, frame)` 由框架自动订阅）；
 - 原有菜单、关卡、检查点、球、导航、计数器和生命事件，包括 `OnStartLevel`、`OnDead`、
   `OnPauseLevel`、`OnUnpauseLevel`。
 
 各事件处理函数接收 `const BML::Context &` 及对应的类型化事件记录（如 `LoadObjectEvent`、
-`ConfigEvent`、`CommandEvent`、`OnUiDraw` 接收的 `Bui::Frame &` 或空游戏事件视图）；引擎对象用
+`ConfigEvent`、`CommandEvent`、`OnGUI` 接收的 `Bui::Frame &` 或空游戏事件视图）；引擎对象用
 `ObjectRef` 标识，字符串和数组用借用视图表示。纯 C11 Mod 可直接通过 `BML_EVENT_INTERFACE_ID`
 注册多个监听并分别取消，无需模块内 C++ 事件总线（参见 `examples/native-c-mod/Mod.c`）。C++
 侧所有事件订阅都返回受 `ModSlot` 管理的 `Events::Handle`（配合 `BML::Scoped<Events::Handle>`
@@ -73,7 +73,7 @@ C 侧 `BML_ModCallbacks` 表也仅保留这 4 个入口；其余游戏、引擎�
 与 Timer、IMC、DataShare 观察和脚本 pump 同属普通 tick 逻辑；在此期间可通过
 `ctx.HUD().ReadInputCapture()` 读取上一已发布 UI 帧的输入捕获快照。普通 tick 处理完成后，
 BML 才开启一次 ImGui 帧、提交累积的平台输入、绘制内建 UI（HUD、Mod 菜单、Console、脚本工具
-与调试面板）并按拓扑 owner 顺序派发 `OnUiDraw`，最后发布绘制数据与输入捕获快照。
+与调试面板）并按拓扑 owner 顺序派发 `OnGUI`，最后发布绘制数据与输入捕获快照。
 此时仍在 `CKContext::Process` 内，尚未返回。`OnRender` 不建立 ImGui 帧，也不推进计时器。
 Process 与 Render 可以分开调用；`ctx.Scene().SkipNextRender()` 在下一次 Render 消费请求，
 不会按 Process 间隔代替跳帧。
@@ -193,7 +193,8 @@ KeyboardState 中的 span 在所属 Mod/服务回调内借用。同回调重复�
 
 ## UI 与引擎互操作
 
-Bui 与 ImGui 绘制必须在 `ctx.Events().OnUiDraw(...)` 或 Mod 菜单页面绘制回调
+Bui 与 ImGui 绘制必须在 `Mod::Instance::OnGUI`、`ctx.Events().OnGUI(...)`
+（支持 `()`、`(ctx)`、`(frame)`、`(ctx, frame)` 四种签名）或 Mod 菜单页面绘制回调
 （`Menu::Definition::OnDraw`）中进行，使用宿主传入的回调作用域 `BML::Bui::Frame&`
 （不要在 `OnProcess` 或 `OnRender` 中绘制）。`BML::Bui` 的 Window/Page/Menu 留在模块内部，
 构造时传入 Context 或 Frame。`BML::Bui::At` 恢复光标后在模块内重新抛出本地异常。
@@ -218,8 +219,8 @@ BorrowContext、BorrowRenderContext、BorrowObject 返回非拥有 CK 指针，R
 属于引擎相关便利层；ScriptHelper 在 Mod 内执行。
 
 直接使用宿主 ImGui 需链接 BML::ImGui 并包含 ImGui.hpp，通过
-`BML::ImGui::BorrowContext(ctx, frame)`（或 `BML::Bui::ImGuiContextScope(ctx, frame)`）
-在游戏线程的当前绘制回调内借用宿主上下文（帧外或嵌套普通回调返回 `BML_ERROR_FROZEN`，
+`BML::ImGui::WithContext(frame, [&] { ... })`、`BML::ImGui::ContextScope(frame)`
+或 `BML::ImGui::BorrowContext(ctx, frame)` 在游戏线程的当前 `OnGUI` / 菜单页绘制回调内借用宿主上下文（帧外或嵌套普通回调返回 `BML_ERROR_FROZEN`，
 过期/跨监听令牌返回 `BML_ERROR_INVALID_HANDLE`，非游戏线程返回 `BML_ERROR_WRONG_THREAD`）；
 不得静态编译第二份 ImGui，也不得自行调用 `ImGui::NewFrame()`/`Render()`。
 `Bui/ImGui.hpp` 保留高级 ImGui flags/callback 重载。

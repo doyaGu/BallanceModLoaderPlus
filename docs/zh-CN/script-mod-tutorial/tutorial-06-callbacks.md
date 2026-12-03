@@ -1,6 +1,6 @@
 # 06 回调模型
 
-前面几章写的代码已经涉及了多个回调：`OnLoad` 做初始化、`OnProcess` 每帧画窗口、命令回调响应输入。但我们一直在用它们，还没有停下来解释：为什么脚本被分成零散的函数，由 BML 在特定时机调用？
+前面几章写的代码已经涉及了多个回调：`OnLoad` 做初始化、`OnProcess` 每帧处理输入、`OnGUI` 每帧画窗口、命令回调响应输入。但我们一直在用它们，还没有停下来解释：为什么脚本被分成零散的函数，由 BML 在特定时机调用？
 
 本章回答这个问题，给出完整的回调清单、调用时机、以及常见错误。
 
@@ -22,7 +22,7 @@
 
 BML 靠函数名匹配。函数名、返回值、参数类型全部对上，BML 才会认。拼错名字或者参数类型不对，回调不会被调用，日志里通常会出现签名不匹配的提示。
 
-本章覆盖四个固定入口回调（`OnLoad`、`OnProcess`、`OnUnload`、`OnRender`）以及通过 `ctx.Events()` 订阅的游戏事件回调。
+本章覆盖五个固定入口回调（`OnLoad`、`OnProcess`、`OnGUI`、`OnUnload`、`OnRender`）以及通过 `ctx.Events()` 订阅的游戏事件回调。
 
 ### 注册回调
 
@@ -44,8 +44,8 @@ BML 靠函数名匹配。函数名、返回值、参数类型全部对上，BML 
 
 游戏运行（每帧循环）
   ┌─ CKContext::Process：默认管理器/物理处理
-  ├─ BML late PostProcess：Behavior 安全点 -> OnProcess
-  │     检查按键、更新数据、提交 ImGui
+  ├─ BML late PostProcess：Behavior 安全点 -> OnProcess -> ImGui 帧与 OnGUI
+  │     OnProcess 检查按键、更新数据；OnGUI 提交 ImGui / BML::Bui
   ├─ 独立 Render -> OnRender（post-render 通知）
   │     读取 RenderEvent 中的渲染标志
   └─ 回到下一帧
@@ -58,7 +58,7 @@ BML 靠函数名匹配。函数名、返回值、参数类型全部对上，BML 
 ```
 
 BML 在 late PostProcess 中先执行普通 Mod 处理（含 `OnProcess`）再开启 ImGui 帧、
-派发 `OnUiDraw` 并发布输入捕获快照。`OnProcess` 仍在 `CKContext::Process` 内部。完整的跳帧
+派发 `OnGUI` 并发布输入捕获快照。`OnProcess` 仍在 `CKContext::Process` 内部。完整的跳帧
 与回调顺序见[生命周期参考](ref-lifecycle.md#process-render)。
 
 ---
@@ -115,18 +115,18 @@ void OnProcess(const BML::Context &in ctx) {
 
 **不要做的事**：
 
-- 在 `OnProcess` 中调用 ImGui / `BML::Bui`（请在 `OnLoad` 中订阅 `ctx.Events().OnUiDraw` 绘制界面）
+- 在 `OnProcess` 中调用 ImGui / `BML::Bui`（请在入口类声明 `OnGUI` 或通过 `ctx.Events().OnGUI` 订阅绘制界面）
 - 每帧写日志（日志文件会迅速膨胀到几百 MB）
 - 在里面注册命令或读配置（那是一次性动作，放 `OnLoad`）
 - 做耗时运算（搜索文件、解析大数据）。每帧有 16ms 预算（60fps），超了就会卡顿
 
-### OnProcess 与 OnUiDraw 的分工
+### OnProcess 与 OnGUI 的分工
 
-第 04 章提到：ImGui 是即时模式 UI，每帧提交才能持续显示。BML 把普通逻辑和 UI 绘制明确拆开：`OnProcess` 在 ImGui 帧之外处理输入与游戏逻辑，而通过 `ctx.Events().OnUiDraw(...)` 订阅的回调在每帧活动的 ImGui 帧内提交 `ImGui::Begin`/`End` 和 `BML::Bui` 控件。
+第 04 章提到：ImGui 是即时模式 UI，每帧提交才能持续显示。BML 把普通逻辑和 UI 绘制明确拆开：`OnProcess` 在 ImGui 帧之外处理输入与游戏逻辑，而入口类的 `OnGUI`（或通过 `ctx.Events().OnGUI(...)` 订阅的回调）在每帧活动的 ImGui 帧内提交 `ImGui::Begin`/`End` 和 `BML::Bui` 控件。
 
 ### 成员变量在帧之间活着
 
-`OnProcess` 和 `OnUiDraw` 结束后，脚本类的成员变量不会销毁。下一帧进来时，`showWindow`、`fps` 这些值和上一帧结束时一样。这就是成员变量能充当「状态」的原因，在第 04 章里 `showWindow` 记住窗口开关，`fps` 记住帧率。
+`OnProcess` 和 `OnGUI` 结束后，脚本类的成员变量不会销毁。下一帧进来时，`showWindow`、`fps` 这些值和上一帧结束时一样。这就是成员变量能充当「状态」的原因，在第 04 章里 `showWindow` 记住窗口开关，`fps` 记住帧率。
 
 ---
 
@@ -204,8 +204,8 @@ void OnRender(const BML::Context &in ctx, const BML::RenderEvent &in event)
 
 **触发时机**：每帧的 Virtools 渲染阶段，在 `OnProcess` 之后。
 
-**和 OnProcess / OnUiDraw 的区别**：`OnProcess` 处理普通逻辑，ImGui 窗口和 `BML::Bui`
-控件在 `ctx.Events().OnUiDraw` 回调中提交；`OnRender` 用于接收 Virtools 渲染回调及其
+**和 OnProcess / OnGUI 的区别**：`OnProcess` 处理普通逻辑，ImGui 窗口和 `BML::Bui`
+控件在 `OnGUI`（或 `ctx.Events().OnGUI` 订阅回调）中提交；`OnRender` 用于接收 Virtools 渲染回调及其
 `RenderEvent.Flags`，不用于提交 BML/ImGui 绘制命令。
 
 **不要做的事**：

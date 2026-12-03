@@ -20,7 +20,8 @@
 
 namespace BML::Mod {
 
-// Four core lifecycle virtuals; all discrete events use ctx.Events().
+// Core lifecycle & frame virtuals (OnGUI is auto-subscribed via bml.event when
+// overridden; all other discrete events use ctx.Events()).
 class BML_DETAIL_MODULE_LOCAL Instance {
 public:
     virtual ~Instance() noexcept = default;
@@ -30,6 +31,8 @@ public:
     virtual void OnUnload(const Context &) {}
 
     virtual void OnProcess(const Context &) {}
+
+    virtual void OnGUI(const Context &, BML::Bui::Frame &) {}
 
     virtual void OnRender(const Context &, const RenderEvent &) {}
 };
@@ -113,13 +116,27 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
         return GuardCallback(handle, std::forward<Body>(body));
     }
 
+    static constexpr bool kOverridesOnLoad =
+        !std::is_same_v<decltype(&T::OnLoad), decltype(&Instance::OnLoad)>;
+    static constexpr bool kOverridesOnGUI =
+        !std::is_same_v<decltype(&T::OnGUI), decltype(&Instance::OnGUI)>;
+
     static int BML_CDECL OnLoad(void *instance, BML_ModContextHandle contextHandle) noexcept {
         if (!instance)
             return BML_ERROR_INVALID_PARAMETER;
         auto *slot = static_cast<ModSlot<T> *>(instance);
         slot->Base.State = SlotState::Loading;
         const int status = Callback(contextHandle, [&] {
-            slot->ModInstance.OnLoad(ContextAccess::Make(contextHandle, slot->Base.Generation));
+            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
+            slot->ModInstance.OnLoad(ctx);
+            if constexpr (kOverridesOnGUI) {
+                auto guiSub = ctx.Events().OnGUI(
+                    [slot](const Context &drawCtx, BML::Bui::Frame &frame) {
+                        slot->ModInstance.OnGUI(drawCtx, frame);
+                    });
+                if (!guiSub)
+                    return guiSub.Code();
+            }
             return BML_OK;
         });
         if (status == BML_OK && slot->Base.State == SlotState::Loading)
@@ -177,8 +194,7 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
     static constexpr BML_ModCallbacks Callbacks() noexcept {
         return {
             sizeof(BML_ModCallbacks),
-            (!std::is_same_v<decltype(&T::OnLoad), decltype(&Instance::OnLoad)>) ? &OnLoad
-                                                                                 : nullptr,
+            (kOverridesOnLoad || kOverridesOnGUI) ? &OnLoad : nullptr,
             // Always publish the SDK unload trampoline so managed registrations
             // retire cleanly even when the author does not override OnUnload.
             &OnUnload,

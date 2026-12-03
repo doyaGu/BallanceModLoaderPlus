@@ -181,9 +181,9 @@ BML_DETAIL_MODULE_LOCAL inline int BML_CDECL InvokeUnphysicalize(
     return InvokeEventImpl(userData, contextHandle, &event);
 }
 
-BML_DETAIL_MODULE_LOCAL inline int BML_CDECL InvokeUiDraw(
-    void *userData, BML_ModContextHandle contextHandle, const BML_UiDrawEvent *record) noexcept {
-    if (!userData || !record || record->StructSize < BML_UI_DRAW_EVENT_1_0_SIZE)
+BML_DETAIL_MODULE_LOCAL inline int BML_CDECL InvokeGUI(
+    void *userData, BML_ModContextHandle contextHandle, const BML_GUIEvent *record) noexcept {
+    if (!userData || !record || record->StructSize < BML_GUI_EVENT_1_0_SIZE)
         return BML_ERROR_INVALID_PARAMETER;
     auto control = static_cast<EventControl *>(userData)->weak_from_this().lock();
     EventControl::CallbackScope scope(control);
@@ -484,18 +484,18 @@ public:
     }
 
     template <class Fn>
-    [[nodiscard]] Result<Handle> OnUiDraw(Fn &&fn) const try {
+    [[nodiscard]] Result<Handle> OnGUI(Fn &&fn) const try {
         if (!IsNonNullCallable(fn))
             return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
         return SubscribeImpl(
-            WrapUiDrawCallback(std::forward<Fn>(fn)),
+            WrapGUICallback(std::forward<Fn>(fn)),
             [](const BML_EventInterface *api, BML_ModContextHandle ctx, void *userData,
                BML_EventReleaseCallback release, BML_EventHandle *outHandle) {
-                if (!BML_IFACE_HAS(api, BML_EventInterface, SubscribeUiDraw))
+                if (!BML_IFACE_HAS(api, BML_EventInterface, SubscribeGUI))
                     return BML_ERROR_UNAVAILABLE;
-                const BML_UiDrawEventSubscription sub{sizeof(BML_UiDrawEventSubscription),
-                                                      &Detail::InvokeUiDraw, userData, release};
-                return api->SubscribeUiDraw(ctx, &sub, outHandle);
+                const BML_GUIEventSubscription sub{sizeof(BML_GUIEventSubscription),
+                                                   &Detail::InvokeGUI, userData, release};
+                return api->SubscribeGUI(ctx, &sub, outHandle);
             });
     } catch (const std::bad_alloc &) {
         return Result<Handle>::Failure(BML_ERROR_OUT_OF_MEMORY);
@@ -573,7 +573,7 @@ private:
         }
     }
 
-    template <class Fn> static Detail::Callback WrapUiDrawCallback(Fn &&fn) {
+    template <class Fn> static Detail::Callback WrapGUICallback(Fn &&fn) {
         using Decayed = std::decay_t<Fn>;
         if constexpr (std::is_invocable_v<Decayed &, const BML::Context &, BML::Bui::Frame &>) {
             return [cb = std::forward<Fn>(fn)](const BML::Context &ctx, const void *raw) mutable {
@@ -585,11 +585,17 @@ private:
                 std::invoke(cb, *const_cast<BML::Bui::Frame *>(
                                     static_cast<const BML::Bui::Frame *>(raw)));
             };
+        } else if constexpr (std::is_invocable_v<Decayed &, const BML::Context &>) {
+            return [cb = std::forward<Fn>(fn)](const BML::Context &ctx, const void *) mutable {
+                std::invoke(cb, ctx);
+            };
         } else {
-            static_assert(std::is_invocable_v<Decayed &, BML::Bui::Frame &>,
-                          "OnUiDraw callback must take (const BML::Context &, BML::Bui::Frame &) "
-                          "or (BML::Bui::Frame &)");
-            return {};
+            static_assert(std::is_invocable_v<Decayed &>,
+                          "OnGUI callback must take (), (const BML::Context &), "
+                          "(BML::Bui::Frame &), or (const BML::Context &, BML::Bui::Frame &)");
+            return [cb = std::forward<Fn>(fn)](const BML::Context &, const void *) mutable {
+                std::invoke(cb);
+            };
         }
     }
 
