@@ -216,12 +216,30 @@ struct StubRegistration final : BML::Mod::Detail::ManagedRegistration {
     bool IsRetired() const noexcept override { return Retired; }
 };
 
-struct MockDataShareHost {
-    int RetireCalls = 0;
-    int RetireReturnCode = BML_OK;
-    int CallbackRuns = 0;
-    int CleanupRuns = 0;
+struct TestHostRegState {
+    uint64_t Handle = 0;
+    std::function<void(const char *, const void *, size_t)> Callback;
 };
+
+template <class CancelFn>
+using TestHostControl = BML::Mod::Detail::HostRegistrationControl<TestHostRegState, CancelFn>;
+
+template <class CancelFn>
+void InvokeTestHostCallback(const std::shared_ptr<TestHostControl<CancelFn>> &ctrl,
+                            const char *key, const void *data, size_t size) noexcept {
+    if (!ctrl)
+        return;
+    typename TestHostControl<CancelFn>::CallbackScope scope(ctrl);
+    if (!scope.Entered())
+        return;
+    const auto &cb = ctrl->StateRef().Callback;
+    if (cb) {
+        try {
+            cb(key, data, size);
+        } catch (...) {
+        }
+    }
+}
 
 } // namespace
 
@@ -599,115 +617,123 @@ TEST(ModRuntime, EventBusReallocSelfCancelNestedDispatchExceptionAndReclaim) {
     BML::Mod::Detail::Export<BusMod>::Destroy(instance);
 }
 
-TEST(ModRuntime, DataShareRequestControlCoversAllFourPaths) {
-    using Control = BML::Mod::Detail::DataShareRequestControl;
+TEST(ModRuntime, HostRegistrationControlCoversAllFourPaths) {
     BML::Mod::Detail::OwnedRegistry registry;
+    auto dummyCancel = [](const TestHostRegState &) { return BML_OK; };
+    using Control = TestHostControl<decltype(dummyCancel)>;
 
-    // 1. Synchronous immediate completion before RequestForOwner returns 0.
+    // 1. Synchronous immediate completion with host-owned release.
     {
-        int cbRuns = 0, cleanRuns = 0;
+        int cbRuns = 0;
         auto ctrl = std::make_shared<Control>(
-            [&](const char *k, const void *, size_t sz) {
-                ++cbRuns;
-                EXPECT_STREQ(k, "k1");
-                EXPECT_EQ(sz, 0u);
-            },
-            [](BML_DataShareRequest) { return BML_OK; });
+            TestHostRegState{0, [&](const char *k, const void *, size_t sz) {
+                                 ++cbRuns;
+                                 EXPECT_STREQ(k, "k1");
+                                 EXPECT_EQ(sz, 0u);
+                             }},
+            dummyCancel);
         uint64_t id = 0, gen = 0;
         ASSERT_EQ(registry.Reserve(ctrl, id, gen), BML_OK);
         ctrl->BindReservation(&registry, id);
         ctrl->ArmSelfHostReference();
 
-        ctrl->OnCallback("k1", nullptr, 0);
-        ctrl->OnCleanup();
-        ++cleanRuns;
-        EXPECT_EQ(ctrl->FinalizeSubmit(0), Control::SubmitOutcome::AlreadyCompleted);
+        InvokeTestHostCallback(ctrl, "k1", nullptr, 0);
+        ctrl->MarkCompletedWithHostOwnedRelease();
+        EXPECT_FALSE(registry.Empty());
+        ctrl->OnHostRelease();
         EXPECT_EQ(cbRuns, 1);
-        EXPECT_EQ(cleanRuns, 1);
+        EXPECT_TRUE(ctrl->IsRetired());
         EXPECT_TRUE(registry.Empty());
     }
 
-    // 2a. Rejected WITH cleanup only.
+    // 2a. Rejected WITH host-owned release.
     {
         auto ctrl = std::make_shared<Control>(
-            [](const char *, const void *, size_t) { FAIL() << "Callback must not run"; },
-            [](BML_DataShareRequest) { return BML_OK; });
+            TestHostRegState{0, [](const char *, const void *, size_t) {
+                                 FAIL() << "Callback must not run";
+                             }},
+            dummyCancel);
         uint64_t id = 0, gen = 0;
         ASSERT_EQ(registry.Reserve(ctrl, id, gen), BML_OK);
         ctrl->BindReservation(&registry, id);
         ctrl->ArmSelfHostReference();
 
-        ctrl->OnCleanup();
-        EXPECT_EQ(ctrl->FinalizeSubmit(0), Control::SubmitOutcome::Rejected);
-        EXPECT_TRUE(ctrl->CleanupSeen());
-        EXPECT_FALSE(ctrl->CallbackSeen());
+        ctrl->MarkRejectedWithHostOwnedRelease();
+        ctrl->OnHostRelease();
+        EXPECT_TRUE(ctrl->IsRetired());
         EXPECT_TRUE(registry.Empty());
     }
 
-    // 2b. Rejected WITHOUT cleanup (cleanup pointer validation failure): no leak/double-free.
+    // 2b. Aborted BEFORE host ownership: no leak/double-free, callback never runs.
     {
         auto destroyed = std::make_shared<bool>(false);
         {
             std::weak_ptr<Control> weak;
             {
                 auto ctrl = std::make_shared<Control>(
-                    [destroyed](const char *, const void *, size_t) {},
-                    [](BML_DataShareRequest) { return BML_OK; });
+                    TestHostRegState{0, [destroyed](const char *, const void *, size_t) {}},
+                    dummyCancel);
                 weak = ctrl;
                 uint64_t id = 0, gen = 0;
                 ASSERT_EQ(registry.Reserve(ctrl, id, gen), BML_OK);
                 ctrl->BindReservation(&registry, id);
                 ctrl->ArmSelfHostReference();
-                EXPECT_EQ(ctrl->FinalizeSubmit(0), Control::SubmitOutcome::Rejected);
+                ctrl->AbortBeforeHostOwnership();
+                EXPECT_TRUE(ctrl->IsRetired());
             }
             EXPECT_TRUE(weak.expired());
         }
         EXPECT_TRUE(registry.Empty());
     }
 
-    // 3. Concurrent writer finishes BEFORE non-zero request is written back: must stay Retired.
+    // 3. Concurrent writer finishes BEFORE handle is written back: stays Retired on safepoint release.
     {
         int cbRuns = 0;
-        auto ctrl = std::make_shared<Control>(
-            [&](const char *, const void *, size_t) { ++cbRuns; },
-            [](BML_DataShareRequest) {
-                ADD_FAILURE() << "Retire must not cancel an already-completed request";
-                return BML_OK;
-            });
+        auto noCancel = [](const TestHostRegState &) {
+            ADD_FAILURE() << "Retire must not cancel an already-released registration";
+            return BML_OK;
+        };
+        using NoCancelControl = TestHostControl<decltype(noCancel)>;
+        auto ctrl = std::make_shared<NoCancelControl>(
+            TestHostRegState{0, [&](const char *, const void *, size_t) { ++cbRuns; }},
+            noCancel);
         uint64_t id = 0, gen = 0;
         ASSERT_EQ(registry.Reserve(ctrl, id, gen), BML_OK);
         ctrl->BindReservation(&registry, id);
         ctrl->ArmSelfHostReference();
 
-        ctrl->OnCallback("k3", nullptr, 0);
-        ctrl->OnCleanup();
-        EXPECT_EQ(ctrl->FinalizeSubmit(77), Control::SubmitOutcome::Queued);
+        InvokeTestHostCallback(ctrl, "k3", nullptr, 0);
+        ctrl->OnHostRelease();
+        ctrl->MarkHostRegistered([](TestHostRegState &s) { s.Handle = 77u; });
         EXPECT_TRUE(ctrl->IsRetired());
         EXPECT_EQ(registry.RetireAll(), BML_OK);
         EXPECT_EQ(cbRuns, 1);
     }
 
-    // 4. Normal queued request: host cancel accepted does not permit destroy until OnCleanup runs.
+    // 4. Normal queued registration: host cancel accepted does not permit destroy until OnHostRelease runs.
     {
-        BML_DataShareRequest cancelledReq = 0;
-        auto ctrl = std::make_shared<Control>(
-            [](const char *, const void *, size_t) {},
-            [&](BML_DataShareRequest r) {
-                cancelledReq = r;
-                return BML_OK;
-            });
+        uint64_t cancelledReq = 0;
+        auto recordCancel = [&](const TestHostRegState &s) {
+            cancelledReq = s.Handle;
+            return BML_OK;
+        };
+        using RecordCancelControl = TestHostControl<decltype(recordCancel)>;
+        auto ctrl = std::make_shared<RecordCancelControl>(
+            TestHostRegState{0, [](const char *, const void *, size_t) {}},
+            recordCancel);
         BML::Mod::Detail::OwnedRegistry liveRegistry;
         uint64_t id = 0, gen = 0;
         ASSERT_EQ(liveRegistry.Reserve(ctrl, id, gen), BML_OK);
         ctrl->BindReservation(&liveRegistry, id);
         ctrl->ArmSelfHostReference();
-        EXPECT_EQ(ctrl->FinalizeSubmit(99), Control::SubmitOutcome::Queued);
+        ctrl->MarkHostRegistered([](TestHostRegState &s) { s.Handle = 99u; });
+        EXPECT_TRUE(ctrl->IsActive());
         EXPECT_FALSE(ctrl->IsRetired());
         EXPECT_EQ(liveRegistry.RetireAll(), BML_ERROR_BUSY);
         EXPECT_EQ(cancelledReq, 99u);
         EXPECT_FALSE(ctrl->IsRetired());
         EXPECT_FALSE(liveRegistry.Empty());
-        ctrl->OnCleanup();
+        ctrl->OnHostRelease();
         EXPECT_TRUE(ctrl->IsRetired());
         EXPECT_TRUE(liveRegistry.Empty());
         EXPECT_EQ(liveRegistry.RetireAll(), BML_OK);
@@ -800,7 +826,6 @@ TEST(ModRuntime, LogModsAndResourcesContracts) {
 
 TEST(ModRuntime, DelayedCleanupAndInFlightCallbackDeferRetirementWithoutRerunningUserUnload) {
     g_Host.Reset();
-    using Control = BML::Mod::Detail::DataShareRequestControl;
     static int userUnloadRuns = 0;
     static int dtorRuns = 0;
     userUnloadRuns = 0;
@@ -811,25 +836,25 @@ TEST(ModRuntime, DelayedCleanupAndInFlightCallbackDeferRetirementWithoutRerunnin
         void OnUnload(const BML::Context &) override { ++userUnloadRuns; }
     };
 
-    // Part A: Host accepts cancel asynchronously (returns BML_OK without calling OnCleanup yet).
+    // Part A: Host accepts cancel asynchronously (returns BML_OK without calling OnHostRelease yet).
     {
         void *instance = nullptr;
         ASSERT_EQ(BML::Mod::Detail::Export<DelayMod>::CreateWithOwner(511, "delay.cleanup", &instance),
                   BML_OK);
         auto *slot = static_cast<BML::Mod::Detail::ModSlot<DelayMod> *>(instance);
         int cancelHostCalls = 0;
-        auto ctrl = std::make_shared<Control>(
-            [](const char *, const void *, size_t) {},
-            [&](BML_DataShareRequest req) {
-                ++cancelHostCalls;
-                EXPECT_EQ(req, 91u);
-                return BML_OK;
-            });
+        auto cancelFn = [&](const TestHostRegState &s) {
+            ++cancelHostCalls;
+            EXPECT_EQ(s.Handle, 91u);
+            return BML_OK;
+        };
+        auto ctrl = std::make_shared<TestHostControl<decltype(cancelFn)>>(
+            TestHostRegState{0, [](const char *, const void *, size_t) {}}, cancelFn);
         uint64_t id = 0, gen = 0;
         ASSERT_EQ(slot->Base.Owned.Reserve(ctrl, id, gen), BML_OK);
         ctrl->BindReservation(&slot->Base.Owned, id);
         ctrl->ArmSelfHostReference();
-        ASSERT_EQ(ctrl->FinalizeSubmit(91u), Control::SubmitOutcome::Queued);
+        ctrl->MarkHostRegistered([](TestHostRegState &s) { s.Handle = 91u; });
 
         EXPECT_EQ(BML::Mod::Detail::Export<DelayMod>::OnUnload(instance, 511), BML_ERROR_BUSY);
         EXPECT_EQ(userUnloadRuns, 1);
@@ -840,7 +865,7 @@ TEST(ModRuntime, DelayedCleanupAndInFlightCallbackDeferRetirementWithoutRerunnin
         EXPECT_FALSE(slot->Base.Owned.Empty());
         EXPECT_FALSE(ctrl->IsRetired());
 
-        // Retrying before OnCleanup arrives stays busy, does not re-run user OnUnload, and does
+        // Retrying before OnHostRelease arrives stays busy, does not re-run user OnUnload, and does
         // not re-issue an accepted host cancel.
         EXPECT_EQ(BML::Mod::Detail::Export<DelayMod>::OnUnload(instance, 511), BML_ERROR_BUSY);
         EXPECT_EQ(userUnloadRuns, 1);
@@ -848,8 +873,8 @@ TEST(ModRuntime, DelayedCleanupAndInFlightCallbackDeferRetirementWithoutRerunnin
         EXPECT_FALSE(slot->Base.CanDestroy());
         EXPECT_EQ(dtorRuns, 0);
 
-        // Late host cleanup drains the record and enables final retirement without re-running OnUnload.
-        ctrl->OnCleanup();
+        // Late host release drains the record and enables final retirement without re-running OnUnload.
+        ctrl->OnHostRelease();
         EXPECT_TRUE(ctrl->IsRetired());
         EXPECT_TRUE(slot->Base.Owned.Empty());
 
@@ -861,7 +886,7 @@ TEST(ModRuntime, DelayedCleanupAndInFlightCallbackDeferRetirementWithoutRerunnin
         EXPECT_EQ(dtorRuns, 1);
     }
 
-    // Part B: Even after OnCleanup runs, an in-flight callback keeps IsRetired()==false and blocks Destroy.
+    // Part B: Even after OnHostRelease runs, an in-flight callback keeps IsRetired()==false and blocks Destroy.
     {
         userUnloadRuns = 0;
         dtorRuns = 0;
@@ -875,29 +900,32 @@ TEST(ModRuntime, DelayedCleanupAndInFlightCallbackDeferRetirementWithoutRerunnin
         std::promise<void> releasePromise;
         std::shared_future<void> release = releasePromise.get_future().share();
 
-        std::shared_ptr<Control> ctrl;
-        ctrl = std::make_shared<Control>(
-            [&](const char *, const void *, size_t) {
-                enteredPromise.set_value();
-                release.wait();
-            },
-            [&](BML_DataShareRequest) {
-                ctrl->OnCleanup();
-                return BML_OK;
-            });
+        auto weakHolder = std::make_shared<std::weak_ptr<void>>();
+        std::function<int(const TestHostRegState &)> cancelFn = [&](const TestHostRegState &) {
+            return BML_OK;
+        };
+        using DynControl = TestHostControl<std::function<int(const TestHostRegState &)>>;
+        auto ctrl = std::make_shared<DynControl>(
+            TestHostRegState{0, [&](const char *, const void *, size_t) {
+                                 enteredPromise.set_value();
+                                 release.wait();
+                             }},
+            cancelFn);
+        *weakHolder = ctrl;
+        std::weak_ptr<DynControl> weakCtrl = ctrl;
         uint64_t id = 0, gen = 0;
         ASSERT_EQ(slot->Base.Owned.Reserve(ctrl, id, gen), BML_OK);
         ctrl->BindReservation(&slot->Base.Owned, id);
         ctrl->ArmSelfHostReference();
-        ASSERT_EQ(ctrl->FinalizeSubmit(92u), Control::SubmitOutcome::Queued);
+        ctrl->MarkHostRegistered([](TestHostRegState &s) { s.Handle = 92u; });
 
-        std::thread cbThread([&] { ctrl->OnCallback("k.inflight", nullptr, 0); });
+        std::thread cbThread([ctrl] { InvokeTestHostCallback(ctrl, "k.inflight", nullptr, 0); });
         entered.wait();
 
+        ctrl->OnHostRelease();
         EXPECT_EQ(BML::Mod::Detail::Export<DelayMod>::OnUnload(instance, 512), BML_ERROR_BUSY);
         EXPECT_EQ(userUnloadRuns, 1);
-        EXPECT_TRUE(ctrl->CleanupSeen());
-        EXPECT_FALSE(ctrl->IsRetired());
+        EXPECT_FALSE(weakCtrl.lock()->IsRetired());
         EXPECT_FALSE(slot->Base.Owned.Empty());
         EXPECT_FALSE(slot->Base.RetirementComplete);
         EXPECT_FALSE(slot->Base.CanDestroy());
@@ -917,7 +945,6 @@ TEST(ModRuntime, DelayedCleanupAndInFlightCallbackDeferRetirementWithoutRerunnin
 
 TEST(ModRuntime, NoexceptPathsDoNotCopyCallablesOrTerminateOnFailure) {
     g_Host.Reset();
-    using Control = BML::Mod::Detail::DataShareRequestControl;
 
     struct CopyBombCallback {
         std::shared_ptr<bool> ThrowOnCopy;
@@ -953,29 +980,14 @@ TEST(ModRuntime, NoexceptPathsDoNotCopyCallablesOrTerminateOnFailure) {
     int cbRuns = 0;
     int cancelAttempts = 0;
 
-    // OnCallback runs without copying the stored user callable.
-    {
-        auto cbCtrl = std::make_shared<Control>(
-            CopyBombCallback(throwOnCopy, &cbRuns),
-            [](BML_DataShareRequest) { return BML_OK; });
-        *throwOnCopy = true;
-        cbCtrl->OnCallback("k.cb", nullptr, 0);
-        cbCtrl->OnCleanup();
-        EXPECT_EQ(cbRuns, 1);
-    }
-
-    // Retire runs without copying m_CancelHost, converts exception to retryable OOM, and keeps record.
-    *throwOnCopy = false;
-    std::shared_ptr<Control> cancelCtrl;
-    // Construct two-step via swap of placeholder? Use a shared weak holder bound after make_shared.
-    auto weakHolder = std::make_shared<std::weak_ptr<Control>>();
+    // Retire runs without copying cancelFn, converts exception to retryable OOM, and keeps record.
     struct WeakCancel {
         std::shared_ptr<bool> ThrowOnCopy;
         int *Attempts = nullptr;
-        std::shared_ptr<std::weak_ptr<Control>> Ctrl;
+        std::shared_ptr<std::weak_ptr<TestHostControl<WeakCancel>>> Ctrl;
 
         WeakCancel(std::shared_ptr<bool> throwOnCopy, int *attempts,
-                   std::shared_ptr<std::weak_ptr<Control>> ctrl)
+                   std::shared_ptr<std::weak_ptr<TestHostControl<WeakCancel>>> ctrl)
             : ThrowOnCopy(std::move(throwOnCopy)), Attempts(attempts), Ctrl(std::move(ctrl)) {}
         WeakCancel(const WeakCancel &other)
             : ThrowOnCopy(other.ThrowOnCopy), Attempts(other.Attempts), Ctrl(other.Ctrl) {
@@ -984,16 +996,18 @@ TEST(ModRuntime, NoexceptPathsDoNotCopyCallablesOrTerminateOnFailure) {
         }
         WeakCancel(WeakCancel &&) noexcept = default;
         WeakCancel &operator=(WeakCancel &&) noexcept = default;
-        int operator()(BML_DataShareRequest) const {
+        int operator()(const TestHostRegState &) const {
             if (++(*Attempts) == 1)
                 throw std::bad_alloc();
             if (auto locked = Ctrl->lock())
-                locked->OnCleanup();
+                locked->OnHostRelease();
             return BML_OK;
         }
     };
-    cancelCtrl = std::make_shared<Control>(
-        CopyBombCallback(throwOnCopy, &cbRuns),
+    using FaultControl = TestHostControl<WeakCancel>;
+    auto weakHolder = std::make_shared<std::weak_ptr<FaultControl>>();
+    auto cancelCtrl = std::make_shared<FaultControl>(
+        TestHostRegState{0, CopyBombCallback(throwOnCopy, &cbRuns)},
         WeakCancel(throwOnCopy, &cancelAttempts, weakHolder));
     *weakHolder = cancelCtrl;
     *throwOnCopy = true;
@@ -1002,7 +1016,7 @@ TEST(ModRuntime, NoexceptPathsDoNotCopyCallablesOrTerminateOnFailure) {
     ASSERT_EQ(slot->Base.Owned.Reserve(cancelCtrl, id, gen), BML_OK);
     cancelCtrl->BindReservation(&slot->Base.Owned, id);
     cancelCtrl->ArmSelfHostReference();
-    ASSERT_EQ(cancelCtrl->FinalizeSubmit(303u), Control::SubmitOutcome::Queued);
+    cancelCtrl->MarkHostRegistered([](TestHostRegState &s) { s.Handle = 303u; });
 
     EXPECT_EQ(BML::Mod::Detail::Export<FaultMod>::OnUnload(instance, 521),
               BML_ERROR_OUT_OF_MEMORY);
@@ -1254,14 +1268,13 @@ TEST(ModRuntime, SameBinaryMultiTuDualInstancesShareSlotMapWithoutCrossTalk) {
     BML::Mod::Detail::Export<DualMod>::Destroy(inst2);
 }
 
-TEST(ModRuntime, DataShareSelfCancelKeepsCaptureAliveUntilCleanupAndDestroysOnce) {
-    using Control = BML::Mod::Detail::DataShareRequestControl;
+TEST(ModRuntime, HostControlSelfCancelKeepsCaptureAliveUntilReleaseAndDestroysOnce) {
     BML::Mod::Detail::OwnedRegistry owned;
 
     struct CaptureTracker {
         std::atomic<int> *DtorCount = nullptr;
         std::vector<bool> *RetiredAtDtor = nullptr;
-        std::weak_ptr<Control> Ctrl;
+        std::weak_ptr<BML::Mod::Detail::ManagedRegistration> Ctrl;
         ~CaptureTracker() {
             if (RetiredAtDtor) {
                 if (auto locked = Ctrl.lock())
@@ -1282,16 +1295,17 @@ TEST(ModRuntime, DataShareSelfCancelKeepsCaptureAliveUntilCleanupAndDestroysOnce
     tracker->RetiredAtDtor = &retiredAtDtor;
     std::weak_ptr<CaptureTracker> weakTracker = tracker;
 
-    std::shared_ptr<Control> ctrl;
-    ctrl = std::make_shared<Control>(
-        [&, cap = std::move(tracker)](const char *, const void *, size_t) {
-            (void)cap;
-            selfCancelCode = ctrl->Cancel();
-        },
-        [&](BML_DataShareRequest req) {
+    using DynControl = TestHostControl<std::function<int(const TestHostRegState &)>>;
+    std::shared_ptr<DynControl> ctrl;
+    ctrl = std::make_shared<DynControl>(
+        TestHostRegState{0, [&, cap = std::move(tracker)](const char *, const void *, size_t) {
+                             (void)cap;
+                             selfCancelCode = ctrl->CancelFromHandle();
+                         }},
+        [&](const TestHostRegState &s) {
             ++hostCancelCalls;
-            EXPECT_EQ(req, 777u);
-            return BML_OK; // Delay OnCleanup intentionally
+            EXPECT_EQ(s.Handle, 777u);
+            return BML_OK; // Delay OnHostRelease intentionally
         });
     weakTracker.lock()->Ctrl = ctrl;
 
@@ -1299,12 +1313,11 @@ TEST(ModRuntime, DataShareSelfCancelKeepsCaptureAliveUntilCleanupAndDestroysOnce
     ASSERT_EQ(owned.Reserve(ctrl, id, gen), BML_OK);
     ctrl->BindReservation(&owned, id);
     ctrl->ArmSelfHostReference();
-    ASSERT_EQ(ctrl->FinalizeSubmit(777u), Control::SubmitOutcome::Queued);
+    ctrl->MarkHostRegistered([](TestHostRegState &s) { s.Handle = 777u; });
 
-    ctrl->OnCallback("k.selfcancel", nullptr, 0);
-    EXPECT_EQ(selfCancelCode, BML_ERROR_BUSY);
+    InvokeTestHostCallback(ctrl, "k.selfcancel", nullptr, 0);
+    EXPECT_EQ(selfCancelCode, BML_OK);
     EXPECT_EQ(hostCancelCalls, 1);
-    EXPECT_FALSE(ctrl->CleanupSeen());
     EXPECT_FALSE(ctrl->IsRetired());
     EXPECT_FALSE(weakTracker.expired());
     EXPECT_EQ(dtorCount.load(), 0);
@@ -1313,7 +1326,7 @@ TEST(ModRuntime, DataShareSelfCancelKeepsCaptureAliveUntilCleanupAndDestroysOnce
     EXPECT_EQ(dtorCount.load(), 0);
     EXPECT_FALSE(weakTracker.expired());
 
-    ctrl->OnCleanup();
+    ctrl->OnHostRelease();
     EXPECT_TRUE(weakTracker.expired());
     EXPECT_EQ(dtorCount.load(), 1);
     ASSERT_EQ(retiredAtDtor.size(), 1u);
@@ -1322,8 +1335,8 @@ TEST(ModRuntime, DataShareSelfCancelKeepsCaptureAliveUntilCleanupAndDestroysOnce
     EXPECT_TRUE(owned.Empty());
     EXPECT_EQ(owned.RetireAll(), BML_OK);
 
-    // Extra cleanup/retire notifications remain idempotent.
-    ctrl->OnCleanup();
+    // Extra release/retire notifications remain idempotent.
+    ctrl->OnHostRelease();
     EXPECT_EQ(ctrl->Retire(), BML_OK);
     EXPECT_EQ(dtorCount.load(), 1);
 }
@@ -1417,7 +1430,7 @@ TEST(ModRuntime, EventBusClearAndCancelSafelyHandleNestedCancellationFromCapture
 }
 
 TEST(ModRuntime, OverlappingCancelAndRetireIssueSingleHostCancelAndAllowRetryOnFailure) {
-    using Control = BML::Mod::Detail::DataShareRequestControl;
+    using DynControl = TestHostControl<std::function<int(const TestHostRegState &)>>;
 
     // Part A: Overlapping Retire() while first host cancel is in flight never cancels twice.
     {
@@ -1428,15 +1441,15 @@ TEST(ModRuntime, OverlappingCancelAndRetireIssueSingleHostCancelAndAllowRetryOnF
         std::promise<void> releasePromise;
         std::shared_future<void> release = releasePromise.get_future().share();
 
-        std::shared_ptr<Control> ctrl;
-        ctrl = std::make_shared<Control>(
-            [](const char *, const void *, size_t) {},
-            [&](BML_DataShareRequest req) {
-                EXPECT_EQ(req, 888u);
+        std::shared_ptr<DynControl> ctrl;
+        ctrl = std::make_shared<DynControl>(
+            TestHostRegState{0, [](const char *, const void *, size_t) {}},
+            [&](const TestHostRegState &s) {
+                EXPECT_EQ(s.Handle, 888u);
                 ++hostCancelCalls;
                 enteredPromise.set_value();
                 release.wait();
-                ctrl->OnCleanup();
+                ctrl->OnHostRelease();
                 return BML_OK;
             });
 
@@ -1444,13 +1457,13 @@ TEST(ModRuntime, OverlappingCancelAndRetireIssueSingleHostCancelAndAllowRetryOnF
         ASSERT_EQ(owned.Reserve(ctrl, id, gen), BML_OK);
         ctrl->BindReservation(&owned, id);
         ctrl->ArmSelfHostReference();
-        ASSERT_EQ(ctrl->FinalizeSubmit(888u), Control::SubmitOutcome::Queued);
+        ctrl->MarkHostRegistered([](TestHostRegState &s) { s.Handle = 888u; });
 
         int t1Result = BML_ERROR_FAIL;
         std::thread t1([&] { t1Result = ctrl->Retire(); });
         entered.wait();
 
-        EXPECT_EQ(ctrl->Cancel(), BML_ERROR_BUSY);
+        EXPECT_EQ(ctrl->CancelFromHandle(), BML_ERROR_BUSY);
         EXPECT_EQ(owned.RetireAll(), BML_ERROR_BUSY);
         EXPECT_EQ(hostCancelCalls.load(), 1);
 
@@ -1467,14 +1480,14 @@ TEST(ModRuntime, OverlappingCancelAndRetireIssueSingleHostCancelAndAllowRetryOnF
     {
         BML::Mod::Detail::OwnedRegistry owned;
         int hostCancelCalls = 0;
-        std::shared_ptr<Control> ctrl;
-        ctrl = std::make_shared<Control>(
-            [](const char *, const void *, size_t) {},
-            [&](BML_DataShareRequest req) {
-                EXPECT_EQ(req, 889u);
+        std::shared_ptr<DynControl> ctrl;
+        ctrl = std::make_shared<DynControl>(
+            TestHostRegState{0, [](const char *, const void *, size_t) {}},
+            [&](const TestHostRegState &s) {
+                EXPECT_EQ(s.Handle, 889u);
                 if (++hostCancelCalls == 1)
                     return BML_ERROR_BUSY;
-                ctrl->OnCleanup();
+                ctrl->OnHostRelease();
                 return BML_OK;
             });
 
@@ -1482,7 +1495,7 @@ TEST(ModRuntime, OverlappingCancelAndRetireIssueSingleHostCancelAndAllowRetryOnF
         ASSERT_EQ(owned.Reserve(ctrl, id, gen), BML_OK);
         ctrl->BindReservation(&owned, id);
         ctrl->ArmSelfHostReference();
-        ASSERT_EQ(ctrl->FinalizeSubmit(889u), Control::SubmitOutcome::Queued);
+        ctrl->MarkHostRegistered([](TestHostRegState &s) { s.Handle = 889u; });
 
         EXPECT_EQ(owned.RetireAll(), BML_ERROR_BUSY);
         EXPECT_EQ(hostCancelCalls, 1);

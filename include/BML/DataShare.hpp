@@ -1,4 +1,4 @@
-// Thread-safe C++ DataShare facade and ModSlot-managed waiting requests.
+// Thread-safe C++ DataShare facade and ModSlot-managed async requests/watches.
 // Typed serialization is strictly opt-in via BML::DataShareCodec<T> or the
 // explicit fixed-width scalar whitelist; pointers and raw structs are rejected.
 #ifndef BML_DATA_SHARE_HPP
@@ -40,53 +40,6 @@ concept DataShareScalar =
     std::same_as<T, int64_t> || std::same_as<T, uint64_t> || std::same_as<T, float> ||
     std::same_as<T, double>;
 
-namespace Detail {
-
-template <class Codec, class T>
-concept HasEncode = requires(const T &v) {
-    { Codec::Encode(v) };
-} && (std::same_as<decltype(Codec::Encode(std::declval<const T &>())), std::vector<uint8_t>> ||
-      std::same_as<decltype(Codec::Encode(std::declval<const T &>())),
-                   Result<std::vector<uint8_t>>>);
-
-template <class Codec, class T>
-concept HasDecode = requires(std::span<const uint8_t> bytes) {
-    { Codec::Decode(bytes) };
-} && (std::same_as<decltype(Codec::Decode(std::declval<std::span<const uint8_t>>())),
-                   Result<T>> ||
-      std::same_as<decltype(Codec::Decode(std::declval<std::span<const uint8_t>>())),
-                   std::optional<T>>);
-
-template <class T>
-concept CodecType = HasEncode<BML::DataShareCodec<T>, T> && HasDecode<BML::DataShareCodec<T>, T>;
-
-inline bool IsValidKey(std::string_view key) noexcept {
-    return !key.empty() && key.size() <= 255u && BML::Detail::IsText(key);
-}
-
-BML_DETAIL_MODULE_LOCAL inline void BML_CDECL OnRequestCallback(const char *key,
-                                                                const void *data, size_t size,
-                                                                void *userdata) noexcept {
-    if (!userdata)
-        return;
-    auto control =
-        static_cast<Mod::Detail::DataShareRequestControl *>(userdata)->weak_from_this().lock();
-    if (control)
-        control->OnCallback(key, data, size);
-}
-
-BML_DETAIL_MODULE_LOCAL inline void BML_CDECL OnRequestCleanup(const char *,
-                                                               void *userdata) noexcept {
-    if (!userdata)
-        return;
-    auto control =
-        static_cast<Mod::Detail::DataShareRequestControl *>(userdata)->weak_from_this().lock();
-    if (control)
-        control->OnCleanup();
-}
-
-} // namespace Detail
-
 // Non-Mod RAII wrapper for a single DataShare C store (context-free, usable from any thread).
 class Store final {
 public:
@@ -112,10 +65,10 @@ public:
     Store(Store &&other) noexcept : m_Handle(std::exchange(other.m_Handle, nullptr)) {}
 
     Store &operator=(Store &&other) noexcept {
-        if (this != &other) {
-            Reset();
-            m_Handle = std::exchange(other.m_Handle, nullptr);
-        }
+        if (this == &other)
+            return *this;
+        Reset();
+        m_Handle = std::exchange(other.m_Handle, nullptr);
         return *this;
     }
 
@@ -123,9 +76,10 @@ public:
     [[nodiscard]] BML_DataShare *Get() const noexcept { return m_Handle; }
 
     void Reset() noexcept {
-        if (m_Handle)
+        if (m_Handle) {
             BML_DataShare_Release(m_Handle);
-        m_Handle = nullptr;
+            m_Handle = nullptr;
+        }
     }
 
     [[nodiscard]] bool Set(const char *key, const void *data, std::size_t size) const noexcept {
@@ -134,19 +88,17 @@ public:
 
     void Remove(const char *key) const noexcept { BML_DataShare_Remove(m_Handle, key); }
 
-    [[nodiscard]] const void *Get(const char *key,
-                                  std::size_t *outSize = nullptr) const noexcept {
+    [[nodiscard]] const void *Get(const char *key, std::size_t *outSize = nullptr) const noexcept {
         return BML_DataShare_Get(m_Handle, key, outSize);
     }
 
-    [[nodiscard]] bool Copy(const char *key, void *destination,
-                            std::size_t destinationSize) const noexcept {
-        return BML_DataShare_Copy(m_Handle, key, destination, destinationSize) != 0;
+    [[nodiscard]] bool Copy(const char *key, void *dst, std::size_t dstSize) const noexcept {
+        return BML_DataShare_Copy(m_Handle, key, dst, dstSize) != 0;
     }
 
-    [[nodiscard]] int CopyEx(const char *key, void *destination, std::size_t destinationSize,
-                             std::size_t *outFullSize = nullptr) const noexcept {
-        return BML_DataShare_CopyEx(m_Handle, key, destination, destinationSize, outFullSize);
+    [[nodiscard]] int CopyEx(const char *key, void *dst, std::size_t dstSize,
+                              std::size_t *outFullSize = nullptr) const noexcept {
+        return BML_DataShare_CopyEx(m_Handle, key, dst, dstSize, outFullSize);
     }
 
     [[nodiscard]] bool Has(const char *key) const noexcept {
@@ -161,35 +113,223 @@ private:
     BML_DataShare *m_Handle = nullptr;
 };
 
-enum class RequestOutcome : uint8_t {
-    AlreadyCompleted = 0,
-    Queued = 1,
+enum class EventKind : uint32_t {
+    Set = BML_DATASHARE_EVENT_SET,
+    Remove = BML_DATASHARE_EVENT_REMOVE,
 };
 
-struct RequestEvent {
+enum class Execution : uint32_t {
+    GameThread = BML_DATASHARE_EXEC_GAME_THREAD,
+    CallerThread = BML_DATASHARE_EXEC_CALLER_THREAD,
+};
+
+enum class RequestOutcome : uint32_t {
+    Queued = BML_DATASHARE_WATCH_ACTIVE,
+    AlreadyCompleted = BML_DATASHARE_WATCH_ALREADY_COMPLETED,
+};
+
+struct RequestOptions {
+    Execution ExecutionMode = Execution::GameThread;
+};
+
+struct WatchOptions {
+    Execution ExecutionMode = Execution::GameThread;
+    bool EmitInitial = false;
+    bool CoalesceLatest = true;
+};
+
+namespace Detail {
+
+template <class Codec, class T>
+concept HasEncode = requires(const T &v) {
+    { Codec::Encode(v) };
+} && (std::same_as<decltype(Codec::Encode(std::declval<const T &>())), std::vector<uint8_t>> ||
+      std::same_as<decltype(Codec::Encode(std::declval<const T &>())),
+                   Result<std::vector<uint8_t>>>);
+
+template <class Codec, class T>
+concept HasDecode = requires(std::span<const uint8_t> bytes) {
+    { Codec::Decode(bytes) };
+} && (std::same_as<decltype(Codec::Decode(std::declval<std::span<const uint8_t>>())),
+                   Result<T>> ||
+      std::same_as<decltype(Codec::Decode(std::declval<std::span<const uint8_t>>())),
+                   std::optional<T>>);
+
+template <class T>
+concept CodecType = HasEncode<BML::DataShareCodec<T>, T> && HasDecode<BML::DataShareCodec<T>, T>;
+
+inline bool IsValidKey(std::string_view key) noexcept {
+    return !key.empty() && key.size() <= 255u && BML::Detail::IsText(key);
+}
+
+[[nodiscard]] inline Result<std::string> DecodeString(std::span<const uint8_t> bytes) {
+    if (bytes.empty())
+        return Result<std::string>::Success(std::string{});
+    size_t len = bytes.size();
+    if (bytes.back() == 0)
+        --len;
+    const std::string_view text(reinterpret_cast<const char *>(bytes.data()), len);
+    if (!BML::Detail::IsText(text))
+        return Result<std::string>::Failure(BML_ERROR_TYPE_MISMATCH);
+    return Result<std::string>::Success(std::string(text));
+}
+
+template <class T>
+    requires (std::same_as<T, bool> || std::same_as<T, int32_t> || std::same_as<T, uint32_t> ||
+              std::same_as<T, int64_t> || std::same_as<T, uint64_t> || std::same_as<T, float> ||
+              std::same_as<T, double>)
+[[nodiscard]] inline Result<T> DecodeScalar(std::span<const uint8_t> bytes) noexcept {
+    if constexpr (std::same_as<T, bool>) {
+        if (bytes.size() != 1u || bytes[0] > 1u)
+            return Result<T>::Failure(BML_ERROR_TYPE_MISMATCH);
+        return Result<T>::Success(bytes[0] != 0u);
+    } else {
+        if (bytes.size() != sizeof(T))
+            return Result<T>::Failure(BML_ERROR_TYPE_MISMATCH);
+        T value{};
+        std::memcpy(&value, bytes.data(), sizeof(T));
+        return Result<T>::Success(value);
+    }
+}
+
+template <class T>
+    requires CodecType<T>
+[[nodiscard]] inline Result<T> DecodeCodec(std::span<const uint8_t> bytes) {
+    auto decoded = BML::DataShareCodec<T>::Decode(bytes);
+    if constexpr (std::same_as<decltype(decoded), Result<T>>) {
+        return decoded;
+    } else {
+        return decoded ? Result<T>::Success(std::move(*decoded))
+                       : Result<T>::Failure(BML_ERROR_TYPE_MISMATCH);
+    }
+}
+
+} // namespace Detail
+
+struct Event {
     std::string_view Key;
+    uint64_t Version = 0;
     std::span<const uint8_t> Data;
+    EventKind Kind = EventKind::Set;
+    uint32_t Flags = BML_DATASHARE_EVENT_NONE;
 
-    // Indicates whether non-empty bytes were delivered; both 0-byte SetBytes() and Remove()
-    // deliver an empty span, so use Has()/SizeOf()/GetBytes() to test key existence.
-    [[nodiscard]] bool HasBytes() const noexcept { return !Data.empty(); }
+    [[nodiscard]] bool HasValue() const noexcept { return Kind == EventKind::Set; }
+    [[nodiscard]] bool IsRemoved() const noexcept { return Kind == EventKind::Remove; }
+    [[nodiscard]] bool HasBytes() const noexcept { return HasValue() && !Data.empty(); }
+    [[nodiscard]] bool IsInitial() const noexcept {
+        return (Flags & BML_DATASHARE_EVENT_INITIAL) != 0;
+    }
+    [[nodiscard]] bool IsFinal() const noexcept {
+        return (Flags & BML_DATASHARE_EVENT_FINAL) != 0;
+    }
+
+    [[nodiscard]] Result<std::string> ReadString() const try {
+        if (IsRemoved())
+            return Result<std::string>::Failure(BML_ERROR_NOT_FOUND);
+        return Detail::DecodeString(Data);
+    } catch (const std::bad_alloc &) {
+        return Result<std::string>::Failure(BML_ERROR_OUT_OF_MEMORY);
+    } catch (...) {
+        return Result<std::string>::Failure(BML_ERROR_FAIL);
+    }
+
+    template <DataShareScalar T> [[nodiscard]] Result<T> ReadScalar() const noexcept {
+        if (IsRemoved())
+            return Result<T>::Failure(BML_ERROR_NOT_FOUND);
+        return Detail::DecodeScalar<T>(Data);
+    }
+
+    template <class T>
+        requires Detail::CodecType<T>
+    [[nodiscard]] Result<T> Read() const try {
+        if (IsRemoved())
+            return Result<T>::Failure(BML_ERROR_NOT_FOUND);
+        return Detail::DecodeCodec<T>(Data);
+    } catch (const std::bad_alloc &) {
+        return Result<T>::Failure(BML_ERROR_OUT_OF_MEMORY);
+    } catch (...) {
+        return Result<T>::Failure(BML_ERROR_FAIL);
+    }
 };
+
+using RequestEvent = Event;
+
+namespace Detail {
+
+struct BML_DETAIL_MODULE_LOCAL WatchState final {
+    using CallbackFn = std::function<void(const Event &)>;
+
+    std::optional<Store> StoreRef;
+    BML_ModContextHandle ContextHandle = 0;
+    BML_DataShareWatch WatchId = BML_DATASHARE_INVALID_WATCH;
+    CallbackFn Callback;
+};
+
+struct BML_DETAIL_MODULE_LOCAL CancelWatchFn final {
+    int operator()(const WatchState &state) const noexcept {
+        return BML_DataShare_CancelWatch(state.StoreRef ? state.StoreRef->Get() : nullptr,
+                                         state.ContextHandle, state.WatchId);
+    }
+};
+
+using WatchControl = Mod::Detail::HostRegistrationControl<WatchState, CancelWatchFn>;
+
+BML_DETAIL_MODULE_LOCAL inline void BML_CDECL OnWatchCallback(const BML_DataShareEvent *rawEvent,
+                                                              void *userdata) noexcept {
+    if (!userdata || !rawEvent || rawEvent->StructSize < sizeof(BML_DataShareEvent))
+        return;
+    auto control = static_cast<WatchControl *>(userdata)->weak_from_this().lock();
+    if (!control)
+        return;
+    WatchControl::CallbackScope scope(control);
+    if (!scope.Entered())
+        return;
+
+    const auto &state = control->StateRef();
+    if (!state.Callback)
+        return;
+
+    Event event;
+    event.Key = rawEvent->Key ? std::string_view(rawEvent->Key) : std::string_view{};
+    event.Version = rawEvent->Version;
+    event.Kind = rawEvent->Kind == BML_DATASHARE_EVENT_REMOVE ? EventKind::Remove : EventKind::Set;
+    event.Flags = rawEvent->Flags;
+    if (event.HasValue() && rawEvent->Data && rawEvent->DataSize > 0) {
+        event.Data = std::span<const uint8_t>(static_cast<const uint8_t *>(rawEvent->Data),
+                                              rawEvent->DataSize);
+    }
+
+    (void)Mod::Detail::GuardCallback(state.ContextHandle, [&] {
+        state.Callback(event);
+        return BML_OK;
+    });
+}
+
+BML_DETAIL_MODULE_LOCAL inline void BML_CDECL OnWatchRelease(void *userdata) noexcept {
+    if (!userdata)
+        return;
+    auto control = static_cast<WatchControl *>(userdata)->weak_from_this().lock();
+    if (control)
+        control->OnHostRelease();
+}
+
+} // namespace Detail
 
 class View;
 
-// Copyable weak handle to a ModSlot-managed one-shot DataShare wait request.
+// Copyable weak handle to a ModSlot-managed async DataShare request or watch.
 class BML_DETAIL_MODULE_LOCAL Handle final {
 public:
     Handle() noexcept = default;
 
     [[nodiscard]] bool IsValid() const noexcept {
-        std::shared_ptr<Mod::Detail::DataShareRequestControl> control;
-        return m_Ticket.WithControl(control) == BML_OK && control->IsActive();
+        std::shared_ptr<Detail::WatchControl> control;
+        return m_Ticket.WithControlAnyThread(control) == BML_OK && control->IsActive();
     }
 
     [[nodiscard]] Result<void> Cancel() noexcept {
-        std::shared_ptr<Mod::Detail::DataShareRequestControl> control;
-        const int check = m_Ticket.WithControl(control);
+        std::shared_ptr<Detail::WatchControl> control;
+        const int check = m_Ticket.WithControlAnyThread(control);
         if (check != BML_OK) {
             if (check == BML_ERROR_INVALID_HANDLE)
                 m_Ticket.Clear();
@@ -222,8 +362,8 @@ struct RequestResult {
 // Scoped DataShare service view returned by ctx.DataShare(scope = {}).
 // Keys are compared verbatim within the named store (empty scope uses the loader store).
 // Thread-safety: Set*/Get*/Has/SizeOf/Remove are internally locked and usable from any thread.
-// RequestOnce requires the game thread to bind ModSlot ownership; queued callbacks run on the
-// thread calling Set() or Remove() (off-thread callbacks must not call game-thread-only ctx.Log()).
+// RequestOnce and Watch bind ModSlot ownership via ctx; by default callbacks execute on the
+// game thread safepoint, with Execution::CallerThread available for native opt-in.
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
     explicit View(const BML::Context &context, std::string_view scope = {}) noexcept
@@ -321,15 +461,7 @@ public:
         auto bytes = GetBytes(key);
         if (!bytes)
             return Result<std::string>::Failure(bytes.Code(), bytes.Error());
-        auto &raw = bytes.Value();
-        if (raw.empty())
-            return Result<std::string>::Success(std::string{});
-        if (raw.back() == 0)
-            raw.pop_back();
-        const std::string_view text(reinterpret_cast<const char *>(raw.data()), raw.size());
-        if (!BML::Detail::IsText(text))
-            return Result<std::string>::Failure(BML_ERROR_TYPE_MISMATCH);
-        return Result<std::string>::Success(std::string(text));
+        return Detail::DecodeString(bytes.Value());
     } catch (const std::bad_alloc &) {
         return Result<std::string>::Failure(BML_ERROR_OUT_OF_MEMORY);
     } catch (...) {
@@ -353,18 +485,7 @@ public:
         auto bytes = GetBytes(key);
         if (!bytes)
             return Result<T>::Failure(bytes.Code(), bytes.Error());
-        const auto &raw = bytes.Value();
-        if constexpr (std::same_as<T, bool>) {
-            if (raw.size() != 1u || raw[0] > 1u)
-                return Result<T>::Failure(BML_ERROR_TYPE_MISMATCH);
-            return Result<T>::Success(raw[0] != 0u);
-        } else {
-            if (raw.size() != sizeof(T))
-                return Result<T>::Failure(BML_ERROR_TYPE_MISMATCH);
-            T value{};
-            std::memcpy(&value, raw.data(), sizeof(T));
-            return Result<T>::Success(value);
-        }
+        return Detail::DecodeScalar<T>(bytes.Value());
     } catch (const std::bad_alloc &) {
         return Result<T>::Failure(BML_ERROR_OUT_OF_MEMORY);
     } catch (...) {
@@ -394,13 +515,7 @@ public:
         auto bytes = GetBytes(key);
         if (!bytes)
             return Result<T>::Failure(bytes.Code(), bytes.Error());
-        auto decoded = BML::DataShareCodec<T>::Decode(bytes.Value());
-        if constexpr (std::same_as<decltype(decoded), Result<T>>) {
-            return decoded;
-        } else {
-            return decoded ? Result<T>::Success(std::move(*decoded))
-                           : Result<T>::Failure(BML_ERROR_TYPE_MISMATCH);
-        }
+        return Detail::DecodeCodec<T>(bytes.Value());
     } catch (const std::bad_alloc &) {
         return Result<T>::Failure(BML_ERROR_OUT_OF_MEMORY);
     } catch (...) {
@@ -457,64 +572,17 @@ public:
     }
 
     template <class Fn>
-    [[nodiscard]] Result<RequestResult> RequestOnce(std::string_view key, Fn &&fn) const try {
-        if constexpr (requires { static_cast<bool>(fn); }) {
-            if (!static_cast<bool>(fn))
-                return Result<RequestResult>::Failure(BML_ERROR_INVALID_PARAMETER);
-        }
-        if (m_InitError != BML_OK)
-            return Result<RequestResult>::Failure(m_InitError);
-        if (!Detail::IsValidKey(key))
-            return Result<RequestResult>::Failure(BML_ERROR_INVALID_PARAMETER);
-        if (!m_Store)
-            return Result<RequestResult>::Failure(BML_ERROR_UNAVAILABLE);
+    [[nodiscard]] Result<RequestResult> RequestOnce(std::string_view key, Fn &&fn,
+                                                    RequestOptions options = {}) const try {
+        if (const int status = ValidateAsyncRequest(key, fn); status != BML_OK)
+            return Result<RequestResult>::Failure(status);
 
         auto adapted = AdaptCallback(std::forward<Fn>(fn));
-        const uint64_t slotGen = Mod::Detail::ContextAccess::SlotGeneration(m_Context);
         RequestResult out{};
-        const int code = Mod::Detail::ModSlotMap::Instance().WithGameThreadSlot(
-            m_Context.Handle(), slotGen, [&](Mod::Detail::ModSlotBase &slot) -> int {
-                if (slot.OwnerId.empty())
-                    return BML_ERROR_INVALID_PARAMETER;
-                const std::string keyText(key);
-                const std::string ownerId = slot.OwnerId;
-                Store storeRef(m_Store);
-
-                auto control = std::make_shared<Mod::Detail::DataShareRequestControl>(
-                    std::move(adapted),
-                    [storeRef, ownerId](BML_DataShareRequest request) -> int {
-                        return BML_DataShare_CancelRequestForOwner(storeRef.Get(), ownerId.c_str(),
-                                                                   request) != 0
-                                   ? BML_OK
-                                   : BML_ERROR_NOT_FOUND;
-                    },
-                    m_Context.Handle());
-                uint64_t regId = 0;
-                uint64_t regGen = 0;
-                const int reserveStatus = slot.Owned.Reserve(control, regId, regGen);
-                if (reserveStatus != BML_OK)
-                    return reserveStatus;
-                control->BindReservation(&slot.Owned, regId);
-                control->ArmSelfHostReference();
-
-                const BML_DataShareRequest req = BML_DataShare_RequestForOwner(
-                    m_Store.Get(), ownerId.c_str(), keyText.c_str(), &Detail::OnRequestCallback,
-                    control.get(), &Detail::OnRequestCleanup);
-                const auto outcome = control->FinalizeSubmit(req);
-                if (outcome == Mod::Detail::DataShareRequestControl::SubmitOutcome::Queued) {
-                    out.Outcome = RequestOutcome::Queued;
-                    out.Handle = Handle({m_Context.Handle(), slotGen, regId, regGen});
-                    return BML_OK;
-                }
-                if (outcome ==
-                    Mod::Detail::DataShareRequestControl::SubmitOutcome::AlreadyCompleted) {
-                    out.Outcome = RequestOutcome::AlreadyCompleted;
-                    out.Handle = Handle{};
-                    return BML_OK;
-                }
-                return BML_ERROR_FAIL;
-            });
-
+        const int code = RegisterImpl(
+            key, std::move(adapted), BML_DATASHARE_WATCH_ONCE,
+            static_cast<uint32_t>(options.ExecutionMode), BML_DATASHARE_WATCH_FLAG_NONE,
+            out.Handle, out.Outcome);
         return code == BML_OK ? Result<RequestResult>::Success(std::move(out))
                               : Result<RequestResult>::Failure(code);
     } catch (const std::bad_alloc &) {
@@ -523,27 +591,124 @@ public:
         return Result<RequestResult>::Failure(BML_ERROR_FAIL);
     }
 
+    template <class Fn>
+    [[nodiscard]] Result<Handle> Watch(std::string_view key, Fn &&fn,
+                                       WatchOptions options = {}) const try {
+        if (const int status = ValidateAsyncRequest(key, fn); status != BML_OK)
+            return Result<Handle>::Failure(status);
+
+        auto adapted = AdaptCallback(std::forward<Fn>(fn));
+        uint32_t flags = BML_DATASHARE_WATCH_FLAG_NONE;
+        if (options.EmitInitial)
+            flags |= BML_DATASHARE_WATCH_FLAG_EMIT_INITIAL;
+        if (options.CoalesceLatest)
+            flags |= BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST;
+
+        Handle handle;
+        RequestOutcome outcome = RequestOutcome::Queued;
+        const int code = RegisterImpl(
+            key, std::move(adapted), BML_DATASHARE_WATCH_CONTINUOUS,
+            static_cast<uint32_t>(options.ExecutionMode), flags, handle, outcome);
+        return code == BML_OK ? Result<Handle>::Success(std::move(handle))
+                              : Result<Handle>::Failure(code);
+    } catch (const std::bad_alloc &) {
+        return Result<Handle>::Failure(BML_ERROR_OUT_OF_MEMORY);
+    } catch (...) {
+        return Result<Handle>::Failure(BML_ERROR_FAIL);
+    }
+
 private:
     template <class Fn>
-    Mod::Detail::DataShareRequestControl::CallbackFn AdaptCallback(Fn &&fn) const {
-        if constexpr (std::is_invocable_v<Fn &, const BML::Context &, const RequestEvent &>) {
+    [[nodiscard]] int ValidateAsyncRequest(std::string_view key, const Fn &fn) const noexcept {
+        if constexpr (requires { static_cast<bool>(fn); }) {
+            if (!static_cast<bool>(fn))
+                return BML_ERROR_INVALID_PARAMETER;
+        }
+        if (m_InitError != BML_OK)
+            return m_InitError;
+        if (!Detail::IsValidKey(key))
+            return BML_ERROR_INVALID_PARAMETER;
+        if (!m_Store)
+            return BML_ERROR_UNAVAILABLE;
+        return BML_OK;
+    }
+
+    int RegisterImpl(std::string_view key, Detail::WatchState::CallbackFn callback,
+                     uint32_t mode, uint32_t execution, uint32_t flags,
+                     Handle &outHandle, RequestOutcome &outOutcome) const {
+        outHandle = Handle{};
+        outOutcome = RequestOutcome::Queued;
+        const uint64_t slotGen = Mod::Detail::ContextAccess::SlotGeneration(m_Context);
+        std::shared_ptr<Mod::Detail::OwnedRegistry::State> ownedState;
+        const int slotStatus = Mod::Detail::ModSlotMap::Instance().FindOwnedStateAnyThread(
+            m_Context.Handle(), slotGen, ownedState);
+        if (slotStatus != BML_OK)
+            return slotStatus;
+
+        const std::string keyText(key);
+        Detail::WatchState state{
+            m_Store,
+            m_Context.Handle(),
+            BML_DATASHARE_INVALID_WATCH,
+            std::move(callback),
+        };
+        auto control = std::make_shared<Detail::WatchControl>(
+            std::move(state), Detail::CancelWatchFn{});
+
+        uint64_t regId = 0;
+        uint64_t regGen = 0;
+        const int reserveStatus = Mod::Detail::OwnedRegistry::ReserveInState(
+            *ownedState, control, regId, regGen);
+        if (reserveStatus != BML_OK)
+            return reserveStatus;
+        control->BindReservationState(ownedState, regId);
+        control->ArmSelfHostReference();
+
+        BML_DataShareWatchDesc desc{};
+        desc.StructSize = sizeof(desc);
+        desc.Key = keyText.c_str();
+        desc.Mode = mode;
+        desc.Execution = execution;
+        desc.Flags = flags;
+        desc.Callback = &Detail::OnWatchCallback;
+        desc.Release = &Detail::OnWatchRelease;
+        desc.UserData = control.get();
+
+        BML_DataShareWatch watchId = BML_DATASHARE_INVALID_WATCH;
+        uint32_t rawOutcome = BML_DATASHARE_WATCH_ACTIVE;
+        const int code = BML_DataShare_Watch(
+            m_Store.Get(), m_Context.Handle(), &desc, &watchId, &rawOutcome);
+        if (code != BML_OK) {
+            control->AbortBeforeHostOwnership();
+            return code;
+        }
+
+        if (rawOutcome == BML_DATASHARE_WATCH_ALREADY_COMPLETED ||
+            watchId == BML_DATASHARE_INVALID_WATCH) {
+            control->MarkCompletedWithHostOwnedRelease();
+            outOutcome = RequestOutcome::AlreadyCompleted;
+            outHandle = Handle{};
+            return BML_OK;
+        }
+
+        control->MarkHostRegistered(
+            [watchId](Detail::WatchState &s) { s.WatchId = watchId; });
+        outOutcome = RequestOutcome::Queued;
+        outHandle = Handle({m_Context.Handle(), slotGen, regId, regGen});
+        return BML_OK;
+    }
+
+    template <class Fn>
+    Detail::WatchState::CallbackFn AdaptCallback(Fn &&fn) const {
+        if constexpr (std::is_invocable_v<Fn &, const BML::Context &, const Event &>) {
             return [ctx = m_Context, callback = std::forward<Fn>(fn)](
-                       const char *cbKey, const void *data, size_t size) mutable {
-                const RequestEvent event{
-                    cbKey ? std::string_view(cbKey) : std::string_view{},
-                    data ? std::span<const uint8_t>(static_cast<const uint8_t *>(data), size)
-                         : std::span<const uint8_t>{}};
+                       const Event &event) mutable {
                 std::invoke(callback, ctx, event);
             };
         } else {
-            static_assert(std::is_invocable_v<Fn &, const RequestEvent &>,
-                          "DataShare::RequestOnce callback must take (const RequestEvent &) or (const Context &, const RequestEvent &)");
-            return [callback = std::forward<Fn>(fn)](const char *cbKey, const void *data,
-                                                     size_t size) mutable {
-                const RequestEvent event{
-                    cbKey ? std::string_view(cbKey) : std::string_view{},
-                    data ? std::span<const uint8_t>(static_cast<const uint8_t *>(data), size)
-                         : std::span<const uint8_t>{}};
+            static_assert(std::is_invocable_v<Fn &, const Event &>,
+                          "DataShare callback must take (const Event &) or (const Context &, const Event &)");
+            return [callback = std::forward<Fn>(fn)](const Event &event) mutable {
                 std::invoke(callback, event);
             };
         }

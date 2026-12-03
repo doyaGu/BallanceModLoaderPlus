@@ -130,10 +130,20 @@ public:
     bool StartRuntime();
     bool StopRuntime();
 
+#ifdef BML_TEST
+    bool PrepareHeadlessHostForTest() {
+        InitDirectories();
+        InitLogger();
+        (void)GetManagers();
+        m_Inited = true;
+        return true;
+    }
+#endif
+
     // Loader lifecycle operations. These keep service cleanup inside Context;
     // the Loader controls when each stage runs.
     bool RegisterLoaderOwner() noexcept;
-    void RetireLoaderOwner() noexcept;
+    bool RetireLoaderOwner() noexcept;
     bool IsLoaderOwnerActive() const noexcept {
         return m_LoaderOwnerActive.load(std::memory_order_acquire);
     }
@@ -158,6 +168,7 @@ public:
     const BML::GameplayTypeRegistry *GetGameplayTypeRegistry() const noexcept { return m_GameplayTypes.get(); }
     bool AreModsLoaded() const { return m_Loader.AreModsLoaded(); }
     bool AreModsInited() const { return m_Loader.AreModsInited(); }
+    BML_ModContextHandle LoaderContextHandle() const noexcept { return m_LoaderContextHandle; }
 
 #if BML_ENABLE_ANGELSCRIPT
     bool IsAngelScriptExtensionRegistered() const { return m_AngelScriptExtensionRegistered; }
@@ -186,7 +197,7 @@ public:
         const void *registrar, const char *name);
     bool RetireCallbackCommands(const void *registrar) noexcept;
     bool IsCommandInvocationActiveOnCurrentThread() const {
-        return m_CommandInvocationGate.IsCallActiveOnCurrentThread();
+        return m_CommandCallFrame.IsCallActiveOnCurrentThread();
     }
 
     int GetCommandCount() const;
@@ -514,6 +525,7 @@ private:
     std::map<ModDataPathKey, ModDataPathRegistration> m_ModDataPathRegistrations;
     std::unordered_map<const ModRecord *, std::array<ModDataPathKey, 5>> m_ModDataPaths;
     bool m_Inited = false;
+    bool m_ApiAccessClosed = false;
     enum class GamePhase { FrontEnd, Transitioning, ActiveLevel, PausedLevel };
     GamePhase m_GamePhase = GamePhase::FrontEnd;
     BML::ObjectRefs m_ObjectRefs;
@@ -582,7 +594,7 @@ private:
 
     const std::thread::id m_MainThreadId = std::this_thread::get_id();
 
-    mutable BML::ModInvocationGate m_CommandInvocationGate;
+    mutable BML::ModCallFrame m_CommandCallFrame;
     mutable std::mutex m_CommandMutex;
     mutable std::mutex m_ConfigMutex;
     BML::Api::BuiApi m_BuiApi;
@@ -590,6 +602,7 @@ private:
     BML::Api::TimerApi m_TimerApi;
     BML::Api::ConfigApi m_ConfigApi;
     ModLoader m_Loader;
+    BML_ModContextHandle m_LoaderContextHandle = 0;
     std::atomic<bool> m_LoaderOwnerActive{false};
     std::unique_ptr<BML::GameplayTypeRegistry> m_GameplayTypes;
     std::unique_ptr<BML::LoaderServices> m_Services;

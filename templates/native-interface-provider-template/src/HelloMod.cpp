@@ -19,7 +19,7 @@ constexpr auto kValueInterface =
 class HelloMod final : public BML::Mod::Instance {
 public:
     void OnLoad(const BML::Context &ctx) override {
-        const int status = m_Value.Open(kValueInterface);
+        const int status = m_Value.Open(ctx, kValueInterface);
         if (status != BML_OK)
             throw std::runtime_error("Interface publication failed: " + std::to_string(status));
         ctx.Log().Info(std::string("Native profile interface provider: publication_status=") +

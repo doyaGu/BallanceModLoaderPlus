@@ -216,7 +216,8 @@ private:
         Smoke::Provider::Handlers handlers;
         handlers.Userdata = this;
         handlers.Echo = &EchoHandler;
-        if (m_ImcProvider.Start(handlers) != BML_OK || m_ImcClient.Open() != BML_OK)
+        if (m_ImcProvider.Start(handlers, m_Context) != BML_OK ||
+            m_ImcClient.Open(m_Context) != BML_OK)
             return false;
 
         bool available = false;

@@ -135,7 +135,8 @@ int ProvideText(const Sample::TextInputValue &input, void *) {
 } // namespace
 
 extern "C" {
-int BML_Imc_OpenClient(const char *, BML_ImcClient *outClient) {
+int BML_Imc_OpenClient(BML_ModContextHandle ctx, BML_ImcClient *outClient) {
+    if (!ctx) return BML_ERROR_INVALID_HANDLE;
     if (!outClient) return BML_ERROR_INVALID_PARAMETER;
     *outClient = new (std::nothrow) BML_ImcClient_T;
     if (*outClient) {
@@ -264,7 +265,7 @@ TEST(ImcGeneratedClientTest, LazyClientOpensTheTransportOnce) {
         callers.emplace_back([&, index] {
             while (!start.load(std::memory_order_acquire))
                 std::this_thread::yield();
-            statuses[index] = lazy.EnsureOpen("test.consumer");
+            statuses[index] = lazy.EnsureOpen(1u);
         });
     }
     start.store(true, std::memory_order_release);
@@ -277,12 +278,12 @@ TEST(ImcGeneratedClientTest, LazyClientOpensTheTransportOnce) {
 TEST(ImcGeneratedClientTest, ClientCloseRetainsHandleUntilRuntimeTeardownSucceeds) {
     ResetMock();
     Sample::Client client;
-    ASSERT_EQ(client.Open("test.consumer"), BML_OK);
+    ASSERT_EQ(client.Open(1u), BML_OK);
     BML_ImcClient handle = client.Handle();
     g_CloseClientStatus = BML_ERROR_BUSY;
     EXPECT_EQ(client.Close(), BML_ERROR_BUSY);
     EXPECT_EQ(client.Handle(), handle);
-    EXPECT_EQ(client.Open("replacement.consumer"), BML_ERROR_BUSY);
+    EXPECT_EQ(client.Open(2u), BML_ERROR_BUSY);
     EXPECT_EQ(client.Handle(), handle);
     g_CloseClientStatus = BML_OK;
     EXPECT_EQ(client.Close(), BML_OK);
@@ -293,7 +294,7 @@ TEST(ImcGeneratedClientTest, SubscriptionCloseCanRetryAfterBusy) {
     ResetMock();
     Sample::Client client;
     Sample::NoticesSubscription subscription;
-    ASSERT_EQ(client.Open("test.consumer"), BML_OK);
+    ASSERT_EQ(client.Open(1u), BML_OK);
     ASSERT_EQ(client.SubscribeNotices(subscription,
         [](int, Sample::NoticeValue *, const BML_ImcMessage *, void *) noexcept {},
         nullptr, 2), BML_OK);
@@ -311,7 +312,7 @@ TEST(ImcGeneratedClientTest, SubscriptionCloseCanRetryAfterBusy) {
 TEST(ImcGeneratedClientTest, ProviderCloseRetainsRegisteredSlotsAfterBusy) {
     ResetMock();
     Sample::Provider provider;
-    ASSERT_EQ(provider.Open("test.provider"), BML_OK);
+    ASSERT_EQ(provider.Open(10u), BML_OK);
     ASSERT_EQ(provider.RegisterState(&ProvideScalarState), BML_OK);
     BML_ImcClient handle = provider.Transport().Handle();
     g_CloseClientStatus = BML_ERROR_BUSY;
@@ -331,7 +332,7 @@ TEST(ImcGeneratedClientTest, ProviderStartOwnsTheCommonRegistrationLifecycle) {
     handlers.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
     handlers.State = &ProvideScalarState;
 
-    ASSERT_EQ(provider.Start(handlers, "test.provider"), BML_OK);
+    ASSERT_EQ(provider.Start(handlers, 10u), BML_OK);
     EXPECT_TRUE(provider.IsOpen());
     EXPECT_EQ(g_OpenClients.load(std::memory_order_relaxed), 1);
     EXPECT_EQ(g_RegisteredExecution, BML_IMC_EXECUTION_CALLER_THREAD);
@@ -340,7 +341,7 @@ TEST(ImcGeneratedClientTest, ProviderStartOwnsTheCommonRegistrationLifecycle) {
     ASSERT_EQ(g_RegisteredHandler(
         g_RegisteredRpc, &request, &response, g_RegisteredUserdata), BML_OK);
     EXPECT_EQ(g_LastProviderUserdata, &ownerState);
-    EXPECT_EQ(provider.Start(handlers, "test.provider"), BML_ERROR_ALREADY_EXISTS);
+    EXPECT_EQ(provider.Start(handlers, 10u), BML_ERROR_ALREADY_EXISTS);
     EXPECT_EQ(g_OpenClients.load(std::memory_order_relaxed), 1);
 
     EXPECT_EQ(provider.Close(), BML_OK);
@@ -353,24 +354,24 @@ TEST(ImcGeneratedClientTest, ProviderStartRejectsEmptyHandlersAndRollsBackFailur
     ResetMock();
     Sample::Provider provider;
     Sample::Provider::Handlers handlers{};
-    EXPECT_EQ(provider.Start(handlers, "test.provider"), BML_ERROR_INVALID_PARAMETER);
+    EXPECT_EQ(provider.Start(handlers, 10u), BML_ERROR_INVALID_PARAMETER);
     EXPECT_EQ(g_OpenClients.load(std::memory_order_relaxed), 0);
 
     handlers.State = &ProvideScalarState;
     handlers.Execution = static_cast<BML_ImcExecution>(99);
-    EXPECT_EQ(provider.Start(handlers, "test.provider"), BML_ERROR_INVALID_PARAMETER);
+    EXPECT_EQ(provider.Start(handlers, 10u), BML_ERROR_INVALID_PARAMETER);
     EXPECT_EQ(g_OpenClients.load(std::memory_order_relaxed), 0);
 
     handlers.Execution = BML_IMC_EXECUTION_GAME_THREAD;
     handlers.Arrays = &ProvideArrayState;
-    EXPECT_EQ(provider.Start(handlers, "test.provider"), BML_ERROR_ALREADY_EXISTS);
+    EXPECT_EQ(provider.Start(handlers, 10u), BML_ERROR_ALREADY_EXISTS);
     EXPECT_FALSE(provider.IsOpen());
     EXPECT_EQ(g_OpenClients.load(std::memory_order_relaxed), 1);
     EXPECT_EQ(g_CloseClients.load(std::memory_order_relaxed), 1);
     EXPECT_EQ(g_RegisteredHandler, nullptr);
 
     handlers.Arrays = nullptr;
-    ASSERT_EQ(provider.Start(handlers, "test.provider"), BML_OK);
+    ASSERT_EQ(provider.Start(handlers, 10u), BML_OK);
     EXPECT_TRUE(provider.IsOpen());
     EXPECT_EQ(provider.Close(), BML_OK);
 }
@@ -383,8 +384,8 @@ TEST(ImcGeneratedClientTest, GeneratedAvailabilityIsAnAdvisoryHandlerSnapshot) {
     EXPECT_TRUE(available);
 
     Sample::Provider provider;
-    ASSERT_EQ(consumer.Open("test.consumer"), BML_OK);
-    ASSERT_EQ(provider.Open("test.provider"), BML_OK);
+    ASSERT_EQ(consumer.Open(1u), BML_OK);
+    ASSERT_EQ(provider.Open(10u), BML_OK);
     ASSERT_EQ(consumer.IsStateAvailable(available), BML_OK);
     EXPECT_FALSE(available);
 
@@ -418,7 +419,7 @@ TEST(ImcGeneratedClientTest, AdoptsInternallyOwnedClientWithoutReopeningIt) {
 TEST(ImcGeneratedClientTest, ResolvesIdsOnceAndReleasesEveryRpcFuture) {
     ResetMock();
     Sample::Client client;
-    ASSERT_EQ(client.Open("test.consumer"), BML_OK);
+    ASSERT_EQ(client.Open(1u), BML_OK);
     EXPECT_EQ(g_RpcLookups.load(std::memory_order_relaxed), 4);
     EXPECT_EQ(g_PayloadLookups.load(std::memory_order_relaxed), 7);
     Sample::ScalarStateValue state{};
@@ -433,7 +434,7 @@ TEST(ImcGeneratedClientTest, ResolvesIdsOnceAndReleasesEveryRpcFuture) {
 TEST(ImcGeneratedClientTest, TypedAsyncRpcOwnsAndDecodesFutureWithoutRawCPlumbing) {
     ResetMock();
     Sample::Client client;
-    ASSERT_EQ(client.Open("test.consumer"), BML_OK);
+    ASSERT_EQ(client.Open(1u), BML_OK);
 
     Sample::Client::StateFuture future;
     EXPECT_FALSE(future.IsValid());
@@ -456,7 +457,7 @@ TEST(ImcGeneratedClientTest, TypedAsyncRpcOwnsAndDecodesFutureWithoutRawCPlumbin
 TEST(ImcGeneratedClientTest, EncodesTypedRequestForResponseLessRpc) {
     ResetMock();
     Sample::Client client;
-    ASSERT_EQ(client.Open("test.consumer"), BML_OK);
+    ASSERT_EQ(client.Open(1u), BML_OK);
     Sample::TextInputValue input{}; input.Text = "hello IMC";
     ASSERT_EQ(client.CallWrite(input), BML_OK);
     ASSERT_FALSE(g_LastRequest.empty());
@@ -472,7 +473,7 @@ TEST(ImcGeneratedClientTest, EncodesTypedRequestForResponseLessRpc) {
 TEST(ImcGeneratedClientTest, PublishesTypedTopicPayload) {
     ResetMock();
     Sample::Client client;
-    ASSERT_EQ(client.Open("test.publisher"), BML_OK);
+    ASSERT_EQ(client.Open(2u), BML_OK);
     Sample::NoticeValue notice{}; notice.Kind = 42; notice.HasTags = true;
     notice.Tags = {"one", "two"};
     std::size_t delivered = 0;
@@ -491,7 +492,7 @@ TEST(ImcGeneratedClientTest, PublishesTypedTopicPayload) {
 TEST(ImcGeneratedClientTest, ProviderTrampolineEncodesTypedResponseDirectly) {
     ResetMock();
     Sample::Provider provider;
-    ASSERT_EQ(provider.Open("test.provider"), BML_OK);
+    ASSERT_EQ(provider.Open(10u), BML_OK);
     ASSERT_EQ(provider.RegisterState(&ProvideScalarState, nullptr, BML_IMC_EXECUTION_CALLER_THREAD), BML_OK);
     ASSERT_NE(g_RegisteredHandler, nullptr);
 
@@ -511,7 +512,7 @@ TEST(ImcGeneratedClientTest, ProviderTrampolineEncodesTypedResponseDirectly) {
 TEST(ImcGeneratedClientTest, ResponseLessProviderDoesNotRequireOrWriteResponse) {
     ResetMock();
     Sample::Provider provider;
-    ASSERT_EQ(provider.Open("test.provider"), BML_OK);
+    ASSERT_EQ(provider.Open(10u), BML_OK);
     ASSERT_EQ(provider.RegisterWrite(
         &ProvideText, nullptr, BML_IMC_EXECUTION_CALLER_THREAD), BML_OK);
 
@@ -531,7 +532,7 @@ TEST(ImcGeneratedClientTest, ResponseLessProviderDoesNotRequireOrWriteResponse) 
 TEST(ImcGeneratedClientTest, RpcUsesTypedObjectRequestSchema) {
     ResetMock();
     Sample::Client client;
-    ASSERT_EQ(client.Open("test.consumer"), BML_OK);
+    ASSERT_EQ(client.Open(1u), BML_OK);
     const BML_ObjectRef object{3, 20, 9};
     Sample::ObjectRequestValue input{}; input.Object = object;
     Sample::TransformStateValue transform{};
@@ -551,7 +552,7 @@ TEST(ImcGeneratedClientTest, RpcUsesTypedObjectRequestSchema) {
 TEST(ImcGeneratedClientTest, RpcResponseCarriesCountedArrays) {
     ResetMock();
     Sample::Client client;
-    ASSERT_EQ(client.Open("test.consumer"), BML_OK);
+    ASSERT_EQ(client.Open(1u), BML_OK);
     Sample::ArrayStateValue arrays{};
     ASSERT_EQ(client.CallArrays(arrays), BML_OK);
     ASSERT_EQ(arrays.Names.size(), 2u);

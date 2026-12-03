@@ -10,13 +10,14 @@
 #define BML_COMMAND_H
 
 #include "BML/Interface.h"
+#include "BML/Types.h"
 
 BML_BEGIN_CDECLS
 
 #pragma pack(push, 8)
 
 #define BML_COMMAND_INTERFACE_ID "bml.command"
-#define BML_COMMAND_INTERFACE_MAJOR 1
+#define BML_COMMAND_INTERFACE_MAJOR 2
 #define BML_COMMAND_INTERFACE_MINOR 0
 
 #define BML_COMMAND_MAX_NAME_BYTES 256u
@@ -182,20 +183,20 @@ typedef struct BML_CommandInterface {
     // All functions must be called on the game thread. Callbacks run
     // synchronously there.
 
-    // ownerId may be null when the calling DLL owns exactly one Mod. A
-    // successful registration writes a non-zero handle. The loader copies all
-    // metadata, rejects callbacks outside the owner DLL, and assumes ownership
-    // of UserData when Release is non-null.
-    int (BML_CDECL *Register)(const char *ownerId,
+    // ctx must be an active native or script Mod context handle. A successful
+    // registration writes a non-zero handle. The loader copies all metadata,
+    // rejects callbacks outside the owner DLL, and assumes ownership of
+    // UserData when Release is non-null.
+    int (BML_CDECL *Register)(BML_ModContextHandle ctx,
                               const BML_CommandDefinition *definition,
                               BML_CommandHandle *outHandle);
     // Unregister removes the command from lookup immediately. Managed UserData
     // is released after every dispatch that already acquired the command ends.
     // An unmanaged command may return BML_ERROR_BUSY when removed from another
     // command's dispatch because its caller still owns UserData.
-    int (BML_CDECL *Unregister)(const char *ownerId,
+    int (BML_CDECL *Unregister)(BML_ModContextHandle ctx,
                                 BML_CommandHandle handle);
-    int (BML_CDECL *SetEnabled)(const char *ownerId,
+    int (BML_CDECL *SetEnabled)(BML_ModContextHandle ctx,
                                 BML_CommandHandle handle, int enabled);
 
     // Visit traverses a stable snapshot sorted by command name. Find calls the

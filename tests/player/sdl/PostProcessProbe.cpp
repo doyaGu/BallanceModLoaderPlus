@@ -336,7 +336,7 @@ private:
         if (m_CheckedPlanSymbols && !m_SurvivingGraph.Domain)
             return true;
         if (m_CheckedPlanSymbols) {
-            auto session = Session::Open().Value();
+            auto session = Session::Open(m_Context).Value();
             Require(session.Inspect(m_SurvivingGraph, View::Live).Value()
                         .FindAll("__BML_Batch_Child").size() == 1,
                     "deleting a graph retired its graph-owned sibling edit");
@@ -345,7 +345,7 @@ private:
             return true;
         }
         if (!m_SymbolPlan) {
-            auto session = Session::Open().Value();
+            auto session = Session::Open(m_Context).Value();
             auto graph = m_SymbolEdit.Root();
             m_SymbolNode = graph.AddGraph("__BML_Installations_Native");
             m_SymbolPort = graph.AppendLocal("__BML_Installations_Value", CKPGUID_INT);
@@ -389,7 +389,7 @@ private:
 
     void CheckUnifiedGraphEdit(BML_ObjectRef graphRef) {
         using namespace BML::Behavior;
-        auto session = Session::Open().Value();
+        auto session = Session::Open(m_Context).Value();
 
         Edit invalid;
         auto nested = invalid.Root().AddGraph("__BML_Apply_Rollback").Graph();

@@ -46,7 +46,7 @@ class WorkflowTest(unittest.TestCase):
         self.config.parent.mkdir(parents=True)
         self.config.write_text('set(BML_RUNTIME "sdl")\n', encoding="utf-8")
         self.abi = {
-            "schema": 2, "mod_api": "bml.mod", "mod_api_major": 1,
+            "schema": 2, "mod_api": "bml.mod", "mod_api_major": 2,
             "runtime": "sdl", "platform": "macos", "architecture": "arm64",
             "host_linkage": "dynamic", "sdk_abi": "a" * 64, "configuration": "Debug",
             "extension_abis": {"engine": f"{'b' * 64}-Debug", "imgui": f"{'c' * 64}-Debug"},

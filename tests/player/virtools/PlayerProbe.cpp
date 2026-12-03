@@ -156,7 +156,7 @@ private:
         using namespace BML::Behavior;
         auto *script = CKBehavior::Cast(engine.GetObjectByNameAndClass(const_cast<CKSTRING>(scriptName), CKCID_BEHAVIOR));
         Require(script, "missing retail menu script");
-        auto session = Session::Open().Value();
+        auto session = Session::Open(ctx).Value();
         auto graph = session.Inspect(script, View::Logical).Value();
         const auto action = graph.Find(Named(actionName, 0)).Value().Object();
         auto *node = BML::Engine::BorrowObject<CKBehavior>(ctx, action).Value();
@@ -272,7 +272,7 @@ private:
 
     void CheckBehavior(const BML::Context &ctx, CKBehavior &target) {
         using namespace BML::Behavior;
-        auto session = Session::Open().Value();
+        auto session = Session::Open(ctx).Value();
         const auto object = BML::Engine::ReferenceObject(ctx, &target).Value();
         auto graph = session.Inspect(object).Value();
         Edit bad;

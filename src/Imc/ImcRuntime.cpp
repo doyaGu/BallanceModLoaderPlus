@@ -1,9 +1,11 @@
 #include "Imc/ImcRuntime.h"
 
 #include "Imc/ImcPrimitives.h"
-#include "Loader/ModInvocationGate.h"
+#include "Loader/ModCallFrame.h"
+#include "Loader/ModResourceRegistry.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -71,9 +73,12 @@ struct BML_ImcClient_T {
     BML::ImcRuntime *Runtime = nullptr;
     BML_ImcClient Handle = nullptr;
     std::string Owner;
+    std::shared_ptr<BML::ModResourceRegistry::OwnerEntry> RegistryOwner;
     std::atomic<uint32_t> References{1};
+    std::atomic<uint32_t> InFlight{0};
     std::atomic<bool> PublicReference{true};
     std::atomic<bool> Active{true};
+    bool Retiring = false;
 };
 
 struct BML_ImcFuture_T {
@@ -209,6 +214,42 @@ struct RpcHandlerEntry {
     BML_ImcExecution Execution = BML_IMC_EXECUTION_GAME_THREAD;
 };
 
+struct HotClientScope {
+    BML_ImcClient Client = nullptr;
+    bool Active = false;
+    bool PinnedOwner = false;
+
+    explicit HotClientScope(BML_ImcClient client, bool allowFrozen = false) noexcept
+        : Client(client) {
+        if (!Client)
+            return;
+        Client->InFlight.fetch_add(1, std::memory_order_seq_cst);
+        if (!Client->Active.load(std::memory_order_seq_cst)) {
+            Client->InFlight.fetch_sub(1, std::memory_order_release);
+            return;
+        }
+        if (Client->RegistryOwner) {
+            if (!Client->RegistryOwner->TryPinHotLease(allowFrozen)) {
+                Client->InFlight.fetch_sub(1, std::memory_order_release);
+                return;
+            }
+            PinnedOwner = true;
+        }
+        Active = true;
+    }
+
+    ~HotClientScope() {
+        if (Active && Client) {
+            if (PinnedOwner && Client->RegistryOwner)
+                Client->RegistryOwner->UnpinHotLease();
+            Client->InFlight.fetch_sub(1, std::memory_order_release);
+        }
+    }
+
+    HotClientScope(const HotClientScope &) = delete;
+    HotClientScope &operator=(const HotClientScope &) = delete;
+};
+
 } // namespace
 
 /* Keep the public opaque tag distinct while using the internal implementation. */
@@ -217,8 +258,9 @@ struct BML_ImcSubscription_T : BML_ImcSubscription_T_Impl {};
 namespace BML {
 
 struct ImcRuntime::State {
-    explicit State(ImcRuntime *runtime, ModInvocationGate *invocationGate)
-        : Runtime(runtime), InvocationGate(invocationGate),
+    explicit State(ImcRuntime *runtime, ModResourceRegistry *registry,
+                   ModCallFrame *callFrame)
+        : Runtime(runtime), ResourceRegistry(registry), CallFrame(callFrame),
           MainThread(std::this_thread::get_id()),
           RpcQueue(256),
           CompletionQueue(4096) {
@@ -227,8 +269,8 @@ struct ImcRuntime::State {
     }
 
     ImcRuntime *Runtime;
-    ModInvocationGate CallbackGate;
-    ModInvocationGate *InvocationGate;
+    ModResourceRegistry *ResourceRegistry;
+    ModCallFrame *CallFrame;
     ImcRuntime::OwnerAdmission Admit = nullptr;
     void *AdmissionContext = nullptr;
     bool Allows(const std::string &owner,bool callback=true)const noexcept{return !Admit||Admit(AdmissionContext,owner,callback);}
@@ -242,6 +284,7 @@ struct ImcRuntime::State {
 
     std::mutex ClientMutex;
     std::unordered_map<BML_ImcClient, BML_ImcClient> Clients;
+    std::vector<BML_ImcClient> RetiringClients;
 
     std::shared_mutex RpcMutex;
     std::unordered_map<BML_ImcRpcId, RpcHandlerEntry> RpcHandlers;
@@ -269,53 +312,25 @@ struct ImcRuntime::State {
     std::atomic<uint64_t> MessagesDelivered{0};
     std::atomic<uint64_t> MessagesDropped{0};
 
-    struct DeferredSubscriptionClose {
-        BML_ImcClient Client = nullptr;
-        BML_ImcSubscription Subscription = nullptr;
-    };
-    std::mutex DeferredTeardownMutex;
-    std::vector<BML_ImcClient> DeferredClientCloses;
-    std::vector<DeferredSubscriptionClose> DeferredSubscriptionCloses;
-    std::atomic<bool> DeferredTeardownPending{false};
-
-    class Operation {
-    public:
-        explicit Operation(State &state)
-            : m_State(&state), m_Lock(state.CallbackGate.LockCall()) {}
-        Operation(const Operation &) = delete;
-        Operation &operator=(const Operation &) = delete;
-        Operation(Operation &&other) noexcept
-            : m_State(std::exchange(other.m_State, nullptr)),
-              m_Lock(std::move(other.m_Lock)) {}
-        Operation &operator=(Operation &&) = delete;
-        ~Operation() {
-            if (!m_State)
-                return;
-            const bool shouldDrain = m_Lock.IsOutermost();
-            m_Lock.unlock();
-            if (shouldDrain)
-                m_State->DrainDeferredTeardown();
-        }
-
-    private:
-        State *m_State = nullptr;
-        ModInvocationGate::CallLock m_Lock;
-    };
-
-    Operation LockOperation() { return Operation(*this); }
-
     void AddClientRef(BML_ImcClient client) noexcept {
         client->References.fetch_add(1, std::memory_order_relaxed);
     }
 
     void ReleaseClientRef(BML_ImcClient client) noexcept {
-        if (!client || client->References.fetch_sub(1, std::memory_order_acq_rel) != 1)
+        if (!client)
             return;
+        bool destroy = false;
         {
             std::lock_guard lock(ClientMutex);
-            Clients.erase(client->Handle);
+            if (client->References.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                const auto found = Clients.find(client->Handle);
+                if (found != Clients.end() && found->second == client)
+                    Clients.erase(found);
+                destroy = true;
+            }
         }
-        delete client;
+        if (destroy)
+            delete client;
     }
 
     BML_ImcClient AcquireClient(BML_ImcClient client, bool requireActive = true) {
@@ -379,6 +394,11 @@ struct ImcRuntime::State {
         AddClientRef(owner);
         try {
             std::lock_guard lock(FutureMutex);
+            if (ShuttingDown.load(std::memory_order_acquire)) {
+                ReleaseClientRef(owner);
+                FuturePool.Destroy(future);
+                return nullptr;
+            }
             BML_ImcFuture handle = nullptr;
             do {
                 if (NextFutureToken == FutureTokenLimit) {
@@ -434,45 +454,6 @@ struct ImcRuntime::State {
         delete subscription;
     }
 
-    int DeferClientClose(BML_ImcClient client) noexcept {
-        try {
-            std::lock_guard lock(DeferredTeardownMutex);
-            if (!client->PublicReference.load(std::memory_order_acquire))
-                return BML_ERROR_INVALID_HANDLE;
-            DeferredClientCloses.push_back(client);
-            client->PublicReference.store(false, std::memory_order_release);
-            client->Active.store(false, std::memory_order_release);
-            DeferredTeardownPending.store(true, std::memory_order_release);
-        } catch (...) {
-            return BML_ERROR_OUT_OF_MEMORY;
-        }
-        ReleaseClientRef(client); // public reference; acquisition moves to queue
-        return BML_OK;
-    }
-
-    int DeferUnsubscribe(BML_ImcClient client,
-                         BML_ImcSubscription subscription) noexcept {
-        try {
-            std::unique_lock subscriptionLock(SubscriptionMutex);
-            const auto found = Subscriptions.find(subscription);
-            if (found == Subscriptions.end())
-                return BML_ERROR_INVALID_HANDLE;
-            auto *subscriptionState = found->second;
-            if (subscriptionState->Owner != client)
-                return BML_ERROR_ACCESS_DENIED;
-            if (!subscriptionState->Active.load(std::memory_order_acquire))
-                return BML_ERROR_INVALID_HANDLE;
-
-            std::lock_guard deferredLock(DeferredTeardownMutex);
-            DeferredSubscriptionCloses.push_back({client->Handle, subscription});
-            subscriptionState->Active.store(false, std::memory_order_release);
-            DeferredTeardownPending.store(true, std::memory_order_release);
-            return BML_OK;
-        } catch (...) {
-            return BML_ERROR_OUT_OF_MEMORY;
-        }
-    }
-
     void RevokeClientRegistrations(BML_ImcClient client) noexcept {
         {
             std::unique_lock lock(RpcMutex);
@@ -501,42 +482,49 @@ struct ImcRuntime::State {
         }
     }
 
-    void RemoveDeferredSubscription(
-            const DeferredSubscriptionClose &deferred) noexcept {
-        BML_ImcSubscription removed = nullptr;
-        {
-            std::unique_lock lock(SubscriptionMutex);
-            const auto found = Subscriptions.find(deferred.Subscription);
-            if (found == Subscriptions.end() ||
-                found->second->Owner->Handle != deferred.Client)
-                return;
-            removed = found->second;
-            removed->Active.store(false, std::memory_order_release);
-            Subscriptions.erase(found);
+    void TrackRetiringClientLocked(BML_ImcClient client) noexcept {
+        if (!client || client->Retiring)
+            return;
+        try {
+            RetiringClients.push_back(client);
+            AddClientRef(client);
+            client->Retiring = true;
+        } catch (...) {
         }
-        ReleaseSubscriptionRef(removed);
     }
 
-    void DrainDeferredTeardown() noexcept {
-        if (!DeferredTeardownPending.load(std::memory_order_acquire) ||
-            CallbackGate.IsCallActiveOnCurrentThread())
-            return;
-
-        auto mutation = CallbackGate.LockMutation();
-        std::vector<BML_ImcClient> clients;
-        std::vector<DeferredSubscriptionClose> subscriptions;
-        {
-            std::lock_guard lock(DeferredTeardownMutex);
-            clients.swap(DeferredClientCloses);
-            subscriptions.swap(DeferredSubscriptionCloses);
-            DeferredTeardownPending.store(false, std::memory_order_release);
+    bool PruneRetiringClients(const std::string *ownerFilter = nullptr) noexcept {
+        bool busy = false;
+        for (;;) {
+            busy = false;
+            std::array<BML_ImcClient, 32> finished{};
+            size_t count = 0;
+            {
+                std::lock_guard lock(ClientMutex);
+                for (auto it = RetiringClients.begin(); it != RetiringClients.end();) {
+                    BML_ImcClient client = *it;
+                    const bool match = !ownerFilter || (client && client->Owner == *ownerFilter);
+                    if (!client || client->InFlight.load(std::memory_order_seq_cst) == 0) {
+                        if (count == finished.size())
+                            break;
+                        if (client) {
+                            client->Retiring = false;
+                            finished[count++] = client;
+                        }
+                        it = RetiringClients.erase(it);
+                    } else {
+                        if (match)
+                            busy = true;
+                        ++it;
+                    }
+                }
+            }
+            if (count == 0)
+                break;
+            for (size_t i = 0; i < count; ++i)
+                ReleaseClientRef(finished[i]);
         }
-        for (const auto &subscription : subscriptions)
-            RemoveDeferredSubscription(subscription);
-        for (auto *client : clients) {
-            RevokeClientRegistrations(client);
-            ReleaseClientRef(client); // queued acquisition
-        }
+        return !busy;
     }
 
     class SubscriptionSnapshot {
@@ -579,7 +567,8 @@ struct ImcRuntime::State {
     }
 
     void ScheduleCallbackLocked(BML_ImcFuture_T *future) {
-        if (!future->Callback || future->CallbackQueued)
+        if (ShuttingDown.load(std::memory_order_acquire) || !future->Callback ||
+            future->CallbackQueued)
             return;
         auto *item = CompletionPool.Construct();
         if (!item)
@@ -622,11 +611,6 @@ struct ImcRuntime::State {
             return BML_ERROR_TIMEOUT;
         }
 
-        std::optional<ModInvocationGate::CallLock> invocation;
-        if (InvocationGate)
-            invocation.emplace(InvocationGate->LockCall());
-        auto operation = LockOperation();
-
         RpcHandlerEntry entry;
         {
             std::shared_lock lock(RpcMutex);
@@ -641,25 +625,43 @@ struct ImcRuntime::State {
             AddClientRef(entry.Owner);
         }
 
-        if (!entry.Owner->Active.load(std::memory_order_acquire) || !Allows(entry.Owner->Owner)) {
-            ReleaseClientRef(entry.Owner);
-            Complete(future, BML_IMC_FUTURE_FAILED,
-                     BML_ERROR_IMC_PROVIDER_UNLOADED);
-            RpcFailed.fetch_add(1, std::memory_order_relaxed);
-            return BML_ERROR_IMC_PROVIDER_UNLOADED;
-        }
+        struct ClientRefScope {
+            State *OwnerState = nullptr;
+            BML_ImcClient Client = nullptr;
+            ClientRefScope(State *ownerState, BML_ImcClient client) noexcept
+                : OwnerState(ownerState), Client(client) {}
+            ~ClientRefScope() {
+                if (OwnerState && Client)
+                    OwnerState->ReleaseClientRef(Client);
+            }
+            ClientRefScope(const ClientRefScope &) = delete;
+            ClientRefScope &operator=(const ClientRefScope &) = delete;
+        } ownerRef{this, entry.Owner};
 
         BML_ImcResponse response{};
         response.Storage = &future->Result;
         int status = BML_ERROR_IMC_TARGET_EXECUTION_FAILED;
-        try {
-            status = entry.Handler(rpcId, &request, &response, entry.Userdata);
-        } catch (const std::bad_alloc &) {
-            status = BML_ERROR_OUT_OF_MEMORY;
-        } catch (...) {
-            status = BML_ERROR_IMC_TARGET_EXECUTION_FAILED;
+        {
+            HotClientScope hotScope(entry.Owner, false);
+            if (!hotScope.Active || !Allows(entry.Owner->Owner)) {
+                Complete(future, BML_IMC_FUTURE_FAILED,
+                         BML_ERROR_IMC_PROVIDER_UNLOADED);
+                RpcFailed.fetch_add(1, std::memory_order_relaxed);
+                return BML_ERROR_IMC_PROVIDER_UNLOADED;
+            }
+
+            std::optional<ModCallFrame::CallScope> callScope;
+            if (CallFrame)
+                callScope.emplace(CallFrame->EnterCall());
+
+            try {
+                status = entry.Handler(rpcId, &request, &response, entry.Userdata);
+            } catch (const std::bad_alloc &) {
+                status = BML_ERROR_OUT_OF_MEMORY;
+            } catch (...) {
+                status = BML_ERROR_IMC_TARGET_EXECUTION_FAILED;
+            }
         }
-        ReleaseClientRef(entry.Owner);
 
         if (deadline != 0 && TimestampNs() >= deadline) {
             future->Result.Reset();
@@ -682,10 +684,10 @@ struct ImcRuntime::State {
     }
 };
 
-ImcRuntime::ImcRuntime(ModInvocationGate *invocationGate)
-    : m_State(std::make_unique<State>(this, invocationGate)) {}
+ImcRuntime::ImcRuntime(ModResourceRegistry *registry, ModCallFrame *callFrame)
+    : m_State(std::make_unique<State>(this, registry, callFrame)) {}
 
-ImcRuntime::~ImcRuntime() { Shutdown(); }
+ImcRuntime::~ImcRuntime() { (void)Shutdown(); }
 
 bool ImcRuntime::IsMainThread() const noexcept {
     return std::this_thread::get_id() == m_State->MainThread;
@@ -693,18 +695,39 @@ bool ImcRuntime::IsMainThread() const noexcept {
 
 void ImcRuntime::SetOwnerAdmission(OwnerAdmission admission,void *context) noexcept {m_State->Admit=admission;m_State->AdmissionContext=context;}
 
-void ImcRuntime::SetInvocationGate(ModInvocationGate *invocationGate) noexcept {
-    m_State->InvocationGate = invocationGate;
+void ImcRuntime::SetResourceRegistry(ModResourceRegistry *registry) noexcept {
+    m_State->ResourceRegistry = registry;
 }
 
-int ImcRuntime::OpenClient(const std::string &ownerId, BML_ImcClient *outClient) {
-    auto operation = m_State->LockOperation();
-    if(!m_State->Allows(ownerId,false)){if(outClient)*outClient=nullptr;return BML_ERROR_FROZEN;}
+void ImcRuntime::SetCallFrame(ModCallFrame *callFrame) noexcept {
+    m_State->CallFrame = callFrame;
+}
+
+int ImcRuntime::OpenClient(const std::string &ownerId, BML_ImcClient *outClient,
+                           BML_ModContextHandle ownerContext) {
+    if (!m_State->Allows(ownerId, false)) {
+        if (outClient) *outClient = nullptr;
+        return BML_ERROR_FROZEN;
+    }
     if (!outClient || ownerId.empty())
         return BML_ERROR_INVALID_PARAMETER;
     *outClient = nullptr;
     if (m_State->ShuttingDown.load(std::memory_order_acquire))
         return BML_ERROR_FROZEN;
+
+    std::shared_ptr<ModResourceRegistry::OwnerEntry> registryOwner;
+    if (m_State->ResourceRegistry) {
+        ModResourceRegistry::OwnerLease lease;
+        const int leaseStatus =
+            ownerContext != 0
+                ? m_State->ResourceRegistry->TryAcquireOwnerLease(ownerContext, false, lease)
+                : m_State->ResourceRegistry->TryAcquireOwnerLeaseById(ownerId, false, lease);
+        if (leaseStatus == BML_ERROR_FROZEN || (ownerContext != 0 && leaseStatus != BML_OK))
+            return leaseStatus;
+        if (leaseStatus == BML_OK)
+            registryOwner = lease.SharedEntry();
+    }
+
     auto *client = new(std::nothrow) BML_ImcClient_T;
     if (!client)
         return BML_ERROR_OUT_OF_MEMORY;
@@ -714,9 +737,14 @@ int ImcRuntime::OpenClient(const std::string &ownerId, BML_ImcClient *outClient)
         delete client;
         return BML_ERROR_OUT_OF_MEMORY;
     }
+    client->RegistryOwner = std::move(registryOwner);
     try {
         client->Owner = ownerId;
         std::lock_guard lock(m_State->ClientMutex);
+        if (m_State->ShuttingDown.load(std::memory_order_acquire)) {
+            delete client;
+            return BML_ERROR_FROZEN;
+        }
         m_State->Clients.emplace(client->Handle, client);
     } catch (...) {
         delete client;
@@ -730,18 +758,11 @@ int ImcRuntime::CloseClient(BML_ImcClient client) {
     auto *owned = m_State->AcquireClient(client, false);
     if (!owned)
         return BML_ERROR_INVALID_HANDLE;
-    if (m_State->CallbackGate.IsCallActiveOnCurrentThread()) {
-        const int status = m_State->DeferClientClose(owned);
-        if (status != BML_OK)
-            m_State->ReleaseClientRef(owned);
-        return status;
-    }
-    auto mutation = m_State->CallbackGate.LockMutation();
     if (!owned->PublicReference.exchange(false, std::memory_order_acq_rel)) {
         m_State->ReleaseClientRef(owned);
         return BML_ERROR_INVALID_HANDLE;
     }
-    const bool wasActive = owned->Active.exchange(false, std::memory_order_acq_rel);
+    const bool wasActive = owned->Active.exchange(false, std::memory_order_seq_cst);
     if (wasActive)
         m_State->RevokeClientRegistrations(owned);
     m_State->ReleaseClientRef(owned); // acquisition
@@ -806,9 +827,6 @@ int ImcRuntime::IsRpcAvailable(BML_ImcClient client, BML_ImcRpcId rpcId,
 int ImcRuntime::RegisterRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
                             const BML_ImcRpcRegistrationOptions *options,
                             BML_ImcRpcHandler handler, void *userdata) {
-    if (m_State->CallbackGate.IsCallActiveOnCurrentThread())
-        return BML_ERROR_BUSY;
-    auto operation = m_State->LockOperation();
     auto *owned = m_State->AcquireClient(client);
     if (!owned)
         return BML_ERROR_INVALID_HANDLE;
@@ -846,11 +864,6 @@ int ImcRuntime::UnregisterRpc(BML_ImcClient client, BML_ImcRpcId rpcId) {
     auto *owned = m_State->AcquireClient(client, false);
     if (!owned)
         return BML_ERROR_INVALID_HANDLE;
-    if (m_State->CallbackGate.IsCallActiveOnCurrentThread()) {
-        m_State->ReleaseClientRef(owned);
-        return BML_ERROR_BUSY;
-    }
-    auto mutation = m_State->CallbackGate.LockMutation();
     BML_ImcClient registeredOwner = nullptr;
     {
         std::unique_lock lock(m_State->RpcMutex);
@@ -875,7 +888,6 @@ int ImcRuntime::CallRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
                         const BML_ImcMessage *request,
                         const BML_ImcCallOptions *options,
                         BML_ImcFuture *outFuture) {
-    auto operation = m_State->LockOperation();
     if (!outFuture)
         return BML_ERROR_INVALID_PARAMETER;
     *outFuture = nullptr;
@@ -920,8 +932,10 @@ int ImcRuntime::CallRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
 
     m_State->RpcCalls.fetch_add(1, std::memory_order_relaxed);
     if (execution == BML_IMC_EXECUTION_CALLER_THREAD || IsMainThread()) {
+        m_State->AddFutureRef(future);
         m_State->Invoke(rpcId, view, future, deadline);
         *outFuture = future->Handle;
+        m_State->ReleaseFutureRef(future);
         m_State->ReleaseClientRef(owned);
         return BML_OK;
     }
@@ -1099,7 +1113,6 @@ int ImcRuntime::FutureGetError(BML_ImcFuture future, int *outError) {
 
 int ImcRuntime::FutureOnComplete(BML_ImcClient client, BML_ImcFuture future,
                                  BML_ImcFutureCallback callback, void *userdata) {
-    auto operation = m_State->LockOperation();
     auto *callbackOwner = m_State->AcquireClient(client);
     auto *owned = m_State->AcquireFuture(future);
     if (!callbackOwner || !owned) {
@@ -1151,7 +1164,6 @@ int ImcRuntime::Subscribe(BML_ImcClient client, BML_ImcTopicId topicId,
                           const BML_ImcSubscribeOptions *options,
                           BML_ImcTopicHandler handler, void *userdata,
                           BML_ImcSubscription *outSubscription) {
-    auto operation = m_State->LockOperation();
     if (!outSubscription)
         return BML_ERROR_INVALID_PARAMETER;
     *outSubscription = nullptr;
@@ -1220,12 +1232,6 @@ int ImcRuntime::Unsubscribe(BML_ImcClient client,
     auto *owned = m_State->AcquireClient(client, false);
     if (!owned)
         return BML_ERROR_INVALID_HANDLE;
-    if (m_State->CallbackGate.IsCallActiveOnCurrentThread()) {
-        const int status = m_State->DeferUnsubscribe(owned, subscription);
-        m_State->ReleaseClientRef(owned);
-        return status;
-    }
-    auto mutation = m_State->CallbackGate.LockMutation();
     {
         std::unique_lock lock(m_State->SubscriptionMutex);
         const auto found = m_State->Subscriptions.find(subscription);
@@ -1238,7 +1244,7 @@ int ImcRuntime::Unsubscribe(BML_ImcClient client,
             m_State->ReleaseClientRef(owned);
             return BML_ERROR_ACCESS_DENIED;
         }
-        subscriptionState->Active.store(false, std::memory_order_release);
+        subscriptionState->Active.store(false, std::memory_order_seq_cst);
         m_State->Subscriptions.erase(found);
         subscription = subscriptionState;
     }
@@ -1271,7 +1277,6 @@ int ImcRuntime::GetSubscriptionDroppedCount(BML_ImcClient client,
 
 int ImcRuntime::Publish(BML_ImcClient client, BML_ImcTopicId topicId,
                         const BML_ImcMessage *message, size_t *outDelivered) {
-    auto operation = m_State->LockOperation();
     if (outDelivered)
         *outDelivered = 0;
     auto *owned = m_State->AcquireClient(client);
@@ -1329,12 +1334,13 @@ int ImcRuntime::Publish(BML_ImcClient client, BML_ImcTopicId topicId,
             view.MessageId = shared->MessageId;
             view.TimestampNs = shared->Timestamp;
             try {
-                std::optional<ModInvocationGate::CallLock> invocation;
-                if (m_State->InvocationGate)
-                    invocation.emplace(m_State->InvocationGate->LockCall());
-                auto operation = m_State->LockOperation();
-                if (subscription->Active.load(std::memory_order_acquire) &&
-                    subscription->Owner->Active.load(std::memory_order_acquire) && m_State->Allows(subscription->Owner->Owner)) {
+                HotClientScope hotScope(subscription->Owner, false);
+                if (hotScope.Active &&
+                    subscription->Active.load(std::memory_order_acquire) &&
+                    m_State->Allows(subscription->Owner->Owner)) {
+                    std::optional<ModCallFrame::CallScope> callScope;
+                    if (m_State->CallFrame)
+                        callScope.emplace(m_State->CallFrame->EnterCall());
                     subscription->Handler(topicId, &view, subscription->Userdata);
                     ++delivered;
                 }
@@ -1441,14 +1447,16 @@ void ImcRuntime::Pump(size_t rpcBudget, size_t messageBudgetPerSubscription,
                 view.MessageId = message->MessageId;
                 view.TimestampNs = message->Timestamp;
                 try {
-                    std::optional<ModInvocationGate::CallLock> invocation;
-                    if (m_State->InvocationGate)
-                        invocation.emplace(m_State->InvocationGate->LockCall());
-                    auto operation = m_State->LockOperation();
-                    if (subscription->Active.load(std::memory_order_acquire) &&
-                        subscription->Owner->Active.load(std::memory_order_acquire) && m_State->Allows(subscription->Owner->Owner))
+                    HotClientScope hotScope(subscription->Owner, false);
+                    if (hotScope.Active &&
+                        subscription->Active.load(std::memory_order_acquire) &&
+                        m_State->Allows(subscription->Owner->Owner)) {
+                        std::optional<ModCallFrame::CallScope> callScope;
+                        if (m_State->CallFrame)
+                            callScope.emplace(m_State->CallFrame->EnterCall());
                         subscription->Handler(subscription->Topic, &view,
                                               subscription->Userdata);
+                    }
                 } catch (...) {
                 }
             }
@@ -1462,12 +1470,13 @@ void ImcRuntime::Pump(size_t rpcBudget, size_t messageBudgetPerSubscription,
          processed < completionBudget &&
          m_State->CompletionQueue.Dequeue(completion); ++processed) {
         try {
-            std::optional<ModInvocationGate::CallLock> invocation;
-            if (m_State->InvocationGate)
-                invocation.emplace(m_State->InvocationGate->LockCall());
-            auto operation = m_State->LockOperation();
-            if (completion->Owner->Active.load(std::memory_order_acquire) && m_State->Allows(completion->Owner->Owner))
+            HotClientScope hotScope(completion->Owner, false);
+            if (hotScope.Active && m_State->Allows(completion->Owner->Owner)) {
+                std::optional<ModCallFrame::CallScope> callScope;
+                if (m_State->CallFrame)
+                    callScope.emplace(m_State->CallFrame->EnterCall());
                 completion->Callback(completion->Future->Handle, completion->Userdata);
+            }
         } catch (...) {
         }
         m_State->ReleaseClientRef(completion->Owner);
@@ -1476,10 +1485,9 @@ void ImcRuntime::Pump(size_t rpcBudget, size_t messageBudgetPerSubscription,
     }
 }
 
-void ImcRuntime::CleanupOwner(const std::string &ownerId) {
-    if (m_State->CallbackGate.IsCallActiveOnCurrentThread())
-        return;
-    auto mutation = m_State->CallbackGate.LockMutation();
+bool ImcRuntime::CleanupOwner(const std::string &ownerId) {
+    bool clean = m_State->PruneRetiringClients(&ownerId);
+
     std::vector<BML_ImcClient> clients;
     {
         std::lock_guard lock(m_State->ClientMutex);
@@ -1492,7 +1500,7 @@ void ImcRuntime::CleanupOwner(const std::string &ownerId) {
         }
     }
     for (auto *client : clients) {
-        client->Active.store(false, std::memory_order_release);
+        client->Active.store(false, std::memory_order_seq_cst);
         m_State->RevokeClientRegistrations(client);
 
         std::vector<BML_ImcFuture_T *> futures;
@@ -1531,62 +1539,118 @@ void ImcRuntime::CleanupOwner(const std::string &ownerId) {
 
         const bool hadPublicReference = client->PublicReference.exchange(
             false, std::memory_order_acq_rel);
+        if (client->InFlight.load(std::memory_order_seq_cst) != 0) {
+            {
+                std::lock_guard lock(m_State->ClientMutex);
+                m_State->TrackRetiringClientLocked(client);
+            }
+            clean = false;
+        }
         m_State->ReleaseClientRef(client); // cleanup snapshot
         if (hadPublicReference)
             m_State->ReleaseClientRef(client);
     }
+    return clean;
 }
 
-void ImcRuntime::Shutdown() {
-    if (!m_State || m_State->ShuttingDown.exchange(true, std::memory_order_acq_rel))
-        return;
-    auto mutation = m_State->CallbackGate.LockMutation();
+bool ImcRuntime::Shutdown() {
+    if (!m_State)
+        return true;
 
-    /* Shutdown is a terminal invalidation point. ModContext has already stopped
-     * dispatch and unloaded mods, so no opaque handle may remain usable after
-     * this pass. First detach every object that can retain a client/future, then
-     * destroy the pool objects and finally any public client handles that were
-     * not explicitly closed by their owner. */
+    m_State->ShuttingDown.store(true, std::memory_order_release);
     {
-        std::lock_guard lock(m_State->ClientMutex);
-        for (const auto &[handle, client] : m_State->Clients) {
-            (void)handle;
-            client->Active.store(false, std::memory_order_release);
+        {
+            std::lock_guard lock(m_State->ClientMutex);
+            for (const auto &[handle, client] : m_State->Clients) {
+                (void)handle;
+                client->Active.store(false, std::memory_order_seq_cst);
+            }
         }
-    }
 
-    std::vector<BML_ImcClient> rpcOwners;
-    {
-        std::unique_lock lock(m_State->RpcMutex);
-        rpcOwners.reserve(m_State->RpcHandlers.size());
-        for (const auto &[id, entry] : m_State->RpcHandlers) {
-            (void) id;
-            rpcOwners.push_back(entry.Owner);
+        std::vector<BML_ImcClient> rpcOwners;
+        {
+            std::unique_lock lock(m_State->RpcMutex);
+            rpcOwners.reserve(m_State->RpcHandlers.size());
+            for (const auto &[id, entry] : m_State->RpcHandlers) {
+                (void) id;
+                rpcOwners.push_back(entry.Owner);
+            }
+            m_State->RpcHandlers.clear();
         }
-        m_State->RpcHandlers.clear();
-    }
-    for (auto *owner : rpcOwners)
-        m_State->ReleaseClientRef(owner);
+        for (auto *owner : rpcOwners)
+            m_State->ReleaseClientRef(owner);
 
-    std::vector<BML_ImcSubscription> subscriptions;
-    {
-        std::unique_lock lock(m_State->SubscriptionMutex);
-        subscriptions.reserve(m_State->Subscriptions.size());
-        for (const auto &[handle, subscription] : m_State->Subscriptions) {
-            (void)handle;
-            subscription->Active.store(false, std::memory_order_release);
-            subscriptions.push_back(subscription);
+        std::vector<BML_ImcSubscription> subscriptions;
+        {
+            std::unique_lock lock(m_State->SubscriptionMutex);
+            subscriptions.reserve(m_State->Subscriptions.size());
+            for (const auto &[handle, subscription] : m_State->Subscriptions) {
+                (void)handle;
+                subscription->Active.store(false, std::memory_order_seq_cst);
+                subscriptions.push_back(subscription);
+            }
+            m_State->Subscriptions.clear();
         }
-        m_State->Subscriptions.clear();
-    }
-    for (auto *subscription : subscriptions)
-        m_State->ReleaseSubscriptionRef(subscription);
+        for (auto *subscription : subscriptions)
+            m_State->ReleaseSubscriptionRef(subscription);
 
-    RpcRequest *request = nullptr;
-    while (m_State->RpcQueue.Dequeue(request)) {
-        m_State->Complete(request->Future, BML_IMC_FUTURE_FAILED, BML_ERROR_FROZEN);
-        m_State->ReleaseFutureRef(request->Future);
-        m_State->RequestPool.Destroy(request);
+        RpcRequest *request = nullptr;
+        while (m_State->RpcQueue.Dequeue(request)) {
+            m_State->Complete(request->Future, BML_IMC_FUTURE_FAILED, BML_ERROR_FROZEN);
+            m_State->ReleaseFutureRef(request->Future);
+            m_State->RequestPool.Destroy(request);
+        }
+
+        std::vector<BML_ImcFuture_T *> futures;
+        {
+            std::lock_guard lock(m_State->FutureMutex);
+            futures.reserve(m_State->Futures.size());
+            for (const auto &[handle, future] : m_State->Futures) {
+                (void) handle;
+                m_State->AddFutureRef(future);
+                futures.push_back(future);
+            }
+        }
+        for (auto *future : futures) {
+            BML_ImcClient detachedCallbackOwner = nullptr;
+            {
+                std::lock_guard lock(future->Mutex);
+                if (future->CallbackOwner) {
+                    detachedCallbackOwner = future->CallbackOwner;
+                    future->CallbackOwner = nullptr;
+                    future->Callback = nullptr;
+                    future->CallbackUserdata = nullptr;
+                }
+            }
+            if (detachedCallbackOwner)
+                m_State->ReleaseClientRef(detachedCallbackOwner);
+            m_State->Complete(future, BML_IMC_FUTURE_CANCELLED, BML_ERROR_CANCELLED);
+            if (future->PublicReference.exchange(false, std::memory_order_acq_rel))
+                m_State->ReleaseFutureRef(future);
+            m_State->ReleaseFutureRef(future);
+        }
+
+        std::vector<BML_ImcClient> clients;
+        {
+            std::lock_guard lock(m_State->ClientMutex);
+            clients.reserve(m_State->Clients.size());
+            for (const auto &[handle, client] : m_State->Clients) {
+                (void)handle;
+                m_State->AddClientRef(client);
+                clients.push_back(client);
+            }
+        }
+        for (auto *client : clients) {
+            const bool hadPublicReference = client->PublicReference.exchange(
+                false, std::memory_order_acq_rel);
+            if (client->InFlight.load(std::memory_order_seq_cst) != 0) {
+                std::lock_guard lock(m_State->ClientMutex);
+                m_State->TrackRetiringClientLocked(client);
+            }
+            m_State->ReleaseClientRef(client); // shutdown snapshot
+            if (hadPublicReference)
+                m_State->ReleaseClientRef(client);
+        }
     }
 
     CompletionItem *completion = nullptr;
@@ -1596,35 +1660,25 @@ void ImcRuntime::Shutdown() {
         m_State->CompletionPool.Destroy(completion);
     }
 
-    std::vector<BML_ImcFuture_T *> futures;
+    const bool prunedClean = m_State->PruneRetiringClients(nullptr);
+    bool empty = prunedClean;
+    {
+        std::shared_lock lock(m_State->RpcMutex);
+        empty = empty && m_State->RpcHandlers.empty();
+    }
+    {
+        std::shared_lock lock(m_State->SubscriptionMutex);
+        empty = empty && m_State->Subscriptions.empty();
+    }
     {
         std::lock_guard lock(m_State->FutureMutex);
-        futures.reserve(m_State->Futures.size());
-        for (const auto &[handle, future] : m_State->Futures) {
-            (void) handle;
-            futures.push_back(future);
-        }
-        m_State->Futures.clear();
+        empty = empty && m_State->Futures.empty();
     }
-    for (auto *future : futures) {
-        if (future->CallbackOwner)
-            m_State->ReleaseClientRef(future->CallbackOwner);
-        m_State->ReleaseClientRef(future->Owner);
-        m_State->FuturePool.Destroy(future);
-    }
-
-    std::vector<BML_ImcClient> clients;
     {
         std::lock_guard lock(m_State->ClientMutex);
-        clients.reserve(m_State->Clients.size());
-        for (const auto &[handle, client] : m_State->Clients) {
-            (void)handle;
-            clients.push_back(client);
-        }
-        m_State->Clients.clear();
+        empty = empty && m_State->RetiringClients.empty() && m_State->Clients.empty();
     }
-    for (auto *client : clients)
-        delete client;
+    return empty;
 }
 
 int ImcRuntime::GetTopicSubscriberCount(BML_ImcClient client, BML_ImcTopicId topicId,

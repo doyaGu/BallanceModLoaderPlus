@@ -63,8 +63,10 @@ void ResetHost() {
               BML_OK);
 }
 
-int BML_CDECL RegisterCommand(const char *, const BML_CommandDefinition *definition,
+int BML_CDECL RegisterCommand(BML_ModContextHandle ctx, const BML_CommandDefinition *definition,
                               BML_CommandHandle *outHandle) {
+    if (!ctx)
+        return BML_ERROR_INVALID_HANDLE;
     if (!definition || !outHandle || !definition->Name || !definition->Execute || g_Host.Registered)
         return BML_ERROR_INVALID_PARAMETER;
 
@@ -85,7 +87,9 @@ int BML_CDECL RegisterCommand(const char *, const BML_CommandDefinition *definit
     return BML_OK;
 }
 
-int BML_CDECL UnregisterCommand(const char *, BML_CommandHandle handle) {
+int BML_CDECL UnregisterCommand(BML_ModContextHandle ctx, BML_CommandHandle handle) {
+    if (!ctx)
+        return BML_ERROR_INVALID_HANDLE;
     if (!g_Host.Registered || handle != g_Host.Handle)
         return BML_ERROR_INVALID_HANDLE;
     if (g_Host.UnregisterStatus != BML_OK)
@@ -98,7 +102,9 @@ int BML_CDECL UnregisterCommand(const char *, BML_CommandHandle handle) {
     return BML_OK;
 }
 
-int BML_CDECL SetCommandEnabled(const char *, BML_CommandHandle handle, int enabled) {
+int BML_CDECL SetCommandEnabled(BML_ModContextHandle ctx, BML_CommandHandle handle, int enabled) {
+    if (!ctx)
+        return BML_ERROR_INVALID_HANDLE;
     if (!g_Host.Registered || handle != g_Host.Handle)
         return BML_ERROR_INVALID_HANDLE;
     g_Host.Enabled = enabled != 0;

@@ -95,7 +95,7 @@ namespace {
         Require(release == std::to_string(major) + "." + std::to_string(minor) + "." + std::to_string(patch),
                 "SDK numeric version did not match Loader");
         for (const char *name : {"CKGetPluginInfoCount", "CKGetPluginInfo", "RegisterBehaviorDeclarations",
-                                 "BML_GetInterface"})
+                                 "BML_GetInterface", "BML_GetModInterfaceFor"})
             Require(loader.Symbol(name) != nullptr, name);
         for (const char *name : {"BML_GetLoaderPathW", "BML_GetLoaderPathUtf8", "BML_GetModRootW",
                 "BML_GetModRootUtf8", "BML_UnregisterCommand", "BML_SetCommandStatus", "BML_GetCommandInput",

@@ -12,14 +12,14 @@ class ModContext;
 class ModRecord;
 
 namespace BML {
-class ModInvocationGate;
+class ModCallFrame;
 }
 
 namespace BML::Api {
 class InputApi {
 public:
     int ReadKeyboard(ModContext &context, uint32_t flags, BML_InputKeyboardState *outState);
-    int ReadKeyboard(InputHook *input, BML::ModInvocationGate &gate, uint32_t flags,
+    int ReadKeyboard(InputHook *input, BML::ModCallFrame &frame, uint32_t flags,
                      BML_InputKeyboardState *outState);
     int AcquireBlock(ModContext &context, ModRecord &owner, uint32_t deviceMask,
                      BML_InputBlockHandle *outBlock);

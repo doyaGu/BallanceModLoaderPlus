@@ -15,6 +15,7 @@ class BMLStateReloadSmokeMod {
   BML::CommandHandle@ reloadCommand;
   BML::MenuPageHandle@ reloadPage;
   BML::DataShareHandle@ reloadDataShare;
+  BML::DataShareHandle@ reloadWatch;
   BML::HookBlockRef@ reloadHook;
 
   void OnLoad(const BML::Context &in ctx) {
@@ -30,6 +31,7 @@ class BMLStateReloadSmokeMod {
     }
     if (!ctx.IsReloading) {
       ctx.DataShare("BML").Remove("bml.state.reload.pending");
+      ctx.DataShare("BML").Remove("bml.state.reload.watch");
     }
     InstallServices(ctx);
     InstallMenuPage(ctx);
@@ -102,10 +104,14 @@ class BMLStateReloadSmokeMod {
     BML::DataShareCallback@ dataShareCallback = BML::DataShareCallback(this.OnReloadDataShare);
     ctx.DataShare("BML").RequestOnce(
         "bml.state.reload.pending", dataShareCallback, reloadDataShare);
+    BML::DataShareCallback@ watchCallback = BML::DataShareCallback(this.OnReloadWatch);
+    ctx.DataShare("BML").Watch(
+        "bml.state.reload.watch", watchCallback, reloadWatch, false);
 
     const bool timerValid = reloadTimer !is null && reloadTimer.IsValid();
     const bool commandValid = reloadCommand !is null && reloadCommand.IsValid();
-    const bool dataShareValid = reloadDataShare !is null && reloadDataShare.IsValid();
+    const bool dataShareValid = reloadDataShare !is null && reloadDataShare.IsValid() &&
+                                reloadWatch !is null && reloadWatch.IsValid();
     ctx.Log().Info("BML state reload services: v1 timer=" + (timerValid ? "valid" : "invalid") +
                 " command=" + (commandValid ? "valid" : "invalid") +
                 " datashare=" + (dataShareValid ? "valid" : "invalid"));
@@ -143,6 +149,11 @@ class BMLStateReloadSmokeMod {
   private void OnReloadDataShare(const BML::Context &in ctx,
                                  const BML::DataShareEvent &in event) {
     ctx.Log().Info("BML state reload datashare callback: v1");
+  }
+
+  private void OnReloadWatch(const BML::Context &in ctx,
+                             const BML::DataShareEvent &in event) {
+    ctx.Log().Info("BML state reload datashare watch: v1");
   }
 
   private bool InstallHook(const BML::Context &in ctx) {

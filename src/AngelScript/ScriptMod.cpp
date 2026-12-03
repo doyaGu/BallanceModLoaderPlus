@@ -1652,14 +1652,9 @@ bool ScriptMod::ReleaseScriptServices(bool *outRetryable, std::string *outDiagno
         ok = false;
     };
 
-    bool authorRetryable = false;
-    std::string authorDiag;
-    bool authorReleased = RetireScriptRuntime(m_AuthorRuntime, &authorRetryable, &authorDiag);
-    if (!authorReleased) {
-        const std::string msg =
-            authorDiag.empty() ? std::string("Failed to release author runtime blocks.") : authorDiag;
-        Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload, msg));
-        recordFailure(msg, authorRetryable);
+    if (m_AuthorRuntime) {
+        m_AuthorRuntime->Active = false;
+        m_AuthorRuntime->Accepting = false;
     }
 
     if (!m_Events.Release())
@@ -1718,6 +1713,15 @@ bool ScriptMod::ReleaseScriptServices(bool *outRetryable, std::string *outDiagno
                                     : std::string("Failed to release commands.");
         Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload, msg));
         recordFailure(msg, commandRetryable);
+    }
+
+    bool authorRetryable = false;
+    std::string authorDiag;
+    if (!RetireScriptRuntime(m_AuthorRuntime, &authorRetryable, &authorDiag)) {
+        const std::string msg =
+            authorDiag.empty() ? std::string("Failed to release author runtime blocks.") : authorDiag;
+        Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload, msg));
+        recordFailure(msg, authorRetryable);
     }
 
     if (!ok) {

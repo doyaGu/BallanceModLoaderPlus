@@ -46,7 +46,7 @@ class PackageTest(unittest.TestCase):
         self.abi_path.parent.mkdir(parents=True)
         self.abi = {"schema": 2, "runtime": "sdl", "platform": "linux",
                     "architecture": "x64", "host_linkage": "dynamic", "version": "0.4.0",
-                    "scripts": False, "mod_api": "bml.mod", "mod_api_major": 1, "sdk_abi": "a" * 64}
+                    "scripts": False, "mod_api": "bml.mod", "mod_api_major": 2, "sdk_abi": "a" * 64}
         self.loader = self.stage / "Managers/libBMLPlus.so"
         self.loader.parent.mkdir()
         self.loader.write_bytes(b"loader")

@@ -1,5 +1,6 @@
 #include "Imc/ImcRuntime.h"
-#include "Loader/ModInvocationGate.h"
+#include "Loader/ModCallFrame.h"
+#include "Loader/ModResourceRegistry.h"
 
 #include <gtest/gtest.h>
 
@@ -835,7 +836,7 @@ TEST_F(ImcRuntimeTest, CleanupOwnerRevokesRegistrationsBeforeDispatch) {
                                   &subscription),
               BML_OK);
 
-    m_Runtime.CleanupOwner("test.provider");
+    EXPECT_TRUE(m_Runtime.CleanupOwner("test.provider"));
     m_Provider = nullptr;
 
     BML_ImcFuture future = nullptr;
@@ -869,7 +870,7 @@ TEST_F(ImcRuntimeTest, CleanupOwnerReleasesQueuedConsumerHandlesSafely) {
     });
     worker.join();
     ASSERT_NE(future, nullptr);
-    m_Runtime.CleanupOwner("test.consumer");
+    EXPECT_TRUE(m_Runtime.CleanupOwner("test.consumer"));
     m_Consumer = nullptr;
     m_Runtime.Pump();
     EXPECT_EQ(calls.load(std::memory_order_relaxed), 0);
@@ -892,7 +893,7 @@ TEST(ImcRuntimeShutdownTest, InvalidatesLeakedPublicHandlesWithoutCrashing) {
               BML_OK);
     BML_ImcFuture future = nullptr;
     ASSERT_EQ(runtime.CallRpc(consumer, rpc, nullptr, nullptr, &future), BML_OK);
-    runtime.Shutdown();
+    EXPECT_TRUE(runtime.Shutdown());
 }
 
 TEST_F(ImcRuntimeTest, CloseClientCompletesAfterReentrantImcCallback) {
@@ -965,7 +966,7 @@ TEST_F(ImcRuntimeTest, UnsubscribeCompletesAfterReentrantTopicCallback) {
     EXPECT_EQ(delivered, 0u);
 }
 
-TEST_F(ImcRuntimeTest, UnregisterWaitsForConcurrentCallerThreadRpc) {
+TEST_F(ImcRuntimeTest, UnregisterClosesAdmissionImmediatelyAndCleanupOwnerReportsBusyUntilCallerThreadRpcExits) {
     BML_ImcRpcId rpc = 0;
     ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/blocking", &rpc), BML_OK);
     std::promise<void> entered;
@@ -993,19 +994,23 @@ TEST_F(ImcRuntimeTest, UnregisterWaitsForConcurrentCallerThreadRpc) {
         EXPECT_EQ(m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &future), BML_OK);
     });
     entered.get_future().wait();
-    auto unregister = std::async(std::launch::async, [&] {
-        return m_Runtime.UnregisterRpc(m_Provider, rpc);
-    });
-    EXPECT_EQ(unregister.wait_for(std::chrono::milliseconds(20)),
-              std::future_status::timeout);
+    // Unregister closes admission immediately without waiting for the blocking worker callback.
+    EXPECT_EQ(m_Runtime.UnregisterRpc(m_Provider, rpc), BML_OK);
+    int available = 1;
+    EXPECT_EQ(m_Runtime.IsRpcAvailable(m_Consumer, rpc, &available), BML_OK);
+    EXPECT_EQ(available, 0);
+    // CleanupOwner closes owner admission non-blockingly and reports busy while in-flight.
+    EXPECT_FALSE(m_Runtime.CleanupOwner("test.provider"));
+
     release.set_value();
     caller.join();
-    EXPECT_EQ(unregister.get(), BML_OK);
+    EXPECT_TRUE(m_Runtime.CleanupOwner("test.provider"));
+    m_Provider = nullptr;
     ASSERT_NE(future, nullptr);
     EXPECT_EQ(m_Runtime.FutureRelease(future), BML_OK);
 }
 
-TEST_F(ImcRuntimeTest, UnsubscribeWaitsForConcurrentCallerThreadTopic) {
+TEST_F(ImcRuntimeTest, UnsubscribeClosesAdmissionImmediatelyAndCleanupOwnerReportsBusyUntilCallerThreadTopicExits) {
     BML_ImcTopicId topic = 0;
     ASSERT_EQ(m_Runtime.GetTopicId(m_Provider, "sample/v1/topic/blocking", &topic), BML_OK);
     std::promise<void> entered;
@@ -1036,22 +1041,26 @@ TEST_F(ImcRuntimeTest, UnsubscribeWaitsForConcurrentCallerThreadTopic) {
         EXPECT_EQ(m_Runtime.Publish(m_Provider, topic, &message, nullptr), BML_OK);
     });
     entered.get_future().wait();
-    auto unsubscribe = std::async(std::launch::async, [&] {
-        return m_Runtime.Unsubscribe(m_Consumer, subscription);
-    });
-    EXPECT_EQ(unsubscribe.wait_for(std::chrono::milliseconds(20)),
-              std::future_status::timeout);
+    // Unsubscribe removes lookup immediately without blocking on the in-flight worker callback.
+    EXPECT_EQ(m_Runtime.Unsubscribe(m_Consumer, subscription), BML_OK);
+    size_t count = 1;
+    EXPECT_EQ(m_Runtime.GetTopicSubscriberCount(m_Provider, topic, &count), BML_OK);
+    EXPECT_EQ(count, 0u);
+    EXPECT_FALSE(m_Runtime.CleanupOwner("test.consumer"));
+
     release.set_value();
     publisher.join();
-    EXPECT_EQ(unsubscribe.get(), BML_OK);
+    EXPECT_TRUE(m_Runtime.CleanupOwner("test.consumer"));
+    m_Consumer = nullptr;
 }
 
 TEST(ImcPerformanceGate, DirectRpcMeetsReleaseThreshold) {
 #ifndef NDEBUG
     GTEST_SKIP() << "Performance gate runs only in Release builds";
 #else
-    BML::ModInvocationGate invocationGate;
-    BML::ImcRuntime runtime(&invocationGate);
+    BML::ModResourceRegistry registry;
+    BML::ModCallFrame callFrame;
+    BML::ImcRuntime runtime(&registry, &callFrame);
     BML_ImcClient provider = nullptr;
     BML_ImcClient consumer = nullptr;
     ASSERT_EQ(runtime.OpenClient("perf.provider", &provider), BML_OK);
@@ -1109,8 +1118,9 @@ TEST(ImcPerformanceGate, CallerThreadTopicMeetsReleaseThreshold) {
 #ifndef NDEBUG
     GTEST_SKIP() << "Performance gate runs only in Release builds";
 #else
-    BML::ModInvocationGate invocationGate;
-    BML::ImcRuntime runtime(&invocationGate);
+    BML::ModResourceRegistry registry;
+    BML::ModCallFrame callFrame;
+    BML::ImcRuntime runtime(&registry, &callFrame);
     BML_ImcClient publisher = nullptr;
     BML_ImcClient consumer = nullptr;
     ASSERT_EQ(runtime.OpenClient("topic-perf.publisher", &publisher), BML_OK);
@@ -1181,5 +1191,120 @@ TEST(ImcPerformanceGate, CallerThreadTopicMeetsReleaseThreshold) {
     EXPECT_EQ(runtime.CloseClient(consumer), BML_OK);
     EXPECT_EQ(runtime.CloseClient(publisher), BML_OK);
 #endif
+}
+
+TEST(ImcRuntimeConcurrencyTest, CallerThreadRpcRacingWithCloseAndCleanupDoesNotUaf) {
+    BML::ModResourceRegistry registry;
+    BML::ModCallFrame callFrame;
+    BML::ImcRuntime runtime(&registry, &callFrame);
+
+    BML_ModContextHandle providerOwner = 0;
+    BML_ModContextHandle callerOwner = 0;
+    ASSERT_EQ(registry.IssueOwner("provider.uaf", reinterpret_cast<ModRecord *>(0x2001), nullptr, 1,
+                                  BML::OwnerKind::Native, providerOwner),
+              BML_OK);
+    ASSERT_EQ(registry.IssueOwner("caller.uaf", reinterpret_cast<ModRecord *>(0x2002), nullptr, 1,
+                                  BML::OwnerKind::Native, callerOwner),
+              BML_OK);
+
+    BML_ImcClient provider = nullptr;
+    BML_ImcClient caller = nullptr;
+    ASSERT_EQ(runtime.OpenClient("provider.uaf", &provider, providerOwner), BML_OK);
+    ASSERT_EQ(runtime.OpenClient("caller.uaf", &caller, callerOwner), BML_OK);
+
+    BML_ImcRpcId rpc = BML_IMC_INVALID_ID;
+    ASSERT_EQ(runtime.GetRpcId(provider, "test/v1/rpc/barrier", &rpc), BML_OK);
+
+    struct BarrierState {
+        std::promise<void> EnteredPromise;
+        std::shared_future<void> Entered = EnteredPromise.get_future().share();
+        std::promise<void> ReleasePromise;
+        std::shared_future<void> Release = ReleasePromise.get_future().share();
+    } state;
+
+    BML_ImcRpcRegistrationOptions regOpts = BML_IMC_RPC_REGISTRATION_OPTIONS_INIT;
+    regOpts.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
+    ASSERT_EQ(runtime.RegisterRpc(
+                  provider, rpc, &regOpts,
+                  [](BML_ImcRpcId, const BML_ImcMessage *, BML_ImcResponse *res, void *ud) {
+                      auto *s = static_cast<BarrierState *>(ud);
+                      s->EnteredPromise.set_value();
+                      s->Release.wait();
+                      return BML::ImcRuntime::ResponseWrite(res, "ok", 3, BML_IMC_INVALID_ID);
+                  },
+                  &state),
+              BML_OK);
+
+    BML_ImcFuture future = nullptr;
+    std::thread callerThread([&] {
+        EXPECT_EQ(runtime.CallRpc(caller, rpc, nullptr, nullptr, &future), BML_OK);
+    });
+    state.Entered.wait();
+
+    // Concurrent CloseClient + repeated CleanupOwner while handler is in-flight must not UAF or double-track.
+    EXPECT_EQ(runtime.CloseClient(provider), BML_OK);
+    EXPECT_FALSE(runtime.CleanupOwner("provider.uaf"));
+    EXPECT_FALSE(runtime.CleanupOwner("provider.uaf"));
+
+    state.ReleasePromise.set_value();
+    callerThread.join();
+
+    if (future)
+        EXPECT_EQ(runtime.FutureRelease(future), BML_OK);
+    EXPECT_TRUE(runtime.CleanupOwner("provider.uaf"));
+    EXPECT_TRUE(runtime.CleanupOwner("caller.uaf"));
+}
+
+TEST(ImcRuntimeConcurrencyTest, ShutdownWhileCallerThreadRpcInFlightRetainsFutureAndRetriesCleanly) {
+    BML::ModResourceRegistry registry;
+    BML::ModCallFrame callFrame;
+    BML::ImcRuntime runtime(&registry, &callFrame);
+
+    BML_ImcClient provider = nullptr;
+    BML_ImcClient caller = nullptr;
+    ASSERT_EQ(runtime.OpenClient("provider.shut", &provider), BML_OK);
+    ASSERT_EQ(runtime.OpenClient("caller.shut", &caller), BML_OK);
+
+    BML_ImcRpcId rpc = BML_IMC_INVALID_ID;
+    ASSERT_EQ(runtime.GetRpcId(provider, "test/v1/rpc/shutdown-race", &rpc), BML_OK);
+
+    struct BarrierState {
+        std::promise<void> EnteredPromise;
+        std::shared_future<void> Entered = EnteredPromise.get_future().share();
+        std::promise<void> ReleasePromise;
+        std::shared_future<void> Release = ReleasePromise.get_future().share();
+    } state;
+
+    BML_ImcRpcRegistrationOptions regOpts = BML_IMC_RPC_REGISTRATION_OPTIONS_INIT;
+    regOpts.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
+    ASSERT_EQ(runtime.RegisterRpc(
+                  provider, rpc, &regOpts,
+                  [](BML_ImcRpcId, const BML_ImcMessage *, BML_ImcResponse *res, void *ud) {
+                      auto *s = static_cast<BarrierState *>(ud);
+                      s->EnteredPromise.set_value();
+                      s->Release.wait();
+                      return BML::ImcRuntime::ResponseWrite(res, "done", 5, BML_IMC_INVALID_ID);
+                  },
+                  &state),
+              BML_OK);
+
+    BML_ImcFuture future = nullptr;
+    int callStatus = BML_ERROR_FAIL;
+    std::thread callerThread([&] {
+        callStatus = runtime.CallRpc(caller, rpc, nullptr, nullptr, &future);
+    });
+    state.Entered.wait();
+
+    // Shutdown while worker CallRpc/Invoke is in-flight must return false and retain Future/Client until exit.
+    EXPECT_FALSE(runtime.Shutdown());
+    EXPECT_FALSE(runtime.Shutdown());
+
+    state.ReleasePromise.set_value();
+    callerThread.join();
+    EXPECT_EQ(callStatus, BML_OK);
+    if (future)
+        (void)runtime.FutureRelease(future);
+
+    EXPECT_TRUE(runtime.Shutdown());
 }
 } // namespace

@@ -1,7 +1,6 @@
 #include "Api/BehaviorApi.h"
 
 #include <cstdint>
-#include "Platform/Module.h"
 #include <memory>
 #include <new>
 #include <string>
@@ -64,26 +63,24 @@ int OpenRunResult(const BML::Behavior::Internal::OpenRun &opened,
     return BML_OK;
 }
 
-int BML_BEHAVIOR_CALL OpenSession(BML_BehaviorString requestedOwner,
+int BML_BEHAVIOR_CALL OpenSession(BML_ModContextHandle ctx,
                                   BML_BehaviorSession *outSession,
                                   BML_BehaviorStatus *status) {
-    const void *caller = BML_CALLER_ADDRESS();
     if (!PrepareStatus(status) || !outSession)
         return BML_ERROR_INVALID_PARAMETER;
     *outSession = nullptr;
     return Enter(status, [&](ModContext &context, Status &result) {
-        std::string requested;
-        if (!ReadString(requestedOwner, requested))
-            return BML_ERROR_INVALID_PARAMETER;
-        const bool isLoaderRequest = context.IsLoaderOwnerActive() && requested == "BML";
+        BML::ModResourceRegistry::OwnerLease lease;
+        const int leaseStatus =
+            context.GetModLoader().Resources().TryAcquireOwnerLease(ctx, false, lease);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
+        const bool isLoaderRequest =
+            context.IsLoaderOwnerActive() && lease.Kind() == BML::OwnerKind::SystemBml;
         if (!context.AreModsLoaded() && !isLoaderRequest)
             return BML_ERROR_FROZEN;
-        const std::string owner = context.GetModLoader().GetNativeModOwnerId(
-            caller, requested.empty() ? nullptr : requested.c_str());
-        if (owner.empty() || (!requested.empty() && owner != requested))
-            return BML_ERROR_ACCESS_DENIED;
         std::uintptr_t id = 0;
-        result = context.BehaviorSessions().OpenSession(owner, id);
+        result = context.BehaviorSessions().OpenSession(lease.OwnerId(), id);
         if (!result)
             return ResultCode(result);
         *outSession = SessionHandle(id);

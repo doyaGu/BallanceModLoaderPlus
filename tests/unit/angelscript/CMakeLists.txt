@@ -21,7 +21,8 @@ if (BML_WITH_ANGELSCRIPT)
             ${BML_SOURCE_DIR}/AngelScript/ScriptTimerService.cpp
             ${BML_SOURCE_DIR}/Console/Shell/ShellIo.cpp
             ${BML_SOURCE_DIR}/DataShare/DataShare.cpp
-            ${BML_SOURCE_DIR}/Loader/ModInvocationGate.cpp
+            ${BML_SOURCE_DIR}/Loader/ModCallFrame.cpp
+            ${BML_SOURCE_DIR}/Loader/ModResourceRegistry.cpp
             DEPENDENCIES
             BML_StringUtils
             CK2 VxMath
@@ -111,7 +112,7 @@ if (BML_WITH_ANGELSCRIPT)
             ${BML_SOURCE_DIR}/AngelScript/ScriptDiagnostic.cpp
             ${BML_SOURCE_DIR}/AngelScript/ScriptFunctionSupport.cpp
             ${BML_SOURCE_DIR}/AngelScript/ScriptStringInterop.cpp
-            ${BML_SOURCE_DIR}/Loader/ModInvocationGate.cpp
+            ${BML_SOURCE_DIR}/Loader/ModCallFrame.cpp
             DEPENDENCIES
             BML_StringUtils
             CK2 VxMath

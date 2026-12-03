@@ -100,7 +100,7 @@ def main():
         stage = root / "staged"
         output = root / "server"
         output.mkdir()
-        abi = {"schema": 2, **target, "mod_api": "bml.mod", "mod_api_major": 1,
+        abi = {"schema": 2, **target, "mod_api": "bml.mod", "mod_api_major": 2,
                "sdk_abi": "a" * 64, "configuration": "Debug", "scripts": False,
                "extension_abis": {"engine": "b" * 64 + "-Debug", "imgui": "c" * 64 + "-Debug"},
                "version": "v0"}
@@ -191,7 +191,7 @@ def main():
                 shutil.copyfile(args.player_fixture, game / loader_relative)
                 assert "wrong-format-or-architecture" in updater("doctor", success=False)
             (game / loader_relative).write_bytes(saved_loader)
-            for unsupported in ({"mod_api": "unknown"}, {"mod_api_major": 2}):
+            for unsupported in ({"mod_api": "unknown"}, {"mod_api_major": 1}):
                 put_json(stage / "ModLoader/BML.abi.json", {**stage_abi, **unsupported})
                 rejected = run(sys.executable, args.packager, "--stage", stage,
                     "--output", root / "unsupported-protocol", "--version", "v1",

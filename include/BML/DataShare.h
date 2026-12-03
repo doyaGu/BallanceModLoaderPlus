@@ -18,36 +18,91 @@
 //
 // Keys are 1 to 255 bytes and compared byte for byte, case included. A key outside
 // that range is refused by every function here, which reports it the same way as a
-// key that is simply absent.
+// key that is simply absent (or BML_ERROR_INVALID_PARAMETER for BML_DataShare_Watch).
 //
-// Values are copied in and out and may be any size, zero included. There is no
-// notification when a value changes, only BML_DataShare_Request for the first time
-// one appears, so a Mod that has to follow a value polls it.
+// Values are copied in and out and may be any size, zero included. Synchronous
+// reads and writes may be called from any thread under the store's internal lock.
 //
-// Unlike the rest of the SDK this is locked internally and may be used from any
-// thread. Callbacks run outside the stored-value lock, on whichever thread called
-// BML_DataShare_Set. Dispatch is serialized with cancellation and owner retirement,
-// so callbacks should stay short. A Mod that only touches the game from the game
-// thread should queue game work for OnProcess instead of doing it in the callback.
-// An exception escaping a callback is swallowed. Stop worker threads before
-// OnUnload returns; an API call cannot safely continue after its caller DLL is
-// released.
+// Asynchronous readiness and change observation use BML_DataShare_Watch with an
+// explicit BML_ModContextHandle owner capability. By default, events are snapshot-copied
+// and delivered on the game-thread safepoint (coalescing rapid continuous updates to the
+// latest version per key); native callers may explicitly opt in to
+// BML_DATASHARE_EXEC_CALLER_THREAD for synchronous inline delivery under a non-blocking
+// host lease (with the caller honoring worker-thread CK/UI restrictions).
 #ifndef BML_DATASHARE_H
 #define BML_DATASHARE_H
 
 #include "BML/Defines.h"
+#include "BML/Types.h"
 
 BML_BEGIN_CDECLS
 
 typedef struct BML_DataShare BML_DataShare;
-typedef uint64_t BML_DataShareRequest;
+typedef uint64_t BML_DataShareWatch;
 
-#define BML_DATASHARE_INVALID_REQUEST ((BML_DataShareRequest) 0)
+#define BML_DATASHARE_INVALID_WATCH ((BML_DataShareWatch) 0)
 
-typedef void (BML_CDECL *BML_DataShareCallback)(const char *key, const void *data,
-                                                 size_t size, void *userdata);
-typedef void (BML_CDECL *BML_DataShareCleanupCallback)(const char *key,
-                                                        void *userdata);
+typedef enum BML_DataShareEventKind {
+    BML_DATASHARE_EVENT_SET = 1,
+    BML_DATASHARE_EVENT_REMOVE = 2,
+} BML_DataShareEventKind;
+
+typedef enum BML_DataShareEventFlags {
+    BML_DATASHARE_EVENT_NONE = 0,
+    BML_DATASHARE_EVENT_INITIAL = 1u << 0,
+    BML_DATASHARE_EVENT_FINAL = 1u << 1,
+} BML_DataShareEventFlags;
+
+typedef enum BML_DataShareWatchMode {
+    BML_DATASHARE_WATCH_ONCE = 1,
+    BML_DATASHARE_WATCH_CONTINUOUS = 2,
+} BML_DataShareWatchMode;
+
+typedef enum BML_DataShareExecution {
+    BML_DATASHARE_EXEC_GAME_THREAD = 0,
+    BML_DATASHARE_EXEC_CALLER_THREAD = 1,
+} BML_DataShareExecution;
+
+typedef enum BML_DataShareWatchFlags {
+    BML_DATASHARE_WATCH_FLAG_NONE = 0,
+    BML_DATASHARE_WATCH_FLAG_EMIT_INITIAL = 1u << 0,
+    BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST = 1u << 1,
+} BML_DataShareWatchFlags;
+
+typedef enum BML_DataShareWatchOutcome {
+    BML_DATASHARE_WATCH_ACTIVE = 0,
+    BML_DATASHARE_WATCH_ALREADY_COMPLETED = 1,
+} BML_DataShareWatchOutcome;
+
+#pragma pack(push, 8)
+
+typedef struct BML_DataShareEvent {
+    size_t StructSize;
+    const char *Key;
+    uint64_t Version;
+    const void *Data;
+    size_t DataSize;
+    uint32_t Kind;
+    uint32_t Flags;
+} BML_DataShareEvent;
+
+typedef void (BML_CDECL *BML_DataShareWatchCallback)(
+    const BML_DataShareEvent *event, void *userData);
+typedef void (BML_CDECL *BML_DataShareReleaseCallback)(void *userData);
+
+typedef struct BML_DataShareWatchDesc {
+    size_t StructSize;
+    const char *Key;
+    uint32_t Mode;
+    uint32_t Execution;
+    uint32_t Flags;
+    uint32_t Reserved;
+    BML_DataShareWatchCallback Callback;
+    BML_DataShareReleaseCallback Release;
+    void *UserData;
+} BML_DataShareWatchDesc;
+
+#pragma pack(pop)
 
 // The instance called name, created on the first call for that name, with a
 // reference already added for the returned handle. A null or empty name means the
@@ -57,15 +112,15 @@ BML_EXPORT BML_DataShare *BML_CDECL BML_GetDataShare(const char *name);
 BML_EXPORT uint32_t BML_CDECL BML_DataShare_AddRef(BML_DataShare *handle);
 BML_EXPORT uint32_t BML_CDECL BML_DataShare_Release(BML_DataShare *handle);
 
-// Set copies size bytes out of data and replaces whatever the key held, then fires
-// the waiters queued by BML_DataShare_Request for it. It returns 0 for an invalid
-// key and for a null data with a non-zero size; a null data with size 0 stores an
-// empty value, which reads back the same as an absent one through Get and SizeOf,
-// so use BML_DataShare_Has to tell them apart.
+// Set copies size bytes out of data, advances the key's monotonic Version, replaces
+// whatever the key held, and notifies active watches for it. It returns 0 for an
+// invalid key and for a null data with a non-zero size; a null data with size 0
+// stores a present empty value (SET event with DataSize=0), which reads back the
+// same as an absent one through Get and SizeOf, so use BML_DataShare_Has (or
+// BML_DATASHARE_EVENT_SET vs REMOVE in watch callbacks) to tell them apart.
 //
-// Remove drops the key. Waiters still queued for it are fired with a null data and
-// a size of 0 rather than left waiting, so a Request callback has to handle that.
-// Nothing is reported, and removing a key that was never there is not an error.
+// Remove drops the key, advances its monotonic Version when present or watched, and
+// notifies active watches with BML_DATASHARE_EVENT_REMOVE (Data=NULL, DataSize=0).
 BML_EXPORT int BML_CDECL BML_DataShare_Set(BML_DataShare *handle, const char *key,
                                             const void *data, size_t size);
 BML_EXPORT void BML_CDECL BML_DataShare_Remove(BML_DataShare *handle,
@@ -103,48 +158,32 @@ BML_EXPORT int BML_CDECL BML_DataShare_Has(const BML_DataShare *handle,
 BML_EXPORT size_t BML_CDECL BML_DataShare_SizeOf(const BML_DataShare *handle,
                                                   const char *key);
 
-// Enqueue one-shot waiter; (callback, userdata, cleanup) order is intentional.
-// If the key already exists, callback fires immediately; otherwise it fires once when set.
-// The callback is invoked out-of-lock. Cleanup is always invoked exactly once.
-// So this is how one Mod waits for another that may not have loaded yet. The
-// callback fires on the calling thread when the key is already there and on the
-// thread that called Set when it is not, and the data pointer it gets is only good
-// for the length of the call. It fires once and is then forgotten, including when
-// BML_DataShare_Remove wakes it with a null data. Do not queue a new waiter from
-// inside the callback: the key is present by then, so the new one fires immediately
-// and recurses. Poll the value instead to follow one that changes.
+// Registers an asynchronous one-shot readiness waiter (BML_DATASHARE_WATCH_ONCE) or
+// continuous observer (BML_DATASHARE_WATCH_CONTINUOUS) owned by ctx.
 //
-// Cleanup is where the userdata is released. It runs right after the callback, and
-// it runs on its own when the handle, the key, or the callback is invalid, so a Mod
-// that allocated the userdata never leaks it. A non-zero request identifies a
-// queued waiter. An immediate callback returns zero because it has already finished.
-// Remaining requests are cancelled before their callback DLL is released.
-// Calls rejected by owner or function-address validation only enter cleanup when
-// that cleanup address was validated independently.
-BML_EXPORT BML_DataShareRequest BML_CDECL BML_DataShare_Request(
-    BML_DataShare *handle, const char *key, BML_DataShareCallback callback,
-    void *userdata, BML_DataShareCleanupCallback cleanup);
+// On entry, outWatch (if non-null) is set to BML_DATASHARE_INVALID_WATCH and
+// outOutcome (if non-null) is set to BML_DATASHARE_WATCH_ACTIVE.
+// On failure (invalid arguments, version mismatch, invalid/frozen ctx, missing host
+// runtime, or foreign callback/release code address), returns BML_ERROR_* and invokes
+// neither Callback nor Release; the caller keeps ownership of userData.
+// On BML_OK, ownership of userData transfers to the host, which invokes Release
+// (if non-null) on the game-thread safepoint after the final in-flight callback
+// exits. If Mode is ONCE under CALLER_THREAD and the key is already present, Callback
+// runs synchronously with INITIAL|FINAL, *outOutcome is ALREADY_COMPLETED, and *outWatch
+// remains BML_DATASHARE_INVALID_WATCH (Release still runs on the safepoint).
+BML_EXPORT int BML_CDECL BML_DataShare_Watch(
+    BML_DataShare *handle, BML_ModContextHandle ctx,
+    const BML_DataShareWatchDesc *desc, BML_DataShareWatch *outWatch,
+    uint32_t *outOutcome);
 
-// The explicit-owner form is for worker threads and DLLs that provide more than
-// one Mod, where the loader cannot infer a unique owner from the active callback.
-// ownerId must name a Mod owned by the calling DLL.
-BML_EXPORT BML_DataShareRequest BML_CDECL BML_DataShare_RequestForOwner(
-    BML_DataShare *handle, const char *ownerId, const char *key,
-    BML_DataShareCallback callback, void *userdata,
-    BML_DataShareCleanupCallback cleanup);
-
-// Cancels one still-queued request owned by the calling Mod and runs its cleanup
-// exactly once. Returns 1 when the request was cancelled and 0 when it was
-// invalid, belonged to another Mod, or had already fired. The automatic-owner form
-// requires the calling DLL to own exactly one Mod.
-BML_EXPORT int BML_CDECL BML_DataShare_CancelRequest(
-    BML_DataShare *handle, BML_DataShareRequest request);
-
-// Explicit-owner cancellation for a DLL that provides more than one Mod. ownerId
-// must name a Mod owned by the calling DLL.
-BML_EXPORT int BML_CDECL BML_DataShare_CancelRequestForOwner(
-    BML_DataShare *handle, const char *ownerId,
-    BML_DataShareRequest request);
+// Logically cancels an active watch owned by ctx. Safe to call from any thread
+// including from inside the watch's own callback. Closes admission immediately,
+// drops still-queued undelivered game-thread events, and schedules Release once all
+// in-flight callbacks finish. Returns BML_OK on first cancellation,
+// BML_ERROR_ACCESS_DENIED when owned by a different ctx, and
+// BML_ERROR_INVALID_HANDLE for zero/unknown/already-retired watches.
+BML_EXPORT int BML_CDECL BML_DataShare_CancelWatch(
+    BML_DataShare *handle, BML_ModContextHandle ctx, BML_DataShareWatch watch);
 
 BML_END_CDECLS
 

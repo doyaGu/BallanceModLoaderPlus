@@ -163,7 +163,7 @@ def main() -> int:
     if (abi.get("schema") not in (1, 2) or not valid_update_target(target)
             or not re.fullmatch(r"[0-9a-f]{64}", abi.get("sdk_abi", ""))):
         parser.error("Stage has no valid BML ABI descriptor")
-    if abi["schema"] == 2 and (abi.get("mod_api") != "bml.mod" or abi.get("mod_api_major") != 1):
+    if abi["schema"] == 2 and (abi.get("mod_api") != "bml.mod" or abi.get("mod_api_major") != 2):
         parser.error("Stage has an unsupported native Mod C protocol")
     if abi.get("version") != args.version:
         parser.error(f"Requested version {args.version} does not match the stage version {abi.get('version')!r}")

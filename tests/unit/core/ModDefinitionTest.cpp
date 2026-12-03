@@ -38,20 +38,20 @@ BML_DEFINE_MOD(InlineMod, {
 
 TEST(ModDefinition, InlineFieldsAreLazyOwnedAndUseTheExistingProtocol) {
     const BML_ModInterface *api = reinterpret_cast<const BML_ModInterface *>(1);
-    EXPECT_EQ(BML_GetModInterface(2, &api), BML_ERROR_VERSION_MISMATCH);
+    EXPECT_EQ(BML_GetModInterface(BML_MOD_INTERFACE_MAJOR + 1, &api), BML_ERROR_VERSION_MISMATCH);
     EXPECT_EQ(api, nullptr);
-    EXPECT_EQ(BML_GetModInterface(1, nullptr), BML_ERROR_INVALID_PARAMETER);
+    EXPECT_EQ(BML_GetModInterface(BML_MOD_INTERFACE_MAJOR, nullptr), BML_ERROR_INVALID_PARAMETER);
     EXPECT_EQ(declarations, 0);
 
     failDeclaration = true;
-    EXPECT_EQ(BML_GetModInterface(1, &api), BML_ERROR_OUT_OF_MEMORY);
+    EXPECT_EQ(BML_GetModInterface(BML_MOD_INTERFACE_MAJOR, &api), BML_ERROR_OUT_OF_MEMORY);
     EXPECT_EQ(api, nullptr);
     EXPECT_EQ(constructions, 0);
 
     failDeclaration = false;
-    ASSERT_EQ(BML_GetModInterface(1, &api), BML_OK);
+    ASSERT_EQ(BML_GetModInterface(BML_MOD_INTERFACE_MAJOR, &api), BML_OK);
     const auto *first = api;
-    ASSERT_EQ(BML_GetModInterface(1, &api), BML_OK);
+    ASSERT_EQ(BML_GetModInterface(BML_MOD_INTERFACE_MAJOR, &api), BML_OK);
     EXPECT_EQ(api, first);
     EXPECT_EQ(declarations, 2);
     EXPECT_EQ(constructions, 0);

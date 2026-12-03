@@ -208,7 +208,6 @@ struct BML_DETAIL_MODULE_LOCAL CommandControlState {
     const BML_CommandInterface *Api = nullptr;
     BML_ModContextHandle ContextHandle = 0;
     uint64_t SlotGeneration = 0;
-    std::string OwnerId;
     BML_CommandHandle HostHandle = BML_COMMAND_INVALID_HANDLE;
 };
 
@@ -216,8 +215,7 @@ struct BML_DETAIL_MODULE_LOCAL CancelCommandHost {
     int operator()(const CommandControlState &state) const noexcept {
         if (!state.Api || state.HostHandle == BML_COMMAND_INVALID_HANDLE)
             return BML_ERROR_INVALID_HANDLE;
-        const char *ownerId = state.OwnerId.empty() ? nullptr : state.OwnerId.c_str();
-        return state.Api->Unregister(ownerId, state.HostHandle);
+        return state.Api->Unregister(state.ContextHandle, state.HostHandle);
     }
 };
 
@@ -253,22 +251,15 @@ public:
             return BML::Detail::ToResult(BML_ERROR_INVALID_HANDLE);
         const BML_CommandInterface *api = nullptr;
         BML_CommandHandle handle = BML_COMMAND_INVALID_HANDLE;
-        std::string ownerId;
-        try {
-            control->InspectState([&](const Detail::CommandControlState &s) {
-                api = s.Api;
-                handle = s.HostHandle;
-                ownerId = s.OwnerId;
-            });
-        } catch (const std::bad_alloc &) {
-            return BML::Detail::ToResult(BML_ERROR_OUT_OF_MEMORY);
-        } catch (...) {
-            return BML::Detail::ToResult(BML_ERROR_FAIL);
-        }
+        BML_ModContextHandle contextHandle = 0;
+        control->InspectState([&](const Detail::CommandControlState &s) {
+            api = s.Api;
+            handle = s.HostHandle;
+            contextHandle = s.ContextHandle;
+        });
         if (!api || handle == BML_COMMAND_INVALID_HANDLE)
             return BML::Detail::ToResult(BML_ERROR_INVALID_HANDLE);
-        const char *owner = ownerId.empty() ? nullptr : ownerId.c_str();
-        return BML::Detail::ToResult(api->SetEnabled(owner, handle, enabled ? 1 : 0));
+        return BML::Detail::ToResult(api->SetEnabled(contextHandle, handle, enabled ? 1 : 0));
     }
 
     [[nodiscard]] Result<void> Cancel() noexcept {
@@ -544,12 +535,10 @@ private:
         Mod::Detail::RegistrationTicket ticket{};
         const int code = Mod::Detail::ModSlotMap::Instance().WithGameThreadSlot(
             m_Context.Handle(), slotGen, [&](Mod::Detail::ModSlotBase &slot) -> int {
-                const std::string ownerId = slot.OwnerId;
                 const bool hasComplete = static_cast<bool>(complete);
                 Detail::CommandControlState initialState{
                     std::move(execute),   std::move(complete), api,
-                    m_Context.Handle(),   slotGen,             ownerId,
-                    BML_COMMAND_INVALID_HANDLE};
+                    m_Context.Handle(),   slotGen,             BML_COMMAND_INVALID_HANDLE};
                 auto control = std::make_shared<Detail::CommandControl>(
                     std::move(initialState), Detail::CancelCommandHost{});
                 uint64_t regId = 0;
@@ -576,8 +565,7 @@ private:
                     &ReleaseControl,
                 };
                 BML_CommandHandle hostHandle = BML_COMMAND_INVALID_HANDLE;
-                const char *ownerArg = ownerId.empty() ? nullptr : ownerId.c_str();
-                const int status = api->Register(ownerArg, &wire, &hostHandle);
+                const int status = api->Register(m_Context.Handle(), &wire, &hostHandle);
                 if (status != BML_OK || hostHandle == BML_COMMAND_INVALID_HANDLE) {
                     if (status == BML_OK) {
                         control->MarkRejectedWithHostOwnedRelease();

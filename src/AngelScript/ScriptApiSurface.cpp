@@ -234,6 +234,13 @@ static const ScriptEnumValueDescriptor kTimerTimeBaseValues[] = {
     {"TIMER_TIMEBASE_REALTIME", TimerScheduler::REALTIME, "TimerTimeBase::TIMER_TIMEBASE_REALTIME"},
 };
 
+static const ScriptEnumValueDescriptor kDataShareEventKindValues[] = {
+    {"Set", static_cast<int>(ScriptDataShareEventKind::Set),
+     "DataShareEventKind::Set"},
+    {"Remove", static_cast<int>(ScriptDataShareEventKind::Remove),
+     "DataShareEventKind::Remove"},
+};
+
 static const ScriptEnumValueDescriptor kDataShareOutcomeValues[] = {
     {"AlreadyCompleted", static_cast<int>(ScriptDataShareOutcome::AlreadyCompleted),
      "DataShareOutcome::AlreadyCompleted"},
@@ -414,6 +421,7 @@ static const ScriptEnumDescriptor kEnums[] = {
     {"TimerState", "enum TimerState", kTimerStateValues, sizeof(kTimerStateValues) / sizeof(kTimerStateValues[0])},
     {"TimerType", "enum TimerType", kTimerTypeValues, sizeof(kTimerTypeValues) / sizeof(kTimerTypeValues[0])},
     {"TimerTimeBase", "enum TimerTimeBase", kTimerTimeBaseValues, sizeof(kTimerTimeBaseValues) / sizeof(kTimerTimeBaseValues[0])},
+    {"DataShareEventKind", "enum DataShareEventKind", kDataShareEventKindValues, sizeof(kDataShareEventKindValues) / sizeof(kDataShareEventKindValues[0])},
     {"DataShareOutcome", "enum DataShareOutcome", kDataShareOutcomeValues, sizeof(kDataShareOutcomeValues) / sizeof(kDataShareOutcomeValues[0])},
     {"CommandStatus", "enum CommandStatus", kCommandStatusValues, sizeof(kCommandStatusValues) / sizeof(kCommandStatusValues[0])},
     {"ShowOption", "enum ShowOption", kShowOptionValues, sizeof(kShowOptionValues) / sizeof(kShowOptionValues[0])},

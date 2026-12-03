@@ -23,15 +23,16 @@
 
 namespace BML {
 
-struct ScriptDataShareRequestEntry {
+struct ScriptDataShareWatchEntry {
     unsigned int Generation = 0;
     asIScriptFunction *Callback = nullptr;
     bool OwnsFunctionRef = false;
     std::string Key;
     std::string Scope;
-    BML_DataShareRequest NativeRequest = BML_DATASHARE_INVALID_REQUEST;
+    uint32_t Mode = BML_DATASHARE_WATCH_ONCE;
+    BML_DataShareWatch NativeWatch = BML_DATASHARE_INVALID_WATCH;
     bool CallbackSeen = false;
-    bool CleanupSeen = false;
+    bool ReleaseSeen = false;
     bool Canceled = false;
     bool PendingCancel = false;
     int ActiveCalls = 0;
@@ -45,6 +46,9 @@ struct ScriptDataShareRequestEntry {
 struct PendingDataShareCallback {
     int Id = 0;
     unsigned int Generation = 0;
+    uint64_t Version = 0;
+    ScriptDataShareEventKind Kind = ScriptDataShareEventKind::Set;
+    uint32_t Flags = BML_DATASHARE_EVENT_NONE;
     std::vector<uint8_t> Data;
 };
 
@@ -53,6 +57,7 @@ struct DataShareCallbackInvocation {
     ScriptModContextView *ContextView = nullptr;
     asIScriptFunction *Callback = nullptr;
     std::string Key;
+    uint32_t Mode = BML_DATASHARE_WATCH_ONCE;
 #ifdef BML_TEST
     std::function<void(const ScriptDataShareEventView &)> TestCallback;
 #endif
@@ -61,7 +66,7 @@ struct DataShareCallbackInvocation {
 class ScriptDataShareServiceState {
 public:
     ~ScriptDataShareServiceState() {
-        for (auto &[id, entry] : Requests) {
+        for (auto &[id, entry] : Watches) {
             (void)id;
             if (entry.Ticket)
                 entry.Ticket->Terminal = true;
@@ -82,18 +87,18 @@ public:
     ScriptMod *Owner = nullptr;
     ScriptModRuntime *Runtime = nullptr;
     ScriptModContextView *ContextView = nullptr;
-    std::string OwnerId;
+    BML_ModContextHandle OwnerContextHandle = 0;
     bool Active = false;
     bool Accepting = false;
-    int NextRequestId = 1;
+    int NextWatchId = 1;
     unsigned int NextGeneration = 1;
     mutable std::mutex Mutex;
-    std::unordered_map<int, ScriptDataShareRequestEntry> Requests;
+    std::unordered_map<int, ScriptDataShareWatchEntry> Watches;
     std::deque<PendingDataShareCallback> PendingCallbacks;
     std::vector<asIScriptFunction *> DeferredFunctionReleases;
 };
 
-struct ScriptDataShareRequestCookie {
+struct ScriptDataShareWatchCookie {
     std::weak_ptr<ScriptDataShareServiceState> State;
     int Id = 0;
     unsigned int Generation = 0;
@@ -111,7 +116,7 @@ static bool IsDataShareCallbackSignature(asIScriptFunction *callback) {
     return ScriptFunctionHasSignature(callback, asTYPEID_VOID, params, 2);
 }
 
-static void ReleaseScriptDataShareRequestEntry(ScriptDataShareRequestEntry &entry) {
+static void ReleaseScriptDataShareWatchEntry(ScriptDataShareWatchEntry &entry) {
     if (entry.Ticket)
         entry.Ticket->Terminal = true;
     if (entry.OwnsFunctionRef && entry.Callback) {
@@ -122,7 +127,7 @@ static void ReleaseScriptDataShareRequestEntry(ScriptDataShareRequestEntry &entr
 }
 
 static void DetachFunctionReleaseLocked(ScriptDataShareServiceState &state,
-                                        ScriptDataShareRequestEntry &entry) {
+                                        ScriptDataShareWatchEntry &entry) {
     if (entry.Ticket)
         entry.Ticket->Terminal = true;
     if (entry.OwnsFunctionRef && entry.Callback) {
@@ -161,20 +166,20 @@ static int WriteDataShareFunctionArgs(asIScriptContext *context, void *userdata)
     return code;
 }
 
-static void RetireRequestEntryLocked(const std::shared_ptr<ScriptDataShareServiceState> &state, int id) {
-    auto it = state->Requests.find(id);
-    if (it == state->Requests.end())
+static void RetireWatchEntryLocked(const std::shared_ptr<ScriptDataShareServiceState> &state, int id) {
+    auto it = state->Watches.find(id);
+    if (it == state->Watches.end())
         return;
-    if (it->second.ActiveCalls > 0 || it->second.QueuedCalls > 0 || !it->second.CleanupSeen) {
+    if (it->second.ActiveCalls > 0 || it->second.QueuedCalls > 0 || !it->second.ReleaseSeen) {
         it->second.PendingCancel = true;
         return;
     }
     DetachFunctionReleaseLocked(*state, it->second);
-    state->Requests.erase(it);
+    state->Watches.erase(it);
 }
 
-static void PurgeQueuedCallbacksForEntryLocked(const std::shared_ptr<ScriptDataShareServiceState> &state,
-                                               int id) {
+static void PurgeQueuedCallbacksForEntryLocked(
+    const std::shared_ptr<ScriptDataShareServiceState> &state, int id) {
     state->PendingCallbacks.erase(
         std::remove_if(state->PendingCallbacks.begin(),
                        state->PendingCallbacks.end(),
@@ -184,19 +189,16 @@ static void PurgeQueuedCallbacksForEntryLocked(const std::shared_ptr<ScriptDataS
         state->PendingCallbacks.end());
 }
 
-static void CancelDataShareRequest(const std::string &scope,
-                                   const std::string &ownerId,
-                                   BML_DataShareRequest request) noexcept {
-    if (request == BML_DATASHARE_INVALID_REQUEST)
+static void CancelNativeDataShareWatch(const std::string &scope,
+                                       BML_ModContextHandle ownerHandle,
+                                       BML_DataShareWatch nativeWatch) noexcept {
+    if (nativeWatch == BML_DATASHARE_INVALID_WATCH || ownerHandle == 0)
         return;
 
     BML_DataShare *share = BML_GetDataShare(scope.empty() ? nullptr : scope.c_str());
     if (!share)
         return;
-    if (!ownerId.empty())
-        (void)BML_DataShare_CancelRequestForOwner(share, ownerId.c_str(), request);
-    else
-        (void)BML_DataShare_CancelRequest(share, request);
+    (void)BML_DataShare_CancelWatch(share, ownerHandle, nativeWatch);
     BML_DataShare_Release(share);
 }
 
@@ -207,7 +209,7 @@ static bool ExecuteDataShareCallback(asIScriptFunction *callback,
                                      ScriptDiagnostic &diagnostic) {
     if (!callback || !contextView || !event) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Callback,
-                                          "DataShare request callback has invalid runtime state.");
+                                          "DataShare callback has invalid runtime state.");
         return false;
     }
 
@@ -216,66 +218,85 @@ static bool ExecuteDataShareCallback(asIScriptFunction *callback,
     call.Function = callback;
     call.Owner = owner;
     call.Phase = ScriptDiagnosticPhase::Callback;
-    call.FailurePrefix = "DataShare request callback failed";
-    call.InvalidStateMessage = "DataShare request callback has invalid runtime state.";
-    call.ContextFailureMessage = "Unable to create AngelScript context for DataShare request callback.";
-    call.SuspendedMessage = "script DataShare request callback suspended";
+    call.FailurePrefix = "DataShare callback failed";
+    call.InvalidStateMessage = "DataShare callback has invalid runtime state.";
+    call.ContextFailureMessage = "Unable to create AngelScript context for DataShare callback.";
+    call.SuspendedMessage = "script DataShare callback suspended";
     call.WriteArgs = WriteDataShareFunctionArgs;
     call.UserData = &args;
     return ExecuteScriptFunction(call, diagnostic);
 }
 
-static void QueueDataShareRequest(const std::shared_ptr<ScriptDataShareServiceState> &state,
-                                  int id,
-                                  unsigned int generation,
-                                  const void *data,
-                                  size_t size) noexcept {
-    if (!state)
+static void QueueDataShareEvent(const std::shared_ptr<ScriptDataShareServiceState> &state,
+                                int id,
+                                unsigned int generation,
+                                const BML_DataShareEvent *rawEvent) noexcept {
+    if (!state || !rawEvent)
         return;
 
     try {
-        PendingDataShareCallback event;
-        event.Id = id;
-        event.Generation = generation;
-        if (data && size > 0) {
-            const auto *bytes = static_cast<const uint8_t *>(data);
-            event.Data.assign(bytes, bytes + size);
+        PendingDataShareCallback pending;
+        pending.Id = id;
+        pending.Generation = generation;
+        pending.Version = rawEvent->Version;
+        pending.Kind = rawEvent->Kind == BML_DATASHARE_EVENT_REMOVE
+                           ? ScriptDataShareEventKind::Remove
+                           : ScriptDataShareEventKind::Set;
+        pending.Flags = rawEvent->Flags;
+        if (pending.Kind == ScriptDataShareEventKind::Set &&
+            rawEvent->Data && rawEvent->DataSize > 0) {
+            const auto *bytes = static_cast<const uint8_t *>(rawEvent->Data);
+            pending.Data.assign(bytes, bytes + rawEvent->DataSize);
         }
 
         std::lock_guard<std::mutex> guard(state->Mutex);
-        auto it = state->Requests.find(id);
-        if (it == state->Requests.end() || it->second.Generation != generation)
+        auto it = state->Watches.find(id);
+        if (it == state->Watches.end() || it->second.Generation != generation)
             return;
         it->second.CallbackSeen = true;
-        it->second.NativeRequest = BML_DATASHARE_INVALID_REQUEST;
+        if (it->second.Mode == BML_DATASHARE_WATCH_ONCE ||
+            (rawEvent->Flags & BML_DATASHARE_EVENT_FINAL) != 0) {
+            it->second.NativeWatch = BML_DATASHARE_INVALID_WATCH;
+        }
         if (!state->Active || !state->Accepting || it->second.Canceled) {
             if (it->second.Ticket)
                 it->second.Ticket->Terminal = true;
             return;
         }
 
-        state->PendingCallbacks.push_back(std::move(event));
+        if (it->second.Mode == BML_DATASHARE_WATCH_CONTINUOUS) {
+            for (auto &existing : state->PendingCallbacks) {
+                if (existing.Id == id && existing.Generation == generation) {
+                    existing.Version = pending.Version;
+                    existing.Kind = pending.Kind;
+                    existing.Flags = pending.Flags & BML_DATASHARE_EVENT_FINAL;
+                    existing.Data = std::move(pending.Data);
+                    return;
+                }
+            }
+        }
+
+        state->PendingCallbacks.push_back(std::move(pending));
         ++it->second.QueuedCalls;
     } catch (...) {
-        // DataShare invokes this through a C callback; exceptions must not escape.
     }
 }
 
-static void HandleDataShareCleanup(const std::shared_ptr<ScriptDataShareServiceState> &state,
+static void HandleDataShareRelease(const std::shared_ptr<ScriptDataShareServiceState> &state,
                                    int id,
                                    unsigned int generation) noexcept {
     if (!state)
         return;
     try {
         std::lock_guard<std::mutex> guard(state->Mutex);
-        auto it = state->Requests.find(id);
-        if (it == state->Requests.end() || it->second.Generation != generation)
+        auto it = state->Watches.find(id);
+        if (it == state->Watches.end() || it->second.Generation != generation)
             return;
-        it->second.CleanupSeen = true;
-        it->second.NativeRequest = BML_DATASHARE_INVALID_REQUEST;
+        it->second.ReleaseSeen = true;
+        it->second.NativeWatch = BML_DATASHARE_INVALID_WATCH;
         if (it->second.ActiveCalls == 0 && it->second.QueuedCalls == 0) {
             DetachFunctionReleaseLocked(*state, it->second);
-            state->Requests.erase(it);
+            state->Watches.erase(it);
         } else {
             it->second.PendingCancel = true;
         }
@@ -295,20 +316,27 @@ static bool DequeueDataShareCallback(const std::shared_ptr<ScriptDataShareServic
 
 static void FinishQueuedDataShareCallback(const std::shared_ptr<ScriptDataShareServiceState> &state,
                                           int id,
-                                          unsigned int generation) {
+                                          unsigned int generation,
+                                          uint32_t eventFlags) {
     if (!state)
         return;
     std::lock_guard<std::mutex> guard(state->Mutex);
-    auto it = state->Requests.find(id);
-    if (it == state->Requests.end() || it->second.Generation != generation)
+    auto it = state->Watches.find(id);
+    if (it == state->Watches.end() || it->second.Generation != generation)
         return;
     if (it->second.ActiveCalls > 0)
         --it->second.ActiveCalls;
-    if (it->second.Ticket)
-        it->second.Ticket->Terminal = true;
-    it->second.PendingCancel = true;
-    if (it->second.ActiveCalls == 0 && it->second.QueuedCalls == 0 && it->second.CleanupSeen)
-        RetireRequestEntryLocked(state, id);
+
+    const bool isFinal = it->second.Mode == BML_DATASHARE_WATCH_ONCE ||
+                         (eventFlags & BML_DATASHARE_EVENT_FINAL) != 0 ||
+                         it->second.Canceled || it->second.PendingCancel;
+    if (isFinal) {
+        if (it->second.Ticket)
+            it->second.Ticket->Terminal = true;
+        it->second.PendingCancel = true;
+        if (it->second.ActiveCalls == 0 && it->second.QueuedCalls == 0 && it->second.ReleaseSeen)
+            RetireWatchEntryLocked(state, id);
+    }
 }
 
 static bool PrepareQueuedDataShareCallback(const std::shared_ptr<ScriptDataShareServiceState> &state,
@@ -321,35 +349,35 @@ static bool PrepareQueuedDataShareCallback(const std::shared_ptr<ScriptDataShare
     std::lock_guard<std::mutex> guard(state->Mutex);
     if (!state->Active || !state->Accepting)
         return false;
-    auto it = state->Requests.find(event.Id);
-    if (it == state->Requests.end() || it->second.Generation != event.Generation)
+    auto it = state->Watches.find(event.Id);
+    if (it == state->Watches.end() || it->second.Generation != event.Generation)
         return false;
     if (it->second.QueuedCalls > 0)
         --it->second.QueuedCalls;
     if (it->second.Canceled) {
-        if (it->second.ActiveCalls == 0 && it->second.QueuedCalls == 0 && it->second.CleanupSeen)
-            RetireRequestEntryLocked(state, event.Id);
+        if (it->second.ActiveCalls == 0 && it->second.QueuedCalls == 0 && it->second.ReleaseSeen)
+            RetireWatchEntryLocked(state, event.Id);
         return false;
     }
 
     invocation.Owner = state->Owner;
     if (invocation.Owner && !invocation.Owner->CanDispatchScriptServiceCallback()) {
-        if (it->second.ActiveCalls == 0 && it->second.QueuedCalls == 0 && it->second.CleanupSeen)
-            RetireRequestEntryLocked(state, event.Id);
+        if (it->second.ActiveCalls == 0 && it->second.QueuedCalls == 0 && it->second.ReleaseSeen)
+            RetireWatchEntryLocked(state, event.Id);
         return false;
     }
 
 #ifdef BML_TEST
     const bool hasTestCallback = static_cast<bool>(it->second.TestCallback);
     if ((!state->ContextView || !it->second.Callback) && !hasTestCallback) {
-        if (it->second.ActiveCalls == 0 && it->second.QueuedCalls == 0 && it->second.CleanupSeen)
-            RetireRequestEntryLocked(state, event.Id);
+        if (it->second.ActiveCalls == 0 && it->second.QueuedCalls == 0 && it->second.ReleaseSeen)
+            RetireWatchEntryLocked(state, event.Id);
         return false;
     }
 #else
     if (!state->ContextView || !it->second.Callback) {
-        if (it->second.ActiveCalls == 0 && it->second.QueuedCalls == 0 && it->second.CleanupSeen)
-            RetireRequestEntryLocked(state, event.Id);
+        if (it->second.ActiveCalls == 0 && it->second.QueuedCalls == 0 && it->second.ReleaseSeen)
+            RetireWatchEntryLocked(state, event.Id);
         return false;
     }
 #endif
@@ -358,6 +386,7 @@ static bool PrepareQueuedDataShareCallback(const std::shared_ptr<ScriptDataShare
     invocation.ContextView = state->ContextView;
     invocation.Callback = it->second.Callback;
     invocation.Key = it->second.Key;
+    invocation.Mode = it->second.Mode;
 #ifdef BML_TEST
     invocation.TestCallback = it->second.TestCallback;
 #endif
@@ -371,7 +400,8 @@ static bool ProcessQueuedDataShareCallback(const std::shared_ptr<ScriptDataShare
         return true;
 
     const void *payload = pending.Data.empty() ? nullptr : pending.Data.data();
-    ScriptDataShareEventView event(&invocation.Key, payload, pending.Data.size());
+    ScriptDataShareEventView event(&invocation.Key, payload, pending.Data.size(),
+                                   pending.Version, pending.Kind, pending.Flags);
     ScriptDiagnostic diagnostic;
     bool ok = true;
 #ifdef BML_TEST
@@ -386,32 +416,38 @@ static bool ProcessQueuedDataShareCallback(const std::shared_ptr<ScriptDataShare
                                       &event,
                                       diagnostic);
     }
-    FinishQueuedDataShareCallback(state, pending.Id, pending.Generation);
+    FinishQueuedDataShareCallback(state, pending.Id, pending.Generation, pending.Flags);
     if (!ok && invocation.Owner)
         invocation.Owner->ReportCallbackFailure(diagnostic);
     return ok;
 }
 
-static void BML_CDECL OnDataShareRequest(const char *, const void *data, size_t size, void *userdata) {
-    auto *cookie = static_cast<ScriptDataShareRequestCookie *>(userdata);
+static void BML_CDECL OnDataShareWatchEvent(const BML_DataShareEvent *event, void *userdata) {
+    auto *cookie = static_cast<ScriptDataShareWatchCookie *>(userdata);
     if (!cookie)
         return;
-    QueueDataShareRequest(cookie->State.lock(), cookie->Id, cookie->Generation, data, size);
+    QueueDataShareEvent(cookie->State.lock(), cookie->Id, cookie->Generation, event);
 }
 
-static void BML_CDECL CleanupDataShareRequest(const char *, void *userdata) {
-    auto *cookie = static_cast<ScriptDataShareRequestCookie *>(userdata);
+static void BML_CDECL ReleaseDataShareWatchCookie(void *userdata) {
+    auto *cookie = static_cast<ScriptDataShareWatchCookie *>(userdata);
     if (!cookie)
         return;
-    HandleDataShareCleanup(cookie->State.lock(), cookie->Id, cookie->Generation);
+    HandleDataShareRelease(cookie->State.lock(), cookie->Id, cookie->Generation);
     delete cookie;
 }
 
 ScriptDataShareEventView::ScriptDataShareEventView(const std::string *key,
                                                    const void *data,
-                                                   size_t size)
-    : m_Key(key ? *key : std::string()) {
-    if (data && size > 0) {
+                                                   size_t size,
+                                                   uint64_t version,
+                                                   ScriptDataShareEventKind kind,
+                                                   uint32_t flags)
+    : m_Key(key ? *key : std::string()),
+      m_Version(version),
+      m_Kind(kind),
+      m_Flags(flags) {
+    if (m_Kind == ScriptDataShareEventKind::Set && data && size > 0) {
         const auto *bytes = static_cast<const uint8_t *>(data);
         m_Data.assign(bytes, bytes + size);
     }
@@ -423,6 +459,8 @@ std::string ScriptDataShareEventView::GetKey() const {
 
 int ScriptDataShareEventView::ReadString(std::string &out) const try {
     out.clear();
+    if (IsRemoved())
+        return BML_ERROR_NOT_FOUND;
     if (m_Data.empty())
         return BML_OK;
     size_t len = m_Data.size();
@@ -440,6 +478,8 @@ int ScriptDataShareEventView::ReadString(std::string &out) const try {
 }
 
 int ScriptDataShareEventView::ReadBool(bool &out) const {
+    if (IsRemoved())
+        return BML_ERROR_NOT_FOUND;
     if (m_Data.size() != 1u || m_Data[0] > 1u)
         return BML_ERROR_TYPE_MISMATCH;
     out = m_Data[0] != 0u;
@@ -447,7 +487,9 @@ int ScriptDataShareEventView::ReadBool(bool &out) const {
 }
 
 template <typename T>
-static int ReadScalarValue(const std::vector<uint8_t> &data, T &out) {
+static int ReadScalarValue(const std::vector<uint8_t> &data, bool removed, T &out) {
+    if (removed)
+        return BML_ERROR_NOT_FOUND;
     if (data.size() != sizeof(T))
         return BML_ERROR_TYPE_MISMATCH;
     std::memcpy(&out, data.data(), sizeof(T));
@@ -455,27 +497,27 @@ static int ReadScalarValue(const std::vector<uint8_t> &data, T &out) {
 }
 
 int ScriptDataShareEventView::ReadInt(int32_t &out) const {
-    return ReadScalarValue(m_Data, out);
+    return ReadScalarValue(m_Data, IsRemoved(), out);
 }
 
 int ScriptDataShareEventView::ReadInt64(int64_t &out) const {
-    return ReadScalarValue(m_Data, out);
+    return ReadScalarValue(m_Data, IsRemoved(), out);
 }
 
 int ScriptDataShareEventView::ReadUInt(uint32_t &out) const {
-    return ReadScalarValue(m_Data, out);
+    return ReadScalarValue(m_Data, IsRemoved(), out);
 }
 
 int ScriptDataShareEventView::ReadUInt64(uint64_t &out) const {
-    return ReadScalarValue(m_Data, out);
+    return ReadScalarValue(m_Data, IsRemoved(), out);
 }
 
 int ScriptDataShareEventView::ReadFloat(float &out) const {
-    return ReadScalarValue(m_Data, out);
+    return ReadScalarValue(m_Data, IsRemoved(), out);
 }
 
 int ScriptDataShareEventView::ReadDouble(double &out) const {
-    return ReadScalarValue(m_Data, out);
+    return ReadScalarValue(m_Data, IsRemoved(), out);
 }
 
 ScriptDataShareHandle::ScriptDataShareHandle(std::weak_ptr<ScriptDataShareServiceState> state,
@@ -506,13 +548,16 @@ bool ScriptDataShareHandle::IsValid() const {
     std::lock_guard<std::mutex> guard(state->Mutex);
     if (!state->Active || !state->Accepting)
         return false;
-    auto it = state->Requests.find(m_Id);
-    return it != state->Requests.end() &&
-           it->second.Generation == m_Generation &&
-           !it->second.Canceled &&
-           it->second.ActiveCalls == 0 &&
-           !(it->second.CallbackSeen && it->second.QueuedCalls == 0) &&
-           !(it->second.CleanupSeen && it->second.QueuedCalls == 0 && it->second.ActiveCalls == 0);
+    auto it = state->Watches.find(m_Id);
+    if (it == state->Watches.end() || it->second.Generation != m_Generation || it->second.Canceled)
+        return false;
+    if (it->second.Mode == BML_DATASHARE_WATCH_ONCE) {
+        return it->second.ActiveCalls == 0 &&
+               !(it->second.CallbackSeen && it->second.QueuedCalls == 0) &&
+               !(it->second.ReleaseSeen && it->second.QueuedCalls == 0 &&
+                 it->second.ActiveCalls == 0);
+    }
+    return !it->second.ReleaseSeen;
 }
 
 std::string ScriptDataShareHandle::GetKey() const {
@@ -522,8 +567,9 @@ std::string ScriptDataShareHandle::GetKey() const {
     std::lock_guard<std::mutex> guard(state->Mutex);
     if (!state->Active)
         return {};
-    auto it = state->Requests.find(m_Id);
-    return it != state->Requests.end() && it->second.Generation == m_Generation && !it->second.Canceled
+    auto it = state->Watches.find(m_Id);
+    return it != state->Watches.end() && it->second.Generation == m_Generation &&
+                   !it->second.Canceled
                ? it->second.Key
                : std::string();
 }
@@ -540,31 +586,34 @@ int ScriptDataShareHandle::Cancel() {
     if (!state)
         return BML_ERROR_INVALID_HANDLE;
     std::string scope;
-    std::string ownerId;
-    BML_DataShareRequest nativeRequest = BML_DATASHARE_INVALID_REQUEST;
+    BML_ModContextHandle ownerHandle = 0;
+    BML_DataShareWatch nativeWatch = BML_DATASHARE_INVALID_WATCH;
     {
         std::lock_guard<std::mutex> guard(state->Mutex);
         if (!state->Active)
             return BML_ERROR_INVALID_HANDLE;
-        auto it = state->Requests.find(m_Id);
-        if (it == state->Requests.end() ||
-            it->second.Generation != m_Generation ||
-            it->second.Canceled ||
-            it->second.ActiveCalls > 0) {
+        auto it = state->Watches.find(m_Id);
+        if (it == state->Watches.end() || it->second.Generation != m_Generation ||
+            it->second.Canceled) {
+            return BML_ERROR_INVALID_HANDLE;
+        }
+        if (it->second.Mode == BML_DATASHARE_WATCH_ONCE &&
+            (it->second.ActiveCalls > 0 ||
+             (it->second.CallbackSeen && it->second.QueuedCalls == 0))) {
             return BML_ERROR_INVALID_HANDLE;
         }
         scope = it->second.Scope;
-        ownerId = state->OwnerId;
-        nativeRequest = it->second.NativeRequest;
-        it->second.NativeRequest = BML_DATASHARE_INVALID_REQUEST;
+        ownerHandle = state->OwnerContextHandle;
+        nativeWatch = it->second.NativeWatch;
+        it->second.NativeWatch = BML_DATASHARE_INVALID_WATCH;
         it->second.Canceled = true;
         if (it->second.Ticket)
             it->second.Ticket->Terminal = true;
         PurgeQueuedCallbacksForEntryLocked(state, m_Id);
         it->second.QueuedCalls = 0;
-        RetireRequestEntryLocked(state, m_Id);
+        RetireWatchEntryLocked(state, m_Id);
     }
-    CancelDataShareRequest(scope, ownerId, nativeRequest);
+    CancelNativeDataShareWatch(scope, ownerHandle, nativeWatch);
     DrainDeferredFunctionReleases(state);
     return BML_OK;
 }
@@ -590,13 +639,13 @@ bool ScriptDataShareService::Bind(ModContext *context,
         return false;
     }
     try {
-        const char *ownerId = owner ? owner->GetID() : nullptr;
+        auto scope = contextView ? contextView->RuntimeScope().lock() : nullptr;
         std::lock_guard<std::mutex> guard(m_State->Mutex);
         m_State->Context = context;
         m_State->Owner = owner;
         m_State->Runtime = runtime;
         m_State->ContextView = contextView;
-        m_State->OwnerId = ownerId ? ownerId : "";
+        m_State->OwnerContextHandle = scope ? scope->Context : 0;
         m_State->Active = true;
         m_State->Accepting = true;
         return true;
@@ -613,15 +662,15 @@ void ScriptDataShareService::Freeze() {
         std::lock_guard<std::mutex> guard(state->Mutex);
         state->Accepting = false;
         state->PendingCallbacks.clear();
-        for (auto it = state->Requests.begin(); it != state->Requests.end();) {
+        for (auto it = state->Watches.begin(); it != state->Watches.end();) {
             it->second.QueuedCalls = 0;
             it->second.Canceled = true;
             it->second.PendingCancel = true;
             if (it->second.Ticket)
                 it->second.Ticket->Terminal = true;
-            if (it->second.ActiveCalls == 0 && it->second.CleanupSeen) {
+            if (it->second.ActiveCalls == 0 && it->second.ReleaseSeen) {
                 DetachFunctionReleaseLocked(*state, it->second);
-                it = state->Requests.erase(it);
+                it = state->Watches.erase(it);
             } else {
                 ++it;
             }
@@ -631,12 +680,14 @@ void ScriptDataShareService::Freeze() {
 }
 
 static int FinalizeDataShareSubmit(const std::shared_ptr<ScriptDataShareServiceState> &state,
-                                   int requestId,
+                                   int watchId,
                                    unsigned int generation,
-                                   BML_DataShareRequest nativeRequest,
+                                   int nativeCode,
+                                   BML_DataShareWatch nativeWatch,
+                                   uint32_t rawOutcome,
                                    const std::string &scope,
-                                   const std::string &ownerId,
-                                   ScriptDataShareRequestCookie *cookie,
+                                   BML_ModContextHandle ownerHandle,
+                                   ScriptDataShareWatchCookie *cookie,
                                    ScriptDataShareOutcome &outOutcome) {
     bool deleteCookie = false;
     bool cancelNative = false;
@@ -644,78 +695,158 @@ static int FinalizeDataShareSubmit(const std::shared_ptr<ScriptDataShareServiceS
     ScriptDataShareOutcome outcome = ScriptDataShareOutcome::Queued;
     {
         std::lock_guard<std::mutex> guard(state->Mutex);
-        auto it = state->Requests.find(requestId);
-        if (nativeRequest == BML_DATASHARE_INVALID_REQUEST) {
-            if (it == state->Requests.end() || it->second.Generation != generation) {
-                resultCode = BML_ERROR_FAIL;
-            } else if (!it->second.CallbackSeen && !it->second.CleanupSeen) {
-                deleteCookie = true;
+        auto it = state->Watches.find(watchId);
+        if (nativeCode != BML_OK) {
+            deleteCookie = true;
+            if (it != state->Watches.end() && it->second.Generation == generation) {
                 DetachFunctionReleaseLocked(*state, it->second);
-                state->Requests.erase(it);
-                resultCode = BML_ERROR_FAIL;
-            } else if (it->second.CallbackSeen) {
-                outcome = ScriptDataShareOutcome::AlreadyCompleted;
-                resultCode = BML_OK;
+                state->Watches.erase(it);
+            }
+            resultCode = nativeCode;
+        } else if (rawOutcome == BML_DATASHARE_WATCH_ALREADY_COMPLETED ||
+                   nativeWatch == BML_DATASHARE_INVALID_WATCH) {
+            if (it != state->Watches.end() && it->second.Generation == generation) {
+                if (it->second.CallbackSeen) {
+                    outcome = ScriptDataShareOutcome::AlreadyCompleted;
+                    resultCode = BML_OK;
+                } else {
+                    DetachFunctionReleaseLocked(*state, it->second);
+                    state->Watches.erase(it);
+                    resultCode = BML_ERROR_FAIL;
+                }
             } else {
-                DetachFunctionReleaseLocked(*state, it->second);
-                state->Requests.erase(it);
                 resultCode = BML_ERROR_FAIL;
             }
         } else {
-            if (it == state->Requests.end() || it->second.Generation != generation ||
+            if (it == state->Watches.end() || it->second.Generation != generation ||
                 it->second.Canceled || !state->Active || !state->Accepting) {
                 cancelNative = true;
-                if (it != state->Requests.end() && it->second.Generation == generation &&
+                if (it != state->Watches.end() && it->second.Generation == generation &&
                     it->second.CallbackSeen) {
                     outcome = ScriptDataShareOutcome::AlreadyCompleted;
                 }
                 resultCode = BML_ERROR_CANCELLED;
-            } else if (!it->second.CallbackSeen && !it->second.CleanupSeen) {
-                it->second.NativeRequest = nativeRequest;
+            } else {
+                it->second.NativeWatch = nativeWatch;
                 outcome = ScriptDataShareOutcome::Queued;
                 resultCode = BML_OK;
-            } else if (it->second.CallbackSeen) {
-                outcome = ScriptDataShareOutcome::AlreadyCompleted;
-                resultCode = BML_OK;
-            } else {
-                resultCode = BML_ERROR_FAIL;
             }
         }
     }
     if (deleteCookie)
         delete cookie;
     if (cancelNative)
-        CancelDataShareRequest(scope, ownerId, nativeRequest);
+        CancelNativeDataShareWatch(scope, ownerHandle, nativeWatch);
     DrainDeferredFunctionReleases(state);
     if (resultCode == BML_OK)
         outOutcome = outcome;
     return resultCode;
 }
 
-int ScriptDataShareService::RequestOnce(const std::string &scope,
+static int SubmitNativeDataShareWatch(const std::shared_ptr<ScriptDataShareServiceState> &state,
+                                      BML_DataShare *share,
+                                      BML_ModContextHandle ownerHandle,
+                                      const std::string &scope,
+                                      const std::string &key,
+                                      uint32_t mode,
+                                      bool emitInitial,
+                                      int watchId,
+                                      unsigned int generation,
+                                      std::shared_ptr<ScriptControlTicket> ticket,
+                                      ScriptDataShareHandle *&outHandle,
+                                      ScriptDataShareOutcome &outOutcome) {
+    outHandle = nullptr;
+    outOutcome = ScriptDataShareOutcome::AlreadyCompleted;
+
+    auto rollbackEntry = [&]() {
+        std::lock_guard<std::mutex> guard(state->Mutex);
+        auto it = state->Watches.find(watchId);
+        if (it != state->Watches.end() && it->second.Generation == generation) {
+            DetachFunctionReleaseLocked(*state, it->second);
+            state->Watches.erase(it);
+        }
+    };
+
+    auto *cookie = new (std::nothrow) ScriptDataShareWatchCookie;
+    if (!cookie) {
+        rollbackEntry();
+        BML_DataShare_Release(share);
+        DrainDeferredFunctionReleases(state);
+        return BML_ERROR_OUT_OF_MEMORY;
+    }
+    cookie->State = state;
+    cookie->Id = watchId;
+    cookie->Generation = generation;
+
+    auto *handle = new (std::nothrow) ScriptDataShareHandle(state, watchId, generation);
+    if (!handle) {
+        delete cookie;
+        rollbackEntry();
+        BML_DataShare_Release(share);
+        DrainDeferredFunctionReleases(state);
+        return BML_ERROR_OUT_OF_MEMORY;
+    }
+    handle->Ticket = std::move(ticket);
+
+    BML_DataShareWatchDesc desc{};
+    desc.StructSize = sizeof(desc);
+    desc.Key = key.c_str();
+    desc.Mode = mode;
+    desc.Execution = BML_DATASHARE_EXEC_GAME_THREAD;
+    desc.Flags = BML_DATASHARE_WATCH_FLAG_NONE;
+    if (mode == BML_DATASHARE_WATCH_CONTINUOUS) {
+        desc.Flags |= BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST;
+        if (emitInitial)
+            desc.Flags |= BML_DATASHARE_WATCH_FLAG_EMIT_INITIAL;
+    }
+    desc.Callback = &OnDataShareWatchEvent;
+    desc.Release = &ReleaseDataShareWatchCookie;
+    desc.UserData = cookie;
+
+    BML_DataShareWatch nativeWatch = BML_DATASHARE_INVALID_WATCH;
+    uint32_t rawOutcome = BML_DATASHARE_WATCH_ACTIVE;
+    const int nativeCode =
+        BML_DataShare_Watch(share, ownerHandle, &desc, &nativeWatch, &rawOutcome);
+    BML_DataShare_Release(share);
+
+    const int resultCode = FinalizeDataShareSubmit(
+        state, watchId, generation, nativeCode, nativeWatch, rawOutcome,
+        scope, ownerHandle, cookie, outOutcome);
+    if (resultCode != BML_OK) {
+        handle->Release();
+        return resultCode;
+    }
+
+    outHandle = handle;
+    return BML_OK;
+}
+
+static int RegisterScriptDataShareWatch(const std::shared_ptr<ScriptDataShareServiceState> &state,
+                                        const std::string &scope,
                                         const std::string &key,
                                         asIScriptFunction *callback,
+                                        uint32_t mode,
+                                        bool emitInitial,
                                         ScriptDataShareHandle *&outHandle,
                                         ScriptDataShareOutcome *outOutcome) {
     outHandle = nullptr;
     if (outOutcome)
         *outOutcome = ScriptDataShareOutcome::AlreadyCompleted;
-    std::shared_ptr<ScriptDataShareServiceState> state = m_State;
     if (!state)
         return BML_ERROR_INVALID_HANDLE;
 
     ScriptMod *owner = nullptr;
     ModContext *context = nullptr;
-    std::string ownerId;
+    BML_ModContextHandle ownerHandle = 0;
     {
         std::lock_guard<std::mutex> guard(state->Mutex);
-        if (!state->Active || !state->Context || !state->Owner)
+        if (!state->Active || !state->Context || !state->Owner || state->OwnerContextHandle == 0)
             return BML_ERROR_INVALID_HANDLE;
         if (!state->Accepting)
             return BML_ERROR_FROZEN;
         owner = state->Owner;
         context = state->Context;
-        ownerId = state->OwnerId;
+        ownerHandle = state->OwnerContextHandle;
     }
     if (!context || !owner)
         return BML_ERROR_INVALID_HANDLE;
@@ -730,9 +861,10 @@ int ScriptDataShareService::RequestOnce(const std::string &scope,
     if (!share)
         return BML_ERROR_UNAVAILABLE;
 
-    ScriptDataShareRequestEntry entry;
+    ScriptDataShareWatchEntry entry;
     entry.Key = key;
     entry.Scope = scope;
+    entry.Mode = mode;
     callback->AddRef();
     entry.Callback = callback;
     entry.OwnsFunctionRef = true;
@@ -740,7 +872,7 @@ int ScriptDataShareService::RequestOnce(const std::string &scope,
     auto ticket = std::make_shared<ScriptControlTicket>(authorScope);
     entry.Ticket = ticket;
 
-    int requestId = 0;
+    int watchId = 0;
     unsigned int generation = 0;
     int preSubmitError = BML_OK;
     {
@@ -750,10 +882,10 @@ int ScriptDataShareService::RequestOnce(const std::string &scope,
             DetachFunctionReleaseLocked(*state, entry);
             preSubmitError = active ? BML_ERROR_FROZEN : BML_ERROR_INVALID_HANDLE;
         } else {
-            requestId = state->NextRequestId++;
+            watchId = state->NextWatchId++;
             entry.Generation = state->NextGeneration++;
             generation = entry.Generation;
-            state->Requests.emplace(requestId, std::move(entry));
+            state->Watches.emplace(watchId, std::move(entry));
         }
     }
     if (preSubmitError != BML_OK) {
@@ -762,58 +894,32 @@ int ScriptDataShareService::RequestOnce(const std::string &scope,
         return preSubmitError;
     }
 
-    auto *cookie = new (std::nothrow) ScriptDataShareRequestCookie;
-    if (!cookie) {
-        {
-            std::lock_guard<std::mutex> guard(state->Mutex);
-            auto it = state->Requests.find(requestId);
-            if (it != state->Requests.end() && it->second.Generation == generation) {
-                DetachFunctionReleaseLocked(*state, it->second);
-                state->Requests.erase(it);
-            }
-        }
-        BML_DataShare_Release(share);
-        DrainDeferredFunctionReleases(state);
-        return BML_ERROR_OUT_OF_MEMORY;
-    }
-    cookie->State = state;
-    cookie->Id = requestId;
-    cookie->Generation = generation;
-
-    ScriptDataShareHandle *handle =
-        new (std::nothrow) ScriptDataShareHandle(state, requestId, generation);
-    if (!handle) {
-        delete cookie;
-        {
-            std::lock_guard<std::mutex> guard(state->Mutex);
-            auto it = state->Requests.find(requestId);
-            if (it != state->Requests.end() && it->second.Generation == generation) {
-                DetachFunctionReleaseLocked(*state, it->second);
-                state->Requests.erase(it);
-            }
-        }
-        BML_DataShare_Release(share);
-        DrainDeferredFunctionReleases(state);
-        return BML_ERROR_OUT_OF_MEMORY;
-    }
-    handle->Ticket = std::move(ticket);
-
-    const BML_DataShareRequest nativeRequest = BML_DataShare_RequestForOwner(
-        share, ownerId.c_str(), key.c_str(), OnDataShareRequest, cookie, CleanupDataShareRequest);
-    BML_DataShare_Release(share);
-
     ScriptDataShareOutcome outcome = ScriptDataShareOutcome::Queued;
-    const int resultCode = FinalizeDataShareSubmit(
-        state, requestId, generation, nativeRequest, scope, ownerId, cookie, outcome);
-    if (resultCode != BML_OK) {
-        handle->Release();
-        return resultCode;
-    }
-
-    if (outOutcome)
+    const int resultCode = SubmitNativeDataShareWatch(
+        state, share, ownerHandle, scope, key, mode, emitInitial, watchId, generation,
+        std::move(ticket), outHandle, outcome);
+    if (resultCode == BML_OK && outOutcome)
         *outOutcome = outcome;
-    outHandle = handle;
-    return BML_OK;
+    return resultCode;
+}
+
+int ScriptDataShareService::RequestOnce(const std::string &scope,
+                                        const std::string &key,
+                                        asIScriptFunction *callback,
+                                        ScriptDataShareHandle *&outHandle,
+                                        ScriptDataShareOutcome *outOutcome) {
+    return RegisterScriptDataShareWatch(
+        m_State, scope, key, callback, BML_DATASHARE_WATCH_ONCE, false, outHandle, outOutcome);
+}
+
+int ScriptDataShareService::Watch(const std::string &scope,
+                                  const std::string &key,
+                                  asIScriptFunction *callback,
+                                  bool emitInitial,
+                                  ScriptDataShareHandle *&outHandle) {
+    return RegisterScriptDataShareWatch(
+        m_State, scope, key, callback, BML_DATASHARE_WATCH_CONTINUOUS, emitInitial, outHandle,
+        nullptr);
 }
 
 void ScriptDataShareService::ProcessQueuedCallbacks() {
@@ -837,38 +943,38 @@ void ScriptDataShareService::Release(ScriptDiagnostic *) {
 
     for (;;) {
         std::string scope;
-        std::string ownerId;
-        BML_DataShareRequest nativeRequest = BML_DATASHARE_INVALID_REQUEST;
+        BML_ModContextHandle ownerHandle = 0;
+        BML_DataShareWatch nativeWatch = BML_DATASHARE_INVALID_WATCH;
         {
             std::lock_guard<std::mutex> guard(releasedState->Mutex);
             const auto pending = std::find_if(
-                releasedState->Requests.begin(), releasedState->Requests.end(),
+                releasedState->Watches.begin(), releasedState->Watches.end(),
                 [](const auto &entry) {
-                    return entry.second.NativeRequest != BML_DATASHARE_INVALID_REQUEST;
+                    return entry.second.NativeWatch != BML_DATASHARE_INVALID_WATCH;
                 });
-            if (pending == releasedState->Requests.end())
+            if (pending == releasedState->Watches.end())
                 break;
             scope = pending->second.Scope;
-            ownerId = releasedState->OwnerId;
-            nativeRequest = pending->second.NativeRequest;
-            pending->second.NativeRequest = BML_DATASHARE_INVALID_REQUEST;
+            ownerHandle = releasedState->OwnerContextHandle;
+            nativeWatch = pending->second.NativeWatch;
+            pending->second.NativeWatch = BML_DATASHARE_INVALID_WATCH;
             pending->second.Canceled = true;
             if (pending->second.Ticket)
                 pending->second.Ticket->Terminal = true;
         }
-        CancelDataShareRequest(scope, ownerId, nativeRequest);
+        CancelNativeDataShareWatch(scope, ownerHandle, nativeWatch);
     }
 
-    std::unordered_map<int, ScriptDataShareRequestEntry> retiredRequests;
+    std::unordered_map<int, ScriptDataShareWatchEntry> retiredWatches;
     {
         std::lock_guard<std::mutex> guard(releasedState->Mutex);
         releasedState->Active = false;
         releasedState->Accepting = false;
         releasedState->PendingCallbacks.clear();
-        retiredRequests.swap(releasedState->Requests);
+        retiredWatches.swap(releasedState->Watches);
     }
-    for (auto &entry : retiredRequests)
-        ReleaseScriptDataShareRequestEntry(entry.second);
+    for (auto &entry : retiredWatches)
+        ReleaseScriptDataShareWatchEntry(entry.second);
     DrainDeferredFunctionReleases(releasedState);
     m_State.reset();
 }
@@ -880,10 +986,10 @@ size_t ScriptDataShareService::GetActiveCount() const {
     if (!m_State->Active)
         return 0;
     size_t count = 0;
-    for (const auto &request : m_State->Requests) {
-        if (!request.second.Canceled &&
-            !(request.second.CleanupSeen && request.second.QueuedCalls == 0 &&
-              request.second.ActiveCalls == 0)) {
+    for (const auto &entry : m_State->Watches) {
+        if (!entry.second.Canceled &&
+            !(entry.second.ReleaseSeen && entry.second.QueuedCalls == 0 &&
+              entry.second.ActiveCalls == 0)) {
             ++count;
         }
     }
@@ -898,28 +1004,37 @@ size_t ScriptDataShareService::GetQueuedCallbackCount() const {
         return 0;
 
     size_t queuedCalls = 0;
-    for (const auto &request : m_State->Requests) {
-        if (request.second.QueuedCalls > 0)
-            queuedCalls += static_cast<size_t>(request.second.QueuedCalls);
+    for (const auto &entry : m_State->Watches) {
+        if (entry.second.QueuedCalls > 0)
+            queuedCalls += static_cast<size_t>(entry.second.QueuedCalls);
     }
     return std::max(m_State->PendingCallbacks.size(), queuedCalls);
 }
 
 #ifdef BML_TEST
-ScriptDataShareHandle *ScriptDataShareService::AddTestRequestForRelease(
+void ScriptDataShareService::SetTestOwnerContextHandle(BML_ModContextHandle handle) {
+    if (!m_State)
+        return;
+    std::lock_guard<std::mutex> guard(m_State->Mutex);
+    m_State->OwnerContextHandle = handle;
+}
+
+static ScriptDataShareHandle *AddTestWatchForReleaseImpl(
+    const std::shared_ptr<ScriptDataShareServiceState> &state,
     const std::string &key,
     std::function<void(const ScriptDataShareEventView &)> callback,
+    uint32_t mode,
+    bool emitInitial,
     const std::string &scope,
     ScriptDataShareOutcome *outOutcome,
     int *outCode,
-    const char *ownerOverride) {
+    BML_ModContextHandle ownerContextHandle) {
     if (outOutcome)
         *outOutcome = ScriptDataShareOutcome::AlreadyCompleted;
     if (outCode)
         *outCode = BML_ERROR_INVALID_PARAMETER;
-    if (!m_State || key.empty())
+    if (!state || key.empty())
         return nullptr;
-    std::shared_ptr<ScriptDataShareServiceState> state = m_State;
 
     BML_DataShare *share = BML_GetDataShare(scope.empty() ? nullptr : scope.c_str());
     if (!share) {
@@ -928,71 +1043,67 @@ ScriptDataShareHandle *ScriptDataShareService::AddTestRequestForRelease(
         return nullptr;
     }
 
-    ScriptDataShareRequestEntry entry;
+    ScriptDataShareWatchEntry entry;
     entry.Key = key;
     entry.Scope = scope;
-    entry.TestCallback = callback ? std::move(callback)
-                                  : std::function<void(const ScriptDataShareEventView &)>{[](const ScriptDataShareEventView &) {}};
+    entry.Mode = mode;
+    entry.TestCallback = callback
+        ? std::move(callback)
+        : std::function<void(const ScriptDataShareEventView &)>{
+              [](const ScriptDataShareEventView &) {}};
 
-    int requestId = 0;
+    int watchId = 0;
     unsigned int generation = 0;
+    BML_ModContextHandle ownerHandle = 0;
     {
         std::lock_guard<std::mutex> guard(state->Mutex);
         state->Active = true;
         state->Accepting = true;
-        if (ownerOverride)
-            state->OwnerId = ownerOverride;
-        requestId = state->NextRequestId++;
+        if (ownerContextHandle != 0)
+            state->OwnerContextHandle = ownerContextHandle;
+        ownerHandle = state->OwnerContextHandle;
+        watchId = state->NextWatchId++;
         entry.Generation = state->NextGeneration++;
         generation = entry.Generation;
-        state->Requests.emplace(requestId, std::move(entry));
+        state->Watches.emplace(watchId, std::move(entry));
     }
 
-    auto *cookie = new (std::nothrow) ScriptDataShareRequestCookie;
-    if (!cookie) {
-        std::lock_guard<std::mutex> guard(state->Mutex);
-        state->Requests.erase(requestId);
-        BML_DataShare_Release(share);
-        if (outCode)
-            *outCode = BML_ERROR_OUT_OF_MEMORY;
-        return nullptr;
-    }
-    cookie->State = state;
-    cookie->Id = requestId;
-    cookie->Generation = generation;
-
-    auto *handle = new (std::nothrow) ScriptDataShareHandle(state, requestId, generation);
-    if (!handle) {
-        delete cookie;
-        std::lock_guard<std::mutex> guard(state->Mutex);
-        state->Requests.erase(requestId);
-        BML_DataShare_Release(share);
-        if (outCode)
-            *outCode = BML_ERROR_OUT_OF_MEMORY;
-        return nullptr;
-    }
-
-    const BML_DataShareRequest nativeRequest =
-        (ownerOverride && ownerOverride[0] != '\0')
-            ? BML_DataShare_RequestForOwner(share, ownerOverride, key.c_str(),
-                                            OnDataShareRequest, cookie, CleanupDataShareRequest)
-            : BML_DataShare_Request(share, key.c_str(), OnDataShareRequest, cookie,
-                                    CleanupDataShareRequest);
-    BML_DataShare_Release(share);
-
+    ScriptDataShareHandle *handle = nullptr;
     ScriptDataShareOutcome outcome = ScriptDataShareOutcome::Queued;
-    const int code = FinalizeDataShareSubmit(
-        state, requestId, generation, nativeRequest, scope,
-        ownerOverride ? ownerOverride : "", cookie, outcome);
+    const int code = SubmitNativeDataShareWatch(
+        state, share, ownerHandle, scope, key, mode, emitInitial, watchId, generation,
+        nullptr, handle, outcome);
     if (outCode)
         *outCode = code;
-    if (code != BML_OK) {
-        handle->Release();
+    if (code != BML_OK)
         return nullptr;
-    }
     if (outOutcome)
         *outOutcome = outcome;
     return handle;
+}
+
+ScriptDataShareHandle *ScriptDataShareService::AddTestRequestForRelease(
+    const std::string &key,
+    std::function<void(const ScriptDataShareEventView &)> callback,
+    const std::string &scope,
+    ScriptDataShareOutcome *outOutcome,
+    int *outCode,
+    BML_ModContextHandle ownerContextHandle) {
+    return AddTestWatchForReleaseImpl(
+        m_State, key, std::move(callback), BML_DATASHARE_WATCH_ONCE, false,
+        scope, outOutcome, outCode, ownerContextHandle);
+}
+
+ScriptDataShareHandle *ScriptDataShareService::AddTestWatchForRelease(
+    const std::string &key,
+    std::function<void(const ScriptDataShareEventView &)> callback,
+    bool emitInitial,
+    const std::string &scope,
+    int *outCode,
+    BML_ModContextHandle ownerContextHandle) {
+    return AddTestWatchForReleaseImpl(
+        m_State, key, std::move(callback), BML_DATASHARE_WATCH_CONTINUOUS, emitInitial,
+        scope, nullptr, outCode, ownerContextHandle);
 }
 #endif
 

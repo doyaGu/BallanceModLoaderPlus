@@ -3,7 +3,7 @@
 #include "Api/InputApi.h"
 #include "Hooks/InputAccess.h"
 #include "Hooks/InputHook.h"
-#include "Loader/ModInvocationGate.h"
+#include "Loader/ModCallFrame.h"
 #include "Loader/ModLoader.h"
 #include "Loader/ModContext.h"
 
@@ -57,7 +57,7 @@ struct FakeKeyboardState {
 
 FakeKeyboardState g_KeyboardState;
 BML::Api::InputApi g_InputApi;
-BML::ModInvocationGate g_Gate;
+BML::ModCallFrame g_Gate;
 InputHook g_FakeInputHook(nullptr);
 
 struct ProbeMod final : BML::Mod::Instance {
@@ -276,7 +276,7 @@ TEST(InputApiSteadyStateTest, RealHostInputApiAndHoldBorrowZeroAllocAfterWarmup)
                                     {BML_KEY_A, BML_INPUT_KEY_RELEASED, 12},
                                     {BML_KEY_B, BML_INPUT_KEY_RELEASED, 13}};
     {
-        auto call = g_Gate.LockCall();
+        auto call = g_Gate.EnterCall();
         EXPECT_TRUE(input.IsKeyDown(BML::Key::A));
         EXPECT_TRUE(input.IsKeyDown(BML::Key::A, BML::Input::ReadFlags::Raw));
         g_KeyboardState.BlockedKeyboardCount = 1;
@@ -287,7 +287,7 @@ TEST(InputApiSteadyStateTest, RealHostInputApiAndHoldBorrowZeroAllocAfterWarmup)
     // 1. Same-frame steady state across repeated scalar queries + blocked switch: zero heap allocs.
     {
         AllocScope scope;
-        auto call = g_Gate.LockCall();
+        auto call = g_Gate.EnterCall();
         EXPECT_TRUE(input.IsKeyDown(BML::Key::A));
         EXPECT_FALSE(input.IsKeyUp(BML::Key::A));
         EXPECT_TRUE(input.IsKeyPressed(BML::Key::A));
@@ -317,7 +317,7 @@ TEST(InputApiSteadyStateTest, RealHostInputApiAndHoldBorrowZeroAllocAfterWarmup)
                   aDown ? BML_INPUT_KEY_PRESSED : BML_INPUT_KEY_RELEASED,
                   static_cast<uint32_t>(20 + frame)}});
 
-            auto call = g_Gate.LockCall();
+            auto call = g_Gate.EnterCall();
             EXPECT_EQ(input.IsKeyDown(BML::Key::A), aDown);
             EXPECT_EQ(input.IsKeyPressed(BML::Key::A), aDown);
             EXPECT_EQ(input.IsKeyReleased(BML::Key::A), !aDown);

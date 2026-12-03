@@ -18,13 +18,14 @@
 #define BML_MOD_MENU_H
 
 #include "BML/Interface.h"
+#include "BML/Types.h"
 
 BML_BEGIN_CDECLS
 
 #pragma pack(push, 8)
 
 #define BML_MOD_MENU_INTERFACE_ID "bml.mod-menu"
-#define BML_MOD_MENU_INTERFACE_MAJOR 1
+#define BML_MOD_MENU_INTERFACE_MAJOR 2
 #define BML_MOD_MENU_INTERFACE_MINOR 0
 #define BML_MOD_MENU_PAGE_ID_CAPACITY 256
 
@@ -100,11 +101,11 @@ typedef struct BML_ModMenuPage {
 typedef struct BML_ModMenuInterface {
     BML_InterfaceHeader Header;
 
-    // ownerId may be null when the calling DLL owns exactly one Mod. Page ids
-    // are unique only within one owner. Registration and removal are main-thread
+    // ctx must be an active native or script Mod context handle. Page ids are
+    // unique only within one owner. Registration and removal are main-thread
     // operations; registering the same owner/id twice is rejected.
-    int (BML_CDECL *RegisterPage)(const char *ownerId, const BML_ModMenuPage *page);
-    int (BML_CDECL *UnregisterPage)(const char *ownerId, const char *pageId);
+    int (BML_CDECL *RegisterPage)(BML_ModContextHandle ctx, const BML_ModMenuPage *page);
+    int (BML_CDECL *UnregisterPage)(BML_ModContextHandle ctx, const char *pageId);
 } BML_ModMenuInterface;
 
 #pragma pack(pop)

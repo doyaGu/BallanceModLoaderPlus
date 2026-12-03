@@ -19,7 +19,7 @@ public:
     void OnLoad(const BML::Context &ctx) override {
         Service::Provider::Handlers handlers{};
         handlers.Increment = &Increment;
-        const int status = m_Provider.Start(handlers);
+        const int status = m_Provider.Start(handlers, ctx);
         if (status != BML_OK)
             throw std::runtime_error("IMC registration failed: " + std::to_string(status));
         ctx.Log().Info(std::string("Native profile IMC provider: start_status=") +

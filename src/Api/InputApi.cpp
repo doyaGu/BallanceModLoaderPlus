@@ -7,10 +7,10 @@
 
 namespace BML::Api {
 int InputApi::ReadKeyboard(ModContext &ctx, uint32_t flags, BML_InputKeyboardState *out) {
-    return ReadKeyboard(ctx.GetInputManager(), ctx.GetModLoader().InvocationGate(), flags, out);
+    return ReadKeyboard(ctx.GetInputManager(), ctx.GetModLoader().CallFrame(), flags, out);
 }
 
-int InputApi::ReadKeyboard(InputHook *input, BML::ModInvocationGate &gate, uint32_t flags,
+int InputApi::ReadKeyboard(InputHook *input, BML::ModCallFrame &frame, uint32_t flags,
                            BML_InputKeyboardState *out) {
     if (!out || out->StructSize < BML_INPUT_KEYBOARD_STATE_1_0_SIZE || (flags & ~BML_INPUT_RAW))
         return BML_ERROR_INVALID_PARAMETER;
@@ -86,7 +86,7 @@ int InputApi::ReadKeyboard(InputHook *input, BML::ModInvocationGate &gate, uint3
         }
         result = m_Raw;
     }
-    gate.HoldBorrow(result);
+    frame.HoldBorrow(result);
     const BML_InputKeyboardState value = {
         sizeof(*out),         result->Attached ? 1u : 0u, result->Repetition ? 1u : 0u,
         result->Keys.data(),  result->Keys.size(),        result->Events.data(),
@@ -286,9 +286,12 @@ int BML_CDECL Acquire(BML_ModContextHandle h, uint32_t mask, BML_InputBlockHandl
 }
 
 int BML_CDECL Release(BML_ModContextHandle h, BML_InputBlockHandle block) {
-    return WithModContext(h, [&](ModContext &ctx, ModRecord &owner) {
-        return ctx.GetInputApi().ReleaseBlock(ctx, owner, block);
-    });
+    return WithModContext(
+        h,
+        [&](ModContext &ctx, ModRecord &owner) {
+            return ctx.GetInputApi().ReleaseBlock(ctx, owner, block);
+        },
+        true);
 }
 
 int BML_CDECL BlockCount(BML_ModContextHandle h, uint32_t device, uint32_t *out) {

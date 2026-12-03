@@ -151,6 +151,11 @@ int NativeMod::Unload() {
     m_Unloading = true;
     int code = m_Callbacks.OnUnload ? m_Callbacks.OnUnload(m_Instance, m_Context) : BML_OK;
     if (code != BML_OK) {
+        if (code == BML_ERROR_BUSY) {
+            m_Unloading = false;
+            m_Diagnostic = std::string("OnUnload returned ") + std::to_string(code);
+            return BML_ERROR_BUSY;
+        }
         Fail(code, "OnUnload");
         return code < 0 ? code : BML_ERROR_FAIL;
     }

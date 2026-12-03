@@ -29,7 +29,8 @@ struct Fixture {
         sizeof(Definition), Id.c_str(), Name.c_str(), "2.3.4", "author", "", "", &Dep, 1,
         sizeof(Dep)};
     BML_ModCallbacks Callbacks{sizeof(Callbacks), Load, Unload};
-    BML_ModInterface Api{BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, 1, 0),
+    BML_ModInterface Api{BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID,
+                                          BML_MOD_INTERFACE_MAJOR, 0),
                          &Definition, &Callbacks, Create, Destroy};
     Fixture() {
         creates = loads = unloads = destroys = 0;
@@ -164,7 +165,7 @@ TEST(NativeMod, MalformedMetadataIsRejectedBeforeCreate) {
     fixture.Definition.Version = "01.0.0";
     EXPECT_FALSE(NativeMod::Query(nullptr, &fixture.Api, diagnostic));
     fixture.Definition.Version = "1.0.0";
-    fixture.Api.Header.MajorVersion = 2;
+    fixture.Api.Header.MajorVersion = 1;
     EXPECT_FALSE(NativeMod::Query(nullptr, &fixture.Api, diagnostic));
     EXPECT_EQ(creates, 0);
 }

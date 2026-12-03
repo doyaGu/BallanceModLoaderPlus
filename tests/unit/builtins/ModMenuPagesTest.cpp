@@ -113,15 +113,15 @@ namespace {
         FacadeRegistryScope &operator=(const FacadeRegistryScope &) = delete;
     };
 
-    int BML_CDECL RegisterFacadePage(const char *ownerId, const BML_ModMenuPage *page) {
-        return facadePages && ownerId && page
-                   ? facadePages->Register(ownerId, *page)
+    int BML_CDECL RegisterFacadePage(BML_ModContextHandle ctx, const BML_ModMenuPage *page) {
+        return facadePages && ctx && page
+                   ? facadePages->Register("sample.mod", *page)
                    : BML_ERROR_INVALID_PARAMETER;
     }
 
-    int BML_CDECL UnregisterFacadePage(const char *ownerId, const char *pageId) {
-        return facadePages && ownerId && pageId
-                   ? facadePages->Unregister(ownerId, pageId)
+    int BML_CDECL UnregisterFacadePage(BML_ModContextHandle ctx, const char *pageId) {
+        return facadePages && ctx && pageId
+                   ? facadePages->Unregister("sample.mod", pageId)
                    : BML_ERROR_INVALID_PARAMETER;
     }
 

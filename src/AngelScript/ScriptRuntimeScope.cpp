@@ -10,7 +10,7 @@ void ScriptRuntimeAccess::Enter(BML_ModHandle owner) {
         m_Code = BML_ERROR_WRONG_THREAD;
         return;
     }
-    m_Gate = m_Context->GetModLoader().LockModInvocation();
+    m_Gate = m_Context->GetModLoader().EnterModCall();
     m_Owner = ScriptModRuntime::GetCurrentScriptMod();
     if (!m_Owner || m_Context->GetModLoader().GetModGeneration(&m_Owner->Registration()) != owner) {
         m_Code = BML_ERROR_ACCESS_DENIED;
@@ -93,6 +93,15 @@ bool RetireScriptRuntime(std::shared_ptr<ScriptRuntimeScope> &scope,
         if (outDiagnostic) {
             *outDiagnostic = "Failed to release " + std::to_string(scope->Blocks.size()) +
                              " script input block(s) (status " + std::to_string(lastError) + ").";
+        }
+        return false;
+    }
+    if (context && scope->Context != 0 &&
+        !context->GetModLoader().RetireModContext(scope->Context)) {
+        if (outRetryable)
+            *outRetryable = true;
+        if (outDiagnostic) {
+            *outDiagnostic = "Script context capability still has active host leases.";
         }
         return false;
     }

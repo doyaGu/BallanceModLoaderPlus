@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <limits>
 #include <map>
 #include <memory>
@@ -150,14 +151,17 @@ struct MockConfigEntry {
     uint32_t ValueKey = 0;
 };
 
-struct MockDataShareRequestRecord {
-    BML_DataShareRequest Id = 0;
+struct MockDataShareWatchRecord {
+    BML_DataShareWatch Id = 0;
     std::string Scope;
-    std::string OwnerId;
+    BML_ModContextHandle OwnerHandle = 0;
     std::string Key;
-    BML_DataShareCallback Callback = nullptr;
+    uint32_t Mode = BML_DATASHARE_WATCH_ONCE;
+    uint32_t Execution = BML_DATASHARE_EXEC_GAME_THREAD;
+    uint32_t Flags = 0;
+    BML_DataShareWatchCallback Callback = nullptr;
+    BML_DataShareReleaseCallback Release = nullptr;
     void *UserData = nullptr;
-    BML_DataShareCleanupCallback Cleanup = nullptr;
     bool Active = true;
 };
 
@@ -232,10 +236,11 @@ struct MockHostState {
 
     // DataShare mock state
     std::map<std::string, std::map<std::string, std::vector<uint8_t>>> Stores;
-    std::vector<MockDataShareRequestRecord> Requests;
-    BML_DataShareRequest NextRequestId = 300;
-    enum class RequestMode { Normal, RejectWithCleanup, RejectWithoutCleanup, CompleteBeforeReturn };
-    RequestMode NextRequestMode = RequestMode::Normal;
+    std::map<std::string, std::map<std::string, uint64_t>> StoreVersions;
+    std::vector<MockDataShareWatchRecord> Watches;
+    BML_DataShareWatch NextWatchId = 300;
+    enum class WatchMockMode { Normal, RejectError, CompleteBeforeReturn };
+    WatchMockMode NextWatchMode = WatchMockMode::Normal;
     bool CancelResult = true;
     int DataShareHasCalls = 0;
     int DataShareSizeOfCalls = 0;
@@ -280,9 +285,10 @@ struct MockHostState {
         NextCommandHandle = 200;
         MenuPages.clear();
         Stores.clear();
-        Requests.clear();
-        NextRequestId = 300;
-        NextRequestMode = RequestMode::Normal;
+        StoreVersions.clear();
+        Watches.clear();
+        NextWatchId = 300;
+        NextWatchMode = WatchMockMode::Normal;
         CancelResult = true;
         DataShareHasCalls = 0;
         DataShareSizeOfCalls = 0;
@@ -852,14 +858,15 @@ const BML_TimerInterface g_TimerApi{
 };
 
 const BML_CommandInterface g_CommandApi{
-    BML_IFACE_HEADER(BML_CommandInterface, BML_COMMAND_INTERFACE_ID, 1, 0),
-    BML::Detail::Cdecl<[](const char *ownerId, const BML_CommandDefinition *def,
+    BML_IFACE_HEADER(BML_CommandInterface, BML_COMMAND_INTERFACE_ID,
+                     BML_COMMAND_INTERFACE_MAJOR, BML_COMMAND_INTERFACE_MINOR),
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const BML_CommandDefinition *def,
                           BML_CommandHandle *out) -> int {
-        if (!def || !def->Name || !out)
+        if (!ctx || !def || !def->Name || !out)
             return BML_ERROR_INVALID_PARAMETER;
         MockCommandEntry e;
         e.Handle = g_Host.NextCommandHandle++;
-        e.OwnerId = ownerId ? ownerId : "";
+        e.OwnerId = (ctx == g_Host.ValidContext) ? g_Host.OwnerId : "";
         e.Name = def->Name;
         e.Alias = def->Alias ? def->Alias : "";
         e.Desc = def->Description ? def->Description : "";
@@ -870,7 +877,9 @@ const BML_CommandInterface g_CommandApi{
         g_Host.Commands.push_back(std::move(e));
         return BML_OK;
     }>::Call,
-    BML::Detail::Cdecl<[](const char *, BML_CommandHandle handle) -> int {
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, BML_CommandHandle handle) -> int {
+        if (!ctx)
+            return BML_ERROR_INVALID_HANDLE;
         for (auto it = g_Host.Commands.begin(); it != g_Host.Commands.end(); ++it) {
             if (it->Handle == handle) {
                 if (it->Def.Release)
@@ -881,7 +890,7 @@ const BML_CommandInterface g_CommandApi{
         }
         return BML_ERROR_NOT_FOUND;
     }>::Call,
-    BML::Detail::Cdecl<[](const char *, BML_CommandHandle, int) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle, BML_CommandHandle, int) -> int { return BML_OK; }>::Call,
     BML::Detail::Cdecl<[](BML_CommandVisitor, void *) -> int { return BML_OK; }>::Call,
     BML::Detail::Cdecl<[](const char *, BML_CommandVisitor, void *) -> int {
         return BML_ERROR_NOT_FOUND;
@@ -894,16 +903,21 @@ const BML_CommandInterface g_CommandApi{
 };
 
 const BML_ModMenuInterface g_MenuApi{
-    BML_IFACE_HEADER(BML_ModMenuInterface, BML_MOD_MENU_INTERFACE_ID, 1, 0),
-    BML::Detail::Cdecl<[](const char *ownerId, const BML_ModMenuPage *page) -> int {
-        if (!page || !page->Id)
+    BML_IFACE_HEADER(BML_ModMenuInterface, BML_MOD_MENU_INTERFACE_ID,
+                     BML_MOD_MENU_INTERFACE_MAJOR, BML_MOD_MENU_INTERFACE_MINOR),
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const BML_ModMenuPage *page) -> int {
+        if (!ctx || !page || !page->Id)
             return BML_ERROR_INVALID_PARAMETER;
-        g_Host.MenuPages.push_back({ownerId ? ownerId : "", page->Id, *page});
+        const std::string ownerId = (ctx == g_Host.ValidContext) ? g_Host.OwnerId : "";
+        g_Host.MenuPages.push_back({ownerId, page->Id, *page});
         return BML_OK;
     }>::Call,
-    BML::Detail::Cdecl<[](const char *ownerId, const char *pageId) -> int {
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const char *pageId) -> int {
+        if (!ctx || !pageId)
+            return BML_ERROR_INVALID_PARAMETER;
+        const std::string ownerId = (ctx == g_Host.ValidContext) ? g_Host.OwnerId : "";
         for (auto it = g_Host.MenuPages.begin(); it != g_Host.MenuPages.end(); ++it) {
-            if (it->OwnerId == (ownerId ? ownerId : "") && it->PageId == pageId) {
+            if (it->OwnerId == ownerId && it->PageId == pageId) {
                 if (it->Page.Release)
                     it->Page.Release(it->Page.UserData);
                 g_Host.MenuPages.erase(it);
@@ -976,8 +990,8 @@ struct UnserializableStruct {
 };
 static_assert(!CanCallDataShareSet<BML::DataShare::View, UnserializableStruct>);
 static_assert(CanCallDataShareSet<BML::DataShare::View, CustomPair>);
-static_assert(!CanCallRequestEventHasValue<BML::DataShare::RequestEvent>);
-static_assert(CanCallRequestEventHasBytes<BML::DataShare::RequestEvent>);
+static_assert(CanCallRequestEventHasValue<BML::DataShare::Event>);
+static_assert(CanCallRequestEventHasBytes<BML::DataShare::Event>);
 
 static_assert(!CanMoveValueFromConstResult<BML::Result<int>>);
 static_assert(!CanMoveValueOrFromConstResult<BML::Result<int>>);
@@ -1015,32 +1029,37 @@ int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out)
     if (!id || !out)
         return BML_ERROR_INVALID_PARAMETER;
     *out = nullptr;
-    if (major != 1)
-        return BML_ERROR_VERSION_MISMATCH;
+    const void *table = nullptr;
+    uint16_t expectedMajor = 1;
     if (std::strcmp(id, BML_MOD_CONTEXT_INTERFACE_ID) == 0)
-        *out = &g_ContextApi;
+        table = &g_ContextApi;
     else if (std::strcmp(id, BML_CONFIG_INTERFACE_ID) == 0)
-        *out = &g_ConfigApi;
+        table = &g_ConfigApi;
     else if (std::strcmp(id, BML_INPUT_INTERFACE_ID) == 0)
-        *out = &g_InputApi;
+        table = &g_InputApi;
     else if (std::strcmp(id, BML_UI_INTERFACE_ID) == 0)
-        *out = &g_UiApi;
+        table = &g_UiApi;
     else if (std::strcmp(id, BML_GAMEPLAY_INTERFACE_ID) == 0)
-        *out = &g_GameplayApi;
+        table = &g_GameplayApi;
     else if (std::strcmp(id, BML_SCENE_INTERFACE_ID) == 0)
-        *out = &g_SceneApi;
+        table = &g_SceneApi;
     else if (std::strcmp(id, BML_SPEEDRUN_INTERFACE_ID) == 0)
-        *out = &g_SpeedrunApi;
+        table = &g_SpeedrunApi;
     else if (std::strcmp(id, BML_TIME_INTERFACE_ID) == 0)
-        *out = &g_TimeApi;
+        table = &g_TimeApi;
     else if (std::strcmp(id, BML_TIMER_INTERFACE_ID) == 0)
-        *out = &g_TimerApi;
-    else if (std::strcmp(id, BML_COMMAND_INTERFACE_ID) == 0)
-        *out = &g_CommandApi;
-    else if (std::strcmp(id, BML_MOD_MENU_INTERFACE_ID) == 0)
-        *out = &g_MenuApi;
-    else
+        table = &g_TimerApi;
+    else if (std::strcmp(id, BML_COMMAND_INTERFACE_ID) == 0) {
+        table = &g_CommandApi;
+        expectedMajor = BML_COMMAND_INTERFACE_MAJOR;
+    } else if (std::strcmp(id, BML_MOD_MENU_INTERFACE_ID) == 0) {
+        table = &g_MenuApi;
+        expectedMajor = BML_MOD_MENU_INTERFACE_MAJOR;
+    } else
         return BML_ERROR_NOT_FOUND;
+    if (major != expectedMajor)
+        return BML_ERROR_VERSION_MISMATCH;
+    *out = table;
     return BML_OK;
 }
 
@@ -1078,14 +1097,27 @@ int BML_CDECL BML_DataShare_Set(BML_DataShare *handle, const char *key, const vo
                      static_cast<const uint8_t *>(data) + size);
     }
     g_Host.Stores[ds->Scope][key] = bytes;
+    const uint64_t version = ++g_Host.StoreVersions[ds->Scope][key];
 
-    for (auto &req : g_Host.Requests) {
-        if (req.Active && req.Scope == ds->Scope && req.Key == key) {
-            req.Active = false;
-            req.Callback(key, bytes.data(), bytes.size(), req.UserData);
-            if (req.Cleanup)
-                req.Cleanup(key, req.UserData);
-        }
+    for (size_t i = 0; i < g_Host.Watches.size(); ++i) {
+        auto &watch = g_Host.Watches[i];
+        if (!watch.Active || watch.Scope != ds->Scope || watch.Key != key)
+            continue;
+        const bool isOnce = (watch.Mode == BML_DATASHARE_WATCH_ONCE);
+        if (isOnce)
+            watch.Active = false;
+        BML_DataShareEvent ev{
+            sizeof(BML_DataShareEvent),
+            key,
+            version,
+            bytes.empty() ? nullptr : bytes.data(),
+            bytes.size(),
+            BML_DATASHARE_EVENT_SET,
+            isOnce ? BML_DATASHARE_EVENT_FINAL : BML_DATASHARE_EVENT_NONE,
+        };
+        watch.Callback(&ev, watch.UserData);
+        if (isOnce && watch.Release)
+            watch.Release(watch.UserData);
     }
     return 1;
 }
@@ -1095,13 +1127,26 @@ void BML_CDECL BML_DataShare_Remove(BML_DataShare *handle, const char *key) {
         return;
     auto *ds = reinterpret_cast<MockDataShare *>(handle);
     g_Host.Stores[ds->Scope].erase(key);
-    for (auto &req : g_Host.Requests) {
-        if (req.Active && req.Scope == ds->Scope && req.Key == key) {
-            req.Active = false;
-            req.Callback(key, nullptr, 0, req.UserData);
-            if (req.Cleanup)
-                req.Cleanup(key, req.UserData);
-        }
+    const uint64_t version = ++g_Host.StoreVersions[ds->Scope][key];
+    for (size_t i = 0; i < g_Host.Watches.size(); ++i) {
+        auto &watch = g_Host.Watches[i];
+        if (!watch.Active || watch.Scope != ds->Scope || watch.Key != key)
+            continue;
+        const bool isOnce = (watch.Mode == BML_DATASHARE_WATCH_ONCE);
+        if (isOnce)
+            watch.Active = false;
+        BML_DataShareEvent ev{
+            sizeof(BML_DataShareEvent),
+            key,
+            version,
+            nullptr,
+            0,
+            BML_DATASHARE_EVENT_REMOVE,
+            isOnce ? BML_DATASHARE_EVENT_FINAL : BML_DATASHARE_EVENT_NONE,
+        };
+        watch.Callback(&ev, watch.UserData);
+        if (isOnce && watch.Release)
+            watch.Release(watch.UserData);
     }
 }
 
@@ -1149,68 +1194,120 @@ int BML_CDECL BML_DataShare_CopyEx(const BML_DataShare *handle, const char *key,
     return 1;
 }
 
-BML_DataShareRequest BML_CDECL BML_DataShare_RequestForOwner(
-    BML_DataShare *handle, const char *ownerId, const char *key, BML_DataShareCallback callback,
-    void *userdata, BML_DataShareCleanupCallback cleanup) {
-    if (!handle || !ownerId || !key || !callback)
-        return BML_DATASHARE_INVALID_REQUEST;
+int BML_CDECL BML_DataShare_Watch(BML_DataShare *handle, BML_ModContextHandle ctx,
+                                  const BML_DataShareWatchDesc *desc,
+                                  BML_DataShareWatch *outWatch, uint32_t *outOutcome) {
+    if (outWatch)
+        *outWatch = BML_DATASHARE_INVALID_WATCH;
+    if (outOutcome)
+        *outOutcome = BML_DATASHARE_WATCH_ACTIVE;
+    if (!handle || !desc || !desc->Key || !desc->Callback)
+        return BML_ERROR_INVALID_PARAMETER;
+    if (desc->StructSize != sizeof(BML_DataShareWatchDesc))
+        return BML_ERROR_VERSION_MISMATCH;
+    if (!ctx)
+        return BML_ERROR_INVALID_HANDLE;
+    if (g_Host.NextWatchMode == MockHostState::WatchMockMode::RejectError)
+        return BML_ERROR_ACCESS_DENIED;
+
     auto *ds = reinterpret_cast<MockDataShare *>(handle);
-
-    if (g_Host.NextRequestMode == MockHostState::RequestMode::RejectWithCleanup) {
-        if (cleanup)
-            cleanup(key, userdata);
-        return BML_DATASHARE_INVALID_REQUEST;
-    }
-    if (g_Host.NextRequestMode == MockHostState::RequestMode::RejectWithoutCleanup) {
-        return BML_DATASHARE_INVALID_REQUEST;
-    }
-
     auto s = g_Host.Stores.find(ds->Scope);
     if (s != g_Host.Stores.end()) {
-        auto k = s->second.find(key);
+        auto k = s->second.find(desc->Key);
+        if (k != s->second.end() && desc->Mode == BML_DATASHARE_WATCH_ONCE) {
+            const uint64_t version = g_Host.StoreVersions[ds->Scope][desc->Key];
+            BML_DataShareEvent ev{
+                sizeof(BML_DataShareEvent),
+                desc->Key,
+                version,
+                k->second.empty() ? nullptr : k->second.data(),
+                k->second.size(),
+                BML_DATASHARE_EVENT_SET,
+                BML_DATASHARE_EVENT_INITIAL | BML_DATASHARE_EVENT_FINAL,
+            };
+            if (desc->Execution == BML_DATASHARE_EXEC_CALLER_THREAD) {
+                desc->Callback(&ev, desc->UserData);
+                if (desc->Release)
+                    desc->Release(desc->UserData);
+                if (outOutcome)
+                    *outOutcome = BML_DATASHARE_WATCH_ALREADY_COMPLETED;
+                return BML_OK;
+            }
+            const BML_DataShareWatch watchId = g_Host.NextWatchId++;
+            if (outWatch)
+                *outWatch = watchId;
+            if (outOutcome)
+                *outOutcome = BML_DATASHARE_WATCH_ACTIVE;
+            desc->Callback(&ev, desc->UserData);
+            if (desc->Release)
+                desc->Release(desc->UserData);
+            return BML_OK;
+        }
+    }
+
+    const BML_DataShareWatch watchId = g_Host.NextWatchId++;
+    g_Host.Watches.push_back({watchId, ds->Scope, ctx, desc->Key, desc->Mode, desc->Execution,
+                              desc->Flags, desc->Callback, desc->Release, desc->UserData, true});
+    if (outWatch)
+        *outWatch = watchId;
+    if (outOutcome)
+        *outOutcome = BML_DATASHARE_WATCH_ACTIVE;
+
+    if (desc->Mode == BML_DATASHARE_WATCH_CONTINUOUS &&
+        (desc->Flags & BML_DATASHARE_WATCH_FLAG_EMIT_INITIAL) != 0 &&
+        s != g_Host.Stores.end()) {
+        auto k = s->second.find(desc->Key);
         if (k != s->second.end()) {
-            callback(key, k->second.data(), k->second.size(), userdata);
-            if (cleanup)
-                cleanup(key, userdata);
-            return BML_DATASHARE_INVALID_REQUEST;
+            const uint64_t version = g_Host.StoreVersions[ds->Scope][desc->Key];
+            BML_DataShareEvent ev{
+                sizeof(BML_DataShareEvent),
+                desc->Key,
+                version,
+                k->second.empty() ? nullptr : k->second.data(),
+                k->second.size(),
+                BML_DATASHARE_EVENT_SET,
+                BML_DATASHARE_EVENT_INITIAL,
+            };
+            desc->Callback(&ev, desc->UserData);
         }
     }
 
-    const BML_DataShareRequest reqId = g_Host.NextRequestId++;
-    g_Host.Requests.push_back({reqId, ds->Scope, ownerId, key, callback, userdata, cleanup, true});
-
-    if (g_Host.NextRequestMode == MockHostState::RequestMode::CompleteBeforeReturn) {
+    if (g_Host.NextWatchMode == MockHostState::WatchMockMode::CompleteBeforeReturn) {
         const uint8_t payload[] = {9, 8};
-        (void)BML_DataShare_Set(handle, key, payload, sizeof(payload));
+        (void)BML_DataShare_Set(handle, desc->Key, payload, sizeof(payload));
     }
-    return reqId;
+    return BML_OK;
 }
 
-int BML_CDECL BML_DataShare_CancelRequestForOwner(BML_DataShare *handle, const char *ownerId,
-                                                  BML_DataShareRequest request) {
-    if (!handle || !ownerId)
-        return 0;
+int BML_CDECL BML_DataShare_CancelWatch(BML_DataShare *handle, BML_ModContextHandle ctx,
+                                        BML_DataShareWatch watch) {
+    if (!handle)
+        return BML_ERROR_INVALID_PARAMETER;
+    if (!ctx || watch == BML_DATASHARE_INVALID_WATCH)
+        return BML_ERROR_INVALID_HANDLE;
     if (!g_Host.CancelResult)
-        return 0;
-    for (auto &req : g_Host.Requests) {
-        if (req.Id == request && req.OwnerId == ownerId && req.Active) {
-            req.Active = false;
-            if (req.Cleanup)
-                req.Cleanup(req.Key.c_str(), req.UserData);
-            return 1;
+        return BML_ERROR_BUSY;
+    for (auto &entry : g_Host.Watches) {
+        if (entry.Id == watch && entry.OwnerHandle == ctx && entry.Active) {
+            entry.Active = false;
+            if (entry.Release)
+                entry.Release(entry.UserData);
+            return BML_OK;
         }
     }
-    return 0;
+    return BML_ERROR_INVALID_HANDLE;
 }
 
-int BML_CDECL BML_Imc_OpenClient(const char *ownerId, BML_ImcClient *outClient) {
+int BML_CDECL BML_Imc_OpenClient(BML_ModContextHandle ctx, BML_ImcClient *outClient) {
+    if (!ctx)
+        return BML_ERROR_INVALID_HANDLE;
     if (!outClient)
         return BML_ERROR_INVALID_PARAMETER;
     ++g_Host.ImcOpenCalls;
     BML_ImcClient client = g_Host.NextImcClient;
     g_Host.NextImcClient =
         reinterpret_cast<BML_ImcClient>(reinterpret_cast<uintptr_t>(client) + 8);
-    g_Host.ImcOwners[client] = ownerId ? ownerId : "";
+    g_Host.ImcOwners[client] = (ctx == g_Host.ValidContext) ? g_Host.OwnerId : "";
     *outClient = client;
     return BML_OK;
 }
@@ -1414,65 +1511,109 @@ TEST_F(Phase2ServicesTest, DataShareCodecNulInteropZeroByteVsRemoveAndRequestOnc
     EXPECT_EQ(ds.GetBytes("empty").Code(), BML_ERROR_NOT_FOUND);
     EXPECT_EQ(BML_DataShare_CopyEx(rawStore.Get(), "empty", nullptr, 0, &full), 0);
 
-    // 1. Synchronous hit on already-present key
+    // 1. Synchronous hit on already-present key (CallerThread returns AlreadyCompleted)
     int syncCalls = 0;
-    auto syncRes = ds.RequestOnce("str", [&](const BML::DataShare::RequestEvent &ev) {
-        ++syncCalls;
-        EXPECT_EQ(ev.Key, "str");
-        EXPECT_EQ(ev.Data.size(), 6u);
-        EXPECT_TRUE(ev.HasBytes());
-    });
+    BML::DataShare::RequestOptions callerOpts{};
+    callerOpts.ExecutionMode = BML::DataShare::Execution::CallerThread;
+    auto syncRes = ds.RequestOnce(
+        "str",
+        [&](const BML::DataShare::Event &ev) {
+            ++syncCalls;
+            EXPECT_EQ(ev.Key, "str");
+            EXPECT_TRUE(ev.HasValue());
+            EXPECT_FALSE(ev.IsRemoved());
+            EXPECT_TRUE(ev.IsInitial());
+            EXPECT_TRUE(ev.IsFinal());
+            EXPECT_GT(ev.Version, 0u);
+            EXPECT_EQ(ev.Data.size(), 6u);
+            EXPECT_TRUE(ev.HasBytes());
+        },
+        callerOpts);
     ASSERT_TRUE(syncRes);
     EXPECT_EQ(syncCalls, 1);
     EXPECT_EQ(syncRes.Value().Outcome, BML::DataShare::RequestOutcome::AlreadyCompleted);
+    EXPECT_FALSE(syncRes.Value().Handle.IsValid());
 
-    // 1b. Queued callbacks on 0-byte SetBytes vs Remove both report HasBytes() == false
+    // 1b. Queued callbacks on 0-byte SetBytes vs Remove distinguish HasValue()/IsRemoved()
     bool zeroCbRan = false;
     bool zeroHasBytes = true;
-    auto reqZero = ds.RequestOnce("wait_zero", [&](const BML::DataShare::RequestEvent &ev) {
+    bool zeroHasValue = false;
+    auto reqZero = ds.RequestOnce("wait_zero", [&](const BML::DataShare::Event &ev) {
         zeroCbRan = true;
         zeroHasBytes = ev.HasBytes();
+        zeroHasValue = ev.HasValue();
+        EXPECT_TRUE(ev.IsFinal());
     });
     ASSERT_TRUE(reqZero);
     EXPECT_EQ(reqZero.Value().Outcome, BML::DataShare::RequestOutcome::Queued);
     ASSERT_TRUE(ds.SetBytes("wait_zero", {}));
     EXPECT_TRUE(zeroCbRan);
     EXPECT_FALSE(zeroHasBytes);
+    EXPECT_TRUE(zeroHasValue);
     EXPECT_TRUE(ds.Has("wait_zero").Value());
 
     bool removeCbRan = false;
     bool removeHasBytes = true;
-    auto reqRemove = ds.RequestOnce("wait_remove", [&](const BML::DataShare::RequestEvent &ev) {
+    bool removeIsRemoved = false;
+    auto reqRemove = ds.RequestOnce("wait_remove", [&](const BML::DataShare::Event &ev) {
         removeCbRan = true;
         removeHasBytes = ev.HasBytes();
+        removeIsRemoved = ev.IsRemoved();
+        EXPECT_FALSE(ev.HasValue());
+        EXPECT_EQ(ev.ReadString().Code(), BML_ERROR_NOT_FOUND);
     });
     ASSERT_TRUE(reqRemove);
     ASSERT_TRUE(ds.Remove("wait_remove"));
     EXPECT_TRUE(removeCbRan);
     EXPECT_FALSE(removeHasBytes);
+    EXPECT_TRUE(removeIsRemoved);
     EXPECT_FALSE(ds.Has("wait_remove").Value());
 
-    // 2. Rejected request with cleanup vs without cleanup: closure destroyed cleanly once
-    for (auto mode : {MockHostState::RequestMode::RejectWithCleanup,
-                      MockHostState::RequestMode::RejectWithoutCleanup}) {
-        g_Host.NextRequestMode = mode;
+    // 1c. Continuous Watch with EmitInitial + Set + Remove + Cancel
+    std::vector<std::pair<BML::DataShare::EventKind, uint64_t>> watchTrace;
+    BML::DataShare::WatchOptions watchOpts{};
+    watchOpts.EmitInitial = true;
+    auto watchRes = ds.Watch(
+        "str",
+        [&](const BML::DataShare::Event &ev) {
+            watchTrace.emplace_back(ev.Kind, ev.Version);
+        },
+        watchOpts);
+    ASSERT_TRUE(watchRes);
+    EXPECT_TRUE(watchRes.Value().IsValid());
+    ASSERT_EQ(watchTrace.size(), 1u);
+    EXPECT_EQ(watchTrace[0].first, BML::DataShare::EventKind::Set);
+    ASSERT_TRUE(ds.SetString("str", "world2"));
+    ASSERT_TRUE(ds.Remove("str"));
+    ASSERT_EQ(watchTrace.size(), 3u);
+    EXPECT_EQ(watchTrace[1].first, BML::DataShare::EventKind::Set);
+    EXPECT_GT(watchTrace[1].second, watchTrace[0].second);
+    EXPECT_EQ(watchTrace[2].first, BML::DataShare::EventKind::Remove);
+    EXPECT_GT(watchTrace[2].second, watchTrace[1].second);
+    EXPECT_TRUE(watchRes.Value().Cancel());
+    EXPECT_FALSE(watchRes.Value().IsValid());
+
+    // 2. Rejected registration fails cleanly with zero callback and zero release; closure destroyed once
+    {
+        g_Host.NextWatchMode = MockHostState::WatchMockMode::RejectError;
         auto lease = std::make_shared<int>(5);
         std::weak_ptr<int> weak = lease;
         int cbRuns = 0;
         {
             auto res = ds.RequestOnce("rejected",
                                       [lease = std::move(lease), &cbRuns](
-                                          const BML::DataShare::RequestEvent &) { ++cbRuns; });
+                                          const BML::DataShare::Event &) { ++cbRuns; });
             EXPECT_FALSE(res);
+            EXPECT_EQ(res.Code(), BML_ERROR_ACCESS_DENIED);
         }
         EXPECT_EQ(cbRuns, 0);
         EXPECT_TRUE(weak.expired());
     }
 
-    // 3. Concurrent Set before Request returns (host returns non-zero id after inline completion)
-    g_Host.NextRequestMode = MockHostState::RequestMode::CompleteBeforeReturn;
+    // 3. Concurrent Set before RequestOnce returns (host invokes callback + release inline)
+    g_Host.NextWatchMode = MockHostState::WatchMockMode::CompleteBeforeReturn;
     int concurrentCalls = 0;
-    auto concRes = ds.RequestOnce("conc", [&](const BML::DataShare::RequestEvent &ev) {
+    auto concRes = ds.RequestOnce("conc", [&](const BML::DataShare::Event &ev) {
         ++concurrentCalls;
         EXPECT_EQ(ev.Data.size(), 2u);
     });
@@ -1481,7 +1622,7 @@ TEST_F(Phase2ServicesTest, DataShareCodecNulInteropZeroByteVsRemoveAndRequestOnc
     EXPECT_EQ(concRes.Value().Outcome, BML::DataShare::RequestOutcome::Queued);
     EXPECT_FALSE(concRes.Value().Handle.IsValid());
     EXPECT_EQ(concRes.Value().Handle.Cancel().Code(), BML_ERROR_INVALID_HANDLE);
-    g_Host.NextRequestMode = MockHostState::RequestMode::Normal;
+    g_Host.NextWatchMode = MockHostState::WatchMockMode::Normal;
 }
 
 TEST_F(Phase2ServicesTest, RemainingServicesAndImcOwnerGuard) {
@@ -1538,18 +1679,18 @@ TEST_F(Phase2ServicesTest, RemainingServicesAndImcOwnerGuard) {
     // IMC ClientBase & LazyClient cross-owner rejection
     DummyImcClient client;
     EXPECT_EQ(client.Open(Ctx()), BML_OK);
-    EXPECT_EQ(client.EnsureOpen("test.phase2"), BML_OK);
-    EXPECT_EQ(client.EnsureOpen("other.mod"), BML_ERROR_ACCESS_DENIED);
-    EXPECT_EQ(client.EnsureOpen(nullptr), BML_ERROR_ACCESS_DENIED);
+    EXPECT_EQ(client.EnsureOpen(Ctx()), BML_OK);
+    EXPECT_EQ(client.EnsureOpen(g_Host.ValidContext + 1), BML_ERROR_ACCESS_DENIED);
+    EXPECT_EQ(client.EnsureOpen(BML_ModContextHandle{0}), BML_ERROR_ACCESS_DENIED);
     EXPECT_EQ(client.Close(), BML_OK);
 
     const int closeBeforeLazy = g_Host.ImcCloseCalls;
     {
         BML::Imc::LazyClient<DummyImcClient> lazy;
-        EXPECT_EQ(lazy.EnsureOpen("test.phase2"), BML_OK);
         EXPECT_EQ(lazy.EnsureOpen(Ctx()), BML_OK);
-        EXPECT_EQ(lazy.EnsureOpen("other.mod"), BML_ERROR_ACCESS_DENIED);
-        EXPECT_EQ(lazy.EnsureOpen(nullptr), BML_ERROR_ACCESS_DENIED);
+        EXPECT_EQ(lazy.EnsureOpen(g_Host.ValidContext), BML_OK);
+        EXPECT_EQ(lazy.EnsureOpen(g_Host.ValidContext + 1), BML_ERROR_ACCESS_DENIED);
+        EXPECT_EQ(lazy.EnsureOpen(BML_ModContextHandle{0}), BML_ERROR_ACCESS_DENIED);
     }
     EXPECT_EQ(g_Host.ImcCloseCalls, closeBeforeLazy + 1);
 }
@@ -1651,6 +1792,42 @@ TEST_F(Phase2ServicesTest, ExitABExceptionLoggingAndDataShareErrorPreservation) 
     ASSERT_EQ(g_Host.Logs.size(), 7u);
     EXPECT_EQ(g_Host.Logs.back().first, BML_LOG_ERROR);
     EXPECT_NE(g_Host.Logs.back().second.find("ds-boom"), std::string::npos);
+}
+
+TEST_F(Phase2ServicesTest, DataShareCppHandleCancelsFromWorkerAndSelfCancelsInCallerThread) {
+    auto ds = Ctx().DataShare("phase2.worker_cancel");
+    ASSERT_TRUE(ds.IsValid());
+
+    auto pending = ds.Watch("k", [](const BML::DataShare::Event &) {},
+                            {.CoalesceLatest = false});
+    ASSERT_TRUE(pending);
+    ASSERT_FALSE(g_Host.Watches.empty());
+    EXPECT_EQ(g_Host.Watches.back().Flags, BML_DATASHARE_WATCH_FLAG_NONE);
+
+    auto workerResult = std::async(std::launch::async, [&] { return pending->Cancel(); });
+    auto cancelRes = workerResult.get();
+    EXPECT_TRUE(cancelRes) << cancelRes.Code();
+    EXPECT_FALSE(pending->IsValid());
+
+    // Self-cancel inside Execution::CallerThread callback works without WRONG_THREAD,
+    // and Watch() itself can be registered from a worker thread.
+    BML::DataShare::Handle callerHandle;
+    int selfCancelCode = BML_ERROR_FAIL;
+    auto workerReg = std::async(std::launch::async, [&] {
+        return ds.Watch(
+            "k2",
+            [&](const BML::DataShare::Event &) {
+                selfCancelCode = callerHandle.Cancel().Code();
+            },
+            {.ExecutionMode = BML::DataShare::Execution::CallerThread});
+    });
+    auto selfWatch = workerReg.get();
+    ASSERT_TRUE(selfWatch);
+    callerHandle = *selfWatch;
+    EXPECT_EQ(g_Host.Watches.back().Execution, BML_DATASHARE_EXEC_CALLER_THREAD);
+    ASSERT_TRUE(ds.SetScalar("k2", int32_t{7}));
+    EXPECT_EQ(selfCancelCode, BML_OK);
+    EXPECT_FALSE(callerHandle.IsValid());
 }
 
 } // namespace

@@ -379,7 +379,7 @@ int BuiApi::Begin(ModContext &ctx, ModRecord &owner, const char *id, const char 
     }
     bool visible = !open || *open;
     w.Before = Overlay::CaptureImGuiState();
-    w.CallDepth = ctx.GetModLoader().InvocationGate().CallDepth();
+    w.CallDepth = ctx.GetModLoader().CallFrame().CallDepth();
     *draw = ImGui::Begin(w.Name.c_str(), open ? &visible : nullptr, f);
     if (open)
         *open = visible;
@@ -401,7 +401,7 @@ int BuiApi::End(ModContext &ctx, ModRecord &owner) {
         return BML_ERROR_INVALID_PARAMETER;
     auto &w = m_Windows[m_WindowCount - 1];
     auto &g = *ImGui::GetCurrentContext();
-    if (w.Owner != &owner || w.CallDepth != ctx.GetModLoader().InvocationGate().CallDepth())
+    if (w.Owner != &owner || w.CallDepth != ctx.GetModLoader().CallFrame().CallDepth())
         return BML_ERROR_INVALID_PARAMETER;
     if (w.Depth != g.CurrentWindowStack.Size || w.Native != g.CurrentWindow) {
         Overlay::RecoverImGuiState(w.Before);

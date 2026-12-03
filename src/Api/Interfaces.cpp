@@ -311,8 +311,7 @@ int BML_CDECL UIShowFPS(int visible) {
 }
 
 int BML_CDECL ModMenuRegisterPage(
-    const char *ownerId, const BML_ModMenuPage *page) {
-    const void *const callerAddress = BML_CALLER_ADDRESS();
+    BML_ModContextHandle ctx, const BML_ModMenuPage *page) {
     try {
         if (!page)
             return BML_ERROR_INVALID_PARAMETER;
@@ -327,26 +326,24 @@ int BML_CDECL ModMenuRegisterPage(
         if (!context->IsMainThread())
             return BML_ERROR_WRONG_THREAD;
 
-        const std::string owner =
-            context->GetModLoader().GetNativeModOwnerId(callerAddress, ownerId);
-        if (owner.empty() || (ownerId && owner != ownerId))
+        auto &loader = context->GetModLoader();
+        BML::ModResourceRegistry::OwnerLease lease;
+        const int leaseStatus =
+            BML::Api::AcquireModOwnerLease(*context, ctx, lease, false, false);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
+
+        if (!loader.OwnerOwnsAddress(lease, reinterpret_cast<const void *>(page->Draw)))
             return BML_ERROR_ACCESS_DENIED;
-        if (!context->GetModLoader().NativeModOwnsAddress(
-                owner, reinterpret_cast<const void *>(page->Draw)))
+        if (page->Enter && !loader.OwnerOwnsAddress(lease, reinterpret_cast<const void *>(page->Enter)))
             return BML_ERROR_ACCESS_DENIED;
-        if (page->Enter && !context->GetModLoader().NativeModOwnsAddress(
-                               owner, reinterpret_cast<const void *>(page->Enter))) {
+        if (page->Leave && !loader.OwnerOwnsAddress(lease, reinterpret_cast<const void *>(page->Leave)))
             return BML_ERROR_ACCESS_DENIED;
-        }
-        if (page->Leave && !context->GetModLoader().NativeModOwnsAddress(
-                               owner, reinterpret_cast<const void *>(page->Leave))) {
-            return BML_ERROR_ACCESS_DENIED;
-        }
-        if (page->Release && !context->GetModLoader().NativeModOwnsAddress(
-                                 owner, reinterpret_cast<const void *>(page->Release))) {
+        if (page->Release &&
+            !loader.OwnerOwnsAddress(lease, reinterpret_cast<const void *>(page->Release))) {
             return BML_ERROR_ACCESS_DENIED;
         }
-        return context->GetModMenuPages().Register(owner, *page);
+        return context->GetModMenuPages().Register(lease.OwnerId(), *page);
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -354,8 +351,7 @@ int BML_CDECL ModMenuRegisterPage(
     }
 }
 
-int BML_CDECL ModMenuUnregisterPage(const char *ownerId, const char *pageId) {
-    const void *const callerAddress = BML_CALLER_ADDRESS();
+int BML_CDECL ModMenuUnregisterPage(BML_ModContextHandle ctx, const char *pageId) {
     try {
         if (!pageId || pageId[0] == '\0')
             return BML_ERROR_INVALID_PARAMETER;
@@ -366,11 +362,12 @@ int BML_CDECL ModMenuUnregisterPage(const char *ownerId, const char *pageId) {
         if (!context->IsMainThread())
             return BML_ERROR_WRONG_THREAD;
 
-        const std::string owner =
-            context->GetModLoader().GetNativeModOwnerId(callerAddress, ownerId);
-        if (owner.empty() || (ownerId && owner != ownerId))
-            return BML_ERROR_ACCESS_DENIED;
-        return context->GetModMenuPages().Unregister(owner, pageId);
+        BML::ModResourceRegistry::OwnerLease lease;
+        const int leaseStatus =
+            BML::Api::AcquireModOwnerLease(*context, ctx, lease, true, false);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
+        return context->GetModMenuPages().Unregister(lease.OwnerId(), pageId);
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -514,26 +511,42 @@ int BML_CDECL BML_GetInterface(const char *interfaceId, uint16_t majorVersion, c
         *out = entry.Interface;
         return BML_OK;
     }
-    if (idExists)
-        return BML_ERROR_VERSION_MISMATCH;
+    return idExists ? BML_ERROR_VERSION_MISMATCH : BML_ERROR_NOT_FOUND;
+}
 
-    const void *const caller = BML_CALLER_ADDRESS();
+int BML_CDECL BML_GetModInterfaceFor(BML_ModContextHandle ctx,
+                                     const char *interfaceId,
+                                     uint16_t majorVersion,
+                                     const void **out) {
+    if (!out)
+        return BML_ERROR_INVALID_PARAMETER;
+    *out = nullptr;
+    if (!interfaceId || interfaceId[0] == '\0')
+        return BML_ERROR_INVALID_PARAMETER;
+    if (IsBuiltinInterfaceId(interfaceId))
+        return BML_ERROR_NOT_FOUND;
+
     try {
         ModContextLease context;
         if (!context)
             return BML_ERROR_FROZEN;
         if (!context->IsMainThread())
             return BML_ERROR_WRONG_THREAD;
+
+        auto &loader = context->GetModLoader();
+        BML::ModResourceRegistry::OwnerLease lease;
+        const int leaseStatus =
+            BML::Api::AcquireModOwnerLease(*context, ctx, lease, false, false);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
+
         std::string providerId;
         const void *table = nullptr;
         const int code = kModInterfaces.Find(interfaceId, majorVersion, &table, &providerId);
         if (code != BML_OK)
             return code;
-        auto &loader = context->GetModLoader();
-        const auto consumerId = context->GetModLoader().GetNativeModOwnerId(caller, nullptr);
-        auto *consumer = context->GetModLoader().FindMod(consumerId.c_str());
-        auto *provider = context->GetModLoader().FindMod(providerId.c_str());
-        if (!loader.CanUseProvider(consumer, provider))
+        ModRecord *provider = loader.FindMod(providerId.c_str());
+        if (!loader.CanUseProvider(lease.Mod(), provider))
             return provider && !loader.CanDispatchOwner(provider) ? BML_ERROR_FROZEN
                                                                   : BML_ERROR_ACCESS_DENIED;
         *out = table;
@@ -545,9 +558,7 @@ int BML_CDECL BML_GetInterface(const char *interfaceId, uint16_t majorVersion, c
     }
 }
 
-int BML_CDECL BML_RegisterInterface(
-    const char *ownerId, const void *interfacePtr) {
-    const void *const callerAddress = BML_CALLER_ADDRESS();
+int BML_CDECL BML_RegisterInterface(BML_ModContextHandle ctx, const void *interfacePtr) {
     try {
         if (!interfacePtr)
             return BML_ERROR_INVALID_PARAMETER;
@@ -558,30 +569,33 @@ int BML_CDECL BML_RegisterInterface(
         if (!context->IsMainThread())
             return BML_ERROR_WRONG_THREAD;
 
-        const std::string resolved =
-            context->GetModLoader().GetNativeModOwnerId(callerAddress, ownerId);
-        if (resolved.empty() || (ownerId && resolved != ownerId))
-            return BML_ERROR_ACCESS_DENIED;
+        auto &loader = context->GetModLoader();
+        BML::ModResourceRegistry::OwnerLease lease;
+        const int leaseStatus =
+            BML::Api::AcquireModOwnerLease(*context, ctx, lease, false, true);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
+
+        const std::string &resolved = lease.OwnerId();
 
         // The registry returns this address directly and cannot copy an
         // unknown interface struct. Requiring both the struct and its id to
         // live in the provider DLL rules out stack/heap registrations and
         // makes automatic cleanup before FreeLibrary a sound lifetime rule.
-        if (!context->GetModLoader().NativeModOwnsAddress(resolved, interfacePtr))
+        if (!loader.NativeModOwnsAddress(resolved, interfacePtr))
             return BML_ERROR_INVALID_PARAMETER;
         const auto *header =
             static_cast<const BML_InterfaceHeader *>(interfacePtr);
         if (header->StructSize < sizeof(BML_InterfaceHeader) ||
             header->MajorVersion == 0 || !header->InterfaceId)
             return BML_ERROR_INVALID_PARAMETER;
-        if (!context->GetModLoader().NativeModOwnsAddress(resolved, header->InterfaceId) ||
+        if (!loader.NativeModOwnsAddress(resolved, header->InterfaceId) ||
             header->InterfaceId[0] == '\0') {
             return BML_ERROR_INVALID_PARAMETER;
         }
         if (IsBuiltinInterfaceId(header->InterfaceId))
             return BML_ERROR_ALREADY_EXISTS;
-        auto *owner = context->GetModLoader().FindMod(resolved.c_str());
-        if (!owner || !BML::Api::AcceptsModWork(*context, *owner))
+        if (!BML::Api::AcceptsModWork(*context, *lease.Mod()))
             return BML_ERROR_FROZEN;
         return kModInterfaces.Register(resolved, interfacePtr);
     } catch (const std::bad_alloc &) {
@@ -592,8 +606,7 @@ int BML_CDECL BML_RegisterInterface(
 }
 
 int BML_CDECL BML_UnregisterInterface(
-    const char *ownerId, const char *interfaceId, uint16_t majorVersion) {
-    const void *const callerAddress = BML_CALLER_ADDRESS();
+    BML_ModContextHandle ctx, const char *interfaceId, uint16_t majorVersion) {
     try {
         if (!interfaceId || interfaceId[0] == '\0' || majorVersion == 0)
             return BML_ERROR_INVALID_PARAMETER;
@@ -606,15 +619,16 @@ int BML_CDECL BML_UnregisterInterface(
         if (!context->IsMainThread())
             return BML_ERROR_WRONG_THREAD;
 
-        const std::string resolved =
-            context->GetModLoader().GetNativeModOwnerId(callerAddress, ownerId);
-        if (resolved.empty() || (ownerId && resolved != ownerId))
-            return BML_ERROR_ACCESS_DENIED;
-        auto *owner = context->GetModLoader().FindMod(resolved.c_str());
-        if (owner && context->GetModLoader().HasLiveDependents(owner))
+        auto &loader = context->GetModLoader();
+        BML::ModResourceRegistry::OwnerLease lease;
+        const int leaseStatus =
+            BML::Api::AcquireModOwnerLease(*context, ctx, lease, true, true);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
+        if (loader.HasLiveDependents(lease.Mod()))
             return BML_ERROR_BUSY;
         return kModInterfaces.Unregister(
-            resolved, interfaceId, majorVersion);
+            lease.OwnerId(), interfaceId, majorVersion);
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {

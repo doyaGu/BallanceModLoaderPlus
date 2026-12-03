@@ -28,6 +28,7 @@
 #include "UI/FontCommand.h"
 #include "UI/FontRuntime.h"
 #include "UI/GameFontCatalog.h"
+#include "UI/Overlay.h"
 #include "UI/PaletteCommand.h"
 #if BML_ENABLE_UI_AUTOMATION
 #include "player/UiAutomation.h"
@@ -184,7 +185,7 @@ void LoaderServices::Start() {
     m_CKContext = m_Context.GetCKContext();
     m_TimeManager = m_CKContext ? m_CKContext->GetTimeManager() : nullptr;
 
-    auto behavior = Behavior::Session::Open("BML");
+    auto behavior = Behavior::Session::Open(m_Context.LoaderContextHandle());
     if (behavior)
         m_Behavior = std::move(behavior).Value();
     else
@@ -226,7 +227,10 @@ void LoaderServices::Stop() {
     BuiHost::CleanupResources(m_CKContext);
 
     if (m_EnableIniSettings && m_EnableIniSettings->GetBoolean()) {
-        ImGui::SaveIniSettingsToDisk(m_ImGuiIniFilename.c_str());
+        Overlay::ImGuiContextScope imguiScope;
+        if (imguiScope.IsActive()) {
+            ImGui::SaveIniSettingsToDisk(m_ImGuiIniFilename.c_str());
+        }
     }
 
     m_TimeManager = nullptr;
@@ -621,19 +625,24 @@ void LoaderServices::ApplyWidescreenSetting(LoaderServices &services, Property *
 }
 
 void LoaderServices::InitGUI() {
-    ImGuiIO &io = ImGui::GetIO();
+    {
+        Overlay::ImGuiContextScope imguiScope;
+        if (imguiScope.IsActive()) {
+            ImGuiIO &io = ImGui::GetIO();
 
-    io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+            io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
 
-    const std::string path = m_Context.GetDirectoryUtf8(BML_DIR_LOADER);
+            const std::string path = m_Context.GetDirectoryUtf8(BML_DIR_LOADER);
 
-    m_ImGuiIniFilename = utils::CombinePathUtf8(path, "ImGui.ini");
-    m_ImGuiLogFilename = utils::CombinePathUtf8(path, "ImGui.log");
-    io.LogFilename = m_ImGuiLogFilename.c_str();
+            m_ImGuiIniFilename = utils::CombinePathUtf8(path, "ImGui.ini");
+            m_ImGuiLogFilename = utils::CombinePathUtf8(path, "ImGui.log");
+            io.LogFilename = m_ImGuiLogFilename.c_str();
 
-    if (m_EnableIniSettings && m_EnableIniSettings->GetBoolean()) {
-        if (utils::FileExistsUtf8(m_ImGuiIniFilename)) {
-            ImGui::LoadIniSettingsFromDisk(m_ImGuiIniFilename.c_str());
+            if (m_EnableIniSettings && m_EnableIniSettings->GetBoolean()) {
+                if (utils::FileExistsUtf8(m_ImGuiIniFilename)) {
+                    ImGui::LoadIniSettingsFromDisk(m_ImGuiIniFilename.c_str());
+                }
+            }
         }
     }
 

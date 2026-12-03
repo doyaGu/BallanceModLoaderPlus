@@ -89,7 +89,7 @@ void GameplayTweaks::OnLoad(ModContext &bml, Logger &logger) {
     m_BML = &bml;
     m_Logger = &logger;
 
-    auto session = Behavior::Session::Open("BML");
+    auto session = Behavior::Session::Open(bml.LoaderContextHandle());
     if (!session) {
         m_Logger->Warn("Behavior authoring is unavailable: %s",
                        session.GetStatus().Message.empty()

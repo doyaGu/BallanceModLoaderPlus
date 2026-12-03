@@ -205,23 +205,39 @@ int BML_TestCAbiContextDirectory(BML_ModContextHandle context, char *buffer,
     return api->GetDirectory(context, BML_DIR_LOADER, buffer, capacity, required);
 }
 
-int BML_TestCAbiDataShareCancellation(BML_DataShare *share,
-                                      BML_DataShareRequest request) {
-    int (BML_CDECL *cancel)(BML_DataShare *, BML_DataShareRequest) =
-        &BML_DataShare_CancelRequest;
-    int (BML_CDECL *cancelForOwner)(BML_DataShare *, const char *,
-                                    BML_DataShareRequest) =
-        &BML_DataShare_CancelRequestForOwner;
-    return cancel != NULL && cancelForOwner != NULL &&
-        (request == BML_DATASHARE_INVALID_REQUEST || share != NULL);
+int BML_TestCAbiDataShareWatchAndCancel(BML_DataShare *share,
+                                        BML_ModContextHandle context,
+                                        BML_DataShareWatch watch) {
+    int (BML_CDECL *watchFn)(BML_DataShare *, BML_ModContextHandle,
+                             const BML_DataShareWatchDesc *,
+                             BML_DataShareWatch *, uint32_t *) =
+        &BML_DataShare_Watch;
+    int (BML_CDECL *cancel)(BML_DataShare *, BML_ModContextHandle,
+                            BML_DataShareWatch) =
+        &BML_DataShare_CancelWatch;
+    BML_DataShareWatchDesc desc = {0};
+    BML_DataShareEvent ev = {0};
+    desc.StructSize = sizeof(desc);
+    ev.StructSize = sizeof(ev);
+    ev.Kind = BML_DATASHARE_EVENT_SET;
+    ev.Flags = BML_DATASHARE_EVENT_INITIAL | BML_DATASHARE_EVENT_FINAL;
+    return watchFn != NULL && cancel != NULL && desc.StructSize != 0 &&
+        ev.StructSize != 0 &&
+        (watch == BML_DATASHARE_INVALID_WATCH || (share != NULL && context != 0));
 }
 
-int BML_TestCAbiProviderInterface(const BML_InterfaceHeader *interfacePtr) {
-    int result = BML_RegisterInterface(NULL, interfacePtr);
+int BML_TestCAbiProviderInterface(BML_ModContextHandle context,
+                                  const BML_InterfaceHeader *interfacePtr) {
+    const void *found = NULL;
+    int result = BML_RegisterInterface(context, interfacePtr);
     if (result != BML_OK)
         return result;
+    result = BML_GetModInterfaceFor(context, interfacePtr->InterfaceId,
+                                    interfacePtr->MajorVersion, &found);
+    if (result != BML_OK || found == NULL)
+        return result != BML_OK ? result : BML_ERROR_FAIL;
     return BML_UnregisterInterface(
-        NULL, interfacePtr->InterfaceId, interfacePtr->MajorVersion);
+        context, interfacePtr->InterfaceId, interfacePtr->MajorVersion);
 }
 
 // Interface.h and every interface struct built on it have to compile as C, since
@@ -276,7 +292,7 @@ static int BML_CDECL BML_TestCAbiVisitCommand(
     return BML_OK;
 }
 
-int BML_TestCAbiCommandInterface(void *userData) {
+int BML_TestCAbiCommandInterface(BML_ModContextHandle context, void *userData) {
     const void *found = NULL;
     const BML_CommandInterface *command = NULL;
     BML_CommandHandle handle = BML_COMMAND_INVALID_HANDLE;
@@ -302,9 +318,9 @@ int BML_TestCAbiCommandInterface(void *userData) {
     command = (const BML_CommandInterface *) found;
     if (!BML_IFACE_HAS(command, BML_CommandInterface, ExecuteLine))
         return 0;
-    if (command->Register(NULL, &definition, &handle) != BML_OK)
+    if (command->Register(context, &definition, &handle) != BML_OK)
         return 0;
-    if (command->SetEnabled(NULL, handle, 1) != BML_OK)
+    if (command->SetEnabled(context, handle, 1) != BML_OK)
         return 0;
     if (command->Find("cabi", &BML_TestCAbiVisitCommand, &visited) != BML_OK ||
         command->Visit(&BML_TestCAbiVisitCommand, &visited) != BML_OK ||
@@ -312,7 +328,7 @@ int BML_TestCAbiCommandInterface(void *userData) {
         return 0;
     if (command->ExecuteLine("c-abi-command", &commandStatus) != BML_OK)
         return 0;
-    return command->Unregister(NULL, handle) == BML_OK && commandStatus == 0;
+    return command->Unregister(context, handle) == BML_OK && commandStatus == 0;
 }
 
 // The CK time interface uses a C POD and exposes the raw 32-bit tick counter.
@@ -454,7 +470,7 @@ static void BML_CDECL BML_TestCAbiReleaseModMenuPage(void *userData) {
     (void) userData;
 }
 
-int BML_TestCAbiModMenuInterface(void *userData) {
+int BML_TestCAbiModMenuInterface(BML_ModContextHandle context, void *userData) {
     const void *found = NULL;
     const BML_ModMenuInterface *menu = NULL;
     BML_ModMenuPage page = {
@@ -475,7 +491,7 @@ int BML_TestCAbiModMenuInterface(void *userData) {
     menu = (const BML_ModMenuInterface *) found;
     if (!BML_IFACE_HAS(menu, BML_ModMenuInterface, UnregisterPage))
         return 0;
-    return menu->RegisterPage(NULL, &page) == BML_OK;
+    return menu->RegisterPage(context, &page) == BML_OK;
 }
 
 int BML_TestCAbiBehaviorInterface(BML_BehaviorRun run) {

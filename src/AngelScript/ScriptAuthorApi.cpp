@@ -2021,6 +2021,27 @@ public:
             handle->Release();
         return code;
     }
+    int Watch2(const std::string &key, asIScriptFunction *callback,
+               ScriptDataShareHandle *&outHandle, bool emitInitial) const try {
+        outHandle = nullptr;
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        return access.Owner().DataShareForAuthoring().Watch(m_Scope, key, callback,
+                                                            emitInitial, outHandle);
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int Watch1(const std::string &key, asIScriptFunction *callback,
+               bool emitInitial) const {
+        ScriptDataShareHandle *handle = nullptr;
+        const int code = Watch2(key, callback, handle, emitInitial);
+        if (handle)
+            handle->Release();
+        return code;
+    }
 
 private:
     std::string m_Scope;
@@ -4412,6 +4433,18 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                 "DataShareHandle@ &out handle, DataShareOutcome &out outcome) const",
                 BML_AS_GENERIC_METHOD(&ScriptDataShareView::RequestOnce3), asCALL_GENERIC),
             "DataShare::int RequestOnce(handle, outcome)");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare",
+                "int Watch(const string &in key, DataShareCallback@+ callback, "
+                "bool emitInitial = false) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::Watch1), asCALL_GENERIC),
+            "DataShare::int Watch");
+    REQUIRE(engine->RegisterObjectMethod(
+                "DataShare",
+                "int Watch(const string &in key, DataShareCallback@+ callback, "
+                "DataShareHandle@ &out handle, bool emitInitial = false) const",
+                BML_AS_GENERIC_METHOD(&ScriptDataShareView::Watch2), asCALL_GENERIC),
+            "DataShare::int Watch(handle)");
     REQUIRE(engine->RegisterObjectMethod("Context", "bool IsValid() const",
                                          BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ContextValid),
                                          asCALL_GENERIC),

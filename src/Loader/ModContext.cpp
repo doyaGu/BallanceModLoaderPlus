@@ -4,6 +4,7 @@
 
 #include <exception>
 #include <stdexcept>
+#include <thread>
 
 #include "Platform/Module.h"
 
@@ -131,29 +132,30 @@ namespace {
     std::atomic<bool> g_ContextClosing{false};
     thread_local std::size_t g_ContextLeaseDepth = 0;
 
-    bool ResolveDataShareOwner(const void *callerAddress, const char *ownerId,
-                               const void *callbackAddress,
-                               const void *cleanupAddress,
-                               std::string &owner) {
-        ModContextLease context;
-        if (!context)
+    bool ValidateDataShareAddress(BML_ModContextHandle ctx,
+                                  const void *callbackAddress,
+                                  const void *releaseAddress) noexcept {
+        if (!ctx || !callbackAddress)
             return false;
 
-        owner = context->GetModLoader().GetNativeModOwnerId(callerAddress, ownerId);
-        if (owner.empty() || (ownerId && owner != ownerId))
+        try {
+            ModContextLease context;
+            if (!context)
+                return false;
+
+            auto &loader = context->GetModLoader();
+            ModResourceRegistry::OwnerLease lease;
+            if (loader.Resources().TryAcquireOwnerLease(ctx, false, lease) != BML_OK)
+                return false;
+
+            if (lease.Kind() == OwnerKind::SystemBml || !lease.Mod())
+                return false;
+
+            return loader.OwnerOwnsAddress(lease, callbackAddress) &&
+                   (!releaseAddress || loader.OwnerOwnsAddress(lease, releaseAddress));
+        } catch (...) {
             return false;
-
-        if ((!callbackAddress ||
-             context->GetModLoader().NativeModOwnsAddress(owner, callbackAddress)) &&
-            (!cleanupAddress ||
-             context->GetModLoader().NativeModOwnsAddress(owner, cleanupAddress)))
-            return true;
-
-        const auto loader = ModuleFromAddress(
-            reinterpret_cast<const void *>(&BML_GetModContext));
-        return loader && ModuleFromAddress(callerAddress) == loader &&
-               ModuleFromAddress(callbackAddress) == loader &&
-               (!cleanupAddress || ModuleFromAddress(cleanupAddress) == loader);
+        }
     }
 }
 
@@ -248,7 +250,8 @@ ModContext::ModContext(CKContext *context)
       m_Loader(*this) {
     assert(context != nullptr);
     m_CommandApi = std::make_unique<BML::Api::CommandApi>(*this);
-    m_ImcRuntime.SetInvocationGate(&m_Loader.InvocationGate());
+    m_ImcRuntime.SetResourceRegistry(&m_Loader.Resources());
+    m_ImcRuntime.SetCallFrame(&m_Loader.CallFrame());
     m_ImcRuntime.SetOwnerAdmission(
         [](void *data, const std::string &id, bool callback) noexcept {
             try {
@@ -273,21 +276,9 @@ ModContext::ModContext(CKContext *context)
         g_ContextClosing.store(false, std::memory_order_release);
         g_ModContext.store(this, std::memory_order_release);
     }
-    DataShareStore::SetOwnerAdmission([](const std::string &id, bool callback) noexcept {
-        try {
-            ModContextLease ctx;
-            if (!ctx)
-                return false;
-            auto *owner = ctx->GetModLoader().FindMod(id.c_str());
-            if (callback)
-                return ctx->GetModLoader().CanDispatchOwner(owner);
-            return owner && BML::Api::AcceptsModWork(*ctx, *owner);
-        } catch (...) {
-            return false;
-        }
-    });
-    DataShareStore::SetOwnerResolver(&ResolveDataShareOwner);
-    DataShareStore::SetInvocationGate(&m_Loader.InvocationGate());
+    DataShareStore::SetResourceRegistry(&m_Loader.Resources());
+    DataShareStore::SetCallFrame(&m_Loader.CallFrame());
+    DataShareStore::SetAddressValidator(&ValidateDataShareAddress);
 }
 
 // The seam between the shell executor and the loader. Every simple command of a
@@ -325,11 +316,13 @@ private:
 ModContext::~ModContext() {
     if (!Shutdown())
         std::terminate();
-    m_ImcRuntime.SetInvocationGate(nullptr);
+    m_ImcRuntime.SetCallFrame(nullptr);
+    m_ImcRuntime.SetResourceRegistry(nullptr);
+    DataShareStore::ClearHostRuntime(&m_Loader.Resources());
     if (m_DataShare) m_DataShare->Release();
-    DataShareStore::SetInvocationGate(nullptr);
-    DataShareStore::SetOwnerAdmission(nullptr);
-    DataShareStore::SetOwnerResolver(nullptr);
+    DataShareStore::SetAddressValidator(nullptr);
+    DataShareStore::SetCallFrame(nullptr);
+    DataShareStore::SetResourceRegistry(nullptr);
     ModContext *expected = this;
     (void) g_ModContext.compare_exchange_strong(expected, nullptr, std::memory_order_release);
 }
@@ -418,11 +411,20 @@ bool ModContext::Init() {
 
 bool ModContext::Shutdown() {
     if (!IsInited()) {
+        g_ContextClosing.store(true, std::memory_order_release);
+#if BML_ENABLE_ANGELSCRIPT
+        if (!BML_UnregisterAngelScriptBindings(this))
+            return false;
+#endif
+        if (!m_ImcRuntime.Shutdown())
+            return false;
+        if (!CloseApiAccess())
+            return false;
         if ((m_Hooks && !ShutdownHooks()) || !Overlay::ImGuiShutdownPlatform(nullptr)) {
             return false;
         }
         Overlay::ImGuiDestroyContext();
-        return CloseApiAccess();
+        return true;
     }
 
     if (!StopRuntime()) {
@@ -431,9 +433,21 @@ bool ModContext::Shutdown() {
         return false;
     }
 
-    if (!ShutdownHooks()) {
+    g_ContextClosing.store(true, std::memory_order_release);
+
+#if BML_ENABLE_ANGELSCRIPT
+    if (m_Loader.GetScriptDevTools())
+        m_Loader.GetScriptDevTools()->Hide();
+    if (!BML_UnregisterAngelScriptBindings(this)) {
         if (m_Logger)
-            m_Logger->Error("Cannot release the runtime Context while a hook is still installed.");
+            m_Logger->Error("Cannot shut down the runtime Context while AngelScript bindings remain retained.");
+        return false;
+    }
+#endif
+
+    if (!m_ImcRuntime.Shutdown()) {
+        if (m_Logger)
+            m_Logger->Error("Cannot shut down the runtime Context while IMC callbacks remain active.");
         return false;
     }
 
@@ -443,20 +457,19 @@ bool ModContext::Shutdown() {
         return false;
     }
 
+    if (!ShutdownHooks()) {
+        if (m_Logger)
+            m_Logger->Error("Cannot release the runtime Context while a hook is still installed.");
+        return false;
+    }
+
     if (!Overlay::ImGuiShutdownPlatform(m_CKContext)) {
         m_Logger->Error("Cannot release the runtime Context while an Overlay input callback is still installed.");
         return false;
     }
 
-    m_ImcRuntime.Shutdown();
     ResetVirtoolsWorld();
     m_GameFonts.Reset();
-
-#if BML_ENABLE_ANGELSCRIPT
-    if (m_Loader.GetScriptDevTools())
-        m_Loader.GetScriptDevTools()->Hide();
-    BML_UnregisterAngelScriptBindings(this);
-#endif
 
     m_Logger->Info("Releasing Mod Loader");
 
@@ -500,7 +513,7 @@ bool ModContext::Shutdown() {
 bool ModContext::StartRuntime() {
     if (!IsInited() || !IsMainThread())
         return false;
-    if (AreModsInited() || m_Services || m_GameplayTypes)
+    if (AreModsInited() || m_Services || m_GameplayTypes || m_LoaderContextHandle != 0)
         return AreModsInited();
 
     if (!RegisterLoaderOwner())
@@ -520,7 +533,7 @@ bool ModContext::StartRuntime() {
             m_GameplayTypes->Stop();
         m_Services.reset();
         m_GameplayTypes.reset();
-        RetireLoaderOwner();
+        (void)RetireLoaderOwner();
         return false;
     } catch (...) {
         if (m_Logger)
@@ -531,7 +544,7 @@ bool ModContext::StartRuntime() {
             m_GameplayTypes->Stop();
         m_Services.reset();
         m_GameplayTypes.reset();
-        RetireLoaderOwner();
+        (void)RetireLoaderOwner();
         return false;
     }
 
@@ -540,7 +553,7 @@ bool ModContext::StartRuntime() {
         m_GameplayTypes->Stop();
         m_Services.reset();
         m_GameplayTypes.reset();
-        RetireLoaderOwner();
+        (void)RetireLoaderOwner();
         return false;
     }
     return true;
@@ -548,7 +561,7 @@ bool ModContext::StartRuntime() {
 
 bool ModContext::StopRuntime() {
     if (m_Services) {
-        auto invocationLock = m_Loader.LockModInvocation();
+        auto invocationLock = m_Loader.EnterModCall();
         if (!m_Services->CloseModsMenuForShutdown() && m_Logger) {
             m_Logger->Error(
                 "Could not finish Mod Menu shutdown; pending settings may not have been saved.");
@@ -566,13 +579,16 @@ bool ModContext::StopRuntime() {
         m_GameplayTypes->Stop();
         m_GameplayTypes.reset();
     }
-    RetireLoaderOwner();
+    if (!RetireLoaderOwner())
+        return false;
+    (void)m_Loader.Resources().PumpFinalReleases();
     return true;
 }
 
 bool ModContext::CloseApiAccess() noexcept {
-    if (g_ContextClosing.load(std::memory_order_acquire))
+    if (m_ApiAccessClosed)
         return true;
+    g_ContextClosing.store(true, std::memory_order_release);
     if (g_ContextLeaseDepth != 0)
         return false;
     try {
@@ -581,7 +597,7 @@ bool ModContext::CloseApiAccess() noexcept {
             return false;
         // Logger still needs the raw Context until the final shutdown message.
         // New API leases see Closing and cannot enter the services being released.
-        g_ContextClosing.store(true, std::memory_order_release);
+        m_ApiAccessClosed = true;
         return true;
     } catch (...) {
         return false;
@@ -773,12 +789,6 @@ BML::CommandContext::UnregisterResult ModContext::UnregisterCallbackCommand(
     const void *registrar, const char *name) {
     if (!IsMainThread())
         return BML::CommandContext::UnregisterResult::NotFound;
-    if (m_CommandInvocationGate.IsCallActiveOnCurrentThread()) {
-        std::lock_guard<std::mutex> lock(m_CommandMutex);
-        return m_CommandContext.UnregisterCommand(registrar, name);
-    }
-
-    auto invocationLock = m_CommandInvocationGate.LockMutation();
     std::lock_guard<std::mutex> lock(m_CommandMutex);
     return m_CommandContext.UnregisterCommand(registrar, name);
 }
@@ -787,14 +797,8 @@ bool ModContext::RetireCallbackCommands(const void *registrar) noexcept {
     if (!registrar || !IsMainThread())
         return false;
     try {
-        if (!m_CommandInvocationGate.IsCallActiveOnCurrentThread()) {
-            auto invocationLock = m_CommandInvocationGate.LockMutation();
-            std::lock_guard<std::mutex> lock(m_CommandMutex);
-            m_CommandContext.UnregisterCommands(registrar);
-        } else {
-            std::lock_guard<std::mutex> lock(m_CommandMutex);
-            m_CommandContext.UnregisterCommands(registrar);
-        }
+        std::lock_guard<std::mutex> lock(m_CommandMutex);
+        m_CommandContext.UnregisterCommands(registrar);
         return true;
     } catch (...) {
         return false;
@@ -850,7 +854,7 @@ std::vector<std::string> ModContext::CompleteCommand(
     if (!IsMainThread() || !name || name[0] == '\0')
         return {};
 
-    auto invocationLock = m_CommandInvocationGate.LockCall();
+    auto invocationLock = m_CommandCallFrame.EnterCall();
     BML::CommandContext::CommandCall call;
     {
         std::lock_guard<std::mutex> lock(m_CommandMutex);
@@ -873,7 +877,7 @@ int ModContext::ExecuteCommandLine(const char *line) {
     if (!IsMainThread() || !line || !m_Shell)
         return BML::Shell::Status::Failure;
 
-    auto invocationLock = m_CommandInvocationGate.LockCall();
+    auto invocationLock = m_CommandCallFrame.EnterCall();
     const int status = m_Shell->Execute(line);
     if (m_ShellEnvironment.IsDirty())
         SaveShellEnvironment();
@@ -894,7 +898,7 @@ int ModContext::InvokeCommandArgs(const std::vector<std::string> &args, const st
         return BML::Shell::Status::Failure;
     }
 
-    auto invocationLock = m_CommandInvocationGate.LockCall();
+    auto invocationLock = m_CommandCallFrame.EnterCall();
     BML::CommandContext::CommandCall call;
     {
         std::lock_guard<std::mutex> lock(m_CommandMutex);
@@ -1111,7 +1115,7 @@ void ModContext::SnapshotConfigMetadata() {
 }
 
 void ModContext::FlushConfigChanges(bool saveAll, bool dispatchNotifications) {
-    auto invocationLock = m_Loader.LockModInvocation();
+    auto invocationLock = m_Loader.EnterModCall();
     if (saveAll) {
         for (auto it = m_DetachedConfigs.begin(); it != m_DetachedConfigs.end();) {
             bool saved = false;
@@ -1469,10 +1473,12 @@ void ModContext::OnProcess() {
     if (!IsInited() || !m_TimeManager)
         return;
 
+    BML::DataShareStore::PumpAll();
 #if BML_ENABLE_ANGELSCRIPT
     BML_TryRegisterAngelScriptBindings(this);
     m_Loader.ProcessScriptState();
 #endif
+    m_Loader.Resources().PumpFinalReleases();
     m_ImcRuntime.Pump();
     TimerScheduler::ProcessAll(m_TimeManager->GetMainTickCount(),
                                m_TimeManager->GetAbsoluteTime() / 1000.0f);
@@ -1916,8 +1922,16 @@ bool ModContext::GetManagers() {
 
 bool ModContext::RegisterLoaderOwner() noexcept {
     static constexpr const char *kLoaderOwnerId = "BML";
-    if (!RegisterModOwner(kLoaderOwnerId))
+    if (m_Loader.Resources().IssueOwner(kLoaderOwnerId, nullptr, nullptr, 1,
+                                        BML::OwnerKind::SystemBml,
+                                        m_LoaderContextHandle) != BML_OK) {
         return false;
+    }
+    if (!RegisterModOwner(kLoaderOwnerId)) {
+        (void)m_Loader.Resources().TryRetireOwner(m_LoaderContextHandle);
+        m_LoaderContextHandle = 0;
+        return false;
+    }
 
 #if BML_ENABLE_ANGELSCRIPT
     try {
@@ -1934,6 +1948,8 @@ bool ModContext::RegisterLoaderOwner() noexcept {
             m_Logger->Error("Loader registration failed: cannot open the Loader Behavior Session.");
     }
     RetireFailedModOwner(kLoaderOwnerId);
+    (void)m_Loader.Resources().TryRetireOwner(m_LoaderContextHandle);
+    m_LoaderContextHandle = 0;
     return false;
 #else
     m_LoaderOwnerActive.store(true, std::memory_order_release);
@@ -1941,12 +1957,21 @@ bool ModContext::RegisterLoaderOwner() noexcept {
 #endif
 }
 
-void ModContext::RetireLoaderOwner() noexcept {
+bool ModContext::RetireLoaderOwner() noexcept {
     m_LoaderOwnerActive.store(false, std::memory_order_release);
+    if (m_LoaderContextHandle != 0)
+        m_Loader.Resources().FreezeOwner(m_LoaderContextHandle);
 #if BML_ENABLE_ANGELSCRIPT
     m_ScriptEngineCalls.Reset();
 #endif
     RetireFailedModOwner("BML");
+    (void)m_Loader.Resources().PumpFinalReleases();
+    if (m_LoaderContextHandle != 0) {
+        if (m_Loader.Resources().TryRetireOwner(m_LoaderContextHandle) != BML_OK)
+            return false;
+        m_LoaderContextHandle = 0;
+    }
+    return true;
 }
 
 bool ModContext::RegisterModOwner(const std::string &ownerId) noexcept {
@@ -1962,29 +1987,21 @@ bool ModContext::RegisterModOwner(const std::string &ownerId) noexcept {
         return false;
     }
 
-    if (!BML::DataShareStore::ActivateCallbacksFromOwner(ownerId)) {
-        try {
-            (void) m_BehaviorSessions.RetireOwner(ownerId);
-        } catch (...) {
-        }
-        if (m_Logger)
-            m_Logger->Error("Mod registration failed: cannot register DataShare owner %s.", ownerId.c_str());
-        return false;
-    }
-
     return true;
 }
 
 void ModContext::StopModWork(ModRecord *owner) noexcept {
     try {
-        if (owner)
+        if (owner) {
             m_BehaviorSessions.StopOwnerAdmission(owner->GetID());
+            m_Loader.Resources().FreezeOwnerById(owner->GetID());
+        }
     } catch (...) {
     }
 }
 
 void ModContext::RetireFailedModOwner(const std::string &ownerId) noexcept {
-    (void) BML::DataShareStore::RetireCallbacksFromOwner(ownerId);
+    BML::DataShareStore::RetireOwnerById(ownerId);
     (void) RetireBehaviorState(ownerId, BehaviorRetirement::Report);
 }
 
@@ -1996,7 +2013,9 @@ bool ModContext::PrepareModUnload(const std::string &ownerId) {
     }
     if (!RetireBehaviorState(ownerId, BehaviorRetirement::Unload))
         return false;
-    return CleanupModRegistrations(ownerId);
+    const bool cleaned = CleanupModRegistrations(ownerId);
+    (void)m_Loader.Resources().PumpFinalReleases();
+    return cleaned;
 }
 
 bool ModContext::CleanupModRegistrations(const std::string &ownerId) noexcept {
@@ -2004,15 +2023,11 @@ bool ModContext::CleanupModRegistrations(const std::string &ownerId) noexcept {
     if (m_CommandApi && !m_CommandApi->CleanupOwner(ownerId))
         cleaned = false;
 
-    if (!BML::DataShareStore::RetireCallbacksFromOwner(ownerId)) {
-        if (m_Logger)
-            m_Logger->Error("Failed to clean DataShare requests for Mod %s.",
-                            ownerId.c_str());
-        cleaned = false;
-    }
+    BML::DataShareStore::RetireOwnerById(ownerId);
 
     try {
-        m_ImcRuntime.CleanupOwner(ownerId);
+        if (!m_ImcRuntime.CleanupOwner(ownerId))
+            cleaned = false;
     } catch (...) {
         if (m_Logger)
             m_Logger->Error("Failed to clean IMC state for Mod %s.", ownerId.c_str());
@@ -2052,10 +2067,9 @@ void ModContext::CleanupModState(const std::string &ownerId) noexcept {
 bool ModContext::UnregisterNativeCommands(const void *module) noexcept {
     if (!module)
         return true;
-    if (m_CommandInvocationGate.IsCallActiveOnCurrentThread())
+    if (m_CommandCallFrame.IsCallActiveOnCurrentThread())
         return false;
     try {
-        auto invocationLock = m_CommandInvocationGate.LockMutation();
         std::lock_guard<std::mutex> lock(m_CommandMutex);
         m_CommandContext.UnregisterCommands(module);
         return true;

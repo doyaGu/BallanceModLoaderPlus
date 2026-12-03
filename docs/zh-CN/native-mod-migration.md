@@ -27,10 +27,12 @@ Mod 必须重新编译；独立原 Windows 分支的 ABI 不在本次迁移范�
 | SetIC/RestoreIC/Show | Context + ObjectRef 的 Scene 方法 |
 | Bui.h、BGui、ModMenu::Page | `Bui.hpp`（`BML::Bui`）与 `Menu.hpp`（`ctx.Menu()`） |
 | ExecuteBB | Behavior Session/Blocks/Call/Task/Instance；ScriptHelper 是本地引擎 helper |
-| 旧 C++ provider bootstrap | 声明 provider 依赖，复用 Interface.h/.hpp 的 C 表 |
+| 旧 C++ provider bootstrap | 声明 provider 依赖，复用 Interface.h/.hpp 的 C 表（`BML_GetModInterfaceFor`） |
 
-配置文件、Command、Behavior、IMC、DataShare 的既有格式和语义保留。
-不要为这次迁移重写 IMC wire schema，也不要改变旧 DataShare/Behavior 的释放约定。
+配置文件、Command、Behavior、IMC 的既有协议与语义保留；Mod API major 2 在
+`RegisterInterface`/`UnregisterInterface`、`GetModInterfaceFor`、`Command`、
+`ModMenu`、`BML_Imc_OpenClient`、`Behavior::OpenSession` 以及
+`BML_DataShare_Watch`/`CancelWatch` 上统一显式传入 `BML_ModContextHandle`（移除返回地址推断）。
 
 ## 已移除的兼容接口
 

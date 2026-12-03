@@ -10,17 +10,20 @@
 
 namespace BML {
 
-class ModInvocationGate;
+class ModCallFrame;
+class ModResourceRegistry;
 
 class ImcRuntime {
 public:
-    explicit ImcRuntime(ModInvocationGate *invocationGate = nullptr);
+    explicit ImcRuntime(ModResourceRegistry *registry = nullptr,
+                        ModCallFrame *callFrame = nullptr);
     ~ImcRuntime();
 
     ImcRuntime(const ImcRuntime &) = delete;
     ImcRuntime &operator=(const ImcRuntime &) = delete;
 
-    int OpenClient(const std::string &ownerId, BML_ImcClient *outClient);
+    int OpenClient(const std::string &ownerId, BML_ImcClient *outClient,
+                   BML_ModContextHandle ownerContext = 0);
     int CloseClient(BML_ImcClient client);
 
     int GetRpcId(BML_ImcClient client, const char *name, BML_ImcRpcId *outId);
@@ -65,11 +68,12 @@ public:
     void Pump(size_t rpcBudget = 256,
               size_t messageBudgetPerSubscription = 256,
               size_t completionBudget = 256);
-    void CleanupOwner(const std::string &ownerId);
-    void Shutdown();
+    [[nodiscard]] bool CleanupOwner(const std::string &ownerId);
+    [[nodiscard]] bool Shutdown();
 
     bool IsMainThread() const noexcept;
-    void SetInvocationGate(ModInvocationGate *invocationGate) noexcept;
+    void SetResourceRegistry(ModResourceRegistry *registry) noexcept;
+    void SetCallFrame(ModCallFrame *callFrame) noexcept;
     using OwnerAdmission = bool (*)(void *, const std::string &, bool callback) noexcept;
     void SetOwnerAdmission(OwnerAdmission, void *) noexcept;
 

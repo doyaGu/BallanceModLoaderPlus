@@ -15,9 +15,14 @@ identity.
 dependencies, callback registration, native DLLs, script Mod instances, and
 script reload. `ModContext::StartRuntime()` starts host services before
 `ModLoader::Start()` activates Mods; `ModContext::StopRuntime()` deactivates
-Mods before host services and rendering teardown. If owner cleanup cannot
-complete, the Loader retains the instance and DLL for a later stop attempt
-instead of releasing callable code.
+Mods before host services and rendering teardown. Each activation receives an
+opaque non-reused `BML_ModContextHandle` capability in `ModResourceRegistry`,
+guarded by non-blocking dispatch/owner leases and `ModCallFrame` TLS reentrancy
+tracking (zero return-address inference). If owner cleanup or AngelScript/IMC
+teardown cannot complete (returning `BML_ERROR_BUSY` or failure), the Loader
+retains the instance, DLL, and runtime for retry on a later safepoint, and
+`Abandon()` isolates un-drainable work rather than blocking on locks or freeing
+live code.
 
 **Runtime Context** — The host-owned services reached through per-Mod native
 Context handles and private host/script adapters. It borrows CK managers and
@@ -48,7 +53,8 @@ and keyboard blocking, not the state of a loader feature.
 **Loader Services** — `BML::LoaderServices`, owned by `ModContext`, manages
 `BML.cfg`, built-in commands/capabilities, HUD, Console, Custom Maps, Game Event
 Hooks, Gameplay Tweaks, and Mod Menu host settings under the reserved `"BML"`
-owner identity without registering a `ModRecord`.
+owner identity via a private `SystemBml` context capability without registering
+a `ModRecord`.
 
 **Gameplay Type Registry** — `BML::GameplayTypeRegistry`, owned by `ModContext`,
 backs `RegisterBallType`, `RegisterFloorType`, `RegisterModulBall`,
@@ -128,12 +134,14 @@ completion and syntax highlighting; execution remains owned by the strict
 Parser.
 
 **DataShare Registry** — The process-wide, named byte store behind the public C
-API. Handles retain store instances; queued one-shot requests carry an owning
-Mod identity and are cancelled before that Mod module is released. The registry
-owns byte values and request bookkeeping, not a typed schema or a callable Mod
-service. Callback and cleanup dispatch enters the shared Mod invocation gate
-before the DataShare callback lock, so owner retirement cannot race module unload
-or invert those locks.
+API. Handles retain store instances with per-key monotonic `Version` counters
+and explicit presence tracking (`SET`, including 0-byte values, vs `REMOVE`).
+Asynchronous `BML_DataShare_Watch` (`ONCE` or `CONTINUOUS`) and
+`BML_DataShare_CancelWatch` require an explicit `BML_ModContextHandle` owner
+capability and register on `ModResourceRegistry` for unified retirement and
+safepoint `Release`. Events default to `GAME_THREAD` safepoint delivery
+(coalescing rapid `CONTINUOUS` updates to the latest `Version` per key), with
+explicit native `CALLER_THREAD` opt-in under non-blocking leases.
 
 **Command Bar Feature Policy** — The private Built-in Console policy that
 enables or disables syntax highlighting, Tab completion, history suggestions,
@@ -341,10 +349,13 @@ and share the Behavior Runtime used by the owner-scoped authoring projection.
 - src/BML.cpp composes the loader; src/Loader/LoaderServices.* owns host-side
   runtime services and `BML.cfg`; src/Gameplay/GameplayTypeRegistry.* owns
   registered gameplay ball, floor, and modul types.
-- src/Loader/ModLoader.* owns Mod discovery, invocation, and lifecycle;
-  ModContext.* owns runtime services, `StartRuntime()`/`StopRuntime()`, and
-  private host/script adapters; ModManager.* connects both to CK manager
-  lifecycle.
+- `src/Loader/ModLoader.*` owns Mod discovery, invocation, and lifecycle;
+  `src/Loader/ModResourceRegistry.*` and `src/Loader/ModCallFrame.*` own
+  non-blocking activation capabilities, registration leases, unified retirement,
+  and TLS reentrancy frames; `ModContext.*` owns runtime services,
+  `StartRuntime()`/`StopRuntime()`, and private host/script adapters;
+  `ModManager.*` connects both to CK manager lifecycle (retaining the renderer
+  if runtime stop fails).
 - src/Api/ adapts public BML interfaces to private implementations.
   src/Api/Behavior/ holds the Behavior C table and the Codec that reads and
   writes its records.

@@ -20,10 +20,13 @@ int BML_CDECL GetOwner(BML_ModContextHandle handle, BML_ModHandle *out) {
     if (!out)
         return BML_ERROR_INVALID_PARAMETER;
     *out = 0;
-    return WithModContext(handle, [&](ModContext &ctx, ModRecord &owner) {
-        *out = ctx.GetModLoader().GetModGeneration(&owner);
-        return *out ? BML_OK : BML_ERROR_INVALID_HANDLE;
-    });
+    return WithModContext(
+        handle,
+        [&](ModContext &ctx, ModRecord &owner) {
+            *out = ctx.GetModLoader().GetModGeneration(&owner);
+            return *out ? BML_OK : BML_ERROR_INVALID_HANDLE;
+        },
+        true);
 }
 
 int VisitOne(ModContext &ctx, ModRecord &mod, BML_ModVisitor visitor, void *data) {
@@ -75,37 +78,46 @@ int BML_CDECL ReadMod(BML_ModContextHandle contextHandle, BML_ModHandle mod, BML
                       void *data) {
     if (!visitor)
         return BML_ERROR_INVALID_PARAMETER;
-    return WithModContext(contextHandle, [&](ModContext &ctx, ModRecord &) {
-        auto *found = ctx.GetModLoader().ResolveModHandle(mod);
-        return found ? VisitOne(ctx, *found, visitor, data) : BML_ERROR_INVALID_HANDLE;
-    });
+    return WithModContext(
+        contextHandle,
+        [&](ModContext &ctx, ModRecord &) {
+            auto *found = ctx.GetModLoader().ResolveModHandle(mod);
+            return found ? VisitOne(ctx, *found, visitor, data) : BML_ERROR_INVALID_HANDLE;
+        },
+        true);
 }
 
 int BML_CDECL FindMod(BML_ModContextHandle contextHandle, const char *id, BML_ModHandle *out) {
     if (!id || !*id || !out)
         return BML_ERROR_INVALID_PARAMETER;
     *out = 0;
-    return WithModContext(contextHandle, [&](ModContext &ctx, ModRecord &) {
-        auto *found = ctx.GetModLoader().FindMod(id);
-        if (!found)
-            return BML_ERROR_NOT_FOUND;
-        *out = ctx.GetModLoader().GetModGeneration(found);
-        return BML_OK;
-    });
+    return WithModContext(
+        contextHandle,
+        [&](ModContext &ctx, ModRecord &) {
+            auto *found = ctx.GetModLoader().FindMod(id);
+            if (!found)
+                return BML_ERROR_NOT_FOUND;
+            *out = ctx.GetModLoader().GetModGeneration(found);
+            return BML_OK;
+        },
+        true);
 }
 
 int BML_CDECL VisitMods(BML_ModContextHandle contextHandle, BML_ModVisitor visitor, void *data) {
     if (!visitor)
         return BML_ERROR_INVALID_PARAMETER;
-    return WithModContext(contextHandle, [&](ModContext &ctx, ModRecord &) {
-        const int count = ctx.GetModLoader().GetModCount();
-        for (int i = 0; i < count; ++i) {
-            const int code = VisitOne(ctx, *ctx.GetModLoader().GetMod(i), visitor, data);
-            if (code != BML_OK)
-                return code;
-        }
-        return BML_OK;
-    });
+    return WithModContext(
+        contextHandle,
+        [&](ModContext &ctx, ModRecord &) {
+            const int count = ctx.GetModLoader().GetModCount();
+            for (int i = 0; i < count; ++i) {
+                const int code = VisitOne(ctx, *ctx.GetModLoader().GetMod(i), visitor, data);
+                if (code != BML_OK)
+                    return code;
+            }
+            return BML_OK;
+        },
+        true);
 }
 
 int BML_CDECL Log(BML_ModContextHandle contextHandle, uint32_t level, const char *message,
@@ -113,32 +125,38 @@ int BML_CDECL Log(BML_ModContextHandle contextHandle, uint32_t level, const char
     if ((!message && length) || level > BML_LOG_ERROR || length > static_cast<size_t>(INT_MAX) ||
         (length && std::memchr(message, 0, length)))
         return BML_ERROR_INVALID_PARAMETER;
-    return WithModContext(contextHandle, [&](ModContext &ctx, ModRecord &owner) {
-        auto *logger = ctx.GetLogger();
-        if (!logger)
-            return BML_ERROR_UNAVAILABLE;
-        const char *text = message ? message : "";
-        if (level == BML_LOG_INFO)
-            logger->Info("[%s] %.*s", owner.GetID(), static_cast<int>(length), text);
-        else if (level == BML_LOG_WARN)
-            logger->Warn("[%s] %.*s", owner.GetID(), static_cast<int>(length), text);
-        else
-            logger->Error("[%s] %.*s", owner.GetID(), static_cast<int>(length), text);
-        return BML_OK;
-    });
+    return WithModContext(
+        contextHandle,
+        [&](ModContext &ctx, ModRecord &owner) {
+            auto *logger = ctx.GetLogger();
+            if (!logger)
+                return BML_ERROR_UNAVAILABLE;
+            const char *text = message ? message : "";
+            if (level == BML_LOG_INFO)
+                logger->Info("[%s] %.*s", owner.GetID(), static_cast<int>(length), text);
+            else if (level == BML_LOG_WARN)
+                logger->Warn("[%s] %.*s", owner.GetID(), static_cast<int>(length), text);
+            else
+                logger->Error("[%s] %.*s", owner.GetID(), static_cast<int>(length), text);
+            return BML_OK;
+        },
+        true);
 }
 
 int BML_CDECL GetDirectory(BML_ModContextHandle contextHandle, uint32_t directory, char *buffer,
                            size_t capacity, size_t *required) {
     if (directory > BML_MOD_DIRECTORY_ROOT)
         return BML_ERROR_INVALID_PARAMETER;
-    return WithModContext(contextHandle, [&](ModContext &ctx, ModRecord &owner) {
-        const std::string value =
-            directory == BML_MOD_DIRECTORY_ROOT
-                ? utils::Utf16ToUtf8(ctx.GetModLoader().GetModRootDirectory(owner.GetID()))
-                : ctx.GetDirectoryUtf8(static_cast<BML_LoaderDirectory>(directory));
-        return CopyText(value, buffer, capacity, required);
-    });
+    return WithModContext(
+        contextHandle,
+        [&](ModContext &ctx, ModRecord &owner) {
+            const std::string value =
+                directory == BML_MOD_DIRECTORY_ROOT
+                    ? utils::Utf16ToUtf8(ctx.GetModLoader().GetModRootDirectory(owner.GetID()))
+                    : ctx.GetDirectoryUtf8(static_cast<BML_LoaderDirectory>(directory));
+            return CopyText(value, buffer, capacity, required);
+        },
+        true);
 }
 
 int ResolveResource(ModContext &ctx, ModRecord &owner, const char *relative, std::string &path) {
@@ -179,19 +197,22 @@ int IsResourceFile(const std::string &path, bool &isFile) {
 
 int BML_CDECL GetResourcePath(BML_ModContextHandle contextHandle, const char *relative,
                               char *buffer, size_t capacity, size_t *required) {
-    return WithModContext(contextHandle, [&](ModContext &ctx, ModRecord &owner) {
-        std::string path;
-        const int code = ResolveResource(ctx, owner, relative, path);
-        if (code != BML_OK)
-            return code;
-        bool isFile = false;
-        const int probe = IsResourceFile(path, isFile);
-        if (probe != BML_OK)
-            return probe;
-        if (!isFile)
-            return BML_ERROR_NOT_FOUND;
-        return CopyText(path, buffer, capacity, required);
-    });
+    return WithModContext(
+        contextHandle,
+        [&](ModContext &ctx, ModRecord &owner) {
+            std::string path;
+            const int code = ResolveResource(ctx, owner, relative, path);
+            if (code != BML_OK)
+                return code;
+            bool isFile = false;
+            const int probe = IsResourceFile(path, isFile);
+            if (probe != BML_OK)
+                return probe;
+            if (!isFile)
+                return BML_ERROR_NOT_FOUND;
+            return CopyText(path, buffer, capacity, required);
+        },
+        true);
 }
 
 int BML_CDECL ResourceExists(BML_ModContextHandle contextHandle, const char *relative,
@@ -199,18 +220,21 @@ int BML_CDECL ResourceExists(BML_ModContextHandle contextHandle, const char *rel
     if (!out)
         return BML_ERROR_INVALID_PARAMETER;
     *out = 0;
-    return WithModContext(contextHandle, [&](ModContext &ctx, ModRecord &owner) {
-        std::string path;
-        const int code = ResolveResource(ctx, owner, relative, path);
-        if (code != BML_OK)
-            return code;
-        bool isFile = false;
-        const int probe = IsResourceFile(path, isFile);
-        if (probe != BML_OK)
-            return probe == BML_ERROR_NOT_FOUND ? BML_OK : probe;
-        *out = isFile ? 1u : 0u;
-        return BML_OK;
-    });
+    return WithModContext(
+        contextHandle,
+        [&](ModContext &ctx, ModRecord &owner) {
+            std::string path;
+            const int code = ResolveResource(ctx, owner, relative, path);
+            if (code != BML_OK)
+                return code;
+            bool isFile = false;
+            const int probe = IsResourceFile(path, isFile);
+            if (probe != BML_OK)
+                return probe == BML_ERROR_NOT_FOUND ? BML_OK : probe;
+            *out = isFile ? 1u : 0u;
+            return BML_OK;
+        },
+        true);
 }
 
 int BML_CDECL ReadResource(BML_ModContextHandle contextHandle, const char *relative, void *buffer,
@@ -218,44 +242,47 @@ int BML_CDECL ReadResource(BML_ModContextHandle contextHandle, const char *relat
     if (!required || (!buffer && capacity))
         return BML_ERROR_INVALID_PARAMETER;
     *required = 0;
-    return WithModContext(contextHandle, [&](ModContext &ctx, ModRecord &owner) {
-        std::string path;
-        const int code = ResolveResource(ctx, owner, relative, path);
-        if (code != BML_OK)
-            return code;
+    return WithModContext(
+        contextHandle,
+        [&](ModContext &ctx, ModRecord &owner) {
+            std::string path;
+            const int code = ResolveResource(ctx, owner, relative, path);
+            if (code != BML_OK)
+                return code;
 #if BML_RUNTIME_SDL
-        std::unique_ptr<SDL_IOStream, decltype(&SDL_CloseIO)> stream(
-            SDL_IOFromFile(path.c_str(), "rb"), SDL_CloseIO);
-        if (!stream)
-            return FileFailure();
-        const Sint64 size = SDL_GetIOSize(stream.get());
-        if (size < 0 || static_cast<uint64_t>(size) > SIZE_MAX)
-            return BML_ERROR_FAIL;
-        *required = static_cast<size_t>(size);
-        if (capacity < *required)
-            return BML_ERROR_BUFFER_TOO_SMALL;
-        if (!size)
-            return BML_OK;
-        return SDL_ReadIO(stream.get(), buffer, *required) == *required ? BML_OK : BML_ERROR_FAIL;
+            std::unique_ptr<SDL_IOStream, decltype(&SDL_CloseIO)> stream(
+                SDL_IOFromFile(path.c_str(), "rb"), SDL_CloseIO);
+            if (!stream)
+                return FileFailure();
+            const Sint64 size = SDL_GetIOSize(stream.get());
+            if (size < 0 || static_cast<uint64_t>(size) > SIZE_MAX)
+                return BML_ERROR_FAIL;
+            *required = static_cast<size_t>(size);
+            if (capacity < *required)
+                return BML_ERROR_BUFFER_TOO_SMALL;
+            if (!size)
+                return BML_OK;
+            return SDL_ReadIO(stream.get(), buffer, *required) == *required ? BML_OK : BML_ERROR_FAIL;
 #else
-        const auto filename = utils::Utf8ToUtf16(path);
-        HANDLE handle = ::CreateFileW(filename.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (handle == INVALID_HANDLE_VALUE)
-            return FileFailure();
-        std::unique_ptr<void, decltype(&CloseHandle)> stream(handle, CloseHandle);
-        LARGE_INTEGER size{};
-        if (!GetFileSizeEx(handle, &size) || size.QuadPart < 0 ||
-            static_cast<uint64_t>(size.QuadPart) > SIZE_MAX)
-            return BML_ERROR_FAIL;
-        *required = static_cast<size_t>(size.QuadPart);
-        if (capacity < *required)
-            return BML_ERROR_BUFFER_TOO_SMALL;
-        DWORD count = 0;
-        return !*required || (ReadFile(handle, buffer, static_cast<DWORD>(*required), &count, nullptr) &&
-                              count == *required) ? BML_OK : BML_ERROR_FAIL;
+            const auto filename = utils::Utf8ToUtf16(path);
+            HANDLE handle = ::CreateFileW(filename.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                          OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (handle == INVALID_HANDLE_VALUE)
+                return FileFailure();
+            std::unique_ptr<void, decltype(&CloseHandle)> stream(handle, CloseHandle);
+            LARGE_INTEGER size{};
+            if (!GetFileSizeEx(handle, &size) || size.QuadPart < 0 ||
+                static_cast<uint64_t>(size.QuadPart) > SIZE_MAX)
+                return BML_ERROR_FAIL;
+            *required = static_cast<size_t>(size.QuadPart);
+            if (capacity < *required)
+                return BML_ERROR_BUFFER_TOO_SMALL;
+            DWORD count = 0;
+            return !*required || (ReadFile(handle, buffer, static_cast<DWORD>(*required), &count, nullptr) &&
+                                  count == *required) ? BML_OK : BML_ERROR_FAIL;
 #endif
-    });
+        },
+        true);
 }
 
 const BML_ModContextInterface kInterface{

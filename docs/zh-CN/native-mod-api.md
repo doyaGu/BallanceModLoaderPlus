@@ -89,9 +89,9 @@ false 结束。失败的 Result 取值抛出 `BML::ResultError`（派生自 `std
 | Scene.h/.hpp、Gameplay.h/.hpp、Time.h/.hpp、Speedrun.h/.hpp | 场景和游戏状态、时钟、游戏注册与计速器视图 |
 | `UI.h`、`HUD.hpp`、`ModMenu.h`、`Menu.hpp` | Loader HUD/消息、渲染选项及 Mod 详情页导航 |
 | Bui.h/.hpp | Ballance 风格即时控件及本地 Window/Page/Menu |
-| DataShare.h/.hpp | 保留原 request/cleanup 约定的命名字节共享 |
-| Imc.h/.hpp、ImcWire.hpp | 生成的跨 Mod RPC、future、Topic |
-| Interface.h/.hpp | 声明 provider 依赖的进程内 C 表 |
+| `DataShare.h/.hpp` | 命名字节共享、显式 `ctx` 的一次性就绪等待与持续观察 |
+| `Imc.h/.hpp`、`ImcWire.hpp` | 生成的跨 Mod RPC、future、Topic |
+| `Interface.h/.hpp` | 声明 provider 依赖的进程内 C 表（通过 `BML_GetModInterfaceFor` 查询） |
 | `File.hpp` | `BML::File` 与 `BML::Path` UTF-8 文件、目录与路径工具（由 `Mod.hpp` 自动包含） |
 | BML.h | 既有 C 内存、编码、路径、文件、ZIP 工具 |
 | Engine.h/.hpp、ImGui.h/.hpp | 显式选择的 CK2/VxMath 和宿主 ImGui 互操作 |
@@ -157,10 +157,10 @@ INT32_MAX 后饱和。零延迟也从后续 pump 开始。DEBOUNCE/THROTTLE 枚�
 原生和脚本通过同一私有注册表完成句柄检查、终结和释放。脚本 `TimerHandle` 与原生句柄一样遵循 VM 语义：
 丢弃引用不自动取消注册。
 
-新增 C 注册只在成功后移交一份 userdata Release 责任，失败仍归调用方。
-Release 等待在途回调和借用退出。显式取消失败保留 wrapper 以便重试；析构无法取消时
-停止其业务回调，释放仍由宿主清理完成。已有 DataShare、Behavior 保持原 cleanup/Retain
-规则，不能套用 Timer 的所有权约定。
+C 侧注册（含 `BML_DataShare_Watch`）仅在成功后移交一份 userdata `Release`
+责任，并在最后一个在途回调退出后于游戏线程安全点执行；失败不触发回调与释放。
+显式取消失败保留 wrapper 以便重试；析构无法取消时停止其业务回调，释放交由
+宿主清理完成。Behavior 继续遵循其成对的 Retain/Release 约定。
 
 ## 输入
 
@@ -215,7 +215,8 @@ C 字符串为 UTF-8；文本 required/capacity 包含 NUL，二进制不包含�
 Context 是可按值保存的非拥有 owner 能力，不要保存回调参数引用。
 ModHandle 仅用于观察，不是 instance 指针或操作其他 Mod 的权限。
 默认服务/引擎操作要求游戏线程；复制 Context 不赋予后台线程权限。
-DataShare/IMC 继续遵循各自已有线程约定。
+DataShare/IMC 保持各自线程安全入口（持续观察默认按 `GAME_THREAD` 合并派发，
+原生可显式选择 `CALLER_THREAD`）。
 
 Result 在调用方保存其值，但值中的 span、view 或句柄仍遵循各自的借用寿命，
 使用 `std::move(result).Value()` 不会把输入或事件借用数据变成拥有存储。失败无可读 Value。

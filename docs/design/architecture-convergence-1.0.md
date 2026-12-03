@@ -1,6 +1,6 @@
 # BML+ 1.0 架构收敛设计规范
 
-**状态**　2026-12-02 接受的目标设计，适用于 0.4.x 至 1.0 的破坏性迁移。下文将当前源码基线、目标契约和各阶段的放行条件分别列出。阶段尚未验收时，作者以所安装 SDK 的头文件及对应版本运行时为准。[ADR-0003](../adr/0003-pre-1-0-architecture-convergence.md) · [领域词汇](../../CONTEXT.md) · [文档及声明生成流程](../README.md)
+**状态**　2026-12-02 接受的目标设计（2026-12-02 修订：保留并将 DataShare 异步等待/观察并入 C1，取消独立 Gate B），适用于 0.4.x 至 1.0 的破坏性迁移。下文将当前源码基线、目标契约和各阶段的放行条件分别列出。阶段尚未验收时，作者以所安装 SDK 的头文件及对应版本运行时为准。[ADR-0003](../adr/0003-pre-1-0-architecture-convergence.md) · [领域词汇](../../CONTEXT.md) · [文档及声明生成流程](../README.md)
 
 <a id="inventory"></a>
 
@@ -10,7 +10,7 @@
 
 | 对象 | 0.4.x 事实与迁移范围 |
 | --- | --- |
-| 返回地址 | **14 个调用，另有 2 个宏定义**。`src/Api/Interfaces.cpp` 315、358 行为菜单注册/注销，520、550、596 行为扩展表查询/注册/注销。`src/DataShare/DataShare.cpp` 754、762、768、789 行为两种请求和两种取消。`src/Api/CommandApi.cpp` 190、218、233 行为命令注册、注销、使能。`src/Imc/ImcApi.cpp` 33 行打开 client，`src/Api/Behavior/Table.cpp` 70 行打开 session。`src/Platform/Module.h` 10、12 行为编译器实现。B 完成后剩 10 处，C1 完成后调用及宏定义均为零。 |
+| 返回地址 | **14 个调用，另有 2 个宏定义**。`src/Api/Interfaces.cpp` 315、358 行为菜单注册/注销，520、550、596 行为扩展表查询/注册/注销。`src/DataShare/DataShare.cpp` 754、762、768、789 行为两种请求和两种取消。`src/Api/CommandApi.cpp` 190、218、233 行为命令注册、注销、使能。`src/Imc/ImcApi.cpp` 33 行打开 client，`src/Api/Behavior/Table.cpp` 70 行打开 session。`src/Platform/Module.h` 10、12 行为编译器实现。原独立阶段 B 已并入 C1；C1 一次性将全部 14 个调用降为零并删除宏定义。 |
 | C 与 C++ | `Interfaces.cpp` 的内置清单有 15 张常规表，另有按构建开关注册的 Behavior 测试表。`include/BML/BML.h` 有 144 个导出声明，其中 37 个 `A`、37 个 `W`。在 `src/`、`mods/`、`examples/`、`tests/`、`tools/updater/` 按这 74 个完整函数名检索，命中 `src/Api/BmlApi.cpp` 的定义，没有其他调用。其他编码函数有实际消费者，见第 8 节。 |
 | SDK 与引擎 | 12 个内置原生 Mod 中，11 个直接包含 `BML/Engine.hpp`。5 个 Mod、6 处直接包含公开 `BML/ScriptHelper.h`，详见第 6 节。`ModRuntime.hpp` 的 1,304 行包括实例、异常隔离、注册与事件适配。源码行数不能推导单个 DLL 的体积收益。 |
 | 回调与宿主 | Timer、Command、Mod Menu 已有 Release，Behavior Watch 和 Hook 有成对的 Retain/Release。`BroadcastCallback` 按目标 Mod 保存 ImGui 状态，帧外快照为空。这项成本不能外推到所有调用。`ModContext` 同时连接 IMC 准入、Loader、CK、Shell 和生命周期锁。见 [Timer](../../include/BML/Timer.h)、[Command](../../include/BML/Command.h)、[Behavior](../../include/BML/Behavior.h)、[Loader 派发](../../src/Loader/ModLoader.h)、[组合根](../../src/Loader/ModContext.cpp)。 |
@@ -32,22 +32,25 @@ Gate A 的本机执行结果、构造器对照、0.4.0 恢复包摘要及复验�
 
 <a id="datashare"></a>
 
-## 3. B 先删除 DataShare 等待接口
+## 3. DataShare 同步黑板与异步等待/观察契约（并入 C1）
 
-**保留面。** 在工作线程可获取命名 store，`BML_GetDataShare`、`AddRef/Release`、`Set/Get/Copy/CopyEx/Has/SizeOf/Remove` 及 C++ 的 store、view、codec 继续工作。同步 store 由命名注册表管理，获取一个独立引用，无须查 Mod 身份。`Get` 借用的数据最多到同键下次修改或 store 销毁，跨线程读用 `CopyEx` 复制并处理容量不足。空值与缺键可由 `Has` 或 `CopyEx` 的结果区分，`Has` 后再读并非原子快照。内置静态表查找和该 store 均无须借用活动 ModContext。[C 黑板](../../include/BML/DataShare.h) · [C++ 黑板](../../include/BML/DataShare.hpp)
+**同步保留面。** 在工作线程与无活动 `ModContext` 上下文可继续获取命名 store，`BML_GetDataShare`、`AddRef/Release`、`Set/Get/Copy/CopyEx/Has/SizeOf/Remove`、C++ 的 `Store`/`View`/`DataShareCodec<T>` 与脚本同步读写继续工作。`Get` 借用指针至多在同键下次修改或 store 销毁前有效，跨线程读用 `CopyEx`。`Has` 与 `CopyEx` 明确区分“0 字节存在值”与“键不存在”；内置静态表查找和同步 store 均不要求活动 Mod 权限。[C 黑板](../../include/BML/DataShare.h) · [C++ 黑板](../../include/BML/DataShare.hpp)
 
-**删除面。** 在旧签名上直接删除 `BML_DataShare_Request`、`RequestForOwner`、`CancelRequest`、`CancelRequestForOwner`（后面三项同前缀）、回调类型与请求令牌。C++ 删除 `View::RequestOnce`、请求用 `Handle`、`RequestEvent/RequestResult/RequestOutcome`、`DataShareRequestControl`。一起移除 store 的等待列表、owner resolver/admission、调用门和 Loader 的请求清理。C1 不给这些入口加 `ctx` 或 `destroy`。
+**异步等待与持续观察（替代旧 4 个导出）。** 直接移除旧的返回地址推断入口（`BML_DataShare_Request`、`RequestForOwner`、`CancelRequest`、`CancelRequestForOwner`）、混淆失败清理与完成通知的旧 `(callback, userdata, cleanup)` 语义、专用 `DataShareRequestControl`，以及绑定在 `ModInvocationGate` 上的全局 `s_CallbackMutex`。原异步能力随 **C1** 一并迁移到显式 `ctx` 与统一退休模型：
 
-| 实际消费者 | B 必须一起迁移的内容 |
+- **显式入口与版本化事件**：新增显式收 `ctx`、返回状态码 `BML_OK` / `BML_ERROR_*` 的注册与注销入口（如 `BML_DataShare_Watch` / `BML_DataShare_CancelWatch`），参数校验沿用第 2 节状态码约定。回调接收版本化 POD 事件结构 `BML_DataShareEvent`（含 `StructSize` 与按键单调递增的 `Version`），明确区分 `SET`（含 0 字节：`HasValue=true`、`HasBytes=(DataSize>0)`）与 `REMOVE`（`HasValue=false`、`Data=nullptr, DataSize=0`），并带 `INITIAL` / `FINAL` 等状态标志。
+- **双模式语义**：`ONCE`（一次性就绪等待，对应 C++/脚本 `RequestOnce`）在键已存在时命中初始状态或在首次后续写入/删除时触发一次后自动退休；`WATCH`（持续变化订阅，对应 C++/脚本 `Watch`）持续观察同一键上的 `Set`/`Remove`（可选 `EMIT_INITIAL` 先送当前快照，若键已存在），直到显式取消或 owner 卸载。脚本层继续屏蔽原语句柄细节、提供与原生一致的强类型读取视图，同时开放 `Watch`。
+- **执行线程与背压**：默认采用 `GAME_THREAD` 安全点派发——store 锁内拷贝事件快照并持有注册计数租约，切回游戏线程安全点调用外部回调，避免 `OnUnload` 与写线程发生锁反转；持续 `WATCH` 在 `GAME_THREAD` 队列默认采用按键 `COALESCE_LATEST` 合并最新 `Version`（包含 0 字节与 `REMOVE`），保证高频写入下内存有界且最终收敛到最新权威状态。原生额外提供显式 opt-in 的 `CALLER_THREAD` 模式（在 store 锁与注册表锁之外、持 C1 非阻塞租约同步回调；遵守工作线程禁调 CK/UI API 约束；`ONCE` 同步命中时返回 `BML_OK` + `AlreadyCompleted` 结果且不留悬空句柄，仍由宿主在回调返回后统一执行一次 `release`）。脚本异步回调始终绑定激活世代并在 `GAME_THREAD` 安全点执行。
+- **统一 C1 归属与退休**：注册失败不触发 callback 或 release，调用方自行清理；注册成功后向宿主移交恰好一份 `release` 义务。`Cancel` 立即关闭准入（支持在回调内自注销与跨线程逻辑取消），丢弃尚未准入的队列项，首次逻辑取消返回 `BML_OK`，重复或失效令牌返回 `INVALID_HANDLE`。最终 `release` 在最后一次在途回调退出后于游戏线程安全点、全部锁外执行且仅执行一次。若 `CALLER_THREAD` 回调阻塞关闭，Stop 返回 `BUSY` 待重试并在不可排空时随 owner 进入 `Abandon()` 隔离，绝不阻塞等锁。C++ 适配器改用共享 `HostRegistrationControl` 与受 `ModSlot` 托管的弱句柄。
+
+| 实际消费者 | C1 同步迁移内容 |
 | --- | --- |
-| 原生与脚本 | `mods/`、`examples/` 没有直接请求调用。脚本绑定、`ScriptApiSurface`、`ScriptAuthorApi`、`ScriptDataShareService`、`ScriptMod` 的 bind/pump/freeze/release、reload 诊断以及 `ScriptDevToolsService` 的资源计数都有耦合。只删除异步部分，保留脚本同步读写。同步删 CMake 源清单、生成声明与编辑器资源。 |
-| ABI 和单测 | `tests/abi/BmlCAbiCompile.c` 含取消函数，`DataShareCppAbiCompile.cpp` 验证同步 store，后者保留。迁移 `DataShareTest`、`Phase2ServicesTest`、`ModRuntimeTest`、`ScriptServiceLifecycleTest`、`ScriptExtensionLifecycleTest` 及脚本测试 CMake 清单。 |
-| 实机脚本 | `tests/smoke/AngelScript/BMLAngelScriptStateReloadSmoke/runtime.as` 和 `runtime.v2.txt` 分别注册等待，v2 还写入就绪值。迁移两版、相应回调及旧句柄失效断言，仍需观察旧代停止、新代消费和失败回滚。[v1](../../tests/smoke/AngelScript/BMLAngelScriptStateReloadSmoke/runtime.as) · [v2](../../tests/smoke/AngelScript/BMLAngelScriptStateReloadSmoke/runtime.v2.txt) |
+| 原生 C/C++ | `include/BML/DataShare.h/.hpp`、`src/DataShare/DataShare.*`、`include/BML/Detail/ModRuntime.hpp`、`src/Loader/ModContext.cpp`；迁入显式 `ctx` 入口、`ONCE`/`WATCH`、执行模式选项及统一退休表。 |
+| AngelScript | `ScriptDataShareService`、`ScriptAuthorApi`、`AngelScriptBindings`、`ScriptApiSurface`、`ScriptMod`、`ScriptDevToolsService` 与生成声明（`bml-script-mod-api.as` / `as.predefined`）；保留并升级 `RequestOnce` 与 `Watch` 并在 `GAME_THREAD` 按代次派发与清理。 |
+| ABI 与单测 | `tests/abi/BmlCAbiCompile.c`、`DataShareCppAbiCompile.cpp`、`DataShareTest`、`Phase2ServicesTest`、`ModRuntimeTest`、`ScriptServiceLifecycleTest`、`ScriptExtensionLifecycleTest`，新增/扩展 `ONCE` 与 `WATCH`、`GAME_THREAD`/`CALLER_THREAD`、`Set`（含 0 字节）vs `Remove`、合并背压与阻塞重试测试。 |
+| 实机脚本 | `tests/smoke/AngelScript/BMLAngelScriptStateReloadSmoke/runtime.as` 与 `runtime.v2.txt` 继续覆盖就绪通知、热重载替换、旧代停止、新代消费及失败回滚。[v1](../../tests/smoke/AngelScript/BMLAngelScriptStateReloadSmoke/runtime.as) · [v2](../../tests/smoke/AngelScript/BMLAngelScriptStateReloadSmoke/runtime.v2.txt) |
 
-**迁移协议。** 旧 native Request 命中已有值可在注册中同步回调，延迟命中由执行 Set/Remove 的线程唤醒，Remove 能以空数据唤醒。脚本服务则把调用送回游戏线程。IMC 可以在零订阅者时成功发布，队列有容量及丢弃策略。按消费者需要选择下列交付保证。[DataShare 实现](../../src/DataShare/DataShare.cpp) · [脚本服务](../../src/AngelScript/ScriptDataShareService.cpp) · [IMC 实现](../../src/Imc/ImcRuntime.cpp)
-
-- **只关心当前状态**时，生产者按 key 串行写入单个可复制记录 `(producerEpoch, revision, present, value)` 后发 IMC 提示。删除也写带版本的 tombstone，约定一个世代内版本单调递增。消费者先订阅、再读快照，在游戏线程按当前生产者世代及序号去重。重载后重新订阅并重读。旧通知只触发重读。生产者换代以当前权威快照为准。若最后一条通知丢失也要求最终收敛，则在等待期间按游戏 tick 有界频率重读，直到就绪或调用者取消。
-- **必须收到首次或每次转换**时，由相应生产者保存未确认的有序转换，消费者通过 IMC RPC 按游标重放、幂等处理后确认。回调时机有同步要求的调用者直接读取快照。无生产消费者需要逐次确认的键无需引入日志。跨线程后续的 CK/VM 工作统一切回游戏线程。测试覆盖预置、先订阅、先写、空值、删除、队列溢出、生产者换代及 reload 空窗。
+**三套跨 Mod 机制分工。** DataShare 负责轻量命名状态与按键就绪/变更观察；IMC 负责带 schema 版本的生成式 RPC、future 与结构化 Topic 流；原生 Provider Interface 表负责声明依赖检查后的同步 C 调用。[DataShare 实现](../../src/DataShare/DataShare.cpp) · [脚本服务](../../src/AngelScript/ScriptDataShareService.cpp) · [IMC 实现](../../src/Imc/ImcRuntime.cpp)
 
 <a id="identity"></a>
 
@@ -62,7 +65,7 @@ Gate A 的本机执行结果、构造器对照、0.4.0 恢复包摘要及复验�
 | `BML_GetInterface(id,major,out)` | 仅读取宿主静态表。允许无活动 owner 及工作线程查询。能查到表不授予表中操作的执行权。扩展 ID 在此返回 `NOT_FOUND`。 |
 | `BML_GetModInterfaceFor(ctx,id,major,out)`（新增宿主导出） | 游戏线程从 Mod 注册表查询。对活动 provider 执行 `CanUseProvider`，限自身或声明了依赖且满足最低版本的 consumer。两个注册表不互相 fallback。保留 Mod 导出的 `BML_GetModInterface` 作为独立的 bootstrap。 |
 | `BML_RegisterInterface(ctx,table)` 与 `BML_UnregisterInterface(ctx,id,major)` | 表和 ID 在 provider 模块的静态存储区，函数入口由该模块在整个注册期保证可执行。保留内置 ID，拒绝覆盖。不同 owner 无权删除。有存活依赖者时注销或卸载返回 `BUSY`。裸表仅限活动消费方在游戏线程同步使用，到 consumer 最终清理为止。consumer 的资源回收及实例 Destroy 完成后才可释放 provider。 |
-| IMC、Command、Menu、Events、Behavior、UI/HUD、Input 等 | 建立归属或使用 Mod 权限的根操作显式收 `ctx`。已有 client、session、registration 等子句柄携带同一 owner/世代。纯子句柄操作逐次校验父代，已有独立身份参数的操作还校验两者匹配。owner 字符串用于元数据和诊断。 |
+| IMC、Command、Menu、Events、DataShare（异步等待/观察）、Behavior、UI/HUD、Input 等 | 建立归属或使用 Mod 权限的根操作显式收 `ctx`。已有 client、session、registration 等子句柄携带同一 owner/世代。纯子句柄操作逐次校验父代，已有独立身份参数的操作还校验两者匹配。owner 字符串用于元数据和诊断。 |
 | Loader Services 与库转发 | `StartRuntime` 签发私有系统能力给保留身份 `"BML"`，无 `ModRecord`，只开放内置功能实际使用的私有操作，最后回收。公开调用不能请求、枚举或伪造该身份。现有单个 native 导出描述一个 Mod 定义。多定义 DLL 不在本协议的加载模型中。静态/共享辅助库可以转发调用，归属取显式传入的实例能力。原生保留回调、release 入口使用 owner 模块内的 trampoline。拒绝未受托管的外部代码地址。trampoline 依赖的共享库由该模块保持加载到最后一次 release 返回。 |
 
 C++ `Interfaces::Reference<Traits>::Open(ctx)` 从 consumer 的 Context 查询扩展，`Publication<Traits>::Open(ctx,table)` 保存 provider 的能力供 Close 使用。当前 `Interface.hpp` 的无参查表、以 null owner 注册/注销都要替换。同步迁移独立 provider/consumer、生成接口的 traits、脚手架及动态符号探针。[C++ 适配](../../include/BML/Interface.hpp) · [接口生成器](../../tools/interface_codegen.py) · [安装态探针](../../tests/sdk/NativeConsumerProbe.cpp)
@@ -81,13 +84,13 @@ C++ `Interfaces::Reference<Traits>::Open(ctx)` 从 consumer 的 Context 查询�
 
 **状态机。** 每个注册只经历 `Active → Retiring → Released`。在同一临界区验证 owner/代际、检查 `Active`，取得资源和代码租约、增加在途计数。注销的线性化点是关闭新准入并移出可发现集合。已获准的调用可完成，尚未获准的快照条目跳过。即使在回调内注销自己或外层监听者也立即返回，不等待当前调用。第一次逻辑取消返回 `BML_OK`，已取消或失效的普通注册令牌返回 `INVALID_HANDLE`。需要显式等待图恢复的 Behavior 操作沿用其 `BUSY` 语义。嵌套深度完全退出后才可能释放外层仍持有的状态。
 
-**线程归属。** CK/VM、图和 UI 的域操作在游戏线程执行。标为线程安全的 IMC 操作可从工作线程调用，caller-thread 模式允许在发布线程派发。通用托管注册令牌的逻辑取消可跨线程，只负责关闭准入。域内恢复与最终释放调度回游戏线程。游戏线程专属的其他操作从错误线程调用返回 `WRONG_THREAD`。
+**线程归属。** CK/VM、图和 UI 的域操作在游戏线程执行。标为线程安全的 IMC 与 DataShare 操作可从工作线程调用：二者默认按游戏线程安全点派发，并允许原生注册显式选择 `CALLER_THREAD` 在发布/写入线程派发（脚本始终回游戏线程）。通用托管注册令牌的逻辑取消可跨线程，只负责关闭准入。域内恢复与最终释放调度回游戏线程。游戏线程专属的其他操作从错误线程调用返回 `WRONG_THREAD`。
 
 **最后释放。** 队列工作须持有可计数租约或仅保存可重验的句柄。取消时丢弃未准入的队列项并归还其引用。仅一个线程能领取最终释放任务。领取时先摘除令牌，保持 owner、模块、VM、依赖及必要后端存活。在游戏线程安全点、所有注册表锁及 invocation/mutation gate 之外调用 destroy（包括空 userData 配非空 destroy），返回后才减最后一个代码引用。release 回调可重入宿主，不能重新打开已冻结代。C++ trampoline 截获异常，脚本异常进入 owner 的故障路径，引用均须归还。主线程不得一边阻塞等待一边占用工作线程结束所需的门、消息泵或 VM。
 
 **停止与放弃。** owner 由可服务态进入冻结态后，拒绝新增工作，撤下事件/队列，允许已承诺的关闭通知、OnUnload 及释放操作。先尝试非阻塞排空。回调内请求 Stop、竞争中的工作线程、图恢复或外部借用尚未完成时，返回 `BUSY` 并由游戏线程下一安全点重试。重复 Stop 只推进未完成步骤。冻结即对进行中的工作公开停止状态。普通在途业务退出后，OnUnload 独占该 owner 的生命周期。Mod 自建线程须主动响应停止，最迟在 OnUnload 成功前确认已退出。需要游戏循环才能完成的工作在安全点推进，禁止在游戏线程无限 join。宿主不会从注册回调计数推断未登记线程已经退出。尚有后续安全点时保留状态重试。最终 Destroy 无法再安排安全点且仍未排空时，`Abandon()` 关闭所有新入口，将实例、DLL、回调状态及仍被引用的服务整体隔离到进程退出。不得继续使用已失效的 CK 借用。不能保证引擎依赖仍有效时须终止本次 Player 会话。普通退休保证非空 destroy 恰好一次。隔离时仍未安全释放的义务可以永久挂起。
 
-`LockMutation` 当前可能先于 Abandon 等待外部回调。IMC 会在 invocation gate 中执行外部代码。二者必须一起改。`ModResourceRegistry` 只持 owner/世代、关闭标志、在途使用和退休票据。各域保留自己的业务状态与图恢复顺序。按“取得生命周期租约 → 域内短锁 → 释放短锁 → 调用外部代码”组织派发，域间退休只传票据，禁止跨域嵌套持锁执行清理。[调用门](../../src/Loader/ModInvocationGate.h) · [IMC 派发](../../src/Imc/ImcRuntime.cpp) · [Shutdown 与 Abandon](../../src/Loader/ModContext.cpp)
+`LockMutation` 当前可能先于 Abandon 等待外部回调。IMC 与 DataShare 会在 invocation gate / 全局回调锁中执行外部代码。必须一起拆分：移除 DataShare 的全局回调锁与 Gate 耦合，并将 `ModInvocationGate` 拆分为非阻塞生命周期租约、TLS 重入标记与作用域借用钉扎。`ModResourceRegistry` 只持 owner/世代、关闭标志、在途使用和退休票据。各域保留自己的业务状态与图恢复顺序。按“取得生命周期租约 → 域内短锁 → 释放短锁 → 调用外部代码”组织派发，域间退休只传票据，禁止跨域嵌套持锁执行清理。[调用门](../../src/Loader/ModInvocationGate.h) · [IMC 派发](../../src/Imc/ImcRuntime.cpp) · [Shutdown 与 Abandon](../../src/Loader/ModContext.cpp)
 
 <a id="events"></a>
 
@@ -204,15 +207,14 @@ C++ `Interfaces::Reference<Traits>::Open(ctx)` 从 consumer 的 Context 查询�
 
 ## 9. 阶段依赖、验收与回滚门槛
 
-实施顺序为 **A → B → C1 → C2 →（D1 UI 与 D2 Behavior 可并行）→ E → F**。C1 先建立身份和退休协议，C2 再搬派发与拆宿主。D1 内同时迁 C、C++、脚本绘制和实机调用者。E 不承担 D1 临时留下的帧外兼容入口。
+实施顺序为 **A → C1 → C2 →（D1 UI 与 D2 Behavior 可并行）→ E → F**（原独立阶段 B 已并入 C1）。C1 先建立身份、unified retirement、major 2 切换及升级后的 DataShare 异步契约，C2 再搬派发与拆宿主。D1 内同时迁 C、C++、脚本绘制和实机调用者。E 不承担 D1 临时留下的帧外兼容入口。
 
 每个阶段保存上一套通过验证的宿主、SDK/导入库、Mod、脚本、声明、打包工具和测试数据的版本、构建配置与校验值。**放行**须通过该行全部条件和受影响的第 10 节检查。**回滚**由该行任一失败触发，停止发布/后继合入，恢复指定的匹配集合，在新 Player 进程重跑上一基线的加载、活动和退出探针。阶段若涉及持久文件变更，升级前备份，先用副本验证回滚可读性。隔离中的 DLL 或 VM 只可随进程退出。D1/D2 只回退已验证可独立运行的组合，否则共同退至 C2。
 
 | 阶段与前置依赖 | 放行条件（均须满足） | 触发回滚的观察与恢复点 |
 | --- | --- | --- |
 | **A** · 匹配的 0.4.x 基线 | 捕获导出/表布局、14 个调用、关键行为和两套构建基线。旧/新描述的正负样本贯通 CMake、CLI、installer、宿主。坏模块在构造器执行前被拒。重定位安装后分别构建纯 C、独立 provider/consumer 和 opt-in 扩展并加载。 | 任一校验器结论不一致、错包执行、SDK 依赖源码树，恢复原 SDK、工具和宿主，复验已知良好/不兼容包。 |
-| **B** · A | 新版产物无等待导出/绑定、无 request 资源计数，原生 ABI、同步 store/codec、IMC、两版 state-reload smoke 均通过。第 3 节的预置、工作线程、丢通知与重载场景通过。宏实调用 **14 → 10**。 | 丢首次约定转换、旧代收到回调、同步空值语义漂移或包仍暴露等待，恢复 A 的运行时、SDK、两版脚本和声明。 |
-| **C1** · B | 宏调用 **10 → 0** 并删除定义。验证过期/跨 owner、系统 BML、无依赖/版本不足、provider 存活顺序、静态/共享转发及拒绝外来入口。用同步屏障验证并发注销、自注销、嵌套、destroy 重入、游戏线程待办、重复 Stop、阻塞重试及永久 Abandon。核对 release 次数和 DLL/VM 保活。AS 解绑失败可传回顶层。 | 死锁、过早释放、重复 Destroy、冻结代仍可注册、拒绝 Stop 后拆后端，恢复 B 的整套 ABI 与模块，使用新进程检查卸载。 |
+| **C1** · A | 作为首个破坏性集合切换 `mod_api_major=2` 并拒绝 A 归档的真实 major-1 二进制；宏调用 **14 → 0** 并删除定义。验证过期/跨 owner、系统 BML、无依赖/版本不足、provider 存活顺序、静态/共享转发及拒绝外来入口。用同步屏障验证并发注销、自注销、嵌套、destroy 重入、游戏线程待办、重复 Stop、阻塞重试及永久 Abandon。核对 release 次数和 DLL/VM 保活。AS 解绑失败可传回顶层。验证升级后的 DataShare `RequestOnce` 与 `Watch`（`GAME_THREAD` 默认合并派发与原生 `CALLER_THREAD`、`Set` 含 0 字节 vs `Remove`、`AlreadyCompleted`、两版 state-reload smoke 及其回调）。 | 死锁、过早释放、重复 Destroy、冻结代仍可注册、旧 major 未拒载、拒绝 Stop 后拆后端或 DataShare 状态丢失/乱序，恢复 A 的整套 ABI、工具、脚本声明与 smoke 夹具，使用新进程检查卸载。 |
 | **C2** · C1 | C-only、C++ 和脚本同一事件轨迹，覆盖通配、定向、订阅中增删、异常和 reload。对服务启动及每步退出注入失败，跟踪 consumer Destroy 先于 provider、Behavior 子序、BML owner 最后回收。两种 AS 配置通过并记录体积实测。 | 漏/重复派发、排序改变、部分启动留资源、重试重复 OnUnload 或拆除仍需的服务，恢复 C1 的事件适配、宿主装配及 SDK。 |
 | **D1** · C2 | 两个 Player 验证开启菜单的那次按键、Console/IME、键鼠捕获、游戏光标、字体热更新、脚本及 Segment 绘制、缺 input、跳帧/reset 和关闭。测跨监听借用、异常恢复、两次 PostSpriteRender、发布后撤销及渲染中 Stop。 | 帧外可借用、双重推进输入、残留捕获、后端调用已退代码或绘制缺失，成组恢复 C2 的绘制生产者、渲染器、绑定与消费者。 |
 | **D2** · C2 | 五个 Mod 逐行满足第 6 节玩法探针。覆盖重复名称、错类型、失效世界/布局、编辑失败无残留、卸载恢复。公开头从 CMake 安装和干净重定位 SDK 消失，迁移后消费者独立编译并链接。 | 任一玩法或恢复失败、仍依赖源码内公开头，恢复前一组五个 Mod、公开 SDK 与对应宿主。 |
@@ -226,4 +228,4 @@ C++ `Interfaces::Reference<Traits>::Open(ctx)` 从 consumer 的 Context 查询�
 - **编译、链接、加载分开验证。** `RelWithDebInfo/BML_ENABLE_ANGELSCRIPT=ON` 和 `Release/BML_ENABLE_ANGELSCRIPT=OFF` 都开启 `BML_BUILD_TESTS`、`BML_BUILD_MODS` 并跑各自全量 CTest。在相应平台覆盖 `BML_BUILD_PLATFORM_TESTS=ON`、`BML_BUILD_UI_AUTOMATION=ON`、`BML_BUILD_UPDATER=ON`。包含常规及测试专用 Behavior 表、ABI 结构、动态符号有/无、最小链接目标。UI headless 用例和实际 Player 均需通过。[ABI 用例](../../tests/abi) · [UI 测试说明](../../tests/ui/README.md)
 - **脱离仓库消费。** 核对 `src/CMakeLists.txt` 的公开头、可选扩展 target、SDK 工具和数据安装清单，核对运行包文件清单。移动已安装 SDK 后，运行 `scripts/bml.py` 的建项、构建和打包。先安装 provider 的头及 CMake 包，再在独立项目构建 consumer。以纯 C、C++、Engine、ImGui、脚本及生成的 IMC 示例验证，打包/解包/部署须复验嵌入描述。安装器和 Loader 均拒绝旧 ABI、错误运行时以及不匹配扩展。保留脚手架与负向包测试。[SDK 消费探针](../../tests/sdk/SdlSdkConsumerTest.py) · [安装清单](../../src/CMakeLists.txt) · [运行包清单](../../cmake/BMLRuntimePackage.cmake)
 - **运行证据。** SDL 的 macOS/Linux/Windows 及原版 Win32 x86 分别记录制品、适用探针及执行结果。至少使用两类实际 Player 验证加载、场景切换、卸载、重复关闭。UI、五个 Mod 的玩法及非 ASCII 地图要进入相关关卡。只编译或只启动不能放行这些分项。每阶段验证恢复点可在新进程加载、运行与退出。[Player 探针](../../tests/player/README.md)
-- **同步公开契约。** 实施改变公开契约的阶段同时更新 `CONTEXT.md`、`examples/`、`templates/`、`docs/en/`、`docs/zh-CN/`、安装包文档与脚本声明。按参考配置检查运行时反射，英文和中文分别执行 MkDocs strict。最终要求生产调用/宏定义零返回地址推断、发布面零异步 DataShare 等待、安装物零公开 ScriptHelper。检查各阶段回滚记录后方可标记 1.0 完成。[双语校验与声明流程](../README.md)
+- **同步公开契约。** 实施改变公开契约的阶段同时更新 `CONTEXT.md`、`examples/`、`templates/`、`docs/en/`、`docs/zh-CN/`、安装包文档与脚本声明。按参考配置检查运行时反射，英文和中文分别执行 MkDocs strict。最终要求生产调用/宏定义零返回地址推断、DataShare 异步等待/观察全部迁入显式 `ctx` 与统一退休契约、安装物零公开 ScriptHelper。检查各阶段回滚记录后方可标记 1.0 完成。[双语校验与声明流程](../README.md)

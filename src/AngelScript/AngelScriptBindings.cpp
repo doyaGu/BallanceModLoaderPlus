@@ -759,6 +759,8 @@ static int BMLAS_DataShareEventReadBytes(const BML::ScriptDataShareEventView *se
         return BML_ERROR_INVALID_HANDLE;
     if (!array)
         return BML_ERROR_INVALID_PARAMETER;
+    if (self->IsRemoved())
+        return BML_ERROR_NOT_FOUND;
     return BML::CopyBytesToScriptArray(g_AngelScriptHost.GetApi(), array, self->RawBytes());
 }
 
@@ -1674,6 +1676,12 @@ static const ScriptObjectMethodRegistration kObjectMethodRegistrations[] = {
     {"StateBag", "float GetFloat(const string &in key, float defaultValue = 0.0f) const", "float StateBag::GetFloat(const string &in, float) const", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::GetFloat), asCALL_GENERIC},
     {"StateBag", "void SetString(const string &in key, const string &in value)", "void StateBag::SetString(const string &in, const string &in)", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::SetString), asCALL_GENERIC},
     {"StateBag", "string GetString(const string &in key, const string &in defaultValue = \"\") const", "string StateBag::GetString(const string &in, const string &in) const", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::GetString), asCALL_GENERIC},
+    {"DataShareEvent", "DataShareEventKind get_Kind() const", "DataShareEventKind DataShareEvent::get_Kind() const", asMETHOD(BML::ScriptDataShareEventView, Kind), asCALL_THISCALL},
+    {"DataShareEvent", "uint64 get_Version() const", "uint64 DataShareEvent::get_Version() const", asMETHOD(BML::ScriptDataShareEventView, Version), asCALL_THISCALL},
+    {"DataShareEvent", "bool get_HasValue() const", "bool DataShareEvent::get_HasValue() const", asMETHOD(BML::ScriptDataShareEventView, HasValue), asCALL_THISCALL},
+    {"DataShareEvent", "bool get_IsRemoved() const", "bool DataShareEvent::get_IsRemoved() const", asMETHOD(BML::ScriptDataShareEventView, IsRemoved), asCALL_THISCALL},
+    {"DataShareEvent", "bool get_IsInitial() const", "bool DataShareEvent::get_IsInitial() const", asMETHOD(BML::ScriptDataShareEventView, IsInitial), asCALL_THISCALL},
+    {"DataShareEvent", "bool get_IsFinal() const", "bool DataShareEvent::get_IsFinal() const", asMETHOD(BML::ScriptDataShareEventView, IsFinal), asCALL_THISCALL},
     {"DataShareEvent", "bool get_HasBytes() const", "bool DataShareEvent::get_HasBytes() const", asMETHOD(BML::ScriptDataShareEventView, HasBytes), asCALL_THISCALL},
     {"DataShareEvent", "uint get_Size() const", "uint DataShareEvent::get_Size() const", asMETHOD(BML::ScriptDataShareEventView, Size), asCALL_THISCALL},
     {"DataShareEvent", "string get_Key() const", "string DataShareEvent::get_Key() const", BML_AS_GENERIC_METHOD(&BML::ScriptDataShareEventView::GetKey), asCALL_GENERIC},
@@ -2840,16 +2848,16 @@ static bool ReleaseAngelScriptBindingConsumers(
     return released;
 }
 
-void BML_UnregisterAngelScriptBindings(ModContext *context) {
+bool BML_UnregisterAngelScriptBindings(ModContext *context) {
     if (!context || !context->IsAngelScriptExtensionRegistered())
-        return;
+        return true;
 
     bool unregistered = false;
     if (g_AngelScriptHost.Refresh(context->GetCKContext())) {
         const CKAngelScriptAdapter::Api &api = g_AngelScriptHost.GetApi();
         CKAngelScript *angelScript = g_AngelScriptHost.GetAngelScript();
         if (!ReleaseAngelScriptBindingConsumers(api, angelScript, context))
-            return;
+            return false;
 
         CKAngelScriptResult result = {};
         if (api.InitResult)
@@ -2869,13 +2877,14 @@ void BML_UnregisterAngelScriptBindings(ModContext *context) {
     }
 
     if (!unregistered)
-        return;
+        return false;
     BML::ResetScriptAuthorRegistration();
     context->SetAngelScriptExtensionRegistered(false);
     context->SetAngelScriptBindingsRegistered(false);
     g_NextRegistrationAttemptTick = 0;
     if (context->GetLogger())
         context->GetLogger()->Info("Unregistered BML AngelScript bindings");
+    return true;
 }
 
 #else
@@ -2884,6 +2893,8 @@ bool BML_TryRegisterAngelScriptBindings(ModContext *) {
     return false;
 }
 
-void BML_UnregisterAngelScriptBindings(ModContext *) {}
+bool BML_UnregisterAngelScriptBindings(ModContext *) {
+    return true;
+}
 
 #endif

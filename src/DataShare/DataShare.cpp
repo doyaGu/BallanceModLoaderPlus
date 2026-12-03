@@ -1,93 +1,101 @@
 #include "DataShare/DataShare.h"
 
-#include <atomic>
+#include <algorithm>
+#include <array>
 #include <climits>
 #include <cstring>
 #include <new>
 #include <optional>
-#include <string_view>
 #include <utility>
 
-#include "Platform/Module.h"
-
-#include "Loader/ModInvocationGate.h"
+#include "Loader/ModCallFrame.h"
 
 namespace BML {
     namespace {
-        class OwnerCallbackScope {
-        public:
-            explicit OwnerCallbackScope(const std::string &owner) noexcept
-                : m_Owner(owner), m_Previous(s_Current) {
-                s_Current = this;
+        void InvokeWatchCallbackNoexcept(BML_DataShareWatchCallback callback,
+                                         const BML_DataShareEvent *event,
+                                         void *userData) noexcept {
+            if (!callback || !event)
+                return;
+            try {
+                callback(event, userData);
+            } catch (...) {
             }
+        }
 
-            ~OwnerCallbackScope() { s_Current = m_Previous; }
+        void InvokeWatchReleaseNoexcept(BML_DataShareReleaseCallback release,
+                                        void *userData) noexcept {
+            if (!release)
+                return;
+            try {
+                release(userData);
+            } catch (...) {
+            }
+        }
 
-            static bool IsActive(std::string_view owner) noexcept {
-                for (const OwnerCallbackScope *scope = s_Current;
-                     scope; scope = scope->m_Previous) {
-                    if (scope->m_Owner == owner)
-                        return true;
-                }
+        BML_DataShareEvent MakeEvent(const char *key,
+                                     std::uint64_t version,
+                                     const std::vector<std::uint8_t> &bytes,
+                                     std::uint32_t kind,
+                                     std::uint32_t flags) noexcept {
+            BML_DataShareEvent event{};
+            event.StructSize = sizeof(BML_DataShareEvent);
+            event.Key = key;
+            event.Version = version;
+            event.Kind = kind;
+            event.Flags = flags;
+            if (kind == BML_DATASHARE_EVENT_REMOVE || bytes.empty()) {
+                event.Data = nullptr;
+                event.DataSize = 0;
+            } else {
+                event.Data = bytes.data();
+                event.DataSize = bytes.size();
+            }
+            return event;
+        }
+
+        bool IsValidMode(std::uint32_t mode) noexcept {
+            return mode == BML_DATASHARE_WATCH_ONCE ||
+                   mode == BML_DATASHARE_WATCH_CONTINUOUS;
+        }
+
+        bool IsValidExecution(std::uint32_t execution) noexcept {
+            return execution == BML_DATASHARE_EXEC_GAME_THREAD ||
+                   execution == BML_DATASHARE_EXEC_CALLER_THREAD;
+        }
+
+        bool AreValidFlags(std::uint32_t mode, std::uint32_t flags) noexcept {
+            constexpr std::uint32_t kAllowed =
+                BML_DATASHARE_WATCH_FLAG_EMIT_INITIAL |
+                BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST;
+            if ((flags & ~kAllowed) != 0)
+                return false;
+            if (mode == BML_DATASHARE_WATCH_ONCE &&
+                (flags & BML_DATASHARE_WATCH_FLAG_EMIT_INITIAL) != 0) {
                 return false;
             }
-
-        private:
-            std::string_view m_Owner;
-            const OwnerCallbackScope *m_Previous;
-            static thread_local const OwnerCallbackScope *s_Current;
-        };
-
-        thread_local const OwnerCallbackScope *OwnerCallbackScope::s_Current = nullptr;
-
-        void InvokeDataShareCallbackNoexcept(BML_DataShareCallback callback,
-                                             const char *key,
-                                             const void *data,
-                                             size_t size,
-                                             void *userdata) noexcept {
-            if (!callback)
-                return;
-            try {
-                callback(key, data, size, userdata);
-            } catch (...) {
-            }
+            return true;
         }
-
-        void InvokeDataShareCleanupNoexcept(BML_DataShareCleanupCallback cleanup,
-                                            const char *key,
-                                            void *userdata) noexcept {
-            if (!cleanup)
-                return;
-            try {
-                cleanup(key, userdata);
-            } catch (...) {
-            }
-        }
-    }
+    } // namespace
 
     // ----------------------- Static registry ------------------------------------
 
     std::mutex DataShareStore::s_RegistryMutex;
     std::unordered_map<std::string, DataShareStore *> DataShareStore::s_Registry;
-    std::recursive_mutex DataShareStore::s_CallbackMutex;
-    std::unordered_map<std::string, bool> DataShareStore::s_OwnerStates;
-    std::atomic<BML_DataShareRequest> DataShareStore::s_NextRequest{1};
-    std::atomic<DataShareStore::OwnerResolver> DataShareStore::s_OwnerResolver{nullptr};
-    std::atomic<ModInvocationGate *> DataShareStore::s_InvocationGate{nullptr};
-    std::atomic<DataShareStore::OwnerAdmission> DataShareStore::s_OwnerAdmission{nullptr};
-    void DataShareStore::SetOwnerAdmission(OwnerAdmission value) noexcept{s_OwnerAdmission.store(value,std::memory_order_release);}
+    std::atomic<BML_DataShareWatch> DataShareStore::s_NextWatch{1};
+    std::atomic<ModResourceRegistry *> DataShareStore::s_ResourceRegistry{nullptr};
+    std::atomic<ModCallFrame *> DataShareStore::s_CallFrame{nullptr};
+    std::atomic<DataShareStore::AddressValidator> DataShareStore::s_AddressValidator{nullptr};
 
     class DataShareStore::InvocationScope final {
     public:
         InvocationScope() {
-            if (ModInvocationGate *gate =
-                    s_InvocationGate.load(std::memory_order_acquire)) {
-                m_Lock.emplace(gate->LockCall());
-            }
+            if (ModCallFrame *frame = s_CallFrame.load(std::memory_order_acquire))
+                m_Lock.emplace(frame->EnterCall());
         }
 
     private:
-        std::optional<ModInvocationGate::CallLock> m_Lock;
+        std::optional<ModCallFrame::CallScope> m_Lock;
     };
 
     // ----------------------- DataShare: lifecycle --------------------------------
@@ -96,12 +104,11 @@ namespace BML {
         : m_Ref(1), m_Name(std::move(name)) {}
 
     DataShareStore::~DataShareStore() {
+        DetachWatchesForRegistry(nullptr);
         {
             std::lock_guard<std::mutex> lock(m_Mutex);
-            m_Data.clear();
+            m_Keys.clear();
         }
-        CancelPendingCallbacks();
-        // Unregister self
         std::lock_guard<std::mutex> registryLock(s_RegistryMutex);
         const auto it = s_Registry.find(m_Name);
         if (it != s_Registry.end() && it->second == this)
@@ -176,103 +183,76 @@ namespace BML {
         return nullptr;
     }
 
-    bool DataShareStore::RetireCallbacksFromOwner(const std::string &owner) noexcept {
-        if (owner.empty())
-            return true;
-        if (OwnerCallbackScope::IsActive(owner))
-            return false;
+    void DataShareStore::SetResourceRegistry(ModResourceRegistry *registry) noexcept {
+        s_ResourceRegistry.store(registry, std::memory_order_release);
+    }
 
+    void DataShareStore::SetCallFrame(ModCallFrame *frame) noexcept {
+        s_CallFrame.store(frame, std::memory_order_release);
+    }
+
+    void DataShareStore::SetAddressValidator(AddressValidator validator) noexcept {
+        s_AddressValidator.store(validator, std::memory_order_release);
+    }
+
+    template <class Fn>
+    void DataShareStore::ForEachStoreSnapshot(Fn &&fn) noexcept {
+        std::vector<DataShareStore *> stores;
         try {
-            InvocationScope invocation;
-            std::lock_guard<std::recursive_mutex> callbackLock(s_CallbackMutex);
-            const auto state = s_OwnerStates.find(owner);
-            if (state == s_OwnerStates.end())
-                return false;
-
-            state->second = false;
-            std::list<Callback> pending;
-            {
-                std::lock_guard<std::mutex> registryLock(s_RegistryMutex);
-                for (const auto &entry : s_Registry)
-                    entry.second->TakePendingCallbacks(pending, &owner);
+            std::lock_guard<std::mutex> registryLock(s_RegistryMutex);
+            stores.reserve(s_Registry.size());
+            for (const auto &entry : s_Registry) {
+                if (entry.second) {
+                    entry.second->AddRef();
+                    stores.push_back(entry.second);
+                }
             }
-
-            for (Callback &callback : pending) {
-                OwnerCallbackScope scope(callback.owner);
-                InvokeDataShareCleanupNoexcept(
-                    callback.cleanup, callback.key.c_str(), callback.userdata);
-            }
-            return true;
         } catch (...) {
-            return false;
-        }
-    }
-
-    bool DataShareStore::ActivateCallbacksFromOwner(const std::string &owner) noexcept {
-        if (owner.empty())
-            return false;
-        try {
-            std::lock_guard<std::recursive_mutex> callbackLock(s_CallbackMutex);
-            s_OwnerStates.insert_or_assign(owner, true);
-            return true;
-        } catch (...) {
-            return false;
-        }
-    }
-
-    void DataShareStore::SetOwnerResolver(OwnerResolver resolver) noexcept {
-        s_OwnerResolver.store(resolver, std::memory_order_release);
-    }
-
-    void DataShareStore::SetInvocationGate(ModInvocationGate *gate) noexcept {
-        s_InvocationGate.store(gate, std::memory_order_release);
-    }
-
-    bool DataShareStore::ResolveOwner(
-        const void *callerAddress, const char *ownerId,
-        const void *callbackAddress, const void *cleanupAddress,
-        std::string &owner) {
-        owner.clear();
-        const OwnerResolver resolver =
-            s_OwnerResolver.load(std::memory_order_acquire);
-        return !resolver || resolver(callerAddress, ownerId, callbackAddress,
-                                     cleanupAddress, owner);
-    }
-
-    void DataShareStore::CleanupRejectedRequest(
-        const char *key, BML_DataShareCleanupCallback cleanup,
-        void *userdata, const std::string &owner) noexcept {
-        try {
-            InvocationScope invocation;
-            std::lock_guard<std::recursive_mutex> callbackLock(s_CallbackMutex);
-            if (!owner.empty()) {
-                const auto state = s_OwnerStates.find(owner);
-                if (state == s_OwnerStates.end() || !state->second)
-                    return;
-            }
-
-            OwnerCallbackScope scope(owner);
-            InvokeDataShareCleanupNoexcept(cleanup, key, userdata);
-        } catch (...) {
+            for (DataShareStore *store : stores)
+                store->Release();
             return;
         }
+        for (DataShareStore *store : stores) {
+            fn(store);
+            store->Release();
+        }
+    }
+
+    void DataShareStore::PumpAll() noexcept {
+        ForEachStoreSnapshot([](DataShareStore *store) noexcept { store->Pump(); });
+    }
+
+    void DataShareStore::RetireOwner(BML_ModContextHandle owner) noexcept {
+        if (!owner)
+            return;
+        ForEachStoreSnapshot(
+            [owner](DataShareStore *store) noexcept { store->RetireWatchesForOwner(owner, nullptr); });
+    }
+
+    void DataShareStore::RetireOwnerById(const std::string &ownerId) noexcept {
+        if (ownerId.empty())
+            return;
+        ForEachStoreSnapshot(
+            [&ownerId](DataShareStore *store) noexcept { store->RetireWatchesForOwner(0, &ownerId); });
+    }
+
+    void DataShareStore::ClearHostRuntime(ModResourceRegistry *registry) noexcept {
+        ForEachStoreSnapshot(
+            [registry](DataShareStore *store) noexcept { store->DetachWatchesForRegistry(registry); });
     }
 
     void DataShareStore::ResetRegistryForTests() {
         std::unordered_map<std::string, DataShareStore *> victims;
-        InvocationScope invocation;
         {
-            std::lock_guard<std::recursive_mutex> callbackLock(s_CallbackMutex);
-            s_OwnerStates.clear();
-            {
-                std::lock_guard<std::mutex> registryLock(s_RegistryMutex);
-                victims.swap(s_Registry);
-            }
-            for (auto &entry : victims)
-                entry.second->CancelPendingCallbacks();
+            std::lock_guard<std::mutex> registryLock(s_RegistryMutex);
+            victims.swap(s_Registry);
         }
-        for (auto &entry : victims)
-            entry.second->Release();
+        for (auto &entry : victims) {
+            if (entry.second) {
+                entry.second->DetachWatchesForRegistry(nullptr);
+                entry.second->Release();
+            }
+        }
     }
 
     // ----------------------- Key validation --------------------------------------
@@ -287,150 +267,438 @@ namespace BML {
         return length <= MaxKeyLength;
     }
 
-    // ----------------------- Helpers ---------------------------------------------
+    // ----------------------- Queue & watch helpers -------------------------------
 
-    BML_DataShareRequest DataShareStore::AddCallbackLocked(
-        const char *key, BML_DataShareCallback callback,
-        BML_DataShareCleanupCallback cleanup, void *userdata,
-        const std::string &owner) const {
-        const BML_DataShareRequest request =
-            s_NextRequest.fetch_add(1, std::memory_order_relaxed);
-        if (request == BML_DATASHARE_INVALID_REQUEST)
-            return BML_DATASHARE_INVALID_REQUEST;
-        try {
-            m_Callbacks.emplace_back(
-                request, std::string(key), callback, cleanup, userdata, owner);
-        } catch (...) {
-            return BML_DATASHARE_INVALID_REQUEST;
-        }
-        return request;
-    }
-
-    void DataShareStore::TriggerCallbacksUnlocked(
-        const char *key, const void *data, std::size_t size) const {
-        InvocationScope invocation;
-        std::lock_guard<std::recursive_mutex> callbackLock(s_CallbackMutex);
-        std::list<Callback> pending;
-        {
-            std::lock_guard<std::mutex> lock(m_Mutex);
-            for (auto it = m_Callbacks.begin(); it != m_Callbacks.end();) {
-                auto current = it++;
-                if (current->key == key)
-                    pending.splice(pending.end(), m_Callbacks, current);
+    void DataShareStore::ReleaseDroppedEvents(std::list<QueuedEvent> &droppedEvents) noexcept {
+        for (QueuedEvent &event : droppedEvents) {
+            if (event.HasQueuedRef && event.Watch && event.Watch->Registry &&
+                event.Watch->RegistryToken != 0) {
+                event.Watch->Registry->ReleaseQueuedRef(event.Watch->RegistryToken);
+                event.HasQueuedRef = false;
             }
         }
-        // Callers guarantee data outlives this call, so no extra snapshot needed.
-        for (Callback &callback : pending) {
-            OwnerCallbackScope scope(callback.owner);
-            const auto admission=s_OwnerAdmission.load(std::memory_order_acquire);
-            if(!admission || admission(callback.owner,true))
-                InvokeDataShareCallbackNoexcept(callback.callback, key, data, size, callback.userdata);
-            InvokeDataShareCleanupNoexcept(
-                callback.cleanup, key, callback.userdata);
+        droppedEvents.clear();
+    }
+
+    void DataShareStore::RemoveWatchFromIndexLocked(
+        const std::shared_ptr<WatchRecord> &watch) noexcept {
+        if (!watch)
+            return;
+        const auto indexIt = m_KeyWatchIndex.find(watch->Key);
+        if (indexIt == m_KeyWatchIndex.end())
+            return;
+        auto &vec = indexIt->second;
+        vec.erase(
+            std::remove_if(vec.begin(), vec.end(),
+                           [&](const std::shared_ptr<WatchRecord> &candidate) {
+                               return !candidate || candidate->WatchId == watch->WatchId;
+                           }),
+            vec.end());
+        if (vec.empty())
+            m_KeyWatchIndex.erase(indexIt);
+    }
+
+    void DataShareStore::RemoveWatchAndQueueLocked(
+        const std::shared_ptr<WatchRecord> &watch,
+        std::list<QueuedEvent> &droppedEvents) noexcept {
+        if (!watch)
+            return;
+        m_Watches.erase(watch->WatchId);
+        RemoveWatchFromIndexLocked(watch);
+        watch->InitialPending = false;
+        watch->DeferredAfterInitial.clear();
+
+        const auto pendingIt = m_PendingByWatch.find(watch->WatchId);
+        if (pendingIt != m_PendingByWatch.end()) {
+            auto qIt = pendingIt->second;
+            m_PendingByWatch.erase(pendingIt);
+            droppedEvents.splice(droppedEvents.end(), m_GameQueue, qIt);
+        }
+
+        for (auto it = m_GameQueue.begin(); it != m_GameQueue.end();) {
+            if (it->Watch && it->Watch->WatchId == watch->WatchId) {
+                auto cur = it++;
+                droppedEvents.splice(droppedEvents.end(), m_GameQueue, cur);
+            } else {
+                ++it;
+            }
         }
     }
 
-    void DataShareStore::TakePendingCallbacks(
-        std::list<Callback> &out,
-        const std::string *owner) const {
-        std::lock_guard<std::mutex> lock(m_Mutex);
-        for (auto it = m_Callbacks.begin(); it != m_Callbacks.end();) {
-            auto current = it++;
-            if (!owner || current->owner == *owner)
-                out.splice(out.end(), m_Callbacks, current);
-        }
-    }
+    void DataShareStore::EnqueueOrUpdateLocked(const std::shared_ptr<WatchRecord> &watch,
+                                               std::uint64_t version,
+                                               std::uint32_t kind,
+                                               std::uint32_t flags,
+                                               const std::vector<std::uint8_t> *data) {
+        if (!watch || !watch->Registry || watch->RegistryToken == 0)
+            return;
 
-    void DataShareStore::CancelPendingCallbacks() const noexcept {
-        std::list<Callback> pending;
+        const bool coalesceLatest =
+            watch->Mode == BML_DATASHARE_WATCH_CONTINUOUS &&
+            (watch->Flags & BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST) != 0;
+        if (coalesceLatest) {
+            const auto existing = m_PendingByWatch.find(watch->WatchId);
+            if (existing != m_PendingByWatch.end()) {
+                auto &queued = *existing->second;
+                queued.Version = version;
+                queued.Kind = kind;
+                queued.Flags = (flags & BML_DATASHARE_EVENT_FINAL);
+                if (kind == BML_DATASHARE_EVENT_SET && data)
+                    queued.Data = *data;
+                else
+                    queued.Data.clear();
+                return;
+            }
+        }
+
+        QueuedEvent event;
+        event.Watch = watch;
+        event.Version = version;
+        event.Kind = kind;
+        event.Flags = flags;
+        if (kind == BML_DATASHARE_EVENT_SET && data)
+            event.Data = *data;
+
+        if (!watch->Registry->TryAcquireQueuedRef(watch->RegistryToken)) {
+            RemoveWatchFromIndexLocked(watch);
+            m_Watches.erase(watch->WatchId);
+            return;
+        }
+        event.HasQueuedRef = true;
+
         try {
-            InvocationScope invocation;
-            std::lock_guard<std::recursive_mutex> callbackLock(s_CallbackMutex);
+            m_GameQueue.push_back(std::move(event));
+            if (coalesceLatest) {
+                auto lastIt = std::prev(m_GameQueue.end());
+                m_PendingByWatch.emplace(watch->WatchId, lastIt);
+            }
+        } catch (...) {
+            if (!m_GameQueue.empty() && m_GameQueue.back().Watch == watch &&
+                m_GameQueue.back().Version == version) {
+                m_GameQueue.pop_back();
+            }
+            watch->Registry->ReleaseQueuedRef(watch->RegistryToken);
+        }
+    }
+
+    void DataShareStore::DetachWatchesForRegistry(ModResourceRegistry *registry) noexcept {
+        for (;;) {
+            std::array<std::shared_ptr<WatchRecord>, 32> detached{};
+            size_t count = 0;
+            std::list<QueuedEvent> droppedEvents;
+            bool more = false;
             {
                 std::lock_guard<std::mutex> lock(m_Mutex);
-                pending.swap(m_Callbacks);
+                for (auto it = m_Watches.begin(); it != m_Watches.end();) {
+                    const auto &rec = it->second;
+                    if (!registry || (rec && rec->Registry == registry)) {
+                        if (rec) {
+                            if (count == detached.size()) {
+                                more = true;
+                                break;
+                            }
+                            detached[count++] = rec;
+                        }
+                        it = m_Watches.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
+                if (!registry && !more) {
+                    for (size_t i = 0; i < count; ++i) {
+                        detached[i]->InitialPending = false;
+                        detached[i]->DeferredAfterInitial.clear();
+                    }
+                    m_KeyWatchIndex.clear();
+                    droppedEvents.splice(droppedEvents.end(), m_GameQueue);
+                    m_PendingByWatch.clear();
+                } else {
+                    for (size_t i = 0; i < count; ++i) {
+                        const auto &rec = detached[i];
+                        RemoveWatchFromIndexLocked(rec);
+                        rec->InitialPending = false;
+                        rec->DeferredAfterInitial.clear();
+                        const auto pendingIt = m_PendingByWatch.find(rec->WatchId);
+                        if (pendingIt != m_PendingByWatch.end()) {
+                            auto qIt = pendingIt->second;
+                            m_PendingByWatch.erase(pendingIt);
+                            droppedEvents.splice(droppedEvents.end(), m_GameQueue, qIt);
+                        }
+                    }
+                    if (!more) {
+                        for (auto qIt = m_GameQueue.begin(); qIt != m_GameQueue.end();) {
+                            if (!qIt->Watch || !registry || qIt->Watch->Registry == registry) {
+                                if (qIt->Watch)
+                                    m_PendingByWatch.erase(qIt->Watch->WatchId);
+                                auto cur = qIt++;
+                                droppedEvents.splice(droppedEvents.end(), m_GameQueue, cur);
+                            } else {
+                                ++qIt;
+                            }
+                        }
+                    }
+                }
             }
-            for (Callback &callback : pending) {
-                OwnerCallbackScope scope(callback.owner);
-                InvokeDataShareCleanupNoexcept(
-                    callback.cleanup, callback.key.c_str(), callback.userdata);
+
+            for (size_t i = 0; i < count; ++i) {
+                const auto &rec = detached[i];
+                if (rec && rec->Registry && rec->RegistryToken != 0)
+                    (void) rec->Registry->LogicalCancel(rec->RegistryToken, 0);
             }
-        } catch (...) {
-            return;
+            ReleaseDroppedEvents(droppedEvents);
+            if (!more)
+                break;
+        }
+    }
+
+    void DataShareStore::RetireWatchesForOwner(BML_ModContextHandle owner,
+                                               const std::string *ownerId) noexcept {
+        auto matchesOwner = [owner, ownerId](const std::shared_ptr<WatchRecord> &rec) {
+            return rec && ((owner != 0 && rec->OwnerHandle == owner) ||
+                           (ownerId && !ownerId->empty() && rec->OwnerId == *ownerId));
+        };
+        for (;;) {
+            std::array<std::shared_ptr<WatchRecord>, 32> matching{};
+            size_t count = 0;
+            std::list<QueuedEvent> droppedEvents;
+            bool more = false;
+            {
+                std::lock_guard<std::mutex> lock(m_Mutex);
+                for (const auto &kv : m_Watches) {
+                    if (matchesOwner(kv.second)) {
+                        if (count == matching.size()) {
+                            more = true;
+                            break;
+                        }
+                        matching[count++] = kv.second;
+                    }
+                }
+                for (size_t i = 0; i < count; ++i)
+                    RemoveWatchAndQueueLocked(matching[i], droppedEvents);
+
+                if (!more) {
+                    for (auto qIt = m_GameQueue.begin(); qIt != m_GameQueue.end();) {
+                        if (matchesOwner(qIt->Watch)) {
+                            if (qIt->Watch)
+                                m_PendingByWatch.erase(qIt->Watch->WatchId);
+                            auto cur = qIt++;
+                            droppedEvents.splice(droppedEvents.end(), m_GameQueue, cur);
+                        } else {
+                            ++qIt;
+                        }
+                    }
+                }
+            }
+
+            for (size_t i = 0; i < count; ++i) {
+                const auto &rec = matching[i];
+                if (rec && rec->Registry && rec->RegistryToken != 0)
+                    (void) rec->Registry->LogicalCancel(rec->RegistryToken, rec->OwnerHandle);
+            }
+            ReleaseDroppedEvents(droppedEvents);
+            if (!more)
+                break;
         }
     }
 
     // ----------------------- Data plane ------------------------------------------
 
-    bool DataShareStore::Set(
-        const char *key, const void *data, std::size_t size) {
+    void DataShareStore::CollectWatchDispatchesLocked(
+        const std::string &keyStr,
+        std::uint64_t version,
+        std::uint32_t kind,
+        const std::vector<std::uint8_t> *data,
+        std::vector<InlineDispatch> &inlineDispatches,
+        std::vector<std::uint8_t> *outSnapshot) {
+        const auto watchIt = m_KeyWatchIndex.find(keyStr);
+        if (watchIt == m_KeyWatchIndex.end())
+            return;
+
+        auto &list = watchIt->second;
+        bool copiedSnapshot = false;
+        std::vector<std::shared_ptr<WatchRecord>> survivors;
+        survivors.reserve(list.size());
+
+        for (const auto &watch : list) {
+            if (!watch || m_Watches.find(watch->WatchId) == m_Watches.end())
+                continue;
+
+            if (watch->Execution == BML_DATASHARE_EXEC_GAME_THREAD) {
+                const std::uint32_t flags =
+                    watch->Mode == BML_DATASHARE_WATCH_ONCE
+                        ? BML_DATASHARE_EVENT_FINAL
+                        : BML_DATASHARE_EVENT_NONE;
+                EnqueueOrUpdateLocked(watch, version, kind, flags, data);
+                if (watch->Mode == BML_DATASHARE_WATCH_CONTINUOUS &&
+                    m_Watches.find(watch->WatchId) != m_Watches.end()) {
+                    survivors.push_back(watch);
+                }
+            } else {
+                if (watch->InitialPending) {
+                    const bool coalesceLatest =
+                        (watch->Flags & BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST) != 0;
+                    if (coalesceLatest && !watch->DeferredAfterInitial.empty()) {
+                        auto &back = watch->DeferredAfterInitial.back();
+                        back.Version = version;
+                        back.Kind = kind;
+                        back.Flags = BML_DATASHARE_EVENT_NONE;
+                        if (kind == BML_DATASHARE_EVENT_SET && data)
+                            back.Data = *data;
+                        else
+                            back.Data.clear();
+                    } else {
+                        DeferredEvent deferred;
+                        deferred.Version = version;
+                        deferred.Kind = kind;
+                        deferred.Flags = BML_DATASHARE_EVENT_NONE;
+                        if (kind == BML_DATASHARE_EVENT_SET && data)
+                            deferred.Data = *data;
+                        watch->DeferredAfterInitial.push_back(std::move(deferred));
+                    }
+                    survivors.push_back(watch);
+                    continue;
+                }
+
+                if (outSnapshot && !copiedSnapshot) {
+                    if (data)
+                        *outSnapshot = *data;
+                    else
+                        outSnapshot->clear();
+                    copiedSnapshot = true;
+                }
+                inlineDispatches.push_back(InlineDispatch{watch});
+                if (watch->Mode == BML_DATASHARE_WATCH_CONTINUOUS)
+                    survivors.push_back(watch);
+            }
+        }
+
+        if (survivors.empty())
+            m_KeyWatchIndex.erase(watchIt);
+        else
+            list.swap(survivors);
+    }
+
+    void DataShareStore::DispatchInlineWatches(
+        std::vector<InlineDispatch> &inlineDispatches,
+        std::uint64_t version,
+        std::uint32_t kind,
+        const std::vector<std::uint8_t> &snapshot) noexcept {
+        if (inlineDispatches.empty())
+            return;
+
+        InvocationScope invocation;
+        for (auto &item : inlineDispatches) {
+            const auto &watch = item.Watch;
+            if (!watch || !watch->Registry || watch->RegistryToken == 0)
+                continue;
+
+            ModResourceRegistry::DispatchLease lease;
+            const bool entered =
+                watch->Registry->TryEnterDispatch(watch->RegistryToken, lease);
+            const bool isOnce = (watch->Mode == BML_DATASHARE_WATCH_ONCE);
+            if (!entered || isOnce) {
+                if (entered && isOnce) {
+                    (void) watch->Registry->LogicalCancel(
+                        watch->RegistryToken, watch->OwnerHandle);
+                }
+                std::lock_guard<std::mutex> lock(m_Mutex);
+                const auto found = m_Watches.find(watch->WatchId);
+                if (found != m_Watches.end() && found->second == watch) {
+                    m_Watches.erase(found);
+                    RemoveWatchFromIndexLocked(watch);
+                }
+            }
+            if (!entered)
+                continue;
+
+            const std::uint32_t flags =
+                isOnce ? BML_DATASHARE_EVENT_FINAL : BML_DATASHARE_EVENT_NONE;
+            const BML_DataShareEvent event = MakeEvent(
+                watch->Key.c_str(), version, snapshot, kind, flags);
+            InvokeWatchCallbackNoexcept(watch->Callback, &event, watch->UserData);
+        }
+    }
+
+    bool DataShareStore::Set(const char *key, const void *data, std::size_t size) {
         if (!ValidateKey(key) || (size > 0 && !data))
             return false;
 
         std::vector<std::uint8_t> stored(size);
         if (size)
             std::memcpy(stored.data(), data, size);
-        std::vector<std::uint8_t> snapshot(stored);
+
+        std::vector<std::uint8_t> snapshot;
+        std::vector<InlineDispatch> inlineDispatches;
+        std::uint64_t version = 0;
+
         {
             std::lock_guard<std::mutex> lock(m_Mutex);
-            std::vector<std::uint8_t> &value = m_Data[std::string(key)];
-            value.swap(stored);
+            const std::string keyStr(key);
+            KeyState &state = m_Keys[keyStr];
+            state.Present = true;
+            version = ++state.Version;
+            state.Value.swap(stored);
+            CollectWatchDispatchesLocked(keyStr, version, BML_DATASHARE_EVENT_SET,
+                                         &state.Value, inlineDispatches, &snapshot);
         }
-        const void *payload = snapshot.empty() ? nullptr : snapshot.data();
-        TriggerCallbacksUnlocked(key, payload, snapshot.size());
+
+        DispatchInlineWatches(inlineDispatches, version, BML_DATASHARE_EVENT_SET, snapshot);
         return true;
     }
 
     void DataShareStore::Remove(const char *key) {
         if (!ValidateKey(key))
             return;
-        InvocationScope invocation;
-        std::lock_guard<std::recursive_mutex> callbackLock(s_CallbackMutex);
-        std::list<Callback> pending;
+
+        std::vector<InlineDispatch> inlineDispatches;
+        std::uint64_t version = 0;
+
         {
             std::lock_guard<std::mutex> lock(m_Mutex);
-            m_Data.erase(std::string(key));
-            for (auto it = m_Callbacks.begin(); it != m_Callbacks.end();) {
-                auto current = it++;
-                if (current->key == key)
-                    pending.splice(pending.end(), m_Callbacks, current);
-            }
+            const std::string keyStr(key);
+            const auto keyIt = m_Keys.find(keyStr);
+            const auto watchIt = m_KeyWatchIndex.find(keyStr);
+            const bool hadPresentKey = (keyIt != m_Keys.end() && keyIt->second.Present);
+            const bool hasWatchers = (watchIt != m_KeyWatchIndex.end() && !watchIt->second.empty());
+            if (!hadPresentKey && !hasWatchers)
+                return;
+
+            KeyState &state = m_Keys[keyStr];
+            state.Present = false;
+            state.Value.clear();
+            version = ++state.Version;
+            CollectWatchDispatchesLocked(keyStr, version, BML_DATASHARE_EVENT_REMOVE,
+                                         nullptr, inlineDispatches, nullptr);
         }
-        for (Callback &callback : pending) {
-            OwnerCallbackScope scope(callback.owner);
-            InvokeDataShareCallbackNoexcept(
-                callback.callback, key, nullptr, 0, callback.userdata);
-            InvokeDataShareCleanupNoexcept(
-                callback.cleanup, key, callback.userdata);
-        }
+
+        const std::vector<std::uint8_t> empty;
+        DispatchInlineWatches(inlineDispatches, version, BML_DATASHARE_EVENT_REMOVE, empty);
     }
 
-    const void *DataShareStore::Get(
-        const char *key, std::size_t *outSize) const {
+    const void *DataShareStore::Get(const char *key, std::size_t *outSize) const {
         if (outSize)
             *outSize = 0;
         if (!ValidateKey(key))
             return nullptr;
 
         std::lock_guard<std::mutex> lock(m_Mutex);
-        const auto it = m_Data.find(std::string(key));
-        if (it == m_Data.end())
+        const auto it = m_Keys.find(std::string(key));
+        if (it == m_Keys.end() || !it->second.Present)
             return nullptr;
         if (outSize)
-            *outSize = it->second.size();
-        return it->second.empty() ? nullptr : it->second.data();
+            *outSize = it->second.Value.size();
+        return it->second.Value.empty() ? nullptr : it->second.Value.data();
     }
 
-    bool DataShareStore::Copy(
-        const char *key, void *dst, std::size_t dstSize) const {
+    bool DataShareStore::Copy(const char *key, void *dst, std::size_t dstSize) const {
         if (!ValidateKey(key))
             return false;
 
         std::lock_guard<std::mutex> lock(m_Mutex);
-        const auto it = m_Data.find(std::string(key));
-        if (it == m_Data.end())
+        const auto it = m_Keys.find(std::string(key));
+        if (it == m_Keys.end() || !it->second.Present)
             return false;
-        const std::vector<std::uint8_t> &value = it->second;
+        const std::vector<std::uint8_t> &value = it->second.Value;
         if (dstSize < value.size() || (!value.empty() && !dst))
             return false;
         if (!value.empty())
@@ -447,10 +715,10 @@ namespace BML {
             return 0;
 
         std::lock_guard<std::mutex> lock(m_Mutex);
-        const auto it = m_Data.find(std::string(key));
-        if (it == m_Data.end())
+        const auto it = m_Keys.find(std::string(key));
+        if (it == m_Keys.end() || !it->second.Present)
             return 0;
-        const std::vector<std::uint8_t> &value = it->second;
+        const std::vector<std::uint8_t> &value = it->second.Value;
         if (outFullSize)
             *outFullSize = value.size();
         if (dstSize < value.size())
@@ -468,100 +736,396 @@ namespace BML {
         if (!ValidateKey(key))
             return false;
         std::lock_guard<std::mutex> lock(m_Mutex);
-        return m_Data.find(std::string(key)) != m_Data.end();
+        const auto it = m_Keys.find(std::string(key));
+        return it != m_Keys.end() && it->second.Present;
     }
 
     std::size_t DataShareStore::SizeOf(const char *key) const {
         if (!ValidateKey(key))
             return 0;
         std::lock_guard<std::mutex> lock(m_Mutex);
-        const auto it = m_Data.find(std::string(key));
-        return (it == m_Data.end()) ? 0 : it->second.size();
+        const auto it = m_Keys.find(std::string(key));
+        return (it == m_Keys.end() || !it->second.Present) ? 0 : it->second.Value.size();
     }
 
-    BML_DataShareRequest DataShareStore::Request(
-        const char *key, BML_DataShareCallback callback,
-        BML_DataShareCleanupCallback cleanup, void *userdata,
-        std::string owner) {
-        InvocationScope invocation;
-        std::lock_guard<std::recursive_mutex> callbackLock(s_CallbackMutex);
-        if (!ValidateKey(key)) {
-            OwnerCallbackScope scope(owner);
-            InvokeDataShareCleanupNoexcept(cleanup, key, userdata);
-            return BML_DATASHARE_INVALID_REQUEST;
-        }
-        if (!callback) {
-            OwnerCallbackScope scope(owner);
-            InvokeDataShareCleanupNoexcept(cleanup, key, userdata);
-            return BML_DATASHARE_INVALID_REQUEST;
-        }
+    // ----------------------- Async Watch / Cancel / Pump -------------------------
 
-        if (!owner.empty()) {
-            const auto admission=s_OwnerAdmission.load(std::memory_order_acquire);
-            if(admission&&!admission(owner,false)){OwnerCallbackScope scope(owner);InvokeDataShareCleanupNoexcept(cleanup,key,userdata);return BML_DATASHARE_INVALID_REQUEST;}
-            const auto state = s_OwnerStates.find(owner);
-            if (state == s_OwnerStates.end() || !state->second) {
-                OwnerCallbackScope scope(owner);
-                InvokeDataShareCleanupNoexcept(cleanup, key, userdata);
-                return BML_DATASHARE_INVALID_REQUEST;
+    int DataShareStore::Watch(BML_ModContextHandle ctx,
+                              const BML_DataShareWatchDesc *desc,
+                              BML_DataShareWatch *outWatch,
+                              std::uint32_t *outOutcome) {
+        if (outWatch)
+            *outWatch = BML_DATASHARE_INVALID_WATCH;
+        if (outOutcome)
+            *outOutcome = BML_DATASHARE_WATCH_ACTIVE;
+
+        if (!desc)
+            return BML_ERROR_INVALID_PARAMETER;
+        if (desc->StructSize != sizeof(BML_DataShareWatchDesc))
+            return BML_ERROR_VERSION_MISMATCH;
+        if (desc->Reserved != 0 || !IsValidMode(desc->Mode) ||
+            !IsValidExecution(desc->Execution) || !AreValidFlags(desc->Mode, desc->Flags) ||
+            !ValidateKey(desc->Key) || !desc->Callback) {
+            return BML_ERROR_INVALID_PARAMETER;
+        }
+        if (!ctx)
+            return BML_ERROR_INVALID_HANDLE;
+
+        ModResourceRegistry *registry = s_ResourceRegistry.load(std::memory_order_acquire);
+        if (!registry)
+            return BML_ERROR_UNAVAILABLE;
+
+        ModResourceRegistry::OwnerLease ownerLease;
+        const int leaseStatus = registry->TryAcquireOwnerLease(ctx, false, ownerLease);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
+        if (ownerLease.Kind() == OwnerKind::SystemBml || !ownerLease.Mod())
+            return BML_ERROR_ACCESS_DENIED;
+
+        if (const AddressValidator validator = s_AddressValidator.load(std::memory_order_acquire)) {
+            if (!validator(ctx, reinterpret_cast<const void *>(desc->Callback),
+                           reinterpret_cast<const void *>(desc->Release))) {
+                return BML_ERROR_ACCESS_DENIED;
             }
         }
 
-        std::vector<std::uint8_t> snapshot;
-        bool queueFailed = false;
-        {
+        std::shared_ptr<std::atomic<bool>> armed;
+        std::shared_ptr<WatchRecord> record;
+        try {
+            armed = std::make_shared<std::atomic<bool>>(false);
+            record = std::make_shared<WatchRecord>();
+            record->OwnerHandle = ctx;
+            record->OwnerId = ownerLease.OwnerId();
+            record->Registry = registry;
+            record->ReleaseArmed = armed;
+            record->Key = desc->Key;
+            record->Mode = desc->Mode;
+            record->Execution = desc->Execution;
+            record->Flags = desc->Flags;
+            record->Callback = desc->Callback;
+            record->Release = desc->Release;
+            record->UserData = desc->UserData;
+        } catch (const std::bad_alloc &) {
+            return BML_ERROR_OUT_OF_MEMORY;
+        } catch (...) {
+            return BML_ERROR_FAIL;
+        }
+
+        const BML_DataShareReleaseCallback releaseFn = desc->Release;
+        void *userData = desc->UserData;
+        ModResourceRegistry::RegistrationToken token = 0;
+        const int regStatus = registry->Register(
+            ctx,
+            [armed, releaseFn, userData]() noexcept {
+                if (armed && armed->load(std::memory_order_acquire) && releaseFn) {
+                    InvocationScope scope;
+                    InvokeWatchReleaseNoexcept(releaseFn, userData);
+                }
+            },
+            token);
+        if (regStatus != BML_OK)
+            return regStatus;
+
+        record->RegistryToken = token;
+
+        BML_DataShareWatch watchId = s_NextWatch.fetch_add(1, std::memory_order_relaxed);
+        if (watchId == BML_DATASHARE_INVALID_WATCH)
+            watchId = s_NextWatch.fetch_add(1, std::memory_order_relaxed);
+        if (watchId == BML_DATASHARE_INVALID_WATCH) {
+            (void) registry->LogicalCancel(token, ctx);
+            return BML_ERROR_OUT_OF_MEMORY;
+        }
+        record->WatchId = watchId;
+
+        bool immediateOnceCaller = false;
+        bool initialContinuousCaller = false;
+        std::uint64_t initialVersion = 0;
+        std::vector<std::uint8_t> initialSnapshot;
+        bool rollbackFrozen = false;
+        bool rollbackOom = false;
+
+        try {
             std::lock_guard<std::mutex> lock(m_Mutex);
-            const auto it = m_Data.find(std::string(key));
-            if (it != m_Data.end()) {
-                snapshot = it->second; // fire immediately with snapshot
+            const auto keyIt = m_Keys.find(record->Key);
+            const bool keyPresent = (keyIt != m_Keys.end() && keyIt->second.Present);
+
+            if (record->Mode == BML_DATASHARE_WATCH_ONCE && keyPresent) {
+                initialVersion = keyIt->second.Version;
+                if (record->Execution == BML_DATASHARE_EXEC_CALLER_THREAD) {
+                    initialSnapshot = keyIt->second.Value;
+                    immediateOnceCaller = true;
+                } else {
+                    QueuedEvent event;
+                    event.Watch = record;
+                    event.Version = initialVersion;
+                    event.Kind = BML_DATASHARE_EVENT_SET;
+                    event.Flags =
+                        BML_DATASHARE_EVENT_INITIAL | BML_DATASHARE_EVENT_FINAL;
+                    event.Data = keyIt->second.Value;
+
+                    if (!registry->TryAcquireQueuedRef(token)) {
+                        rollbackFrozen = true;
+                    } else {
+                        event.HasQueuedRef = true;
+                        try {
+                            m_Watches.emplace(watchId, record);
+                            m_GameQueue.push_back(std::move(event));
+                        } catch (...) {
+                            m_Watches.erase(watchId);
+                            registry->ReleaseQueuedRef(token);
+                            rollbackOom = true;
+                        }
+                        if (!rollbackOom) {
+                            armed->store(true, std::memory_order_release);
+                            if (outWatch)
+                                *outWatch = watchId;
+                            if (outOutcome)
+                                *outOutcome = BML_DATASHARE_WATCH_ACTIVE;
+                        }
+                    }
+                }
             } else {
-                const BML_DataShareRequest request = AddCallbackLocked(
-                    key, callback, cleanup, userdata, owner);
-                if (request != BML_DATASHARE_INVALID_REQUEST)
-                    return request;
-                queueFailed = true;
-            }
-        }
+                const bool coalesceLatest =
+                    record->Mode == BML_DATASHARE_WATCH_CONTINUOUS &&
+                    (record->Flags & BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST) != 0;
+                if (record->Mode == BML_DATASHARE_WATCH_CONTINUOUS &&
+                    (record->Flags & BML_DATASHARE_WATCH_FLAG_EMIT_INITIAL) != 0 &&
+                    keyPresent) {
+                    initialVersion = keyIt->second.Version;
+                    if (record->Execution == BML_DATASHARE_EXEC_GAME_THREAD) {
+                        QueuedEvent event;
+                        event.Watch = record;
+                        event.Version = initialVersion;
+                        event.Kind = BML_DATASHARE_EVENT_SET;
+                        event.Flags = BML_DATASHARE_EVENT_INITIAL;
+                        event.Data = keyIt->second.Value;
 
-        if (queueFailed) {
-            OwnerCallbackScope scope(owner);
-            InvokeDataShareCleanupNoexcept(cleanup, key, userdata);
-            return BML_DATASHARE_INVALID_REQUEST;
-        }
+                        if (!registry->TryAcquireQueuedRef(token)) {
+                            rollbackFrozen = true;
+                        } else {
+                            event.HasQueuedRef = true;
+                            try {
+                                m_GameQueue.push_back(std::move(event));
+                                if (coalesceLatest) {
+                                    auto lastIt = std::prev(m_GameQueue.end());
+                                    m_PendingByWatch.emplace(watchId, lastIt);
+                                }
+                            } catch (...) {
+                                if (!m_GameQueue.empty() && m_GameQueue.back().Watch == record)
+                                    m_GameQueue.pop_back();
+                                m_PendingByWatch.erase(watchId);
+                                registry->ReleaseQueuedRef(token);
+                                rollbackOom = true;
+                            }
+                        }
+                    } else {
+                        initialSnapshot = keyIt->second.Value;
+                        record->InitialPending = true;
+                        initialContinuousCaller = true;
+                    }
+                }
 
-        const void *payload = snapshot.empty() ? nullptr : snapshot.data();
-        OwnerCallbackScope scope(owner);
-        const auto admission=s_OwnerAdmission.load(std::memory_order_acquire);
-        if(!admission || admission(owner,true))
-            InvokeDataShareCallbackNoexcept(callback, key, payload, snapshot.size(), userdata);
-        InvokeDataShareCleanupNoexcept(cleanup, key, userdata);
-        return BML_DATASHARE_INVALID_REQUEST;
-    }
+                if (!rollbackFrozen && !rollbackOom) {
+                    try {
+                        m_Watches.emplace(watchId, record);
+                        m_KeyWatchIndex[record->Key].push_back(record);
+                    } catch (...) {
+                        record->InitialPending = false;
+                        m_Watches.erase(watchId);
+                        RemoveWatchFromIndexLocked(record);
+                        for (auto qIt = m_GameQueue.begin(); qIt != m_GameQueue.end();) {
+                            if (qIt->Watch == record) {
+                                m_PendingByWatch.erase(watchId);
+                                const bool hasRef = qIt->HasQueuedRef;
+                                qIt = m_GameQueue.erase(qIt);
+                                if (hasRef)
+                                    registry->ReleaseQueuedRef(token);
+                            } else {
+                                ++qIt;
+                            }
+                        }
+                        rollbackOom = true;
+                    }
+                }
 
-    bool DataShareStore::CancelRequest(BML_DataShareRequest request,
-                                       const std::string *owner) {
-        if (request == BML_DATASHARE_INVALID_REQUEST)
-            return false;
-
-        InvocationScope invocation;
-        std::lock_guard<std::recursive_mutex> callbackLock(s_CallbackMutex);
-        std::list<Callback> cancelled;
-        {
-            std::lock_guard<std::mutex> lock(m_Mutex);
-            for (auto it = m_Callbacks.begin(); it != m_Callbacks.end(); ++it) {
-                if (it->request == request && (!owner || it->owner == *owner)) {
-                    cancelled.splice(cancelled.end(), m_Callbacks, it);
-                    break;
+                if (!rollbackFrozen && !rollbackOom) {
+                    armed->store(true, std::memory_order_release);
+                    if (outWatch)
+                        *outWatch = watchId;
+                    if (outOutcome)
+                        *outOutcome = BML_DATASHARE_WATCH_ACTIVE;
                 }
             }
+        } catch (const std::bad_alloc &) {
+            rollbackOom = true;
+        } catch (...) {
+            (void) registry->LogicalCancel(token, ctx);
+            return BML_ERROR_FAIL;
         }
-        if (cancelled.empty())
-            return false;
-        Callback &callback = cancelled.front();
-        OwnerCallbackScope scope(callback.owner);
-        InvokeDataShareCleanupNoexcept(
-            callback.cleanup, callback.key.c_str(), callback.userdata);
-        return true;
+
+        if (rollbackFrozen) {
+            if (outWatch)
+                *outWatch = BML_DATASHARE_INVALID_WATCH;
+            (void) registry->LogicalCancel(token, ctx);
+            return BML_ERROR_FROZEN;
+        }
+        if (rollbackOom) {
+            if (outWatch)
+                *outWatch = BML_DATASHARE_INVALID_WATCH;
+            (void) registry->LogicalCancel(token, ctx);
+            return BML_ERROR_OUT_OF_MEMORY;
+        }
+
+        if (immediateOnceCaller) {
+            ModResourceRegistry::DispatchLease dispatchLease;
+            if (!registry->TryEnterDispatch(token, dispatchLease)) {
+                (void) registry->LogicalCancel(token, ctx);
+                return BML_ERROR_FROZEN;
+            }
+            armed->store(true, std::memory_order_release);
+            (void) registry->LogicalCancel(token, ctx);
+            {
+                InvocationScope scope;
+                const BML_DataShareEvent event = MakeEvent(
+                    record->Key.c_str(), initialVersion, initialSnapshot,
+                    BML_DATASHARE_EVENT_SET,
+                    BML_DATASHARE_EVENT_INITIAL | BML_DATASHARE_EVENT_FINAL);
+                InvokeWatchCallbackNoexcept(record->Callback, &event, record->UserData);
+            }
+            if (outOutcome)
+                *outOutcome = BML_DATASHARE_WATCH_ALREADY_COMPLETED;
+            return BML_OK;
+        }
+
+        if (initialContinuousCaller) {
+            struct InitialPendingReset {
+                DataShareStore *Store = nullptr;
+                WatchRecord *Record = nullptr;
+                ~InitialPendingReset() {
+                    if (!Store || !Record)
+                        return;
+                    std::lock_guard<std::mutex> lock(Store->m_Mutex);
+                    Record->InitialPending = false;
+                    Record->DeferredAfterInitial.clear();
+                }
+            };
+
+            ModResourceRegistry::DispatchLease dispatchLease;
+            if (registry->TryEnterDispatch(token, dispatchLease)) {
+                InitialPendingReset resetGuard{this, record.get()};
+                InvocationScope scope;
+                const BML_DataShareEvent event = MakeEvent(
+                    record->Key.c_str(), initialVersion, initialSnapshot,
+                    BML_DATASHARE_EVENT_SET, BML_DATASHARE_EVENT_INITIAL);
+                InvokeWatchCallbackNoexcept(record->Callback, &event, record->UserData);
+                dispatchLease.Release();
+
+                for (;;) {
+                    DeferredEvent nextEvent;
+                    {
+                        std::lock_guard<std::mutex> lock(m_Mutex);
+                        const auto activeIt = m_Watches.find(watchId);
+                        if (activeIt == m_Watches.end() || activeIt->second != record ||
+                            record->DeferredAfterInitial.empty()) {
+                            record->InitialPending = false;
+                            record->DeferredAfterInitial.clear();
+                            break;
+                        }
+                        nextEvent = std::move(record->DeferredAfterInitial.front());
+                        record->DeferredAfterInitial.pop_front();
+                    }
+                    ModResourceRegistry::DispatchLease nextLease;
+                    if (!registry->TryEnterDispatch(token, nextLease))
+                        break;
+                    const BML_DataShareEvent ev = MakeEvent(
+                        record->Key.c_str(), nextEvent.Version, nextEvent.Data,
+                        nextEvent.Kind, nextEvent.Flags);
+                    InvokeWatchCallbackNoexcept(record->Callback, &ev, record->UserData);
+                }
+            } else {
+                std::lock_guard<std::mutex> lock(m_Mutex);
+                record->InitialPending = false;
+                record->DeferredAfterInitial.clear();
+            }
+        }
+
+        return BML_OK;
+    }
+
+    int DataShareStore::CancelWatch(BML_ModContextHandle ctx, BML_DataShareWatch watch) {
+        if (!ctx || watch == BML_DATASHARE_INVALID_WATCH)
+            return BML_ERROR_INVALID_HANDLE;
+
+        ModResourceRegistry *registry = s_ResourceRegistry.load(std::memory_order_acquire);
+        if (!registry)
+            return BML_ERROR_UNAVAILABLE;
+
+        std::shared_ptr<WatchRecord> record;
+        std::list<QueuedEvent> droppedEvents;
+        {
+            std::lock_guard<std::mutex> lock(m_Mutex);
+            const auto found = m_Watches.find(watch);
+            if (found == m_Watches.end() || !found->second)
+                return BML_ERROR_INVALID_HANDLE;
+            record = found->second;
+            if (record->OwnerHandle != ctx)
+                return BML_ERROR_ACCESS_DENIED;
+            RemoveWatchAndQueueLocked(record, droppedEvents);
+        }
+
+        const int status =
+            record->Registry ? record->Registry->LogicalCancel(record->RegistryToken, ctx)
+                             : BML_ERROR_INVALID_HANDLE;
+        ReleaseDroppedEvents(droppedEvents);
+        return status;
+    }
+
+    void DataShareStore::Pump() noexcept {
+        std::list<QueuedEvent> batch;
+        {
+            std::lock_guard<std::mutex> lock(m_Mutex);
+            if (m_GameQueue.empty())
+                return;
+            batch.swap(m_GameQueue);
+            m_PendingByWatch.clear();
+        }
+
+        InvocationScope scope;
+        for (auto &item : batch) {
+            const auto &watch = item.Watch;
+            if (!watch || !watch->Registry || watch->RegistryToken == 0) {
+                continue;
+            }
+
+            ModResourceRegistry::DispatchLease dispatchLease;
+            const bool entered =
+                watch->Registry->TryEnterDispatch(watch->RegistryToken, dispatchLease);
+            if (item.HasQueuedRef) {
+                watch->Registry->ReleaseQueuedRef(watch->RegistryToken);
+                item.HasQueuedRef = false;
+            }
+            const bool isTerminal =
+                watch->Mode == BML_DATASHARE_WATCH_ONCE ||
+                (item.Flags & BML_DATASHARE_EVENT_FINAL) != 0;
+            if (!entered || isTerminal) {
+                if (entered && isTerminal) {
+                    (void) watch->Registry->LogicalCancel(
+                        watch->RegistryToken, watch->OwnerHandle);
+                }
+                std::lock_guard<std::mutex> lock(m_Mutex);
+                const auto found = m_Watches.find(watch->WatchId);
+                if (found != m_Watches.end() && found->second == watch) {
+                    m_Watches.erase(found);
+                    RemoveWatchFromIndexLocked(watch);
+                }
+            }
+            if (!entered)
+                continue;
+
+            const BML_DataShareEvent event = MakeEvent(
+                watch->Key.c_str(), item.Version, item.Data, item.Kind, item.Flags);
+            InvokeWatchCallbackNoexcept(watch->Callback, &event, watch->UserData);
+        }
     }
 
 } // namespace BML
@@ -577,66 +1141,11 @@ const BML::DataShareStore *DataShareStoreFromHandle(
     return reinterpret_cast<const BML::DataShareStore *>(handle);
 }
 
-void CleanupRejectedDataShareRequest(
-    const void *callerAddress, const char *ownerId, const char *key,
-    BML_DataShareCleanupCallback cleanup, void *userdata) noexcept {
-    if (!cleanup)
-        return;
-
-    try {
-        std::string owner;
-        if (BML::DataShareStore::ResolveOwner(
-                callerAddress, ownerId, nullptr,
-                reinterpret_cast<const void *>(cleanup), owner)) {
-            BML::DataShareStore::CleanupRejectedRequest(
-                key, cleanup, userdata, owner);
-        }
-    } catch (...) {
-    }
-}
-
-BML_DataShareRequest RequestDataShare(
-    BML_DataShare *handle, const void *callerAddress, const char *ownerId,
-    bool requireOwner, const char *key, BML_DataShareCallback callback,
-    void *userdata, BML_DataShareCleanupCallback cleanup) noexcept {
-    std::string owner;
-    bool ownerResolved = false;
-    try {
-        if (requireOwner && (!ownerId || !*ownerId)) {
-            CleanupRejectedDataShareRequest(
-                callerAddress, nullptr, key, cleanup, userdata);
-            return BML_DATASHARE_INVALID_REQUEST;
-        }
-
-        ownerResolved = BML::DataShareStore::ResolveOwner(
-            callerAddress, ownerId, reinterpret_cast<const void *>(callback),
-            reinterpret_cast<const void *>(cleanup), owner);
-        if (!ownerResolved) {
-            CleanupRejectedDataShareRequest(
-                callerAddress, ownerId, key, cleanup, userdata);
-            return BML_DATASHARE_INVALID_REQUEST;
-        }
-        if (!handle) {
-            BML::DataShareStore::CleanupRejectedRequest(
-                key, cleanup, userdata, owner);
-            return BML_DATASHARE_INVALID_REQUEST;
-        }
-        return DataShareStoreFromHandle(handle)->Request(
-            key, callback, cleanup, userdata, owner);
-    } catch (...) {
-        if (ownerResolved) {
-            BML::DataShareStore::CleanupRejectedRequest(
-                key, cleanup, userdata, owner);
-        }
-        return BML_DATASHARE_INVALID_REQUEST;
-    }
-}
-
 } // namespace
 
-BML_BEGIN_CDECLS
+extern "C" {
 
-BML_EXPORT BML_DataShare *BML_CDECL BML_GetDataShare(const char *name) {
+BML_DataShare *BML_CDECL BML_GetDataShare(const char *name) {
     try {
         return reinterpret_cast<BML_DataShare *>(
             BML::DataShareStore::AcquireInstance(name));
@@ -645,8 +1154,7 @@ BML_EXPORT BML_DataShare *BML_CDECL BML_GetDataShare(const char *name) {
     }
 }
 
-BML_EXPORT std::uint32_t BML_CDECL BML_DataShare_AddRef(
-    BML_DataShare *handle) {
+uint32_t BML_CDECL BML_DataShare_AddRef(BML_DataShare *handle) {
     try {
         return handle ? DataShareStoreFromHandle(handle)->AddRef() : 0;
     } catch (...) {
@@ -654,8 +1162,7 @@ BML_EXPORT std::uint32_t BML_CDECL BML_DataShare_AddRef(
     }
 }
 
-BML_EXPORT std::uint32_t BML_CDECL BML_DataShare_Release(
-    BML_DataShare *handle) {
+uint32_t BML_CDECL BML_DataShare_Release(BML_DataShare *handle) {
     try {
         return handle ? DataShareStoreFromHandle(handle)->Release() : 0;
     } catch (...) {
@@ -663,19 +1170,16 @@ BML_EXPORT std::uint32_t BML_CDECL BML_DataShare_Release(
     }
 }
 
-BML_EXPORT int BML_CDECL BML_DataShare_Set(BML_DataShare *handle, const char *key,
-                                            const void *data, std::size_t size) {
+int BML_CDECL BML_DataShare_Set(BML_DataShare *handle, const char *key,
+                                const void *data, size_t size) {
     try {
-        const bool stored = handle &&
-            DataShareStoreFromHandle(handle)->Set(key, data, size);
-        return stored ? 1 : 0;
+        return (handle && DataShareStoreFromHandle(handle)->Set(key, data, size)) ? 1 : 0;
     } catch (...) {
         return 0;
     }
 }
 
-BML_EXPORT void BML_CDECL BML_DataShare_Remove(BML_DataShare *handle,
-                                                const char *key) {
+void BML_CDECL BML_DataShare_Remove(BML_DataShare *handle, const char *key) {
     try {
         if (handle)
             DataShareStoreFromHandle(handle)->Remove(key);
@@ -683,8 +1187,8 @@ BML_EXPORT void BML_CDECL BML_DataShare_Remove(BML_DataShare *handle,
     }
 }
 
-BML_EXPORT const void *BML_CDECL BML_DataShare_Get(
-    const BML_DataShare *handle, const char *key, std::size_t *outSize) {
+const void *BML_CDECL BML_DataShare_Get(const BML_DataShare *handle,
+                                        const char *key, size_t *outSize) {
     try {
         if (!handle) {
             if (outSize)
@@ -699,21 +1203,21 @@ BML_EXPORT const void *BML_CDECL BML_DataShare_Get(
     }
 }
 
-BML_EXPORT int BML_CDECL BML_DataShare_Copy(
-    const BML_DataShare *handle, const char *key, void *dst,
-    std::size_t dstSize) {
+int BML_CDECL BML_DataShare_Copy(const BML_DataShare *handle, const char *key,
+                                 void *dst, size_t dstSize) {
     try {
-        const bool copied = handle &&
-            DataShareStoreFromHandle(handle)->Copy(key, dst, dstSize);
-        return copied ? 1 : 0;
+        return (handle &&
+                DataShareStoreFromHandle(handle)->Copy(key, dst, dstSize))
+            ? 1
+            : 0;
     } catch (...) {
         return 0;
     }
 }
 
-BML_EXPORT int BML_CDECL BML_DataShare_CopyEx(
-    const BML_DataShare *handle, const char *key, void *dst,
-    std::size_t dstSize, std::size_t *outFullSize) {
+int BML_CDECL BML_DataShare_CopyEx(const BML_DataShare *handle, const char *key,
+                                   void *dst, size_t dstSize,
+                                   size_t *outFullSize) {
     try {
         if (!handle) {
             if (outFullSize)
@@ -729,8 +1233,7 @@ BML_EXPORT int BML_CDECL BML_DataShare_CopyEx(
     }
 }
 
-BML_EXPORT int BML_CDECL BML_DataShare_Has(const BML_DataShare *handle,
-                                            const char *key) {
+int BML_CDECL BML_DataShare_Has(const BML_DataShare *handle, const char *key) {
     try {
         const bool present = handle && DataShareStoreFromHandle(handle)->Has(key);
         return present ? 1 : 0;
@@ -739,8 +1242,7 @@ BML_EXPORT int BML_CDECL BML_DataShare_Has(const BML_DataShare *handle,
     }
 }
 
-BML_EXPORT std::size_t BML_CDECL BML_DataShare_SizeOf(
-    const BML_DataShare *handle, const char *key) {
+size_t BML_CDECL BML_DataShare_SizeOf(const BML_DataShare *handle, const char *key) {
     try {
         return handle ? DataShareStoreFromHandle(handle)->SizeOf(key) : 0;
     } catch (...) {
@@ -748,58 +1250,38 @@ BML_EXPORT std::size_t BML_CDECL BML_DataShare_SizeOf(
     }
 }
 
-BML_EXPORT BML_DataShareRequest BML_CDECL BML_DataShare_Request(
-    BML_DataShare *handle, const char *key, BML_DataShareCallback callback,
-    void *userdata, BML_DataShareCleanupCallback cleanup) {
-    return RequestDataShare(handle, BML_CALLER_ADDRESS(), nullptr, false, key,
-                            callback, userdata, cleanup);
-}
-
-BML_EXPORT BML_DataShareRequest BML_CDECL BML_DataShare_RequestForOwner(
-    BML_DataShare *handle, const char *ownerId, const char *key,
-    BML_DataShareCallback callback, void *userdata,
-    BML_DataShareCleanupCallback cleanup) {
-    return RequestDataShare(handle, BML_CALLER_ADDRESS(), ownerId, true, key,
-                            callback, userdata, cleanup);
-}
-
-BML_EXPORT int BML_CDECL BML_DataShare_CancelRequest(
-    BML_DataShare *handle, BML_DataShareRequest request) {
-    const void *const callerAddress = BML_CALLER_ADDRESS();
+int BML_CDECL BML_DataShare_Watch(BML_DataShare *handle, BML_ModContextHandle ctx,
+                                  const BML_DataShareWatchDesc *desc,
+                                  BML_DataShareWatch *outWatch,
+                                  uint32_t *outOutcome) {
+    if (outWatch)
+        *outWatch = BML_DATASHARE_INVALID_WATCH;
+    if (outOutcome)
+        *outOutcome = BML_DATASHARE_WATCH_ACTIVE;
+    if (!handle)
+        return BML_ERROR_INVALID_PARAMETER;
     try {
-        if (!handle)
-            return 0;
-        std::string owner;
-        if (!BML::DataShareStore::ResolveOwner(
-                callerAddress, nullptr, nullptr, nullptr, owner))
-            return 0;
-        const std::string *ownerFilter = owner.empty() ? nullptr : &owner;
-        return DataShareStoreFromHandle(handle)->CancelRequest(
-                   request, ownerFilter)
-            ? 1
-            : 0;
+        return DataShareStoreFromHandle(handle)->Watch(ctx, desc, outWatch, outOutcome);
+    } catch (const std::bad_alloc &) {
+        if (outWatch)
+            *outWatch = BML_DATASHARE_INVALID_WATCH;
+        return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
-        return 0;
+        if (outWatch)
+            *outWatch = BML_DATASHARE_INVALID_WATCH;
+        return BML_ERROR_FAIL;
     }
 }
 
-BML_EXPORT int BML_CDECL BML_DataShare_CancelRequestForOwner(
-    BML_DataShare *handle, const char *ownerId,
-    BML_DataShareRequest request) {
-    const void *const callerAddress = BML_CALLER_ADDRESS();
+int BML_CDECL BML_DataShare_CancelWatch(BML_DataShare *handle, BML_ModContextHandle ctx,
+                                        BML_DataShareWatch watch) {
+    if (!handle)
+        return BML_ERROR_INVALID_PARAMETER;
     try {
-        if (!handle || !ownerId || !*ownerId)
-            return 0;
-        std::string owner;
-        if (!BML::DataShareStore::ResolveOwner(
-                callerAddress, ownerId, nullptr, nullptr, owner))
-            return 0;
-        return DataShareStoreFromHandle(handle)->CancelRequest(request, &owner)
-            ? 1
-            : 0;
+        return DataShareStoreFromHandle(handle)->CancelWatch(ctx, watch);
     } catch (...) {
-        return 0;
+        return BML_ERROR_FAIL;
     }
 }
 
-BML_END_CDECLS
+}

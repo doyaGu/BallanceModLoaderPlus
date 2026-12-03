@@ -117,9 +117,9 @@ and native registration RAII contracts remain unchanged. See the
 | `Scene.h/.hpp`, `Gameplay.h/.hpp`, `Time.h/.hpp`, `Speedrun.h/.hpp` | Scene/game state, clocks, game registration and speedrun views |
 | `UI.h`, `HUD.hpp`, `ModMenu.h`, `Menu.hpp` | Loader HUD/messages, render options, and owner-scoped menu pages |
 | `Bui.h/.hpp` | Ballance-styled immediate controls and local Window/Page/Menu helpers |
-| `DataShare.h/.hpp` | Named bytes with the existing request/cleanup contract |
+| `DataShare.h/.hpp` | Named bytes, `ONCE` readiness & `CONTINUOUS` watches (`ctx`-owned) |
 | `Imc.h/.hpp`, `ImcWire.hpp` | Generated inter-Mod RPC, futures and Topics |
-| `Interface.h/.hpp` | Required-provider process-local C tables |
+| `Interface.h/.hpp` | Required-provider process-local C tables (`BML_GetModInterfaceFor`) |
 | `File.hpp` | `BML::File` and `BML::Path` UTF-8 file, directory and path utilities (included by `Mod.hpp`) |
 | `BML.h` | Existing C allocation, encoding, path, file and ZIP utilities |
 | `Engine.h/.hpp`, `ImGui.h/.hpp` | Explicit optional CK2/VxMath and host ImGui interoperability |
@@ -199,12 +199,12 @@ returning true cannot resurrect it. Cancellation, natural completion and owner
 cleanup share one release path with the script adapter. Script `TimerHandle` shares
 that same VM handle semantics: dropping the reference does not cancel the registration.
 
-At the new C seam, successful Register transfers exactly one userdata Release
-responsibility. Failure leaves it with the caller. Release waits for active
-callbacks and borrows. Explicit cancellation failure preserves the wrapper for
-retry; a destructor that cannot cancel abandons further business calls and leaves
-release to host cleanup. Existing DataShare/Behavior retain their own documented
-cleanup/Retain rules; do not apply Timer ownership to those protocols.
+At the C seam, successful registration (including `BML_DataShare_Watch`) transfers
+exactly one userdata `Release` responsibility to the host, executed on the game-thread
+safepoint after the final in-flight callback exits; failure invokes neither callback nor
+`Release`. Explicit cancellation failure preserves the wrapper for retry; a destructor
+that cannot cancel abandons further business calls and leaves release to host cleanup.
+Behavior retains its documented occurrence Retain/Release contract.
 
 ## Input
 
@@ -272,7 +272,8 @@ Context is a copyable, non-owning owner capability. Store its value, never the
 reference passed to a callback. A ModHandle is an observation identity, not a
 capability or instance pointer. Default service calls require the game thread;
 copying Context does not authorize worker-thread calls. DataShare/IMC keep their
-existing thread contracts.
+thread-safe entry points (`GAME_THREAD` safepoint default with coalescing for
+continuous watches, and explicit native `CALLER_THREAD` opt-in).
 
 `Result<T>` stores its value in the caller module; a value containing a span,
 view or handle still follows that type’s borrowing rules. Moving the Result with

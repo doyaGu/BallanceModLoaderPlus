@@ -122,7 +122,6 @@ struct BML_DETAIL_MODULE_LOCAL MenuControlState {
     const BML_ModMenuInterface *Api = nullptr;
     BML_ModContextHandle ContextHandle = 0;
     uint64_t SlotGeneration = 0;
-    std::string OwnerId;
     std::string PageId;
 };
 
@@ -130,8 +129,7 @@ struct BML_DETAIL_MODULE_LOCAL CancelMenuHost {
     int operator()(const MenuControlState &state) const noexcept {
         if (!state.Api || state.PageId.empty())
             return BML_ERROR_INVALID_HANDLE;
-        const char *ownerId = state.OwnerId.empty() ? nullptr : state.OwnerId.c_str();
-        return state.Api->UnregisterPage(ownerId, state.PageId.c_str());
+        return state.Api->UnregisterPage(state.ContextHandle, state.PageId.c_str());
     }
 };
 
@@ -192,7 +190,6 @@ public:
         Mod::Detail::RegistrationTicket ticket{};
         const int code = Mod::Detail::ModSlotMap::Instance().WithGameThreadSlot(
             m_Context.Handle(), slotGen, [&](Mod::Detail::ModSlotBase &slot) -> int {
-                const std::string ownerId = slot.OwnerId;
                 const std::string pageId = definition.Id;
                 const std::string title = definition.Title;
                 const std::string description = definition.Description;
@@ -207,7 +204,6 @@ public:
                     api,
                     m_Context.Handle(),
                     slotGen,
-                    ownerId,
                     pageId,
                 };
                 auto control = std::make_shared<Detail::MenuControl>(std::move(initialState),
@@ -233,8 +229,7 @@ public:
                     static_cast<unsigned int>(hidden ? BML_MOD_MENU_PAGE_HIDDEN
                                                      : BML_MOD_MENU_PAGE_VISIBLE),
                 };
-                const char *ownerArg = ownerId.empty() ? nullptr : ownerId.c_str();
-                const int status = api->RegisterPage(ownerArg, &page);
+                const int status = api->RegisterPage(m_Context.Handle(), &page);
                 if (status != BML_OK) {
                     control->AbortBeforeHostOwnership();
                     return status;

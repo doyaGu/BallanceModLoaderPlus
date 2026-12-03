@@ -366,8 +366,9 @@ const BML_TimerInterface g_TimerApi{
 };
 
 const BML_BehaviorInterface g_BehaviorApi{
-    .Header = BML_IFACE_HEADER(BML_BehaviorInterface, BML_BEHAVIOR_INTERFACE_ID, 1, 0),
-    .OpenSession = BML::Detail::Cdecl<[](BML_BehaviorString, BML_BehaviorSession *outSession,
+    .Header = BML_IFACE_HEADER(BML_BehaviorInterface, BML_BEHAVIOR_INTERFACE_ID,
+                               BML_BEHAVIOR_INTERFACE_MAJOR, BML_BEHAVIOR_INTERFACE_MINOR),
+    .OpenSession = BML::Detail::Cdecl<[](BML_ModContextHandle, BML_BehaviorSession *outSession,
                                           BML_BehaviorStatus *) -> int {
         *outSession = reinterpret_cast<BML_BehaviorSession>(0x1);
         return BML_OK;
@@ -767,26 +768,30 @@ int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out)
     if (!id || !out)
         return BML_ERROR_INVALID_PARAMETER;
     *out = nullptr;
-    if (major != 1)
-        return BML_ERROR_VERSION_MISMATCH;
+    const void *table = nullptr;
+    uint16_t expectedMajor = 1;
     if (std::strcmp(id, BML_MOD_CONTEXT_INTERFACE_ID) == 0)
-        *out = &g_ContextApi;
+        table = &g_ContextApi;
     else if (std::strcmp(id, BML_CONFIG_INTERFACE_ID) == 0)
-        *out = &g_ConfigApi;
+        table = &g_ConfigApi;
     else if (std::strcmp(id, BML_INPUT_INTERFACE_ID) == 0)
-        *out = &g_InputApi;
+        table = &g_InputApi;
     else if (std::strcmp(id, BML_GAMEPLAY_INTERFACE_ID) == 0)
-        *out = &g_GameplayApi;
+        table = &g_GameplayApi;
     else if (std::strcmp(id, BML_ENGINE_INTERFACE_ID) == 0)
-        *out = &g_EngineApi;
+        table = &g_EngineApi;
     else if (std::strcmp(id, BML_SCENE_INTERFACE_ID) == 0)
-        *out = &g_SceneApi;
+        table = &g_SceneApi;
     else if (std::strcmp(id, BML_TIMER_INTERFACE_ID) == 0)
-        *out = &g_TimerApi;
-    else if (std::strcmp(id, BML_BEHAVIOR_INTERFACE_ID) == 0)
-        *out = &g_BehaviorApi;
-    else
+        table = &g_TimerApi;
+    else if (std::strcmp(id, BML_BEHAVIOR_INTERFACE_ID) == 0) {
+        table = &g_BehaviorApi;
+        expectedMajor = BML_BEHAVIOR_INTERFACE_MAJOR;
+    } else
         return BML_ERROR_NOT_FOUND;
+    if (major != expectedMajor)
+        return BML_ERROR_VERSION_MISMATCH;
+    *out = table;
     return BML_OK;
 }
 

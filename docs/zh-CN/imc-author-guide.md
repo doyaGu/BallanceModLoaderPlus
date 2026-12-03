@@ -238,11 +238,11 @@ int HandleEcho(const Echo::EchoRequestValue &request,
     return BML_OK;
 }
 
-int StartEchoProvider() {
+int StartEchoProvider(BML_ModContextHandle ctx) {
     Echo::Provider::Handlers handlers{};
     handlers.Echo = &HandleEcho;
     handlers.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
-    return g_EchoProvider.Start(handlers);
+    return g_EchoProvider.Start(ctx, handlers);
 }
 
 int StopEchoProvider() {
@@ -265,9 +265,7 @@ Handler 在 `userdata` 前接收 `const RequestValue &`；两种形式都没有�
 调用线程模式只用于短小且线程安全的代码。访问 Virtools、BML UI 或其他游戏线程状态的
 Handler 必须使用 `BML_IMC_EXECUTION_GAME_THREAD`，这也是生成接口的默认值。
 
-不传 Owner ID 的 `Start()` 会从调用模块 解析原生 Mod。一个模块 包含多个 Mod 时，
-将明确的 Owner ID 作为第二个参数传入。`Provider::Close` 可以从该 Provider 自己的
-回调中调用：它会立即阻止新的分派，并在最外层回调返回后完成删除。因此，生成的
+向 `Start(ctx, handlers)` 和 `Open(ctx)` 传入 Mod 生命周期回调收到的显式 `BML_ModContextHandle` 能力句柄。`Provider::Close` 可以从该 Provider 自己的回调中调用：它会立即阻止新的分派，并在最外层回调返回后完成删除。因此，生成的
 Provider 可以在自己的游戏线程 Handler 中销毁，无需维护重试状态。
 
 调用线程 Handler 可能并发执行。在 Handler 中销毁共享 Provider 或
@@ -280,7 +278,7 @@ Provider 可以在自己的游戏线程 Handler 中销毁，无需维护重试�
 
 ```cpp
 Echo::Client client;
-int status = client.Open();
+int status = client.Open(ctx);
 
 Echo::EchoRequestValue request;
 request.Text = "hello";

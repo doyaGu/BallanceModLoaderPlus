@@ -16,7 +16,8 @@
 #include <vector>
 
 #include "Loader/ModRecord.h"
-#include "Loader/ModInvocationGate.h"
+#include "Loader/ModCallFrame.h"
+#include "Loader/ModResourceRegistry.h"
 #include "Loader/NativeModRegistry.h"
 #include "Loader/NativeMod.h"
 #include "Loader/NativeNotification.h"
@@ -56,6 +57,7 @@ public:
     ModRecord *ResolveModContext(BML_ModContextHandle context) const;
     ModRecord *ResolveModHandle(BML_ModHandle handle) const;
     BML_ModContextHandle IssueModContext(ModRecord *mod);
+    bool RetireModContext(BML_ModContextHandle context) noexcept;
     NativeMod *FindNativeMod(const ModRecord *mod) const;
 
     std::vector<ModDependency> ReadDependencies(const ModRecord *) const;
@@ -75,15 +77,46 @@ public:
     int CheckDependencies(ModRecord *mod) const;
     int GetDependencyCount(ModRecord *mod) const;
 
-    std::string GetNativeModOwnerId(const void *callerAddress, const char *requestedOwnerId = nullptr) const;
     bool NativeModOwnsAddress(const std::string &ownerId, const void *address) const;
+    bool OwnerOwnsAddress(const BML::ModResourceRegistry::OwnerLease &lease,
+                          const void *address) const noexcept;
     std::wstring GetModRootDirectory(const char *modId) const;
-    std::shared_ptr<void> FindNativeDll(const std::string &ownerId) const;
-    BML::ModInvocationGate::CallLock LockModInvocation() const { return m_ModInvocationGate.LockCall(); }
+    BML::ModCallFrame::CallScope EnterModCall() const { return m_CallFrame.EnterCall(); }
     bool IsModInvocationActiveOnCurrentThread() const {
-        return m_ModInvocationGate.IsCallActiveOnCurrentThread();
+        return m_CallFrame.IsCallActiveOnCurrentThread();
     }
-    BML::ModInvocationGate &InvocationGate() { return m_ModInvocationGate; }
+    BML::ModCallFrame &CallFrame() { return m_CallFrame; }
+    const BML::ModCallFrame &CallFrame() const { return m_CallFrame; }
+    BML::ModResourceRegistry &Resources() { return m_Resources; }
+    const BML::ModResourceRegistry &Resources() const { return m_Resources; }
+
+#ifdef BML_TEST
+    void MarkRuntimeLoadedForTest(bool loaded, bool inited) noexcept {
+        m_ModsLoaded = loaded;
+        m_ModsInited = inited;
+        m_ShuttingDown = false;
+    }
+
+    bool RegisterModForTest(ModRecord *mod, const std::shared_ptr<void> &dllHandle = nullptr) {
+        return RegisterMod(mod, dllHandle);
+    }
+
+    bool UnregisterModForTest(ModRecord *mod) {
+        return UnregisterMod(mod);
+    }
+
+    int RegisterDependencyForTest(ModRecord *mod, const ModDependency &dep) {
+        return RegisterDependency(mod, dep);
+    }
+
+    void AddActiveModForTest(ModRecord *mod) {
+        m_ActiveMods.push_back(mod);
+    }
+
+    void AttachNativeModForTest(ModRecord *mod, std::unique_ptr<NativeMod> native) {
+        m_CNativeMods.emplace(mod, std::move(native));
+    }
+#endif
 
 #if BML_ENABLE_ANGELSCRIPT
     bool ValidateScriptModReloadDependencies(const BML::ScriptMod *mod,
@@ -102,7 +135,7 @@ public:
 #endif
 
     template <ModEvent Event, typename... Args> void BroadcastCallback(Args &&...args) {
-        auto invocationLock = LockModInvocation();
+        auto invocationLock = EnterModCall();
         std::shared_ptr<const std::vector<ModRecord *>> mods;
         {
             std::lock_guard<std::mutex> lock(m_StateMutex);
@@ -151,7 +184,7 @@ private:
     class ModInvocation final {
     public:
         ModInvocation(const ModLoader *loader, ModRecord *mod)
-            : m_Call(loader->LockModInvocation()), m_Previous(s_Current), m_Loader(loader),
+            : m_Call(loader->EnterModCall()), m_Previous(s_Current), m_Loader(loader),
               m_Mod(mod) {
             s_Current = this;
         }
@@ -169,7 +202,7 @@ private:
 
     private:
         inline static thread_local const ModInvocation *s_Current = nullptr;
-        BML::ModInvocationGate::CallLock m_Call;
+        BML::ModCallFrame::CallScope m_Call;
         const ModInvocation *m_Previous = nullptr;
         const ModLoader *m_Loader = nullptr;
         ModRecord *m_Mod = nullptr;
@@ -236,7 +269,6 @@ private:
     std::unique_ptr<BML::ScriptModHotReloadService> m_ScriptHotReload;
 #endif
     std::unordered_map<ModRecord *, std::unique_ptr<NativeMod>> m_CNativeMods;
-    std::unordered_map<BML_ModContextHandle, ModRecord *> m_ModContexts;
     NativeModRegistry m_NativeModRegistry;
     std::vector<ModRecord *> m_Mods;
     std::vector<ModRecord *> m_ActiveMods;
@@ -248,11 +280,11 @@ private:
     std::unordered_map<ModRecord *, std::vector<ModDependency>> m_ModDependencies;
     std::unordered_map<ModEvent, std::shared_ptr<const std::vector<ModRecord *>>> m_CallbackMap;
 
-    // Hold the invocation gate before either state lock when a Mod or DLL
-    // lifetime is involved. If both locks are needed, take state before
-    // registry. Never invoke a Mod while holding either lock.
+    // Non-blocking capability/lifecycle coordinator and call-frame tracker.
+    // Acquire m_StateMutex before m_ModRegistryMutex when both are needed.
     mutable std::shared_mutex m_ModRegistryMutex;
-    mutable BML::ModInvocationGate m_ModInvocationGate;
+    mutable BML::ModCallFrame m_CallFrame;
+    BML::ModResourceRegistry m_Resources;
     mutable std::mutex m_StateMutex;
 };
 

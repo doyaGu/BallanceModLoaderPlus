@@ -38,13 +38,15 @@ add_bml_test(DataShareTest
         SOURCES
         DataShareTest.cpp
         ${BML_SOURCE_DIR}/DataShare/DataShare.cpp
-        ${BML_SOURCE_DIR}/Loader/ModInvocationGate.cpp
+        ${BML_SOURCE_DIR}/Loader/ModCallFrame.cpp
+        ${BML_SOURCE_DIR}/Loader/ModResourceRegistry.cpp
 )
 
-add_bml_test(ModInvocationGateTest
+add_bml_test(ModResourceRegistryTest
         SOURCES
-        ModInvocationGateTest.cpp
-        ${BML_SOURCE_DIR}/Loader/ModInvocationGate.cpp
+        ModResourceRegistryTest.cpp
+        ${BML_SOURCE_DIR}/Loader/ModCallFrame.cpp
+        ${BML_SOURCE_DIR}/Loader/ModResourceRegistry.cpp
 )
 
 add_bml_test(ModProtocolTest
@@ -80,7 +82,8 @@ add_bml_test(InputApiSteadyStateTest
         SOURCES
         InputApiSteadyStateTest.cpp
         ${BML_SOURCE_DIR}/Api/InputApi.cpp
-        ${BML_SOURCE_DIR}/Loader/ModInvocationGate.cpp
+        ${BML_SOURCE_DIR}/Loader/ModCallFrame.cpp
+        ${BML_SOURCE_DIR}/Loader/ModResourceRegistry.cpp
         DEPENDENCIES CK2 VxMath
 )
 target_compile_definitions(InputApiSteadyStateTest PRIVATE BML_EXPORTS)
@@ -131,3 +134,101 @@ add_bml_test(ModRecordTest
 
 add_bml_test(ModDefinitionValidationTest
     SOURCES ModDefinitionValidationTest.cpp ${BML_SOURCE_DIR}/Loader/ModDefinitionValidation.cpp)
+
+add_library(GateC1StaticHelper STATIC
+    GateC1StaticHelper.cpp
+    GateC1StaticHelper.h
+)
+target_include_directories(GateC1StaticHelper PUBLIC
+    "${BML_INCLUDE_DIR}"
+    "${BML_ABI_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+target_compile_definitions(GateC1StaticHelper PRIVATE
+    BML_EXPORTS
+)
+add_dependencies(GateC1StaticHelper BML_BuildVersionHeader)
+
+add_library(GateC1ForeignHelper SHARED
+    GateC1ForeignHelper.cpp
+    GateC1ForeignHelper.h
+)
+target_include_directories(GateC1ForeignHelper PUBLIC
+    "${BML_INCLUDE_DIR}"
+    "${BML_ABI_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+target_compile_definitions(GateC1ForeignHelper PRIVATE
+    GATE_C1_FOREIGN_EXPORTS
+)
+set_target_properties(GateC1ForeignHelper PROPERTIES
+    FOLDER "Tests"
+    C_VISIBILITY_PRESET hidden
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN TRUE
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+add_dependencies(GateC1ForeignHelper BML_BuildVersionHeader)
+
+add_executable(GateC1HostContractTest
+    GateC1HostContractTest.cpp
+    $<TARGET_OBJECTS:BML_Objects>
+)
+target_include_directories(GateC1HostContractTest PRIVATE
+    "${BML_INCLUDE_DIR}"
+    "${BML_ABI_INCLUDE_DIR}"
+    "${BML_SOURCE_DIR}"
+    "${BML_SOURCE_DIR}/Utils"
+    "${IMGUI_SOURCE_DIR}"
+    "${BML_BUILD_VERSION_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+if (BML_WITH_ANGELSCRIPT)
+    target_include_directories(GateC1HostContractTest PRIVATE
+        "${BML_SOURCE_DIR}/AngelScript"
+        "${CKANGELSCRIPT_INCLUDE_DIR}"
+        "${CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR}"
+    )
+endif ()
+target_link_libraries(GateC1HostContractTest PRIVATE
+    gtest_main
+    gmock
+    GateC1StaticHelper
+    GateC1ForeignHelper
+    BML::CK2
+    BML::VxMath
+    BMLUtils
+    onig
+)
+if (BML_RUNTIME_SDL)
+    target_link_libraries(GateC1HostContractTest PRIVATE SDL3::SDL3)
+else ()
+    target_link_libraries(GateC1HostContractTest PRIVATE minhook)
+endif ()
+if (WIN32)
+    target_link_libraries(GateC1HostContractTest PRIVATE imm32 comctl32 ole32 oleaut32 uuid)
+endif ()
+target_compile_definitions(GateC1HostContractTest PRIVATE
+    BML_RUNTIME_SDL=${BML_RUNTIME_SDL}
+    IMGUI_USER_CONFIG="BMLImGuiConfig.h"
+    BML_BUILD_CONFIGURATION="$<CONFIG>"
+    BML_EXPORTS
+    IMGUI_EXPORT
+    BML_TEST
+    _WIN32_WINNT=0x0A00
+    WINVER=0x0A00
+    BML_ENABLE_ANGELSCRIPT=$<BOOL:${BML_WITH_ANGELSCRIPT}>
+    BML_ENABLE_BEHAVIOR_TEST_INTERFACE=$<BOOL:${BML_ENABLE_BEHAVIOR_TEST_INTERFACE}>
+    BML_ENABLE_UI_AUTOMATION=$<BOOL:${BML_BUILD_UI_AUTOMATION}>
+)
+target_compile_options(GateC1HostContractTest PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/Zc:strictStrings->
+)
+set_target_properties(GateC1HostContractTest PROPERTIES
+    FOLDER "Tests"
+    BUILD_RPATH "$<TARGET_FILE_DIR:GateC1ForeignHelper>"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+add_dependencies(GateC1HostContractTest BML_BuildVersionHeader)
+add_test(NAME GateC1HostContractTest COMMAND $<TARGET_FILE:GateC1HostContractTest>)

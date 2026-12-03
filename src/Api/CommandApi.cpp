@@ -185,9 +185,8 @@ std::vector<const char *> BuildArguments(const std::vector<std::string> &args) {
 }
 
 int BML_CDECL RegisterCommand(
-    const char *ownerId, const BML_CommandDefinition *definition,
+    BML_ModContextHandle ctx, const BML_CommandDefinition *definition,
     BML_CommandHandle *outHandle) {
-    const void *const callerAddress = BML_CALLER_ADDRESS();
     if (outHandle)
         *outHandle = BML_COMMAND_INVALID_HANDLE;
     if (!definition || !outHandle ||
@@ -195,51 +194,53 @@ int BML_CDECL RegisterCommand(
         return BML_ERROR_INVALID_PARAMETER;
 
     return ServeOnMainThread([=](ModContext &context) {
-        const std::string owner =
-            context.GetModLoader().GetNativeModOwnerId(callerAddress, ownerId);
-        if (owner.empty() || (ownerId && owner != ownerId))
+        auto &loader = context.GetModLoader();
+        BML::ModResourceRegistry::OwnerLease lease;
+        const int leaseStatus =
+            BML::Api::AcquireModOwnerLease(context, ctx, lease, false, false);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
+        const std::string &owner = lease.OwnerId();
+        if (!definition->Execute)
             return BML_ERROR_ACCESS_DENIED;
-        if (!definition->Execute ||
-            !context.GetModLoader().NativeModOwnsAddress(
-                owner, reinterpret_cast<const void *>(definition->Execute)) ||
+        if (!loader.OwnerOwnsAddress(lease, reinterpret_cast<const void *>(definition->Execute)) ||
             (definition->Complete &&
-             !context.GetModLoader().NativeModOwnsAddress(
-                 owner, reinterpret_cast<const void *>(definition->Complete))) ||
+             !loader.OwnerOwnsAddress(lease, reinterpret_cast<const void *>(definition->Complete))) ||
             (definition->Release &&
-             !context.GetModLoader().NativeModOwnsAddress(
-                 owner, reinterpret_cast<const void *>(definition->Release))))
+             !loader.OwnerOwnsAddress(lease, reinterpret_cast<const void *>(definition->Release)))) {
             return BML_ERROR_ACCESS_DENIED;
+        }
         return context.GetCommandApi().Register(owner, *definition, *outHandle);
     });
 }
 
 int BML_CDECL UnregisterCommand(
-    const char *ownerId, BML_CommandHandle handle) {
-    const void *const callerAddress = BML_CALLER_ADDRESS();
+    BML_ModContextHandle ctx, BML_CommandHandle handle) {
     if (handle == BML_COMMAND_INVALID_HANDLE)
         return BML_ERROR_INVALID_PARAMETER;
 
     return ServeOnMainThread([=](ModContext &context) {
-        const std::string owner =
-            context.GetModLoader().GetNativeModOwnerId(callerAddress, ownerId);
-        if (owner.empty() || (ownerId && owner != ownerId))
-            return BML_ERROR_ACCESS_DENIED;
-        return context.GetCommandApi().Unregister(owner, handle);
+        BML::ModResourceRegistry::OwnerLease lease;
+        const int leaseStatus =
+            BML::Api::AcquireModOwnerLease(context, ctx, lease, true, false);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
+        return context.GetCommandApi().Unregister(lease.OwnerId(), handle);
     });
 }
 
 int BML_CDECL SetCommandEnabled(
-    const char *ownerId, BML_CommandHandle handle, int enabled) {
-    const void *const callerAddress = BML_CALLER_ADDRESS();
+    BML_ModContextHandle ctx, BML_CommandHandle handle, int enabled) {
     if (handle == BML_COMMAND_INVALID_HANDLE)
         return BML_ERROR_INVALID_PARAMETER;
 
     return ServeOnMainThread([=](ModContext &context) {
-        const std::string owner =
-            context.GetModLoader().GetNativeModOwnerId(callerAddress, ownerId);
-        if (owner.empty() || (ownerId && owner != ownerId))
-            return BML_ERROR_ACCESS_DENIED;
-        return context.GetCommandApi().SetEnabled(owner, handle, enabled != 0);
+        BML::ModResourceRegistry::OwnerLease lease;
+        const int leaseStatus =
+            BML::Api::AcquireModOwnerLease(context, ctx, lease, false, false);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
+        return context.GetCommandApi().SetEnabled(lease.OwnerId(), handle, enabled != 0);
     });
 }
 
@@ -351,7 +352,7 @@ BML_CommandCompletionRequest BuildCompletionRequest(
 
 void CallbackCommand::Execute(ModContext *bml, const std::vector<std::string> &args) {
     if (!m_Context.GetModLoader().CanDispatchOwner(m_Owner)) { Shell::SetStatus(Shell::Status::Failure);return; }
-    auto ownerCall = m_Context.GetModLoader().LockModInvocation();
+    auto ownerCall = m_Context.GetModLoader().EnterModCall();
     ActiveCall active(*this);
     int status = Shell::Status::Failure;
     try {
@@ -375,7 +376,7 @@ const std::vector<std::string>
 CallbackCommand::GetTabCompletion(ModContext *, const std::vector<std::string> &args) {
     if (!m_Complete || !m_Context.GetModLoader().CanDispatchOwner(m_Owner))
         return {};
-    auto ownerCall = m_Context.GetModLoader().LockModInvocation();
+    auto ownerCall = m_Context.GetModLoader().EnterModCall();
 
     ActiveCall active(*this);
     try {

@@ -350,10 +350,12 @@ void ConfigApi::CleanupOwner(ModRecord &owner) noexcept {
 }
 
 namespace {
-template <auto Method, class... Args> int Serve(BML_ModContextHandle h, Args... args) {
-    return WithModContext(h, [&](ModContext &ctx, ModRecord &owner) {
-        return (ctx.GetConfigApi().*Method)(ctx, owner, args...);
-    });
+template <auto Method, bool AllowFrozen = false, class... Args>
+int Serve(BML_ModContextHandle h, Args... args) {
+    return WithModContext(
+        h,
+        [&](ModContext &ctx, ModRecord &owner) { return (ctx.GetConfigApi().*Method)(ctx, owner, args...); },
+        AllowFrozen);
 }
 
 int BML_CDECL Declare(BML_ModContextHandle h, const BML_ConfigPropertyDefinition *d,
@@ -363,16 +365,16 @@ int BML_CDECL Declare(BML_ModContextHandle h, const BML_ConfigPropertyDefinition
 
 int BML_CDECL Find(BML_ModContextHandle h, const char *c, const char *k,
                    BML_ConfigPropertyHandle *out) {
-    return Serve<&ConfigApi::Find>(h, c, k, out);
+    return Serve<&ConfigApi::Find, true>(h, c, k, out);
 }
 
 int BML_CDECL Read(BML_ModContextHandle h, BML_ConfigPropertyHandle p, BML_ConfigPropertyVisitor v,
                    void *d) {
-    return Serve<&ConfigApi::Read>(h, p, v, d);
+    return Serve<&ConfigApi::Read, true>(h, p, v, d);
 }
 
 int BML_CDECL Set(BML_ModContextHandle h, BML_ConfigPropertyHandle p, const BML_ConfigValue *v) {
-    return Serve<&ConfigApi::Set>(h, p, v, false);
+    return Serve<&ConfigApi::Set, true>(h, p, v, false);
 }
 
 int BML_CDECL Default(BML_ModContextHandle h, BML_ConfigPropertyHandle p,
@@ -408,25 +410,31 @@ int BML_CDECL CategoryComment(BML_ModContextHandle h, const char *c, const char 
 int BML_CDECL HasCategory(BML_ModContextHandle h, const char *c, uint32_t *out) {
     if (!c || !out)
         return BML_ERROR_INVALID_PARAMETER;
-    return WithModContext(h, [&](ModContext &ctx, ModRecord &owner) {
-        auto *config = Ensure(ctx, owner);
-        if (!config)
-            return BML_ERROR_UNAVAILABLE;
-        *out = config->HasCategory(c) ? 1u : 0u;
-        return BML_OK;
-    });
+    return WithModContext(
+        h,
+        [&](ModContext &ctx, ModRecord &owner) {
+            auto *config = Ensure(ctx, owner);
+            if (!config)
+                return BML_ERROR_UNAVAILABLE;
+            *out = config->HasCategory(c) ? 1u : 0u;
+            return BML_OK;
+        },
+        true);
 }
 
 int BML_CDECL HasKey(BML_ModContextHandle h, const char *c, const char *k, uint32_t *out) {
     if (!c || !k || !out)
         return BML_ERROR_INVALID_PARAMETER;
-    return WithModContext(h, [&](ModContext &ctx, ModRecord &owner) {
-        auto *config = Ensure(ctx, owner);
-        if (!config)
-            return BML_ERROR_UNAVAILABLE;
-        *out = config->HasKey(c, k) ? 1u : 0u;
-        return BML_OK;
-    });
+    return WithModContext(
+        h,
+        [&](ModContext &ctx, ModRecord &owner) {
+            auto *config = Ensure(ctx, owner);
+            if (!config)
+                return BML_ERROR_UNAVAILABLE;
+            *out = config->HasKey(c, k) ? 1u : 0u;
+            return BML_OK;
+        },
+        true);
 }
 
 const BML_ConfigInterface table{

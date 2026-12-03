@@ -285,11 +285,11 @@ int HandleEcho(const Echo::EchoRequestValue &request,
     return BML_OK;
 }
 
-int StartEchoProvider() {
+int StartEchoProvider(BML_ModContextHandle ctx) {
     Echo::Provider::Handlers handlers{};
     handlers.Echo = &HandleEcho;
     handlers.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
-    return g_EchoProvider.Start(handlers);
+    return g_EchoProvider.Start(ctx, handlers);
 }
 
 int StopEchoProvider() {
@@ -316,9 +316,7 @@ Use caller-thread execution only for short, thread-safe code. A handler that
 touches Virtools, BML UI, or other game-thread state must use
 `BML_IMC_EXECUTION_GAME_THREAD` (the generated default).
 
-`Start()` with no owner ID resolves the native mod from the calling module. If one
-module contains multiple mods, pass that mod's explicit owner ID as the second
-argument. `Provider::Close` also works from one of that Provider's callbacks:
+Pass the explicit `BML_ModContextHandle` capability received in the Mod's lifecycle callbacks to `Start(ctx, handlers)` and `Open(ctx)`. `Provider::Close` also works from one of that Provider's callbacks:
 it prevents another dispatch immediately and completes removal after the
 outermost callback returns. A generated Provider may therefore be destroyed by
 its own game-thread Handler without a retry state machine.
@@ -334,7 +332,7 @@ The ordinary generated method performs the complete typed call:
 
 ```cpp
 Echo::Client client;
-int status = client.Open();
+int status = client.Open(ctx);
 
 Echo::EchoRequestValue request;
 request.Text = "hello";

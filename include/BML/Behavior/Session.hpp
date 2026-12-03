@@ -5,7 +5,7 @@
 
 #if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
     (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
-#include "BML/Mods.hpp"
+#include "BML/Context.hpp"
 #endif
 
 #include <memory>
@@ -31,7 +31,7 @@ public:
         return *this;
     }
 
-    [[nodiscard]] static Result<Session> Open(std::string_view ownerId = {}) {
+    [[nodiscard]] static Result<Session> Open(BML_ModContextHandle ctx) {
         const void *found = nullptr;
         int code = BML_GetInterface(BML_BEHAVIOR_INTERFACE_ID,
                                     BML_BEHAVIOR_INTERFACE_MAJOR, &found);
@@ -45,7 +45,7 @@ public:
 
         BML_BehaviorSession handle = nullptr;
         BML_BehaviorStatus status = Detail::EmptyStatus();
-        code = api->OpenSession(Detail::Text(ownerId), &handle, &status);
+        code = api->OpenSession(ctx, &handle, &status);
         code = Detail::WireCode(code, status);
         if (code != BML_OK || !handle) {
             if (handle)
@@ -60,13 +60,7 @@ public:
 #if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
     (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
     [[nodiscard]] static Result<Session> Open(const BML::Context &ctx) {
-        const std::string_view cached = ctx.Mods().Id();
-        if (!cached.empty())
-            return Open(cached);
-        auto id = ctx.Mods().TryId();
-        if (!id)
-            return Result<Session>::Failure(id.Code());
-        return Open(std::string_view(id.Value()));
+        return Open(ctx.Handle());
     }
 #endif
     // Takes ownership of a Session handle opened through api by other means,

@@ -54,7 +54,7 @@ BML_BEGIN_CDECLS
 #pragma pack(push, 8)
 #define BML_MOD_INTERFACE_ID "bml.mod"
 #define BML_MOD_CONTEXT_INTERFACE_ID "bml.mod.context"
-#define BML_MOD_INTERFACE_MAJOR 1u
+#define BML_MOD_INTERFACE_MAJOR 2u
 #define BML_MOD_CONTEXT_INTERFACE_MAJOR 1u
 #define BML_MOD_DIRECTORY_ROOT 5u
 
@@ -116,8 +116,6 @@ typedef enum BML_LoaderDirectory {
 #define BML_GAME_EVENT_PRE_LIFE_UP 31u
 #define BML_GAME_EVENT_POST_LIFE_UP 32u
 
-typedef uint64_t BML_ModHandle;
-typedef uint64_t BML_ModContextHandle;
 typedef uint64_t BML_ConfigPropertyHandle;
 
 typedef struct BML_ModDependency {

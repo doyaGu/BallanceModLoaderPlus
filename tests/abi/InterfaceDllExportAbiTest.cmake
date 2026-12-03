@@ -17,6 +17,7 @@ endif()
 
 foreach(required_export
         BML_GetInterface
+        BML_GetModInterfaceFor
         BML_RegisterInterface
         BML_UnregisterInterface)
     string(FIND "${exports}" "${required_export}" required_export_index)

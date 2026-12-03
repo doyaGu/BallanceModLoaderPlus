@@ -171,7 +171,7 @@ void CustomMaps::OnLoad(ModContext &bml, Logger &logger, const std::wstring &gam
     m_Logger = &logger;
     m_Staging.Initialize(gameDirectory, tempDirectory);
     m_MapsDirectory = utils::CombinePathW(loaderDirectory, L"Maps");
-    auto behavior = Behavior::Session::Open("BML");
+    auto behavior = Behavior::Session::Open(bml.LoaderContextHandle());
     if (behavior) {
         m_Behavior = std::move(behavior).Value();
         InstallLevelLoader();

@@ -8,17 +8,38 @@
 namespace BML::Api {
 const BML_ModContextInterface &ModContextInterface();
 
-template <class Body> int WithModContext(BML_ModContextHandle handle, Body &&body) noexcept {
+[[nodiscard]] inline int AcquireModOwnerLease(
+    ModContext &context, BML_ModContextHandle ctx,
+    BML::ModResourceRegistry::OwnerLease &outLease,
+    bool allowFrozen = false, bool requireNative = false) noexcept {
+    const int leaseStatus =
+        context.GetModLoader().Resources().TryAcquireOwnerLease(ctx, allowFrozen, outLease);
+    if (leaseStatus != BML_OK)
+        return leaseStatus;
+    if (!outLease.Mod() ||
+        (requireNative && outLease.Kind() != BML::OwnerKind::Native)) {
+        outLease.Release();
+        return BML_ERROR_ACCESS_DENIED;
+    }
+    return BML_OK;
+}
+
+template <class Body>
+int WithModContext(BML_ModContextHandle handle, Body &&body,
+                   bool allowFrozen = false) noexcept {
     try {
         ModContextLease context;
         if (!context)
             return BML_ERROR_FROZEN;
         if (!context->IsMainThread())
             return BML_ERROR_WRONG_THREAD;
-        ModRecord *owner = context->GetModLoader().ResolveModContext(handle);
-        if (!owner)
-            return BML_ERROR_INVALID_HANDLE;
-        auto lock = context->GetModLoader().LockModInvocation();
+        BML::ModResourceRegistry::OwnerLease lease;
+        const int leaseStatus =
+            AcquireModOwnerLease(*context, handle, lease, allowFrozen, false);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
+        ModRecord *owner = lease.Mod();
+        auto call = context->GetModLoader().EnterModCall();
         return context->GetModLoader().InvokeAs(owner, [&] { return body(*context, *owner); });
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;

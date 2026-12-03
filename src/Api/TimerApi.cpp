@@ -21,7 +21,7 @@ int TimerApi::Register(ModContext &ctx, ModRecord &owner, BML_ModContextHandle h
     return m_Registry.Register(
         &owner, definition,
         [&ctx, &owner, handle, callback, data](const BML_TimerEvent &event, uint32_t &keep) {
-            auto invocation = ctx.GetModLoader().LockModInvocation();
+            auto invocation = ctx.GetModLoader().EnterModCall();
             auto &loader = ctx.GetModLoader();
             if (!loader.CanDispatchOwner(&owner)) {
                 keep = 0;
@@ -43,7 +43,7 @@ int TimerApi::Register(ModContext &ctx, ModRecord &owner, BML_ModContextHandle h
         [&ctx, &owner, data, release] {
             if (!release)
                 return;
-            auto invocation = ctx.GetModLoader().LockModInvocation();
+            auto invocation = ctx.GetModLoader().EnterModCall();
             ctx.GetModLoader().InvokeAs(&owner, [&] { release(data); });
         },
         clock->GetMainTickCount(), clock->GetAbsoluteTime() / 1000.0f, out);
@@ -99,9 +99,9 @@ int BML_CDECL Resume(BML_ModContextHandle h, BML_TimerHandle t) {
 }
 
 int BML_CDECL Cancel(BML_ModContextHandle h, BML_TimerHandle t) {
-    return WithModContext(h, [&](ModContext &ctx, ModRecord &owner) {
-        return ctx.GetTimerApi().Control(owner, t, 2);
-    });
+    return WithModContext(
+        h, [&](ModContext &ctx, ModRecord &owner) { return ctx.GetTimerApi().Control(owner, t, 2); },
+        true);
 }
 
 const BML_TimerInterface table{BML_IFACE_HEADER(BML_TimerInterface, BML_TIMER_INTERFACE_ID, 1, 0),

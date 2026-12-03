@@ -1,9 +1,9 @@
 #include "BML/Imc.h"
 
+#include "Api/ModApi.h"
 #include "Imc/ImcRuntime.h"
 #include "Loader/ModContext.h"
 
-#include "Platform/Module.h"
 #include <new>
 #include <string>
 
@@ -28,21 +28,21 @@ int GuardImc(Function &&function) noexcept {
 
 } // namespace
 
-BML_EXPORT int BML_CDECL BML_Imc_OpenClient(const char *ownerId,
+BML_EXPORT int BML_CDECL BML_Imc_OpenClient(BML_ModContextHandle ctx,
                                              BML_ImcClient *outClient) {
-    const void *callerReturnAddress = BML_CALLER_ADDRESS();
-    return GuardImc([&, callerReturnAddress] {
+    return GuardImc([&] {
         if (!outClient)
             return BML_ERROR_INVALID_PARAMETER;
         *outClient = nullptr;
         ModContextLease context;
         if (!context)
             return BML_ERROR_FROZEN;
-        const std::string resolved =
-            context->GetModLoader().GetNativeModOwnerId(callerReturnAddress, ownerId);
-        if (resolved.empty() || (ownerId && resolved != ownerId))
-            return BML_ERROR_ACCESS_DENIED;
-        return context->GetImcRuntime().OpenClient(resolved, outClient);
+        BML::ModResourceRegistry::OwnerLease lease;
+        const int leaseStatus =
+            BML::Api::AcquireModOwnerLease(*context, ctx, lease, false, false);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
+        return context->GetImcRuntime().OpenClient(lease.OwnerId(), outClient, ctx);
     });
 }
 

@@ -83,7 +83,7 @@ private:
     void Enter(BML_ModHandle owner);
     void Lock(const std::weak_ptr<ScriptRuntimeScope> &scope);
     ModContextLease m_Context;
-    ModInvocationGate::CallLock m_Gate;
+    ModCallFrame::CallScope m_Gate;
     std::shared_ptr<ScriptRuntimeScope> m_Scope;
     ScriptMod *m_Owner = nullptr;
     int m_Code = BML_ERROR_FROZEN;

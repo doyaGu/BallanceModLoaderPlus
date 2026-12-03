@@ -47,6 +47,8 @@ public:
         return m_State.IsFailed() && !std::exchange(m_FailureCleanupAttempted, true);
     }
 
+    void ResetFailureCleanupAttempt() noexcept { m_FailureCleanupAttempted = false; }
+
     bool HasInstance() const noexcept { return m_Instance != nullptr; }
 
     bool CanDestroy() const noexcept { return !m_Instance || m_Unloaded; }

@@ -9,6 +9,11 @@
 
 #include "BML/Interface.h"
 
+#if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
+    (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
+#include "BML/Context.hpp"
+#endif
+
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -104,10 +109,10 @@ public:
         return *this;
     }
 
-    [[nodiscard]] int Open() noexcept {
+    [[nodiscard]] int Open(BML_ModContextHandle ctx) noexcept {
         const void *found = nullptr;
         m_Interface = nullptr;
-        m_Status = BML_GetInterface(Traits::InterfaceId(), Traits::MajorVersion, &found);
+        m_Status = BML_GetModInterfaceFor(ctx, Traits::InterfaceId(), Traits::MajorVersion, &found);
         if (m_Status != BML_OK)
             return m_Status;
 
@@ -117,6 +122,11 @@ public:
             m_Interface = typed;
         return m_Status;
     }
+
+#if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
+    (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
+    [[nodiscard]] int Open(const BML::Context &ctx) noexcept { return Open(ctx.Handle()); }
+#endif
 
     void Reset() noexcept {
         m_Interface = nullptr;
@@ -156,17 +166,19 @@ public:
 
     Publication(Publication &&other) noexcept
         : m_Interface(std::exchange(other.m_Interface, nullptr)),
+          m_ContextHandle(std::exchange(other.m_ContextHandle, 0)),
           m_Status(std::exchange(other.m_Status, BML_OK)) {}
 
     Publication &operator=(Publication &&other) noexcept {
         if (this != &other) {
             std::swap(m_Interface, other.m_Interface);
+            std::swap(m_ContextHandle, other.m_ContextHandle);
             std::swap(m_Status, other.m_Status);
         }
         return *this;
     }
 
-    [[nodiscard]] int Open(const Interface &interfaceValue) noexcept {
+    [[nodiscard]] int Open(BML_ModContextHandle ctx, const Interface &interfaceValue) noexcept {
         if (m_Interface) {
             m_Status = BML_ERROR_ALREADY_EXISTS;
             return m_Status;
@@ -174,20 +186,32 @@ public:
         m_Status = Detail::Validate<Traits>(&interfaceValue);
         if (m_Status != BML_OK)
             return m_Status;
-        m_Status = BML_RegisterInterface(nullptr, &interfaceValue);
-        if (m_Status == BML_OK)
+        m_Status = BML_RegisterInterface(ctx, &interfaceValue);
+        if (m_Status == BML_OK) {
             m_Interface = &interfaceValue;
+            m_ContextHandle = ctx;
+        }
         return m_Status;
     }
+
+#if (defined(__cplusplus) && __cplusplus >= 202002L) ||                                            \
+    (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
+    [[nodiscard]] int Open(const BML::Context &ctx, const Interface &interfaceValue) noexcept {
+        return Open(ctx.Handle(), interfaceValue);
+    }
+#endif
 
     [[nodiscard]] int Close() noexcept {
         if (!m_Interface) {
             m_Status = BML_OK;
             return m_Status;
         }
-        m_Status = BML_UnregisterInterface(nullptr, Traits::InterfaceId(), Traits::MajorVersion);
-        if (m_Status == BML_OK || m_Status == BML_ERROR_NOT_FOUND)
+        m_Status = BML_UnregisterInterface(m_ContextHandle, Traits::InterfaceId(),
+                                           Traits::MajorVersion);
+        if (m_Status == BML_OK || m_Status == BML_ERROR_NOT_FOUND) {
             m_Interface = nullptr;
+            m_ContextHandle = 0;
+        }
         return m_Status;
     }
 
@@ -198,6 +222,7 @@ public:
 
 private:
     const Interface *m_Interface = nullptr;
+    BML_ModContextHandle m_ContextHandle = 0;
     int m_Status = BML_OK;
 };
 

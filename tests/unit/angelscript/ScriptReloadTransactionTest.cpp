@@ -8,7 +8,9 @@
 #include <string>
 #include <vector>
 
+#include "AngelScript/AngelScriptBindings.h"
 #include "AngelScript/CKAngelScriptAdapter.h"
+#include "AngelScript/ScriptDataShareService.h"
 #include "AngelScript/ScriptMod.h"
 #include "AngelScript/ScriptModReloadCandidateInternal.h"
 #include "AngelScript/ScriptModReloadTransaction.h"
@@ -52,6 +54,10 @@ struct ScriptModTestAccess {
 
     static bool ReleaseRuntime(ScriptMod &mod) {
         return mod.ReleaseRuntime();
+    }
+
+    static bool RebindServices(ScriptMod &mod) {
+        return mod.RebindServices();
     }
 
     static bool CanDispatchScriptCallback(ScriptMod &mod) {
@@ -386,6 +392,184 @@ TEST_F(ScriptReloadTransactionRuntimeTest,
     EXPECT_FALSE(mod.IsDispatchDisabled());
     EXPECT_EQ(ScriptRecoveryAction::None, mod.GetRecoveryAction());
     EXPECT_FALSE(api.HasModule(adapter.GetAngelScript(), "test.destructor.retain"));
+}
+
+namespace {
+
+struct ScopedModRegistration {
+    ModLoader &Loader;
+    ModRecord *Mod = nullptr;
+
+    ~ScopedModRegistration() {
+        if (Mod)
+            Loader.UnregisterModForTest(Mod);
+    }
+};
+
+struct ScopedAngelScriptBindings {
+    ModContext &Context;
+    bool Registered = false;
+
+    ~ScopedAngelScriptBindings() {
+        if (Registered)
+            EXPECT_TRUE(BML_UnregisterAngelScriptBindings(&Context));
+    }
+};
+
+asIScriptFunction *FindDataShareCallback(ScriptModRuntime &runtime,
+                                         CKContext *ckContext,
+                                         const char *moduleName,
+                                         const char *functionName) {
+    ScriptDiagnostic diag;
+    asIScriptEngine *engine = runtime.BorrowEngine(ckContext, &diag);
+    EXPECT_NE(nullptr, engine) << diag.Message;
+    if (!engine)
+        return nullptr;
+    asIScriptModule *module = engine->GetModule(moduleName);
+    EXPECT_NE(nullptr, module);
+    return module ? module->GetFunctionByName(functionName) : nullptr;
+}
+
+void RegisterLiveDataShareWatches(ScriptMod &mod,
+                                 CKContext *ckContext,
+                                 const char *moduleName,
+                                 const char *keyPrefix,
+                                 BML_ModContextHandle &outOwnerHandle) {
+    ScriptModTestAccess::MarkLoaded(mod, true);
+    ASSERT_TRUE(ScriptModTestAccess::RebindServices(mod));
+    ASSERT_NE(nullptr, ScriptModTestAccess::AuthorRuntime(mod));
+    outOwnerHandle = ScriptModTestAccess::AuthorRuntime(mod)->Context;
+    ASSERT_NE(0u, outOwnerHandle);
+    ASSERT_NE(nullptr, mod.GetModContext());
+    ASSERT_EQ(&mod.Registration(),
+              mod.GetModContext()->GetModLoader().ResolveModContext(outOwnerHandle));
+
+    asIScriptFunction *callback = FindDataShareCallback(
+        ScriptModTestAccess::Runtime(mod), ckContext, moduleName, "OnWatch");
+    ASSERT_NE(nullptr, callback);
+
+    const std::string onceKey = std::string(keyPrefix) + ".once";
+    ScriptDataShareHandle *onceHandle = nullptr;
+    ScriptDataShareOutcome onceOutcome = ScriptDataShareOutcome::AlreadyCompleted;
+    ASSERT_EQ(BML_OK,
+              mod.DataShareForAuthoring().RequestOnce(
+                  "", onceKey, callback, onceHandle, &onceOutcome));
+    ASSERT_NE(nullptr, onceHandle);
+    EXPECT_EQ(ScriptDataShareOutcome::Queued, onceOutcome);
+    onceHandle->Release();
+
+    const std::string watchKey = std::string(keyPrefix) + ".watch";
+    ScriptDataShareHandle *watchHandle = nullptr;
+    ASSERT_EQ(BML_OK,
+              mod.DataShareForAuthoring().Watch(
+                  "", watchKey, callback, false, watchHandle));
+    ASSERT_NE(nullptr, watchHandle);
+    watchHandle->Release();
+    ASSERT_EQ(2u, mod.GetActiveDataShareRequestCount());
+}
+
+void ExpectWatchesAndAuthorContextRetired(ScriptMod &mod,
+                                          ModContext &modContext,
+                                          BML_ModContextHandle ownerHandle) {
+    EXPECT_FALSE(mod.IsPartiallyReleased());
+    EXPECT_FALSE(mod.IsDispatchDisabled());
+    EXPECT_EQ(ScriptRecoveryAction::None, mod.GetRecoveryAction());
+    EXPECT_EQ(nullptr, ScriptModTestAccess::AuthorRuntime(mod));
+    EXPECT_EQ(0u, mod.GetActiveDataShareRequestCount());
+    EXPECT_EQ(nullptr, modContext.GetModLoader().ResolveModContext(ownerHandle));
+    EXPECT_EQ(BML_ERROR_INVALID_HANDLE,
+              modContext.GetModLoader().Resources().TryRetireOwner(ownerHandle));
+}
+
+} // namespace
+
+TEST_F(ScriptReloadTransactionRuntimeTest,
+       InstallPreparedRuntimeForCommitReleasesDataShareWatchesBeforeRetiringAuthorContext) {
+    ModContext modContext(m_CKContext);
+    ScopedAngelScriptBindings bindingsGuard{
+        modContext, BML_RegisterAngelScriptBindingsForContext(&modContext)};
+    ASSERT_TRUE(bindingsGuard.Registered);
+
+    {
+        ScriptModRuntime oldRuntime("test.tx.datashare.old");
+        ScriptDiagnostic diag;
+        ASSERT_TRUE(oldRuntime.LoadModuleFromCode(
+            m_CKContext,
+            "void OnWatch(const BML::Context &in, const BML::DataShareEvent &in) {}\n"
+            "class OldMod {}\n",
+            "old.as",
+            diag))
+            << diag.Message;
+
+        ScriptMod mod(&modContext, MakeTestDefinition(), ScriptModEntry{}, std::move(oldRuntime));
+        ASSERT_TRUE(modContext.GetModLoader().RegisterModForTest(&mod.Registration()));
+        ScopedModRegistration regGuard{modContext.GetModLoader(), &mod.Registration()};
+
+        BML_ModContextHandle ownerHandle = 0;
+        ASSERT_NO_FATAL_FAILURE(RegisterLiveDataShareWatches(
+            mod, m_CKContext, "test.tx.datashare.old", "test.reload", ownerHandle));
+
+        ScriptModRuntime newRuntime("test.tx.datashare.new");
+        ASSERT_TRUE(newRuntime.LoadModuleFromCode(m_CKContext, "class NewMod {}\n", "new.as", diag))
+            << diag.Message;
+        auto candidate = ScriptModTestAccess::MakeCandidateForCommitTest(
+            mod, std::move(newRuntime), MakeTestDefinition());
+
+        ScriptModReloadTransaction tx(mod, *candidate);
+        ScriptModReloadTransaction::Failure failure;
+        EXPECT_TRUE(tx.InstallPreparedRuntimeForCommit(failure)) << failure.Diagnostic.Message;
+        ExpectWatchesAndAuthorContextRetired(mod, modContext, ownerHandle);
+
+        ScriptModTestAccess::MarkLoaded(mod, true);
+        ASSERT_TRUE(ScriptModTestAccess::RebindServices(mod));
+        ASSERT_NE(nullptr, ScriptModTestAccess::AuthorRuntime(mod));
+        const BML_ModContextHandle newOwnerHandle = ScriptModTestAccess::AuthorRuntime(mod)->Context;
+        EXPECT_NE(0u, newOwnerHandle);
+        EXPECT_NE(ownerHandle, newOwnerHandle);
+
+        candidate.reset();
+        EXPECT_TRUE(ScriptModTestAccess::ReleaseRuntime(mod));
+        EXPECT_EQ(nullptr, modContext.GetModLoader().ResolveModContext(newOwnerHandle));
+    }
+
+    bindingsGuard.Registered = false;
+    EXPECT_TRUE(BML_UnregisterAngelScriptBindings(&modContext));
+}
+
+TEST_F(ScriptReloadTransactionRuntimeTest,
+       ReleaseRuntimeReleasesDataShareWatchesBeforeRetiringAuthorContext) {
+    ModContext modContext(m_CKContext);
+    ScopedAngelScriptBindings bindingsGuard{
+        modContext, BML_RegisterAngelScriptBindingsForContext(&modContext)};
+    ASSERT_TRUE(bindingsGuard.Registered);
+
+    {
+        ScriptModRuntime oldRuntime("test.release.datashare.old");
+        ScriptDiagnostic diag;
+        ASSERT_TRUE(oldRuntime.LoadModuleFromCode(
+            m_CKContext,
+            "void OnWatch(const BML::Context &in, const BML::DataShareEvent &in) {}\n"
+            "class OldMod {}\n",
+            "old.as",
+            diag))
+            << diag.Message;
+
+        ScriptMod mod(&modContext, MakeTestDefinition(), ScriptModEntry{}, std::move(oldRuntime));
+        ASSERT_TRUE(modContext.GetModLoader().RegisterModForTest(&mod.Registration()));
+        ScopedModRegistration regGuard{modContext.GetModLoader(), &mod.Registration()};
+
+        BML_ModContextHandle ownerHandle = 0;
+        ASSERT_NO_FATAL_FAILURE(RegisterLiveDataShareWatches(
+            mod, m_CKContext, "test.release.datashare.old", "test.unload", ownerHandle));
+
+        EXPECT_TRUE(ScriptModTestAccess::ReleaseRuntime(mod));
+        ExpectWatchesAndAuthorContextRetired(mod, modContext, ownerHandle);
+        EXPECT_FALSE(mod.IsLoaded());
+        EXPECT_FALSE(ScriptModTestAccess::Runtime(mod).IsModuleLoaded());
+    }
+
+    bindingsGuard.Registered = false;
+    EXPECT_TRUE(BML_UnregisterAngelScriptBindings(&modContext));
 }
 
 } // namespace Test

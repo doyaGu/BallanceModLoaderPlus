@@ -32,10 +32,9 @@
 // a struct from its _INIT macro and change what is needed rather than zeroing it.
 // Set Size on output records too; the loader never writes beyond that capacity.
 //
-// A client is opened once per Mod and stands for that Mod's IMC state. Pass null for
-// ownerId and the loader works out which Mod's DLL called; pass a name and it has to be
-// that Mod's own, or the call is refused. Everything else takes the client, which is how
-// the loader knows whose registrations to revoke when the Mod unloads.
+// A client is opened once per Mod using its BML_ModContextHandle capability and stands
+// for that Mod's IMC state. Everything else takes the client, which is how the loader
+// knows whose registrations to revoke when the Mod unloads.
 //
 // Names become ids through the three Get*Id functions, and an id is a cache key inside
 // this process, not something to store or send anywhere. Those functions make the id up
@@ -80,6 +79,7 @@
 #define BML_IMC_H
 
 #include "BML/Defines.h"
+#include "BML/Types.h"
 
 BML_BEGIN_CDECLS
 
@@ -214,9 +214,8 @@ typedef void (BML_CDECL *BML_ImcTopicHandler)(BML_ImcTopicId topicId,
 typedef void (BML_CDECL *BML_ImcFutureCallback)(BML_ImcFuture future,
                                                  void *userdata);
 
-/* ownerId may be NULL for automatic caller-DLL ownership resolution.  When it
- * is non-NULL, BML verifies that the caller DLL owns that mod ID. */
-BML_EXPORT int BML_CDECL BML_Imc_OpenClient(const char *ownerId,
+/* Opens a Mod-scoped IMC client handle bound to active capability ctx. */
+BML_EXPORT int BML_CDECL BML_Imc_OpenClient(BML_ModContextHandle ctx,
                                              BML_ImcClient *outClient);
 /* A successful close invalidates the public token immediately. */
 BML_EXPORT int BML_CDECL BML_Imc_CloseClient(BML_ImcClient client);

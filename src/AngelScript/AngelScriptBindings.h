@@ -5,6 +5,6 @@ class ModContext;
 
 bool BML_RegisterAngelScriptBindingsForContext(ModContext *context);
 bool BML_TryRegisterAngelScriptBindings(ModContext *context);
-void BML_UnregisterAngelScriptBindings(ModContext *context);
+[[nodiscard]] bool BML_UnregisterAngelScriptBindings(ModContext *context);
 
 #endif // BML_ANGELSCRIPT_BINDINGS_H

@@ -7,6 +7,7 @@
 #include "BML/Gameplay.h"
 #include "BML/Behavior.h"
 #include "BML/Command.h"
+#include "BML/DataShare.h"
 #include "BML/Interface.h"
 #include "BML/ModMenu.h"
 #include "BML/Time.h"
@@ -175,10 +176,10 @@ TEST(InterfaceStructOffsets, BehaviorInterface) {
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, WritePlanInstanceValue, 200, 400);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ValidateBlock, 204, 408);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, AttachHook, 208, 416);
-    ExpectGrowthRules<BML_BehaviorInterface>("bml.behavior", 212, 424, 0,
+    ExpectGrowthRules<BML_BehaviorInterface>("bml.behavior", 264, 528, 0,
                                              BML_BEHAVIOR_INTERFACE_MINOR);
-    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_MAJOR, 1u);
-    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_MINOR, 3u);
+    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_MAJOR, 2u);
+    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_MINOR, 0u);
     EXPECT_EQ(BML_BEHAVIOR_INTERFACE_1_0_SIZE, AbiSize(212, 424));
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, SubmitEdit, 212, 424);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadSubmission, 216, 432);
@@ -366,6 +367,30 @@ TEST(InterfaceStructOffsets, SpeedrunInterface) {
     EXPECT_GOLDEN_OFFSET(BML_SpeedrunInterface, PauseTimer, 24, 48);
     EXPECT_GOLDEN_OFFSET(BML_SpeedrunInterface, ResetTimer, 28, 56);
     ExpectGrowthRules<BML_SpeedrunInterface>("bml.speedrun", 32, 64, 0, BML_SPEEDRUN_INTERFACE_MINOR);
+}
+
+TEST(InterfaceStructOffsets, DataShareWatchRecords) {
+    EXPECT_TRUE(std::is_standard_layout<BML_DataShareEvent>::value);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareEvent, StructSize, 0, 0);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareEvent, Key, 4, 8);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareEvent, Version, 8, 16);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareEvent, Data, 16, 24);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareEvent, DataSize, 20, 32);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareEvent, Kind, 24, 40);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareEvent, Flags, 28, 44);
+    EXPECT_EQ(sizeof(BML_DataShareEvent), AbiSize(32, 48));
+
+    EXPECT_TRUE(std::is_standard_layout<BML_DataShareWatchDesc>::value);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareWatchDesc, StructSize, 0, 0);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareWatchDesc, Key, 4, 8);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareWatchDesc, Mode, 8, 16);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareWatchDesc, Execution, 12, 20);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareWatchDesc, Flags, 16, 24);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareWatchDesc, Reserved, 20, 28);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareWatchDesc, Callback, 24, 32);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareWatchDesc, Release, 28, 40);
+    EXPECT_GOLDEN_OFFSET(BML_DataShareWatchDesc, UserData, 32, 48);
+    EXPECT_EQ(sizeof(BML_DataShareWatchDesc), AbiSize(36, 56));
 }
 
 } // namespace

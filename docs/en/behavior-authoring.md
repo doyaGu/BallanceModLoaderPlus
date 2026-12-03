@@ -11,25 +11,24 @@ The domain types in `BML::Behavior` and the 1.0 C function table in `BML/Behavio
 ```c
 #include <BML/Behavior.h>
 
-static void UseBehavior(void) {
+static void UseBehavior(BML_ModContextHandle ctx) {
     const void *found = NULL;
     const BML_BehaviorInterface *behavior;
     BML_BehaviorStatus status = {0};
     BML_BehaviorSession session = NULL;
-    BML_BehaviorString owner = {NULL, 0};
 
     if (BML_GetInterface(BML_BEHAVIOR_INTERFACE_ID,
                          BML_BEHAVIOR_INTERFACE_MAJOR, &found) != BML_OK)
         return;
     behavior = (const BML_BehaviorInterface *) found;
-    if (!BML_BEHAVIOR_HAS_1_0(behavior))
+    if (!BML_IFACE_HAS(behavior, BML_BehaviorInterface, CloseSession))
         return;
 
     status.StructSize = sizeof(status);
-    if (behavior->OpenSession(owner, &session, &status) != BML_OK)
+    if (behavior->OpenSession(ctx, &session, &status) != BML_OK)
         return;
 
-    /* Discover a Prototype and use the rest of the 1.0 table here. */
+    /* Discover a Prototype and use the rest of the Behavior table here. */
     behavior->CloseSession(session);
 }
 ```
@@ -143,7 +142,7 @@ Open a `Session` inside `OnLoad(const BML::Context &ctx)`;
 #include <BML/Behavior.hpp>
 using namespace BML::Behavior;
 
-auto opened = Session::Open();
+auto opened = Session::Open(ctx);
 if (!opened) {
     ctx.Log().Error("Behavior unavailable: " + opened.GetStatus().Message);
     return;
@@ -151,7 +150,7 @@ if (!opened) {
 m_Behavior = std::move(opened).Value();
 ```
 
-The Loader verifies the calling module and binds the Session to the current Mod generation. A Session survives world reset; runs, Scripts, Watches, and Patches tied to that world do not. On Mod unload, the Loader stops new admission and retires callbacks and native Behaviors before unloading the module.
+The Loader validates the explicit `ctx` capability handle and binds the Session to the current Mod generation. A Session survives world reset; runs, Scripts, Watches, and Patches tied to that world do not. On Mod unload, the Loader stops new admission and retires callbacks and native Behaviors before unloading the module.
 
 `Behavior::Result<T>` is an alias of the shared `BML::Result<T, Behavior::Status>`; only the diagnostic remains Behavior-specific. Call `Result<T>::Value()` on a temporary Result or `std::move(result).Value()` to move ownership of a move-only domain object out of a named Result; moving via rvalue `Value()` clears the stored value, while keeping `Code()` and `GetStatus()` available for diagnostics.
 

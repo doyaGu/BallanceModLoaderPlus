@@ -21,8 +21,8 @@
 #define BML_BEHAVIOR_CALL BML_CDECL
 
 #define BML_BEHAVIOR_INTERFACE_ID "bml.behavior"
-#define BML_BEHAVIOR_INTERFACE_MAJOR 1u
-#define BML_BEHAVIOR_INTERFACE_MINOR 3u
+#define BML_BEHAVIOR_INTERFACE_MAJOR 2u
+#define BML_BEHAVIOR_INTERFACE_MINOR 0u
 #define BML_BEHAVIOR_STATUS_MESSAGE_CAPACITY 256u
 #define BML_BEHAVIOR_VALUE_ALIGNMENT 4u
 
@@ -1325,13 +1325,12 @@ typedef struct BML_BehaviorInterface {
     // CloseRun, or CloseWatch with the same non-null stale handle is harmless
     // and returns BML_OK.
     //
-    // OpenSession authenticates the calling Native Mod from the DLL containing
-    // the call site. An empty ownerId selects that Mod. A non-empty ownerId must
-    // exactly match it and cannot be used to act for another Mod generation.
+    // OpenSession authenticates the calling active Mod (or system owner) via its
+    // BML_ModContextHandle capability token.
     // Every successful Call, Start, or Spawn returns a Run that owns one
     // native Behavior instance until CloseRun, session/owner retirement, or
     // world reset. Run state and TakeFrames never imply native teardown.
-    int (BML_BEHAVIOR_CALL *OpenSession)(BML_BehaviorString ownerId,
+    int (BML_BEHAVIOR_CALL *OpenSession)(BML_ModContextHandle ctx,
                                           BML_BehaviorSession *outSession,
                                           BML_BehaviorStatus *status);
     int (BML_BEHAVIOR_CALL *CloseSession)(BML_BehaviorSession session);

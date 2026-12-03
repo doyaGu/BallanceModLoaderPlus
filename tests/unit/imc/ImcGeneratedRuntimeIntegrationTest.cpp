@@ -1,7 +1,8 @@
 #include "test_sample_imc.hpp"
 
 #include "Imc/ImcRuntime.h"
-#include "Loader/ModInvocationGate.h"
+#include "Loader/ModCallFrame.h"
+#include "Loader/ModResourceRegistry.h"
 
 #include <gtest/gtest.h>
 
@@ -63,12 +64,12 @@ protected:
     void SetUp() override {
         ASSERT_EQ(g_Runtime, nullptr);
         g_Runtime = &m_Runtime;
-        ASSERT_EQ(m_Provider.Open("bml.core.test"), BML_OK);
+        ASSERT_EQ(m_Provider.Open(1u), BML_OK);
         ASSERT_EQ(m_Provider.RegisterState(
                           &ReadScalarState, &m_Source,
                           BML_IMC_EXECUTION_CALLER_THREAD),
                   BML_OK);
-        ASSERT_EQ(m_Client.Open("consumer.test"), BML_OK);
+        ASSERT_EQ(m_Client.Open(2u), BML_OK);
     }
 
     void TearDown() override {
@@ -77,8 +78,9 @@ protected:
         g_Runtime = nullptr;
     }
 
-    BML::ModInvocationGate m_InvocationGate;
-    BML::ImcRuntime m_Runtime{&m_InvocationGate};
+    BML::ModResourceRegistry m_Resources;
+    BML::ModCallFrame m_CallFrame;
+    BML::ImcRuntime m_Runtime{&m_Resources, &m_CallFrame};
     ScalarStateSource m_Source;
     SampleApi::Provider m_Provider;
     SampleApi::Client m_Client;
@@ -86,7 +88,7 @@ protected:
 
 } // namespace
 
-BML_EXPORT int BML_Imc_OpenClient(const char *ownerId,
+BML_EXPORT int BML_Imc_OpenClient(BML_ModContextHandle ctx,
                                   BML_ImcClient *outClient) {
     auto *runtime = Runtime();
     if (!runtime) {
@@ -94,7 +96,16 @@ BML_EXPORT int BML_Imc_OpenClient(const char *ownerId,
             *outClient = nullptr;
         return BML_ERROR_FROZEN;
     }
-    return runtime->OpenClient(ownerId ? ownerId : "", outClient);
+    std::string ownerId = "unknown.owner";
+    if (ctx == 1u)
+        ownerId = "bml.core.test";
+    else if (ctx == 2u)
+        ownerId = "consumer.test";
+    else if (ctx == 3u)
+        ownerId = "self-closing.provider";
+    else if (!ctx)
+        return BML_ERROR_INVALID_HANDLE;
+    return runtime->OpenClient(ownerId, outClient);
 }
 
 BML_EXPORT int BML_Imc_CloseClient(BML_ImcClient client) {
@@ -224,7 +235,7 @@ TEST_F(ImcGeneratedRuntimeIntegrationTest,
     SampleApi::Provider::Handlers handlers{};
     handlers.Userdata = &source;
     handlers.State = &ReadScalarStateAndDestroyProvider;
-    ASSERT_EQ(provider->Start(handlers, "self-closing.provider"), BML_OK);
+    ASSERT_EQ(provider->Start(handlers, 3u), BML_OK);
 
     SampleApi::ScalarStateValue state{};
     EXPECT_EQ(m_Client.CallState(state), BML_OK);

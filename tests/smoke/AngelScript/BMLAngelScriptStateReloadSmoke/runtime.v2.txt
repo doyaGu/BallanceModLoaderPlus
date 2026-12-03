@@ -20,6 +20,7 @@ class BMLStateReloadSmokeMod {
   BML::CommandHandle@ reloadCommand;
   BML::MenuPageHandle@ reloadPage;
   BML::DataShareHandle@ reloadDataShare;
+  BML::DataShareHandle@ reloadWatch;
   BML::HookBlockRef@ reloadHook;
 
   void MigrateState(const string &in version, BML::StateBag@ state) {
@@ -72,7 +73,9 @@ class BMLStateReloadSmokeMod {
     if (!publishedDataShare) {
       publishedDataShare = true;
       const bool published = ctx.DataShare("BML").SetString(
-          "bml.state.reload.pending", "from-v2") == BML::ERROR_OK;
+          "bml.state.reload.pending", "from-v2") == BML::ERROR_OK &&
+          ctx.DataShare("BML").SetString(
+              "bml.state.reload.watch", "watch-v2") == BML::ERROR_OK;
       ctx.Log().Info("BML state reload datashare publish: v2=" +
                   (published ? "valid" : "invalid"));
     }
@@ -111,10 +114,14 @@ class BMLStateReloadSmokeMod {
     BML::DataShareCallback@ dataShareCallback = BML::DataShareCallback(this.OnReloadDataShare);
     ctx.DataShare("BML").RequestOnce(
         "bml.state.reload.pending", dataShareCallback, reloadDataShare);
+    BML::DataShareCallback@ watchCallback = BML::DataShareCallback(this.OnReloadWatch);
+    ctx.DataShare("BML").Watch(
+        "bml.state.reload.watch", watchCallback, reloadWatch, false);
 
     const bool timerValid = reloadTimer !is null && reloadTimer.IsValid();
     const bool commandValid = reloadCommand !is null && reloadCommand.IsValid();
-    const bool dataShareValid = reloadDataShare !is null && reloadDataShare.IsValid();
+    const bool dataShareValid = reloadDataShare !is null && reloadDataShare.IsValid() &&
+                                reloadWatch !is null && reloadWatch.IsValid();
     ctx.Log().Info("BML state reload services: v2 timer=" + (timerValid ? "valid" : "invalid") +
                 " command=" + (commandValid ? "valid" : "invalid") +
                 " datashare=" + (dataShareValid ? "valid" : "invalid"));
@@ -152,9 +159,20 @@ class BMLStateReloadSmokeMod {
   private void OnReloadDataShare(const BML::Context &in ctx,
                                  const BML::DataShareEvent &in event) {
     string value;
-    const bool valid = event.HasBytes && event.ReadString(value) == BML::ERROR_OK &&
-                       value == "from-v2";
+    const bool valid = event.HasValue && !event.IsRemoved && event.IsFinal &&
+                       event.Version > 0 && event.HasBytes &&
+                       event.ReadString(value) == BML::ERROR_OK && value == "from-v2";
     ctx.Log().Info("BML state reload datashare callback: v2=" +
+                (valid ? "valid" : "invalid"));
+  }
+
+  private void OnReloadWatch(const BML::Context &in ctx,
+                             const BML::DataShareEvent &in event) {
+    string value;
+    const bool valid = event.HasValue && event.Kind == BML::DataShareEventKind::Set &&
+                       !event.IsRemoved && event.Version > 0 && event.HasBytes &&
+                       event.ReadString(value) == BML::ERROR_OK && value == "watch-v2";
+    ctx.Log().Info("BML state reload datashare watch: v2=" +
                 (valid ? "valid" : "invalid"));
   }
 

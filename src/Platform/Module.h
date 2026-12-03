@@ -5,13 +5,6 @@
 #include <string>
 #include <string_view>
 
-#if defined(_MSC_VER)
-#include <intrin.h>
-#define BML_CALLER_ADDRESS() _ReturnAddress()
-#else
-#define BML_CALLER_ADDRESS() __builtin_extract_return_addr(__builtin_return_address(0))
-#endif
-
 namespace BML::Platform {
 // Identity is the loaded image base, not the OS loader's reference-counted handle.
 using ModuleIdentity = const void *;

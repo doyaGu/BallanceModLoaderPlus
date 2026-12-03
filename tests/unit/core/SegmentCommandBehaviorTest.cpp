@@ -132,14 +132,15 @@ const BML_GameplayInterface g_GameplayApi{
 };
 
 const BML_CommandInterface g_CommandApi{
-    BML_IFACE_HEADER(BML_CommandInterface, BML_COMMAND_INTERFACE_ID, 1, 0),
-    BML::Detail::Cdecl<[](const char *, const BML_CommandDefinition *def,
+    BML_IFACE_HEADER(BML_CommandInterface, BML_COMMAND_INTERFACE_ID,
+                     BML_COMMAND_INTERFACE_MAJOR, BML_COMMAND_INTERFACE_MINOR),
+    BML::Detail::Cdecl<[](BML_ModContextHandle, const BML_CommandDefinition *def,
                           BML_CommandHandle *out) -> int {
         *out = g_Host.NextCommandHandle++;
         g_Host.Commands.push_back({*out, *def, def->Name});
         return BML_OK;
     }>::Call,
-    BML::Detail::Cdecl<[](const char *, BML_CommandHandle handle) -> int {
+    BML::Detail::Cdecl<[](BML_ModContextHandle, BML_CommandHandle handle) -> int {
         for (auto it = g_Host.Commands.begin(); it != g_Host.Commands.end(); ++it) {
             if (it->Handle == handle) {
                 if (it->Def.Release)
@@ -150,7 +151,7 @@ const BML_CommandInterface g_CommandApi{
         }
         return BML_ERROR_NOT_FOUND;
     }>::Call,
-    BML::Detail::Cdecl<[](const char *, BML_CommandHandle, int) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle, BML_CommandHandle, int) -> int { return BML_OK; }>::Call,
     BML::Detail::Cdecl<[](BML_CommandVisitor, void *) -> int { return BML_OK; }>::Call,
     BML::Detail::Cdecl<[](const char *, BML_CommandVisitor, void *) -> int {
         return BML_ERROR_NOT_FOUND;
@@ -164,16 +165,20 @@ int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out)
     if (!id || !out)
         return BML_ERROR_INVALID_PARAMETER;
     *out = nullptr;
-    if (major != 1)
-        return BML_ERROR_VERSION_MISMATCH;
+    const void *table = nullptr;
+    uint16_t expectedMajor = 1;
     if (std::strcmp(id, BML_MOD_CONTEXT_INTERFACE_ID) == 0)
-        *out = &g_ContextApi;
+        table = &g_ContextApi;
     else if (std::strcmp(id, BML_GAMEPLAY_INTERFACE_ID) == 0)
-        *out = &g_GameplayApi;
-    else if (std::strcmp(id, BML_COMMAND_INTERFACE_ID) == 0)
-        *out = &g_CommandApi;
-    else
+        table = &g_GameplayApi;
+    else if (std::strcmp(id, BML_COMMAND_INTERFACE_ID) == 0) {
+        table = &g_CommandApi;
+        expectedMajor = BML_COMMAND_INTERFACE_MAJOR;
+    } else
         return BML_ERROR_NOT_FOUND;
+    if (major != expectedMajor)
+        return BML_ERROR_VERSION_MISMATCH;
+    *out = table;
     return BML_OK;
 }
 

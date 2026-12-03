@@ -30,11 +30,13 @@ privately. This migration changes how a Mod reaches them.
 | SetIC/RestoreIC/Show | Scene methods taking Context and ObjectRef |
 | Bui.h, BGui, and ModMenu::Page | `Bui.hpp` (`BML::Bui`) and `Menu.hpp` (`ctx.Menu()`) |
 | ExecuteBB | Behavior Session/Blocks/Call/Task/Instance; ScriptHelper is a local engine helper |
-| Public C++ provider type bootstrap | Declared provider dependency plus existing Interface.h/.hpp C tables |
+| Public C++ provider type bootstrap | Declared provider dependency plus existing Interface.h/.hpp C tables (`BML_GetModInterfaceFor`) |
 
-Configuration values/files, Command, Behavior, IMC and DataShare retain their
-existing formats and semantics. Do not rewrite IMC wire schemas or introduce a
-new ownership rule for existing DataShare/Behavior callbacks.
+Configuration values/files, Command, Behavior, and IMC retain their existing
+wire semantics; Mod API major 2 requires explicit `BML_ModContextHandle` on
+`RegisterInterface`/`UnregisterInterface`, `GetModInterfaceFor`, `Command`,
+`ModMenu`, `BML_Imc_OpenClient`, `Behavior::OpenSession`, and
+`BML_DataShare_Watch`/`CancelWatch` (no return-address inference).
 
 ## Removed compatibility interfaces
 

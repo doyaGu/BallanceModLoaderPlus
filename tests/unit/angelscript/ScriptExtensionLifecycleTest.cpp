@@ -356,6 +356,8 @@ class VNextCoverageMod {
         ctx.DataShare("BML").RequestOnce("k1", BML::DataShareCallback(this.OnDs));
         ctx.DataShare().RequestOnce("k2", BML::DataShareCallback(this.OnDs), dsHandle);
         ctx.DataShare().RequestOnce("k3", BML::DataShareCallback(this.OnDs), dsHandle, outcome);
+        ctx.DataShare("BML").Watch("k4", BML::DataShareCallback(this.OnDs));
+        ctx.DataShare().Watch("k5", BML::DataShareCallback(this.OnDs), dsHandle, true);
         if (dsHandle !is null) dsHandle.IsValid();
 
         bool avail = false;
@@ -373,7 +375,15 @@ class VNextCoverageMod {
     int OnCmdHandler(const BML::CommandCall &in call) { return 0; }
     int OnCmdComplete(const BML::Context &in ctx, const BML::CommandCompletionRequest &in req,
                       const BML::CommandCompletion &in comp) { return 0; }
-    void OnDs(const BML::Context &in ctx, const BML::DataShareEvent &in ev) {}
+    void OnDs(const BML::Context &in ctx, const BML::DataShareEvent &in ev) {
+        const BML::DataShareEventKind k = ev.Kind;
+        const uint64 v = ev.Version;
+        const bool hv = ev.HasValue;
+        const bool rm = ev.IsRemoved;
+        const bool ini = ev.IsInitial;
+        const bool fin = ev.IsFinal;
+        if (k == BML::DataShareEventKind::Set && hv && !rm && v > 0 && ini && fin) {}
+    }
     void OnImc(int status, const BML::Detail::ImcRecord &in record) {}
 }
 )AS";
@@ -580,7 +590,7 @@ class LiveInteropMod {
             fs::remove_all(tempDir, ec);
         }
 
-        BML_UnregisterAngelScriptBindings(&modContext1);
+        (void)BML_UnregisterAngelScriptBindings(&modContext1);
         EXPECT_FALSE(modContext1.IsAngelScriptExtensionRegistered());
         EXPECT_FALSE(modContext1.AreAngelScriptBindingsRegistered());
     }
@@ -607,7 +617,20 @@ class LiveInteropMod {
             << diag2.Message << "\n" << diag2.RawMessage;
         EXPECT_TRUE(runtime2.Release(ckContext2, &diag2)) << diag2.Message;
 
-        BML_UnregisterAngelScriptBindings(&modContext2);
+        ScriptModRuntime extRuntime("external.consumer");
+        EXPECT_TRUE(extRuntime.LoadModuleFromCode(
+            ckContext2,
+            "class ExternalHolder { void Touch(const BML::Context &in ctx) { ctx.Log().Info(\"hold\"); } }\n",
+            "external_holder.as", diag2))
+            << diag2.Message << "\n" << diag2.RawMessage;
+
+        // Non-BML module retaining BML extension bindings causes BML_UnregisterAngelScriptBindings
+        // to fail and propagate failure to ModContext::Shutdown() until the consumer releases.
+        EXPECT_FALSE(modContext2.Shutdown());
+        EXPECT_TRUE(modContext2.IsAngelScriptExtensionRegistered());
+
+        EXPECT_TRUE(extRuntime.Release(ckContext2, &diag2)) << diag2.Message;
+        EXPECT_TRUE(modContext2.Shutdown());
         EXPECT_FALSE(modContext2.IsAngelScriptExtensionRegistered());
         EXPECT_FALSE(modContext2.AreAngelScriptBindingsRegistered());
     }

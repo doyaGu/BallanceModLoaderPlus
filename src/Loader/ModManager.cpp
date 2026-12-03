@@ -192,16 +192,26 @@ bool ModManager::StopRuntime() {
         Overlay::ImGuiEndFrame();
         SetOverlayCursorVisible(false);
         stopped = m_ModContext->StopRuntime();
+        if (!stopped) {
+            if (m_ModContext->GetLogger())
+                m_ModContext->GetLogger()->Error("Retaining ImGui renderer and hooks because Mod runtime stop did not complete.");
+            return false;
+        }
         Overlay::ImGuiShutdownRenderer(m_Context);
         m_RenderContext = nullptr;
     } else {
         stopped = m_ModContext->StopRuntime();
+        if (!stopped) {
+            if (m_ModContext->GetLogger())
+                m_ModContext->GetLogger()->Error("Retaining hooks because Mod runtime stop did not complete.");
+            return false;
+        }
     }
 
     const bool detached = m_ModContext->DetachRenderHook();
     if (!detached && m_ModContext->GetLogger())
         m_ModContext->GetLogger()->Warn("Render skip hook could not be detached cleanly");
-    return stopped && detached;
+    return detached;
 }
 
 CKERROR ModManager::PostProcess() {

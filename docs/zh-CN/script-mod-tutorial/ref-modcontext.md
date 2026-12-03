@@ -47,7 +47,7 @@ ReloadPhase、ReloadAttemptId、ModGeneration、RuntimeGeneration 属性不是�
 | HUD、消息、菜单、Speedrun | [UI 与资源](ref-hud-resources.md) |
 | CK 对象查找 | `ctx.Scene().FindObject(name, ObjectRef &out)`，再 `BML::Engine::BorrowObject` |
 | CKContext 和管理器借用 | `BML::Engine::BorrowContext(ctx, out)` 及 `Borrow*Manager(ctx, out)` |
-| Behavior、IMC、DataShare | 保留各自专用协议和失败处理，不强制改为同一种 Handle |
+| Behavior、IMC、DataShare | 使用各自专用接口（Behavior Session、生成式 IMC、DataShare `RequestOnce`/`Watch`）及状态码 |
 
 Gameplay 六种类型注册仅允许 OnLoad，继续经过 Capture/Validate 事务。注册失败必须
 检查错误码。数据查询返回拥有数据的快照。

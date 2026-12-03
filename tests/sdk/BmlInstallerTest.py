@@ -59,7 +59,7 @@ def make_abi(
         "host_linkage": "dynamic",
         "sdk_abi": "a" * 64,
         "mod_api": "bml.mod",
-        "mod_api_major": 1,
+        "mod_api_major": 2,
         "configuration": "Release",
         "extension_abis": {
             "engine": f"{ext_hash}-Release",
@@ -80,7 +80,7 @@ def make_mod_abi(runtime_abi: dict, ext_hash: str | None = None) -> dict:
         "host_linkage": runtime_abi["host_linkage"],
         "sdk_abi": runtime_abi["sdk_abi"],
         "mod_api": "bml.mod",
-        "mod_api_major": 1,
+        "mod_api_major": 2,
         "configuration": runtime_abi["configuration"],
         "extensions": {"engine": engine_abi},
     }

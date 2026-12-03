@@ -24,6 +24,9 @@ BML_BEGIN_CDECLS
 
 #pragma pack(push, 8)
 
+typedef uint64_t BML_ModHandle;
+typedef uint64_t BML_ModContextHandle;
+
 #define BML_OBJECT_DOMAIN_VIRTOOLS 1u
 
 /* An interface-issued object reference. A zero Domain denotes null. Slot and

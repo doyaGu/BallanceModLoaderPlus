@@ -293,7 +293,7 @@ GameplayTypeRegistry::GameplayTypeRegistry(ModContext &context) noexcept
     : m_Context(context) {}
 
 void GameplayTypeRegistry::Start() {
-    auto opened = Behavior::Session::Open("BML");
+    auto opened = Behavior::Session::Open(m_Context.LoaderContextHandle());
     if (!opened) {
         m_Logger.Error("Behavior authoring is unavailable for gameplay types: %s",
                        opened.GetStatus().Message.empty() ? "could not open the owner session"

@@ -45,6 +45,7 @@
 #define BML_INTERFACE_H
 
 #include "BML/Defines.h"
+#include "BML/Types.h"
 
 BML_BEGIN_CDECLS
 
@@ -71,29 +72,37 @@ typedef struct BML_InterfaceHeader {
      (iface)->Header.StructSize >= offsetof(type, member) + sizeof(((type *) 0)->member) && \
      (iface)->member != NULL)
 
-// Looks up one interface by id and major version. Answers BML_OK and writes the
-// provider's pointer, BML_ERROR_NOT_FOUND when no interface carries that id,
+// Looks up one built-in loader interface by id and major version. Answers BML_OK
+// and writes the loader's pointer, BML_ERROR_NOT_FOUND when no built-in
+// interface carries that id (Mod extensions require BML_GetModInterfaceFor),
 // BML_ERROR_VERSION_MISMATCH when one does but not in that major version, or
 // BML_ERROR_INVALID_PARAMETER for a null id or a null out. The pointer written
-// belongs to its provider: never free it, and never write through it.
+// belongs to the loader: never free it, and never write through it.
 BML_EXPORT int BML_CDECL BML_GetInterface(
     const char *interfaceId, uint16_t majorVersion, const void **out);
 
-// Publishes a provider-owned interface through BML_GetInterface. interfacePtr
-// points at a static const struct whose first member is BML_InterfaceHeader;
-// both that struct and Header.InterfaceId must reside in the provider DLL.
-// Registration is game-thread-only and is accepted only from the native DLL
-// that owns ownerId; pass NULL to infer the unique Mod owned by the caller DLL.
+// Looks up one Mod-published interface on behalf of consumer ctx. Runs on the
+// game thread only, verifies that ctx is active and authorized (same Mod or a
+// declared dependency meeting MinimumVersion), and never falls back to built-in
+// interfaces. Answers BML_ERROR_NOT_FOUND when no Mod publishes that id.
+BML_EXPORT int BML_CDECL BML_GetModInterfaceFor(
+    BML_ModContextHandle ctx, const char *interfaceId, uint16_t majorVersion, const void **out);
+
+// Publishes a provider-owned interface through BML_GetModInterfaceFor.
+// interfacePtr points at a static const struct whose first member is
+// BML_InterfaceHeader; both that struct and Header.InterfaceId must reside in
+// the native provider DLL owned by ctx. Registration is game-thread-only.
 // Built-in ids and an existing id/major pair cannot be replaced. The provider
 // should unregister in OnUnload; BML also removes every remaining registration
 // before releasing the provider DLL.
 BML_EXPORT int BML_CDECL BML_RegisterInterface(
-    const char *ownerId, const void *interfacePtr);
+    BML_ModContextHandle ctx, const void *interfacePtr);
 
-// Removes one interface owned by the calling native Mod. A different provider's
-// registration answers BML_ERROR_ACCESS_DENIED. This is game-thread-only.
+// Removes one interface owned by native Mod ctx. A different provider's
+// registration answers BML_ERROR_NOT_FOUND or BML_ERROR_ACCESS_DENIED, and live
+// dependents return BML_ERROR_BUSY. This is game-thread-only.
 BML_EXPORT int BML_CDECL BML_UnregisterInterface(
-    const char *ownerId, const char *interfaceId, uint16_t majorVersion);
+    BML_ModContextHandle ctx, const char *interfaceId, uint16_t majorVersion);
 
 #pragma pack(pop)
 

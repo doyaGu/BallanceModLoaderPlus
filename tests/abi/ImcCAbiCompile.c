@@ -20,7 +20,7 @@ int bml_imc_c_abi_compile_probe(void) {
     BML_ImcSubscribeOptions subscribe_options = BML_IMC_SUBSCRIBE_OPTIONS_INIT;
     BML_ImcStats stats = BML_IMC_STATS_INIT;
     BML_ObjectRef object = {BML_OBJECT_DOMAIN_VIRTOOLS, 7u, 2u};
-    int (BML_CDECL *open_client)(const char *, BML_ImcClient *) =
+    int (BML_CDECL *open_client)(BML_ModContextHandle, BML_ImcClient *) =
         &BML_Imc_OpenClient;
     int (BML_CDECL *is_rpc_available)(BML_ImcClient, BML_ImcRpcId, int *) =
         &BML_Imc_IsRpcAvailable;

@@ -29,8 +29,9 @@ Virtools 场景查找和对象标识应使用 `ctx.Scene()`、`BML::Engine::Borr
 Loader 事件通过 `ctx.Events()` 订阅的同步回调到达。需要跨回调保留信息时，只复制
 Mod 后续真正需要的状态；脚本侧没有需要打开或轮询的事件队列。
 
-两个脚本 Mod 只需交换少量状态时，使用 DataShare。DataShare 适合有明确
-类型和所有权的一次性或延迟读取，不应被包装成通用函数调用机制。
+两个脚本 Mod 只需交换少量状态时，使用 DataShare（支持同步读写、`RequestOnce`
+就绪等待以及 `Watch` 持续变更订阅）。DataShare 适合有明确类型和所有权的状态
+同步，不应被包装成通用函数调用机制。
 
 ## 生成式 IMC
 

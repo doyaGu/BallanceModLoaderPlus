@@ -24,16 +24,19 @@ uint size = 0;
 ctx.DataShare("BML").SizeOf("feature.enabled", size);
 ```
 
-Use a callback request when the value may not exist yet:
+Use a one-shot request when waiting for a value that may not exist yet, or `Watch`
+to keep observing sets and removals continuously:
 
 ```angelscript
 void ReceiveGreeting(const BML::Context &in ctx,
                      const BML::DataShareEvent &in event) {
   string text;
-  if (event.HasBytes && event.ReadString(text) == BML::ERROR_OK) {
+  if (event.HasValue && event.HasBytes && event.ReadString(text) == BML::ERROR_OK) {
     ctx.Log().Info("demo.greeting = " + text);
+  } else if (event.IsRemoved) {
+    ctx.Log().Info("removed " + event.Key);
   } else {
-    ctx.Log().Info("missing " + event.Key);
+    ctx.Log().Info("empty " + event.Key);
   }
 }
 
@@ -45,15 +48,15 @@ void OnLoad(const BML::Context &in ctx) {
 }
 ```
 
-The callback is queued to a BML+ main-thread safe point. It does not run inside
-the request or native trigger call stack. A request becomes inert after
-completion, cancellation, unload, or successful reload replacement. Pending
-callbacks are cancelled when their owner unloads.
+Callbacks execute at a BML+ game-thread safepoint; continuous `Watch` coalesces
+rapid updates to the latest `Version` per key. A request/watch becomes inert
+after natural completion (`ONCE`), cancellation, unload, or reload replacement.
+Pending callbacks are cancelled when their owner unloads.
 
-`BML::DataShareEvent` inspects the entry in callback (`Key`, `HasBytes`,
-`ReadBytes`, `ReadString`, `ReadInt`, and the remaining typed readers). Call
-`handle.Cancel()` to cancel a pending request before delivery or re-request
-later.
+`BML::DataShareEvent` inspects the entry in callback (`Key`, `Kind`, `Version`,
+`HasValue`, `IsRemoved`, `HasBytes`, `IsInitial`, `IsFinal`, `ReadBytes`,
+`ReadString`, `ReadInt`, and the remaining typed readers). Call
+`handle.Cancel()` to stop a pending request or active watch.
 
 For scoped stores call `ctx.DataShare("MyScope")` instead of the global loader store.
 

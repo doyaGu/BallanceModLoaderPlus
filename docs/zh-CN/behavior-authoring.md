@@ -11,25 +11,24 @@
 ```c
 #include <BML/Behavior.h>
 
-static void UseBehavior(void) {
+static void UseBehavior(BML_ModContextHandle ctx) {
     const void *found = NULL;
     const BML_BehaviorInterface *behavior;
     BML_BehaviorStatus status = {0};
     BML_BehaviorSession session = NULL;
-    BML_BehaviorString owner = {NULL, 0};
 
     if (BML_GetInterface(BML_BEHAVIOR_INTERFACE_ID,
                          BML_BEHAVIOR_INTERFACE_MAJOR, &found) != BML_OK)
         return;
     behavior = (const BML_BehaviorInterface *) found;
-    if (!BML_BEHAVIOR_HAS_1_0(behavior))
+    if (!BML_IFACE_HAS(behavior, BML_BehaviorInterface, CloseSession))
         return;
 
     status.StructSize = sizeof(status);
-    if (behavior->OpenSession(owner, &session, &status) != BML_OK)
+    if (behavior->OpenSession(ctx, &session, &status) != BML_OK)
         return;
 
-    /* Discover a Prototype and use the rest of the 1.0 table here. */
+    /* Discover a Prototype and use the rest of the Behavior table here. */
     behavior->CloseSession(session);
 }
 ```
@@ -140,7 +139,7 @@ AngelScript 使用 `edit.Apply(name, graph, ownership)` 或 `edit.Apply(name, sc
 #include <BML/Behavior.hpp>
 using namespace BML::Behavior;
 
-auto opened = Session::Open();
+auto opened = Session::Open(ctx);
 if (!opened) {
     ctx.Log().Error("Behavior unavailable: " + opened.GetStatus().Message);
     return;
@@ -148,7 +147,7 @@ if (!opened) {
 m_Behavior = std::move(opened).Value();
 ```
 
-Loader 会核对调用模块，并把 Session 绑定到当前 Mod generation。Session 跨 world reset 保持有效；run、Script、Watch 和 Patch 等 world-bound 对象不会。Mod 卸载时，Loader 会先停止新 admission，并在 模块释放前完成 callback 和 native Behavior 的退役。
+Loader 会校验显式传入的 `ctx` 能力句柄，并把 Session 绑定到当前 Mod generation。Session 跨 world reset 保持有效；run、Script、Watch 和 Patch 等 world-bound 对象不会。Mod 卸载时，Loader 会先停止新 admission，并在模块释放前完成 callback 和 native Behavior 的退役。
 
 `Behavior::Result<T>` 是共用 `BML::Result<T, Behavior::Status>` 的别名，只有诊断信息属于 Behavior。对具名 Result 调用 `Result<T>::Value()` 会借用其中的值；对临时 Result 调用 `.Value()` 或对具名 Result 调用 `std::move(result).Value()` 会把 move-only 领域对象的所有权移出，同时清空 Result 中保存的值并保留 `Code()` 与 `GetStatus()` 供诊断读取。
 

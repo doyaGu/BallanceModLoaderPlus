@@ -146,20 +146,22 @@ set(BML_LOADER_PRIVATE_HEADERS
         Loader/ModRecord.h
         Loader/ModVersion.h
         Loader/ModCallbacks.h
+        Loader/ModCallFrame.h
         Loader/ModLoader.h
-        Loader/ModInvocationGate.h
         Loader/ModManager.h
+        Loader/ModResourceRegistry.h
         Loader/NativeModRegistry.h
 )
 
 set(BML_LOADER_SOURCES
         Loader/LoaderServices.cpp
+        Loader/ModCallFrame.cpp
         Loader/ModRecord.cpp
         Loader/ModContext.cpp
         Loader/ModDefinitionValidation.cpp
-        Loader/ModInvocationGate.cpp
         Loader/ModLoader.cpp
         Loader/ModManager.cpp
+        Loader/ModResourceRegistry.cpp
         Loader/NativeModRegistry.cpp
         Loader/NativeMod.cpp
         Loader/NativeNotification.cpp

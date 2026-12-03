@@ -9,9 +9,9 @@
 BML_BEHAVIOR_ABI_ASSERT(BehaviorGuidSize,
                         sizeof(BML_BehaviorGuid) == 8u);
 BML_BEHAVIOR_ABI_ASSERT(BehaviorInterfaceMajor,
-                        BML_BEHAVIOR_INTERFACE_MAJOR == 1u);
+                        BML_BEHAVIOR_INTERFACE_MAJOR == 2u);
 BML_BEHAVIOR_ABI_ASSERT(BehaviorInterfaceMinor,
-                        BML_BEHAVIOR_INTERFACE_MINOR == 3u);
+                        BML_BEHAVIOR_INTERFACE_MINOR == 0u);
 BML_BEHAVIOR_ABI_ASSERT(BehaviorSubmissionAppendOnly,
                         offsetof(BML_BehaviorInterface, SubmitEdit) ==
                             BML_BEHAVIOR_INTERFACE_1_0_SIZE);
@@ -199,17 +199,17 @@ BML_BEHAVIOR_ABI_ASSERT(BehaviorScriptEditSize,
 #endif
 
 static int BML_BEHAVIOR_CALL BehaviorOpenSessionSignature(
-    BML_BehaviorString owner_id,
+    BML_ModContextHandle ctx,
     BML_BehaviorSession *session,
     BML_BehaviorStatus *status) {
-    (void) owner_id;
+    (void) ctx;
     (void) session;
     (void) status;
     return BML_OK;
 }
 
 static int (BML_BEHAVIOR_CALL *BehaviorOpenSessionPointer)(
-    BML_BehaviorString,
+    BML_ModContextHandle,
     BML_BehaviorSession *,
     BML_BehaviorStatus *) = &BehaviorOpenSessionSignature;
 

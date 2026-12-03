@@ -174,6 +174,11 @@ enum TimerTimeBase {
     TIMER_TIMEBASE_REALTIME = 2,
 }
 
+enum DataShareEventKind {
+    Set = 1,
+    Remove = 2,
+}
+
 enum DataShareOutcome {
     AlreadyCompleted = 0,
     Queued = 1,
@@ -666,6 +671,12 @@ class DataShareEvent {
     DataShareEvent();
     DataShareEvent(const BML::DataShareEvent&in);
     BML::DataShareEvent& opAssign(const BML::DataShareEvent&in);
+    BML::DataShareEventKind get_Kind() const;
+    uint64 get_Version() const;
+    bool get_HasValue() const;
+    bool get_IsRemoved() const;
+    bool get_IsInitial() const;
+    bool get_IsFinal() const;
     bool get_HasBytes() const;
     uint get_Size() const;
     string get_Key() const;
@@ -1372,6 +1383,8 @@ class DataShare {
     int RequestOnce(const string&in key, BML::DataShareCallback@+ callback) const;
     int RequestOnce(const string&in key, BML::DataShareCallback@+ callback, BML::DataShareHandle@&out handle) const;
     int RequestOnce(const string&in key, BML::DataShareCallback@+ callback, BML::DataShareHandle@&out handle, BML::DataShareOutcome&out outcome) const;
+    int Watch(const string&in key, BML::DataShareCallback@+ callback, bool emitInitial = false) const;
+    int Watch(const string&in key, BML::DataShareCallback@+ callback, BML::DataShareHandle@&out handle, bool emitInitial = false) const;
 }
 
 class ModRef {

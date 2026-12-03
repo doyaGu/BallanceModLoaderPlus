@@ -167,7 +167,7 @@ int ModMenuModel::EnterPage(const ModMenuOwner &owner, const ModMenuPageKey &key
     try {
         if (!HasPage(owner, key))
             return BML_ERROR_NOT_FOUND;
-        auto invocation = m_Context.GetModLoader().LockModInvocation();
+        auto invocation = m_Context.GetModLoader().EnterModCall();
         return m_Context.GetModMenuPages().Enter(key, reason);
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
@@ -181,7 +181,7 @@ int ModMenuModel::DrawPage(const ModMenuOwner &owner, const ModMenuPageKey &key,
     try {
         if (!HasPage(owner, key))
             return BML_ERROR_NOT_FOUND;
-        auto invocation = m_Context.GetModLoader().LockModInvocation();
+        auto invocation = m_Context.GetModLoader().EnterModCall();
         return m_Context.GetModMenuPages().Draw(key, navigation);
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
@@ -195,7 +195,7 @@ int ModMenuModel::LeavePage(const ModMenuOwner &owner, const ModMenuPageKey &key
     try {
         if (!HasPage(owner, key))
             return BML_ERROR_NOT_FOUND;
-        auto invocation = m_Context.GetModLoader().LockModInvocation();
+        auto invocation = m_Context.GetModLoader().EnterModCall();
         return m_Context.GetModMenuPages().Leave(key, reason);
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;

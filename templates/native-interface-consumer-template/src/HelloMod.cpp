@@ -9,7 +9,7 @@ namespace {
 class HelloMod final : public BML::Mod::Instance {
 public:
     void OnLoad(const BML::Context &ctx) override {
-        const int openStatus = m_Value.Open();
+        const int openStatus = m_Value.Open(ctx);
         if (openStatus != BML_OK)
             throw std::runtime_error("Value interface lookup failed: " +
                                      std::to_string(openStatus));
