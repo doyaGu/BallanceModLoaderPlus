@@ -67,7 +67,7 @@ std::uint64_t Sessions::RegisterOwner(std::string ownerId) {
         existing->second.State != OwnerState::Released) {
         const std::uint64_t retiring = existing->second.Generation;
         CloseOwner(ownerId, retiring);
-        DrainOwner(ownerId, retiring);
+        (void) DrainOwner(ownerId, retiring);
         // Author Release may register this owner while the retired generation
         // drains. That registration satisfies the outer request; replacing it
         // would orphan its Sessions and Runs.
@@ -93,15 +93,16 @@ void Sessions::StopOwnerAdmission(const std::string &ownerId) noexcept {
     for(auto &[id,session]:m_Sessions)if(session.OwnerId==ownerId)session.Admission->Close();
 }
 
-void Sessions::RetireOwner(const std::string &ownerId) {
+Status Sessions::RetireOwner(const std::string &ownerId) {
     if (std::this_thread::get_id() != m_Thread)
-        return;
+        return Fail(Error::WrongThread,
+                    "Behavior owners can only retire on the game thread.");
     const auto owner = m_Owners.find(ownerId);
     if (owner == m_Owners.end() || owner->second.State == OwnerState::Released)
-        return;
+        return {};
     const std::uint64_t generation = owner->second.Generation;
     CloseOwner(ownerId, generation);
-    DrainOwner(ownerId, generation);
+    return DrainOwner(ownerId, generation);
 }
 
 Status Sessions::OpenSession(const std::string &ownerId,
@@ -142,7 +143,8 @@ void Sessions::CloseSession(std::uintptr_t sessionId) {
             ++watch;
             continue;
         }
-        QueueWatch(std::move(watch->second.Value));
+        QueueWatch(std::move(watch->second.OwnerId), watch->second.OwnerGeneration,
+                   std::move(watch->second.Value));
         watch = m_Watches.erase(watch);
     }
     m_Sessions.erase(session);
@@ -586,14 +588,14 @@ Status Sessions::OpenWatch(std::uintptr_t sessionId, void *root, void *node,
     if (!current || current->OwnerGeneration != session.OwnerGeneration ||
         !SessionIsActive(*current)) {
         watch->Close();
-        QueueWatch(std::move(watch));
+        QueueWatch(session.OwnerId, session.OwnerGeneration, std::move(watch));
         return Fail(Error::InvalidState,
                     "The Behavior Session closed while the Watch was opening.");
     }
     const std::uintptr_t id = NextId();
     if (!id) {
         watch->Close();
-        QueueWatch(std::move(watch));
+        QueueWatch(session.OwnerId, session.OwnerGeneration, std::move(watch));
         return Fail(Error::InvalidState, "Behavior Watch ids are exhausted.");
     }
     m_Watches.emplace(
@@ -609,7 +611,8 @@ void Sessions::CloseWatch(std::uintptr_t watchId) {
     auto watch = m_Watches.find(watchId);
     if (watch == m_Watches.end())
         return;
-    QueueWatch(std::move(watch->second.Value));
+    QueueWatch(std::move(watch->second.OwnerId), watch->second.OwnerGeneration,
+               std::move(watch->second.Value));
     m_Watches.erase(watch);
 }
 
@@ -704,7 +707,9 @@ void Sessions::ProcessFrame() {
             const auto current = m_Watches.find(id);
             if (current != m_Watches.end() &&
                 current->second.Value == watch) {
-                QueueWatch(std::move(current->second.Value));
+                QueueWatch(std::move(current->second.OwnerId),
+                           current->second.OwnerGeneration,
+                           std::move(current->second.Value));
                 m_Watches.erase(current);
             }
         }
@@ -756,7 +761,8 @@ void Sessions::RetireWorldHandles() {
         QueueClose(std::move(run));
     m_Runs.clear();
     for (auto &[id, watch] : m_Watches)
-        QueueWatch(std::move(watch.Value));
+        QueueWatch(std::move(watch.OwnerId), watch.OwnerGeneration,
+                   std::move(watch.Value));
     m_Watches.clear();
     (void) CloseQueuedRuns();
     CollectWatches();
@@ -897,42 +903,53 @@ void Sessions::CloseOwner(const std::string &ownerId,
             ++watch;
             continue;
         }
-        QueueWatch(std::move(watch->second.Value));
+        QueueWatch(std::move(watch->second.OwnerId),
+                   watch->second.OwnerGeneration,
+                   std::move(watch->second.Value));
         watch = m_Watches.erase(watch);
     }
     owner->second.State = OwnerState::Draining;
     (void) CloseQueuedRuns();
 }
 
-void Sessions::DrainOwner(const std::string &ownerId,
-                          std::uint64_t generation) {
+Status Sessions::DrainOwner(const std::string &ownerId,
+                            std::uint64_t generation) {
     CollectWatches();
     m_Runtime.ClosePending();
+    for (const ClosingWatch &closing : m_ClosingWatches) {
+        if (closing.OwnerId == ownerId && closing.OwnerGeneration == generation) {
+            return Fail(Error::Busy,
+                        "Behavior watches for this owner are still closing.");
+        }
+    }
     auto owner = m_Owners.find(ownerId);
     if (owner != m_Owners.end() && owner->second.Generation == generation &&
         owner->second.State == OwnerState::Draining) {
         owner->second.State = OwnerState::Released;
     }
+    return {};
 }
 
-void Sessions::QueueWatch(std::shared_ptr<Watch> watch) {
+void Sessions::QueueWatch(std::string ownerId, std::uint64_t generation,
+                          std::shared_ptr<Watch> watch) {
     if (!watch)
         return;
     watch->Close();
-    m_ClosingWatches.push_back(std::move(watch));
+    m_ClosingWatches.push_back(
+        {std::move(ownerId), generation, std::move(watch)});
 }
 
 void Sessions::CollectWatches() {
-    std::vector<std::shared_ptr<Watch>> pending;
+    std::vector<ClosingWatch> pending;
     pending.swap(m_ClosingWatches);
     while (!pending.empty()) {
-        std::vector<std::shared_ptr<Watch>> waiting;
+        std::vector<ClosingWatch> waiting;
         waiting.reserve(pending.size());
-        for (std::shared_ptr<Watch> &watch : pending) {
-            if (watch && !watch->RetireAtSafePoint())
-                waiting.push_back(std::move(watch));
+        for (ClosingWatch &closing : pending) {
+            if (closing.Value && !closing.Value->RetireAtSafePoint())
+                waiting.push_back(std::move(closing));
         }
-        std::vector<std::shared_ptr<Watch>> discovered;
+        std::vector<ClosingWatch> discovered;
         discovered.swap(m_ClosingWatches);
         m_ClosingWatches.insert(m_ClosingWatches.end(),
                                 std::make_move_iterator(waiting.begin()),

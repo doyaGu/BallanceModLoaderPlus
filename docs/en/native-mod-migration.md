@@ -14,7 +14,7 @@ privately. This migration changes how a Mod reaches them.
 | BMLEntry/BMLExit | `BML_DEFINE_MOD(Type, Factory)` or the C table in `Mod.h` |
 | RegisterDependency/RegisterOptionalDependency | `Definition::Dependencies` before Create |
 | OnLoad/OnUnload/OnProcess/OnRender | Same names with `const BML::Context &` |
-| Game event overrides | `ctx.Events().On*` (`Events.hpp`), returning `ModSlot`-managed `Events::Handle` |
+| Game event overrides | `ctx.Events().On*` (`Events.hpp`, backed by the versioned `bml.event` C table in `Events.h`), returning `ModSlot`-managed `Events::Handle` |
 | Raw CK arguments to engine events | Named event records with checked ObjectRefs and borrowed spans |
 | `GetLogger()->Info/Warn/Error` | `ctx.Log().Info/Warn/Error` with UTF-8 text |
 | GetConfig/GetProperty, IProperty | `Config::View(ctx)`, DeclareProperty/FindProperty and typed Property values |
@@ -33,10 +33,13 @@ privately. This migration changes how a Mod reaches them.
 | Public C++ provider type bootstrap | Declared provider dependency plus existing Interface.h/.hpp C tables (`BML_GetModInterfaceFor`) |
 
 Configuration values/files, Command, Behavior, and IMC retain their existing
-wire semantics; Mod API major 2 requires explicit `BML_ModContextHandle` on
-`RegisterInterface`/`UnregisterInterface`, `GetModInterfaceFor`, `Command`,
-`ModMenu`, `BML_Imc_OpenClient`, `Behavior::OpenSession`, and
-`BML_DataShare_Watch`/`CancelWatch` (no return-address inference).
+wire semantics; Mod API major 2 keeps only `OnLoad`, `OnUnload`, `OnProcess`,
+and `OnRender` in `BML_ModCallbacks` (moving business event subscriptions onto
+the versioned `bml.event` C interface in `Events.h`) and requires explicit
+`BML_ModContextHandle` on `RegisterInterface`/`UnregisterInterface`,
+`GetModInterfaceFor`, `Command`, `Events`, `ModMenu`, `BML_Imc_OpenClient`,
+`Behavior::OpenSession`, and `BML_DataShare_Watch`/`CancelWatch` (no
+return-address inference).
 
 ## Removed compatibility interfaces
 

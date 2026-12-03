@@ -63,8 +63,10 @@ empty minimum version imposes no version floor. Do not register dependencies fro
 OnProcess. The SDK does not silently raise the minimum loader version.
 
 Override only the lifecycle hooks needed on `Mod::Instance` (`OnLoad`, `OnUnload`,
-`OnProcess`, and `OnRender`). Game, engine, config, cheat, and command
-notifications are subscribed dynamically through `ctx.Events()` (`Events.hpp`):
+`OnProcess`, and `OnRender`); the C `BML_ModCallbacks` table carries only those
+four hooks. Game, engine, config, cheat, and command notifications are subscribed
+dynamically through the versioned `bml.event` C table (`Events.h`) or `ctx.Events()`
+(`Events.hpp`):
 
 - `OnLoadObject`, `OnLoadScript`, `OnPhysicalize`, and `OnUnphysicalize`;
 - `OnModifyConfig`, `OnCheatEnabled`, `OnPreCommandExecute`, and `OnPostCommandExecute`;
@@ -74,8 +76,11 @@ notifications are subscribed dynamically through `ctx.Events()` (`Events.hpp`):
 Each handler receives `const BML::Context &` and its typed event record (for
 example `LoadObjectEvent`, `ConfigEvent`, `CommandEvent`, or an empty game-event
 view). Engine notifications use checked ObjectRefs and borrowed spans/string_views,
-while all registrations are tracked as `ModSlot`-managed `Events::Handle` values
-(pair with `BML::Scoped<Events::Handle>` for RAII cancellation).
+and pure-C11 Mods can subscribe to multiple listeners and independently unsubscribe
+them via `BML_EVENT_INTERFACE_ID` without any C++ module-local event bus (see
+`examples/native-c-mod/Mod.c`). In C++, all subscriptions are tracked as
+`ModSlot`-managed `Events::Handle` values (pair with `BML::Scoped<Events::Handle>`
+for RAII cancellation).
 
 OnProcess runs inside the active ImGui frame, after the engine managers'
 PostProcess and the Behavior safe point. Timer/IMC/script pumps retain their
@@ -108,7 +113,7 @@ and native registration RAII contracts remain unchanged. See the
 
 | Headers | Authoring surface |
 | --- | --- |
-| `Mod.h/.hpp`, `Events.hpp` | Protocol, Context, metadata, Mod queries, event subscriptions, logging and resources |
+| `Mod.h/.hpp`, `Events.h/.hpp` | Protocol, Context, metadata, Mod queries, versioned `bml.event` subscriptions, logging and resources |
 | `Config.h/.hpp` | Typed declarations and non-owning Property views |
 | `Timer.h/.hpp` | ModSlot-managed timer handles, timeouts, intervals and finite repeats |
 | `Input.h/.hpp` | Raw/filtered snapshots, device blocks, cursor and repetition |

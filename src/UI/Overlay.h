@@ -9,6 +9,9 @@ namespace Overlay {
     ImGuiContext *GetImGuiContext();
     bool IsImGuiReady();
     bool IsImGuiFrameActive();
+    bool IsImGuiRenderingInFlight() noexcept;
+    bool IsFrameProductionBlocked() noexcept;
+    void SetFrameProductionBlocked(bool blocked) noexcept;
 
     // Switches to the loader's ImGui context for as long as it lives, and switches
     // back on the way out. The loader has no context before ImGuiCreateContext and
@@ -42,18 +45,31 @@ namespace Overlay {
     };
 
     ImGuiContext *ImGuiCreateContext();
-    void ImGuiDestroyContext();
+    bool ImGuiDestroyContext();
 
     bool ImGuiInitPlatform(CKContext *context);
     bool ImGuiInitRenderer(CKContext *context);
     bool ImGuiShutdownPlatform(CKContext *context);
-    void ImGuiShutdownRenderer(CKContext *context);
+    bool ImGuiShutdownRenderer(CKContext *context);
 
     void ImGuiNewFrame();
     void ImGuiEndFrame();
     void ImGuiRender();
     void ImGuiOnRender();
-    void ImGuiDiscardDrawData();
+    bool ImGuiDiscardDrawData();
+
+    class ScopedRenderInFlightForTest final {
+    public:
+        ScopedRenderInFlightForTest() noexcept;
+        ~ScopedRenderInFlightForTest();
+
+        ScopedRenderInFlightForTest(const ScopedRenderInFlightForTest &) = delete;
+        ScopedRenderInFlightForTest &operator=(const ScopedRenderInFlightForTest &) = delete;
+    };
+
+    bool IsPlatformInitializedForTest() noexcept;
+    bool HasDrawDataReadyForTest() noexcept;
+    void SetDrawDataReadyForTest(bool ready) noexcept;
 };
 
 #endif // BML_OVERLAY_H

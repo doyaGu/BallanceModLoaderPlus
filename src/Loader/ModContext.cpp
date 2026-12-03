@@ -22,6 +22,7 @@
 #include "Timer/TimerScheduler.h"
 #include "Api/InterfaceRegistry.h"
 #include "Api/CommandApi.h"
+#include "Api/EventApi.h"
 #include "Console/Shell/ShellExecutor.h"
 #include "Console/Shell/ShellIo.h"
 #include "Hooks/RenderHook.h"
@@ -250,6 +251,7 @@ ModContext::ModContext(CKContext *context)
       m_Loader(*this) {
     assert(context != nullptr);
     m_CommandApi = std::make_unique<BML::Api::CommandApi>(*this);
+    m_EventApi = std::make_unique<BML::Api::EventApi>(*this);
     m_ImcRuntime.SetResourceRegistry(&m_Loader.Resources());
     m_ImcRuntime.SetCallFrame(&m_Loader.CallFrame());
     m_ImcRuntime.SetOwnerAdmission(
@@ -343,97 +345,182 @@ void ModContext::Destroy(ModContext *context) noexcept {
         context->Abandon();
 }
 
+void ModContext::SetLifecycleFaultForTest(LifecycleFaultPoint point, int failCount) noexcept {
+    m_FaultPoint = point;
+    m_FaultRemaining = failCount;
+}
+
+void ModContext::ClearLifecycleFaultForTest() noexcept {
+    m_FaultPoint = LifecycleFaultPoint::None;
+    m_FaultRemaining = 0;
+}
+
+bool ModContext::ConsumeFaultForTest(LifecycleFaultPoint point) noexcept {
+    if (m_FaultPoint == point && m_FaultRemaining > 0) {
+        --m_FaultRemaining;
+        if (m_FaultRemaining == 0)
+            m_FaultPoint = LifecycleFaultPoint::None;
+        return true;
+    }
+    return false;
+}
+
+void ModContext::ClearManagers() noexcept {
+    m_AttributeManager = nullptr;
+    m_BehaviorManager = nullptr;
+    m_CollisionManager = nullptr;
+    m_InputManager = nullptr;
+    m_MessageManager = nullptr;
+    m_PathManager = nullptr;
+    m_ParameterManager = nullptr;
+    m_RenderManager = nullptr;
+    m_SoundManager = nullptr;
+    m_TimeManager = nullptr;
+}
+
+void ModContext::RollbackInit() noexcept {
+    if (m_InitStages.ImGuiPlatform) {
+        if (Overlay::ImGuiShutdownPlatform(m_CKContext))
+            m_InitStages.ImGuiPlatform = false;
+    }
+    if (m_InitStages.ImGuiContext && !m_InitStages.ImGuiPlatform) {
+        if (Overlay::ImGuiDestroyContext())
+            m_InitStages.ImGuiContext = false;
+    }
+    if (m_InitStages.Hooks) {
+        if (ShutdownHooks())
+            m_InitStages.Hooks = false;
+    }
+    if (m_InitStages.Managers) {
+        ClearManagers();
+        m_InitStages.Managers = false;
+    }
+    if (m_InitStages.Onig) {
+        onig_end();
+        m_InitStages.Onig = false;
+    }
+    if (m_InitStages.Logger) {
+        ShutdownLogger();
+        m_InitStages.Logger = false;
+    }
+    if (m_InitStages.UiFonts) {
+        m_UiFonts.reset();
+        m_InitStages.UiFonts = false;
+    }
+    if (m_InitStages.Directories) {
+        if (!m_TempDir.empty()) {
+            utils::DeleteDirectoryW(m_TempDir);
+            m_TempDir.clear();
+            m_TempDirUtf8.clear();
+        }
+        m_InitStages.Directories = false;
+    }
+}
+
 bool ModContext::Init() {
     if (IsInited())
         return true;
 
-    InitDirectories();
+    try {
+        InitDirectories();
+        m_InitStages.Directories = true;
 
-    m_UiFonts = std::make_unique<BML::UI::FontRuntime>(
-        utils::CombinePathUtf8(m_LoaderDirUtf8, "Fonts"));
+        m_UiFonts = std::make_unique<BML::UI::FontRuntime>(
+            utils::CombinePathUtf8(m_LoaderDirUtf8, "Fonts"));
+        m_InitStages.UiFonts = true;
 
-    InitLogger();
+        InitLogger();
+        m_InitStages.Logger = true;
 
-    m_Logger->Info("Initializing Mod Loader Plus version " BML_VERSION);
-    m_Logger->Info("Website: https://github.com/doyaGu/BallanceModLoaderPlus");
+        m_Logger->Info("Initializing Mod Loader Plus version " BML_VERSION);
+        m_Logger->Info("Website: https://github.com/doyaGu/BallanceModLoaderPlus");
 
-    LoadShellEnvironment();
+        LoadShellEnvironment();
 
 #ifdef _DEBUG
-    m_Logger->Info("Runtime: %s; loader image: %p", BML_RUNTIME_NAME, ModuleFromAddress(reinterpret_cast<const void *>(&BML_GetModContext)));
+        m_Logger->Info("Runtime: %s; loader image: %p", BML_RUNTIME_NAME, ModuleFromAddress(reinterpret_cast<const void *>(&BML_GetModContext)));
 #endif
 
-    OnigEncoding encodings[3] = {ONIG_ENCODING_ASCII, ONIG_ENCODING_UTF8, ONIG_ENCODING_UTF16_LE};
-    int err = onig_initialize(encodings, sizeof(encodings) / sizeof(encodings[0]));
-    if (err < 0) {
-        m_Logger->Error("Failed to initialize regular expression functionality");
-        ShutdownLogger();
-        return false;
-    }
+        OnigEncoding encodings[3] = {ONIG_ENCODING_ASCII, ONIG_ENCODING_UTF8, ONIG_ENCODING_UTF16_LE};
+        if (ConsumeFaultForTest(LifecycleFaultPoint::InitOnig) ||
+            onig_initialize(encodings, sizeof(encodings) / sizeof(encodings[0])) < 0) {
+            m_Logger->Error("Failed to initialize regular expression functionality");
+            RollbackInit();
+            return false;
+        }
+        m_InitStages.Onig = true;
 
-    if (!GetManagers()) {
-        m_Logger->Error("Failed to get managers");
-        onig_end();
-        ShutdownLogger();
-        return false;
-    }
+        if (ConsumeFaultForTest(LifecycleFaultPoint::InitManagers) || !GetManagers()) {
+            m_Logger->Error("Failed to get managers");
+            ClearManagers();
+            RollbackInit();
+            return false;
+        }
+        m_InitStages.Managers = true;
 
-    if (!InitHooks()) {
-        m_Logger->Error("Failed to initialize hooks");
-        onig_end();
-        ShutdownLogger();
-        return false;
-    }
+        if (ConsumeFaultForTest(LifecycleFaultPoint::InitHooks) || !InitHooks()) {
+            m_Logger->Error("Failed to initialize hooks");
+            RollbackInit();
+            return false;
+        }
+        m_InitStages.Hooks = true;
 
-    if (!Overlay::ImGuiCreateContext()) {
-        m_Logger->Error("Failed to create ImGui context");
-        ShutdownHooks();
-        onig_end();
-        ShutdownLogger();
-        return false;
-    }
+        if (ConsumeFaultForTest(LifecycleFaultPoint::InitImGuiContext) ||
+            !Overlay::ImGuiCreateContext()) {
+            m_Logger->Error("Failed to create ImGui context");
+            RollbackInit();
+            return false;
+        }
+        m_InitStages.ImGuiContext = true;
 
-    if (!Overlay::ImGuiInitPlatform(m_CKContext)) {
-        m_Logger->Error("Failed to initialize the ImGui platform backend");
-        Overlay::ImGuiDestroyContext();
-        ShutdownHooks();
-        onig_end();
-        ShutdownLogger();
-        return false;
-    }
+        if (ConsumeFaultForTest(LifecycleFaultPoint::InitImGuiPlatform) ||
+            !Overlay::ImGuiInitPlatform(m_CKContext)) {
+            m_Logger->Error("Failed to initialize the ImGui platform backend");
+            RollbackInit();
+            return false;
+        }
+        m_InitStages.ImGuiPlatform = true;
 
-    m_Inited = true;
+        m_Inited = true;
 #if BML_ENABLE_ANGELSCRIPT
-    BML_TryRegisterAngelScriptBindings(this);
+        BML_TryRegisterAngelScriptBindings(this);
 #endif
-    return true;
+        return true;
+    } catch (const std::exception &e) {
+        if (m_Logger)
+            m_Logger->Error("Exception during ModContext::Init: %s", e.what());
+        RollbackInit();
+        return false;
+    } catch (...) {
+        if (m_Logger)
+            m_Logger->Error("Unknown exception during ModContext::Init");
+        RollbackInit();
+        return false;
+    }
 }
 
 bool ModContext::Shutdown() {
-    if (!IsInited()) {
-        g_ContextClosing.store(true, std::memory_order_release);
-#if BML_ENABLE_ANGELSCRIPT
-        if (!BML_UnregisterAngelScriptBindings(this))
-            return false;
-#endif
-        if (!m_ImcRuntime.Shutdown())
-            return false;
-        if (!CloseApiAccess())
-            return false;
-        if ((m_Hooks && !ShutdownHooks()) || !Overlay::ImGuiShutdownPlatform(nullptr)) {
-            return false;
-        }
-        Overlay::ImGuiDestroyContext();
-        return true;
-    }
-
-    if (!StopRuntime()) {
+    const bool hasRuntimeState = IsInited() || m_Services != nullptr ||
+                                 m_GameplayTypes != nullptr || m_LoaderContextHandle != 0 ||
+                                 m_Loader.AreModsLoaded() || m_Loader.GetModCount() > 0;
+    if (hasRuntimeState && !StopRuntime()) {
         if (m_Logger)
             m_Logger->Error("Cannot shut down the runtime Context while Mod teardown is incomplete.");
         return false;
     }
 
-    g_ContextClosing.store(true, std::memory_order_release);
+    Overlay::SetFrameProductionBlocked(true);
+    if (!Overlay::ImGuiDiscardDrawData()) {
+        if (m_Logger)
+            m_Logger->Error("Cannot shut down the runtime Context while overlay draw data is still in use.");
+        return false;
+    }
+
+    if (!CloseApiAccess()) {
+        if (m_Logger)
+            m_Logger->Error("Cannot shut down the runtime Context while an API call is in progress.");
+        return false;
+    }
 
 #if BML_ENABLE_ANGELSCRIPT
     if (m_Loader.GetScriptDevTools())
@@ -451,58 +538,71 @@ bool ModContext::Shutdown() {
         return false;
     }
 
-    if (!CloseApiAccess()) {
-        if (m_Logger)
-            m_Logger->Error("Cannot shut down the runtime Context while an API call is in progress.");
-        return false;
-    }
-
-    if (!ShutdownHooks()) {
+    if (ConsumeFaultForTest(LifecycleFaultPoint::ShutdownHooks) || (m_Hooks && !ShutdownHooks())) {
         if (m_Logger)
             m_Logger->Error("Cannot release the runtime Context while a hook is still installed.");
         return false;
     }
+    m_InitStages.Hooks = false;
 
-    if (!Overlay::ImGuiShutdownPlatform(m_CKContext)) {
-        m_Logger->Error("Cannot release the runtime Context while an Overlay input callback is still installed.");
+    if (ConsumeFaultForTest(LifecycleFaultPoint::ShutdownImGuiRenderer) ||
+        !Overlay::ImGuiShutdownRenderer(m_CKContext)) {
+        if (m_Logger)
+            m_Logger->Error("Cannot release the runtime Context while the Overlay renderer is still active.");
         return false;
     }
 
-    ResetVirtoolsWorld();
-    m_GameFonts.Reset();
+    if (ConsumeFaultForTest(LifecycleFaultPoint::ShutdownImGuiPlatform) ||
+        !Overlay::ImGuiShutdownPlatform(m_CKContext)) {
+        if (m_Logger)
+            m_Logger->Error("Cannot release the runtime Context while an Overlay input callback is still installed.");
+        return false;
+    }
+    m_InitStages.ImGuiPlatform = false;
 
-    m_Logger->Info("Releasing Mod Loader");
+    if (Overlay::GetImGuiContext() != nullptr && !Overlay::ImGuiDestroyContext()) {
+        if (m_Logger)
+            m_Logger->Error("Cannot release the runtime Context while the Overlay ImGui context is still active.");
+        return false;
+    }
+    m_InitStages.ImGuiContext = false;
 
-    m_UiFonts.reset();
-    if (Overlay::GetImGuiContext() != nullptr) {
-        {
-            Overlay::ImGuiContextScope scope;
-            Overlay::ImGuiEndFrame();
-        }
-        Overlay::ImGuiShutdownRenderer(m_CKContext);
-        Overlay::ImGuiDestroyContext();
+    if (IsInited()) {
+        ResetVirtoolsWorld();
+        m_GameFonts.Reset();
+        if (m_Logger)
+            m_Logger->Info("Releasing Mod Loader");
     }
 
-    m_CKContext = nullptr;
+    m_UiFonts.reset();
+    m_InitStages.UiFonts = false;
 
-    m_AttributeManager = nullptr;
-    m_BehaviorManager = nullptr;
-    m_CollisionManager = nullptr;
-    m_InputManager = nullptr;
-    m_MessageManager = nullptr;
-    m_PathManager = nullptr;
-    m_ParameterManager = nullptr;
-    m_RenderManager = nullptr;
-    m_SoundManager = nullptr;
-    m_TimeManager = nullptr;
+    if (IsInited() || m_InitStages.Managers) {
+        m_CKContext = nullptr;
+        ClearManagers();
+        m_InitStages.Managers = false;
+    }
 
-    utils::DeleteDirectoryW(m_TempDir);
+    if (m_InitStages.Directories) {
+        if (!m_TempDir.empty()) {
+            utils::DeleteDirectoryW(m_TempDir);
+            m_TempDir.clear();
+            m_TempDirUtf8.clear();
+        }
+        m_InitStages.Directories = false;
+    }
 
-    onig_end();
+    if (m_InitStages.Onig) {
+        onig_end();
+        m_InitStages.Onig = false;
+    }
 
-    m_Logger->Info("Goodbye!");
-
-    ShutdownLogger();
+    if (m_InitStages.Logger) {
+        if (m_Logger)
+            m_Logger->Info("Goodbye!");
+        ShutdownLogger();
+        m_InitStages.Logger = false;
+    }
 
     m_Inited = false;
     ModContext *expected = this;
@@ -516,50 +616,89 @@ bool ModContext::StartRuntime() {
     if (AreModsInited() || m_Services || m_GameplayTypes || m_LoaderContextHandle != 0)
         return AreModsInited();
 
-    if (!RegisterLoaderOwner())
+    const auto rollbackServices = [&]() noexcept {
+        if (m_Services && m_Services->Stop())
+            m_Services.reset();
+        if (!m_Services && m_GameplayTypes && m_GameplayTypes->Stop())
+            m_GameplayTypes.reset();
+        if (!m_GameplayTypes)
+            (void) RetireLoaderOwner();
+    };
+
+    if (ConsumeFaultForTest(LifecycleFaultPoint::StartRegisterLoaderOwner) ||
+        !RegisterLoaderOwner())
         return false;
 
     try {
+        if (ConsumeFaultForTest(LifecycleFaultPoint::StartGameplayTypes))
+            throw std::runtime_error("injected GameplayTypeRegistry start failure");
         m_GameplayTypes = std::make_unique<BML::GameplayTypeRegistry>(*this);
-        m_Services = std::make_unique<BML::LoaderServices>(*this);
-        m_GameplayTypes->Start();
-        m_Services->Start();
+        if (!m_GameplayTypes->Start()) {
+            rollbackServices();
+            return false;
+        }
     } catch (const std::exception &e) {
         if (m_Logger)
-            m_Logger->Error("Failed to start Loader services: %s", e.what());
-        if (m_Services)
-            m_Services->Stop();
-        if (m_GameplayTypes)
-            m_GameplayTypes->Stop();
-        m_Services.reset();
-        m_GameplayTypes.reset();
-        (void)RetireLoaderOwner();
+            m_Logger->Error("Failed to start GameplayTypeRegistry: %s", e.what());
+        rollbackServices();
         return false;
     } catch (...) {
         if (m_Logger)
-            m_Logger->Error("Failed to start Loader services due to an unknown exception.");
-        if (m_Services)
-            m_Services->Stop();
-        if (m_GameplayTypes)
-            m_GameplayTypes->Stop();
-        m_Services.reset();
-        m_GameplayTypes.reset();
-        (void)RetireLoaderOwner();
+            m_Logger->Error("Failed to start GameplayTypeRegistry due to an unknown exception.");
+        rollbackServices();
         return false;
     }
 
-    if (!m_Loader.Start()) {
-        m_Services->Stop();
-        m_GameplayTypes->Stop();
-        m_Services.reset();
-        m_GameplayTypes.reset();
-        (void)RetireLoaderOwner();
+    try {
+        if (ConsumeFaultForTest(LifecycleFaultPoint::StartLoaderServices))
+            throw std::runtime_error("injected LoaderServices start failure");
+        m_Services = std::make_unique<BML::LoaderServices>(*this);
+        if (!m_Services->Start()) {
+            rollbackServices();
+            return false;
+        }
+    } catch (const std::exception &e) {
+        if (m_Logger)
+            m_Logger->Error("Failed to start LoaderServices: %s", e.what());
+        rollbackServices();
+        return false;
+    } catch (...) {
+        if (m_Logger)
+            m_Logger->Error("Failed to start LoaderServices due to an unknown exception.");
+        rollbackServices();
+        return false;
+    }
+
+    if (ConsumeFaultForTest(LifecycleFaultPoint::StartModLoader) || !m_Loader.Start()) {
+        if (m_Loader.Stop())
+            rollbackServices();
         return false;
     }
     return true;
 }
 
 bool ModContext::StopRuntime() {
+    if (!IsMainThread()) {
+        if (m_Logger)
+            m_Logger->Error("ModContext::StopRuntime must run on the game thread.");
+        return false;
+    }
+    if (m_Loader.IsModInvocationActiveOnCurrentThread() ||
+        IsCommandInvocationActiveOnCurrentThread() ||
+        Overlay::IsImGuiRenderingInFlight()) {
+        Overlay::SetFrameProductionBlocked(true);
+        if (m_Logger)
+            m_Logger->Error("Deferring runtime stop while a callback or overlay render is in flight.");
+        return false;
+    }
+
+    Overlay::SetFrameProductionBlocked(true);
+    if (!Overlay::ImGuiDiscardDrawData()) {
+        if (m_Logger)
+            m_Logger->Error("Deferring runtime stop because overlay draw data is still in use.");
+        return false;
+    }
+
     if (m_Services) {
         auto invocationLock = m_Loader.EnterModCall();
         if (!m_Services->CloseModsMenuForShutdown() && m_Logger) {
@@ -572,15 +711,28 @@ bool ModContext::StopRuntime() {
         return false;
 
     if (m_Services) {
-        m_Services->Stop();
+        if (ConsumeFaultForTest(LifecycleFaultPoint::StopLoaderServices) || !m_Services->Stop()) {
+            if (m_Logger)
+                m_Logger->Error("Retaining LoaderServices and dependencies because stop did not complete.");
+            return false;
+        }
         m_Services.reset();
     }
     if (m_GameplayTypes) {
-        m_GameplayTypes->Stop();
+        if (ConsumeFaultForTest(LifecycleFaultPoint::StopGameplayTypes) || !m_GameplayTypes->Stop()) {
+            if (m_Logger)
+                m_Logger->Error("Retaining GameplayTypeRegistry and BML owner because stop did not complete.");
+            return false;
+        }
         m_GameplayTypes.reset();
     }
-    if (!RetireLoaderOwner())
-        return false;
+    if (m_LoaderContextHandle != 0 || m_LoaderOwnerActive.load(std::memory_order_acquire)) {
+        if (ConsumeFaultForTest(LifecycleFaultPoint::StopRetireLoaderOwner) || !RetireLoaderOwner()) {
+            if (m_Logger)
+                m_Logger->Error("Retaining BML owner because loader owner retirement did not complete.");
+            return false;
+        }
+    }
     (void)m_Loader.Resources().PumpFinalReleases();
     return true;
 }
@@ -740,10 +892,7 @@ BML::Behavior::Internal::Status ModContext::RetireBehaviorState(
         return m_BehaviorInstallations.RetireOwner(ownerId);
     });
     retire("Scripts", [&] { return m_BehaviorScripts.RetireOwner(ownerId); });
-    retire("sessions", [&] {
-        m_BehaviorSessions.RetireOwner(ownerId);
-        return Status();
-    });
+    retire("sessions", [&] { return m_BehaviorSessions.RetireOwner(ownerId); });
     return first;
 }
 
@@ -922,13 +1071,13 @@ int ModContext::InvokeCommandArgs(const std::vector<std::string> &args, const st
 
     int status = BML::Shell::Status::Failure;
     try {
-        m_Loader.BroadcastCallback<ModEvent::OnPreCommandExecute>(call.Command, args);
+        m_EventApi->DispatchCommand(BML_COMMAND_EVENT_PRE, call.Command, args);
         {
             BML::Shell::InvocationScope scope(input);
             call.Command->Execute(this, args);
             status = scope.Status();
         }
-        m_Loader.BroadcastCallback<ModEvent::OnPostCommandExecute>(call.Command, args);
+        m_EventApi->DispatchCommand(BML_COMMAND_EVENT_POST, call.Command, args);
     } catch (const std::exception &e) {
         m_Logger->Error("Exception executing command '%s': %s", args[0].c_str(), e.what());
         WriteShellError(BML::Shell::FormatError("Error: Command failed - " + std::string(e.what())));
@@ -1143,8 +1292,8 @@ void ModContext::FlushConfigChanges(bool saveAll, bool dispatchNotifications) {
         std::vector<::Config::PendingNotification> notifications = config->TakePendingNotifications();
         if (dispatchNotifications && mod) {
             for (const auto &notification : notifications) {
-                m_Loader.DispatchConfigChange(mod, notification.Category.c_str(),
-                                              notification.Key.c_str(), notification.ChangedProperty);
+                m_EventApi->DispatchConfig(mod, notification.Category.c_str(),
+                                           notification.Key.c_str(), notification.ChangedProperty);
             }
         }
 
@@ -1346,7 +1495,7 @@ void ModContext::CloseMapMenu() {
 
 void ModContext::EnableCheat(bool enable) {
     if (m_CommandContext.SetCheatEnabled(enable)) {
-        m_Loader.BroadcastCallback<ModEvent::OnCheatEnabled>(enable);
+        m_EventApi->DispatchCheat(enable);
     }
 }
 
@@ -1479,6 +1628,8 @@ void ModContext::OnProcess() {
     m_Loader.ProcessScriptState();
 #endif
     m_Loader.Resources().PumpFinalReleases();
+    if (!Overlay::IsImGuiFrameActive() && !Overlay::IsImGuiRenderingInFlight())
+        m_Loader.ProcessFailedNativeMods();
     m_ImcRuntime.Pump();
     TimerScheduler::ProcessAll(m_TimeManager->GetMainTickCount(),
                                m_TimeManager->GetAbsoluteTime() / 1000.0f);
@@ -1524,7 +1675,7 @@ void ModContext::DispatchLoadObject(const char *filename, CKBOOL isMap, const ch
         m_Services->OnLoadObject(filename);
     if (m_GameplayTypes)
         m_GameplayTypes->OnLoadObject(filename, objArray);
-    m_Loader.BroadcastCallback<ModEvent::OnLoadObject>(
+    m_EventApi->DispatchLoadObject(
         filename, isMap, mastername, filterClass, addToScene, reuseMeshes, reuseMaterials, dynamic,
         objArray, masterObject);
 }
@@ -1535,19 +1686,19 @@ void ModContext::DispatchLoadScript(const char *filename, CKBehavior *behavior) 
         m_Services->OnLoadScript(behavior);
     if (m_GameplayTypes)
         m_GameplayTypes->OnLoadScript(behavior);
-    m_Loader.BroadcastCallback<ModEvent::OnLoadScript>(filename, behavior);
+    m_EventApi->DispatchLoadScript(filename, behavior);
 }
 
 void ModContext::OnPreStartMenu() {
     if (m_Services)
         m_Services->OnPreStartMenu();
-    m_Loader.BroadcastMessage<ModEvent::OnPreStartMenu>("PreStartMenu");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_PRE_START_MENU, "PreStartMenu");
 }
 
 void ModContext::OnPostStartMenu() {
     if (m_Services)
         m_Services->OnPostStartMenu();
-    m_Loader.BroadcastMessage<ModEvent::OnPostStartMenu>("PostStartMenu");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_POST_START_MENU, "PostStartMenu");
 }
 
 void ModContext::OnExitGame() {
@@ -1555,33 +1706,33 @@ void ModContext::OnExitGame() {
         m_Services->OnExitGame();
     if (m_GameplayTypes)
         m_GameplayTypes->OnExitGame();
-    m_Loader.BroadcastMessage<ModEvent::OnExitGame>("ExitGame");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_EXIT_GAME, "ExitGame");
 }
 
 void ModContext::OnPreLoadLevel() {
     if (m_Services)
         m_Services->OnPreLoadLevel();
-    m_Loader.BroadcastMessage<ModEvent::OnPreLoadLevel>("PreLoadLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_PRE_LOAD_LEVEL, "PreLoadLevel");
 }
 
 void ModContext::OnPostLoadLevel() {
-    m_Loader.BroadcastMessage<ModEvent::OnPostLoadLevel>("PostLoadLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_POST_LOAD_LEVEL, "PostLoadLevel");
 }
 
 void ModContext::OnStartLevel() {
     m_GamePhase = GamePhase::ActiveLevel;
     if (m_Services)
         m_Services->OnStartLevel();
-    m_Loader.BroadcastMessage<ModEvent::OnStartLevel>("StartLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_START_LEVEL, "StartLevel");
 }
 
 void ModContext::OnPreResetLevel() {
-    m_Loader.BroadcastMessage<ModEvent::OnPreResetLevel>("PreResetLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_PRE_RESET_LEVEL, "PreResetLevel");
     m_GamePhase = GamePhase::Transitioning;
 }
 
 void ModContext::OnPostResetLevel() {
-    m_Loader.BroadcastMessage<ModEvent::OnPostResetLevel>("PostResetLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_POST_RESET_LEVEL, "PostResetLevel");
 }
 
 void ModContext::OnPauseLevel() {
@@ -1589,7 +1740,7 @@ void ModContext::OnPauseLevel() {
         m_GamePhase = GamePhase::PausedLevel;
     if (m_Services)
         m_Services->OnPauseLevel();
-    m_Loader.BroadcastMessage<ModEvent::OnPauseLevel>("PauseLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_PAUSE_LEVEL, "PauseLevel");
 }
 
 void ModContext::OnUnpauseLevel() {
@@ -1597,112 +1748,112 @@ void ModContext::OnUnpauseLevel() {
         m_GamePhase = GamePhase::ActiveLevel;
     if (m_Services)
         m_Services->OnUnpauseLevel();
-    m_Loader.BroadcastMessage<ModEvent::OnUnpauseLevel>("UnpauseLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_UNPAUSE_LEVEL, "UnpauseLevel");
 }
 
 void ModContext::OnPreExitLevel() {
-    m_Loader.BroadcastMessage<ModEvent::OnPreExitLevel>("PreExitLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_PRE_EXIT_LEVEL, "PreExitLevel");
 }
 
 void ModContext::OnPostExitLevel() {
     m_GamePhase = GamePhase::FrontEnd;
     if (m_Services)
         m_Services->OnPostExitLevel();
-    m_Loader.BroadcastMessage<ModEvent::OnPostExitLevel>("PostExitLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_POST_EXIT_LEVEL, "PostExitLevel");
 }
 
 void ModContext::OnPreNextLevel() {
-    m_Loader.BroadcastMessage<ModEvent::OnPreNextLevel>("PreNextLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_PRE_NEXT_LEVEL, "PreNextLevel");
 }
 
 void ModContext::OnPostNextLevel() {
     m_GamePhase = GamePhase::Transitioning;
-    m_Loader.BroadcastMessage<ModEvent::OnPostNextLevel>("PostNextLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_POST_NEXT_LEVEL, "PostNextLevel");
 }
 
 void ModContext::OnDead() {
     m_GamePhase = GamePhase::FrontEnd;
-    m_Loader.BroadcastMessage<ModEvent::OnDead>("Dead");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_DEAD, "Dead");
 }
 
 void ModContext::OnPreEndLevel() {
-    m_Loader.BroadcastMessage<ModEvent::OnPreEndLevel>("PreEndLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_PRE_END_LEVEL, "PreEndLevel");
 }
 
 void ModContext::OnPostEndLevel() {
     m_GamePhase = GamePhase::FrontEnd;
-    m_Loader.BroadcastMessage<ModEvent::OnPostEndLevel>("PostEndLevel");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_POST_END_LEVEL, "PostEndLevel");
 }
 
 void ModContext::OnCounterActive() {
     if (m_Services)
         m_Services->OnCounterActive();
-    m_Loader.BroadcastMessage<ModEvent::OnCounterActive>("CounterActive");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_COUNTER_ACTIVE, "CounterActive");
 }
 
 void ModContext::OnCounterInactive() {
     if (m_Services)
         m_Services->OnCounterInactive();
-    m_Loader.BroadcastMessage<ModEvent::OnCounterInactive>("CounterInactive");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_COUNTER_INACTIVE, "CounterInactive");
 }
 
 void ModContext::OnBallNavActive() {
     if (m_Services)
         m_Services->OnBallNavActive();
-    m_Loader.BroadcastMessage<ModEvent::OnBallNavActive>("BallNavActive");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_BALL_NAV_ACTIVE, "BallNavActive");
 }
 
 void ModContext::OnBallNavInactive() {
-    m_Loader.BroadcastMessage<ModEvent::OnBallNavInactive>("BallNavInactive");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_BALL_NAV_INACTIVE, "BallNavInactive");
 }
 
 void ModContext::OnCamNavActive() {
-    m_Loader.BroadcastMessage<ModEvent::OnCamNavActive>("CamNavActive");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_CAM_NAV_ACTIVE, "CamNavActive");
 }
 
 void ModContext::OnCamNavInactive() {
-    m_Loader.BroadcastMessage<ModEvent::OnCamNavInactive>("CamNavInactive");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_CAM_NAV_INACTIVE, "CamNavInactive");
 }
 
 void ModContext::OnBallOff() {
-    m_Loader.BroadcastMessage<ModEvent::OnBallOff>("BallOff");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_BALL_OFF, "BallOff");
 }
 
 void ModContext::OnPreCheckpointReached() {
-    m_Loader.BroadcastMessage<ModEvent::OnPreCheckpointReached>("PreCheckpoint");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_PRE_CHECKPOINT_REACHED, "PreCheckpoint");
 }
 
 void ModContext::OnPostCheckpointReached() {
-    m_Loader.BroadcastMessage<ModEvent::OnPostCheckpointReached>("PostCheckpoint");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_POST_CHECKPOINT_REACHED, "PostCheckpoint");
 }
 
 void ModContext::OnLevelFinish() {
-    m_Loader.BroadcastMessage<ModEvent::OnLevelFinish>("LevelFinish");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_LEVEL_FINISH, "LevelFinish");
     m_GamePhase = GamePhase::Transitioning;
 }
 
 void ModContext::OnGameOver() {
-    m_Loader.BroadcastMessage<ModEvent::OnGameOver>("GameOver");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_GAME_OVER, "GameOver");
 }
 
 void ModContext::OnExtraPoint() {
-    m_Loader.BroadcastMessage<ModEvent::OnExtraPoint>("ExtraPoint");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_EXTRA_POINT, "ExtraPoint");
 }
 
 void ModContext::OnPreSubLife() {
-    m_Loader.BroadcastMessage<ModEvent::OnPreSubLife>("PreSubLife");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_PRE_SUB_LIFE, "PreSubLife");
 }
 
 void ModContext::OnPostSubLife() {
-    m_Loader.BroadcastMessage<ModEvent::OnPostSubLife>("PostSubLife");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_POST_SUB_LIFE, "PostSubLife");
 }
 
 void ModContext::OnPreLifeUp() {
-    m_Loader.BroadcastMessage<ModEvent::OnPreLifeUp>("PreLifeUp");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_PRE_LIFE_UP, "PreLifeUp");
 }
 
 void ModContext::OnPostLifeUp() {
-    m_Loader.BroadcastMessage<ModEvent::OnPostLifeUp>("PostLifeUp");
+    m_EventApi->DispatchGame(BML_GAME_EVENT_POST_LIFE_UP, "PostLifeUp");
 }
 
 void ModContext::InitDirectories() {
@@ -1958,13 +2109,19 @@ bool ModContext::RegisterLoaderOwner() noexcept {
 }
 
 bool ModContext::RetireLoaderOwner() noexcept {
+    if (m_LoaderContextHandle == 0 && !m_LoaderOwnerActive.load(std::memory_order_acquire))
+        return true;
     m_LoaderOwnerActive.store(false, std::memory_order_release);
     if (m_LoaderContextHandle != 0)
         m_Loader.Resources().FreezeOwner(m_LoaderContextHandle);
 #if BML_ENABLE_ANGELSCRIPT
     m_ScriptEngineCalls.Reset();
 #endif
-    RetireFailedModOwner("BML");
+    if (!RetireBehaviorState("BML", BehaviorRetirement::Unload))
+        return false;
+    if (m_EventApi && !m_EventApi->CleanupOwner("BML"))
+        return false;
+    BML::DataShareStore::RetireOwnerById("BML");
     (void)m_Loader.Resources().PumpFinalReleases();
     if (m_LoaderContextHandle != 0) {
         if (m_Loader.Resources().TryRetireOwner(m_LoaderContextHandle) != BML_OK)
@@ -2001,19 +2158,25 @@ void ModContext::StopModWork(ModRecord *owner) noexcept {
 }
 
 void ModContext::RetireFailedModOwner(const std::string &ownerId) noexcept {
+    if (m_EventApi)
+        (void)m_EventApi->CleanupOwner(ownerId);
     BML::DataShareStore::RetireOwnerById(ownerId);
     (void) RetireBehaviorState(ownerId, BehaviorRetirement::Report);
 }
 
 bool ModContext::PrepareModUnload(const std::string &ownerId) {
+    // 1. Retire Behavior state first: Installations -> Scripts -> Sessions/Runs/Watches.
+    if (!RetireBehaviorState(ownerId, BehaviorRetirement::Unload))
+        return false;
+
+    // 2. Drain Command, Event, IMC, UI/ModMenu, GameplayTypes, DataShare, Interfaces, Timer, Input, Bui.
+    bool cleaned = CleanupModRegistrations(ownerId);
     if (auto *owner = m_Loader.FindMod(ownerId.c_str())) {
-        m_TimerApi.CleanupOwner(*owner);
+        if (!m_TimerApi.CleanupOwner(*owner))
+            cleaned = false;
         m_InputApi.CleanupOwner(*this, *owner);
         m_BuiApi.CleanupOwner(*owner);
     }
-    if (!RetireBehaviorState(ownerId, BehaviorRetirement::Unload))
-        return false;
-    const bool cleaned = CleanupModRegistrations(ownerId);
     (void)m_Loader.Resources().PumpFinalReleases();
     return cleaned;
 }
@@ -2022,8 +2185,8 @@ bool ModContext::CleanupModRegistrations(const std::string &ownerId) noexcept {
     bool cleaned = true;
     if (m_CommandApi && !m_CommandApi->CleanupOwner(ownerId))
         cleaned = false;
-
-    BML::DataShareStore::RetireOwnerById(ownerId);
+    if (m_EventApi && !m_EventApi->CleanupOwner(ownerId))
+        cleaned = false;
 
     try {
         if (!m_ImcRuntime.CleanupOwner(ownerId))
@@ -2051,6 +2214,8 @@ bool ModContext::CleanupModRegistrations(const std::string &ownerId) noexcept {
             cleaned = false;
         }
     }
+
+    BML::DataShareStore::RetireOwnerById(ownerId);
     BML::Api::UnregisterInterfacesForOwner(ownerId);
     return cleaned;
 }

@@ -75,8 +75,8 @@ class GameplayTypeRegistry final {
 public:
     explicit GameplayTypeRegistry(ModContext &context) noexcept;
 
-    void Start();
-    void Stop();
+    bool Start();
+    bool Stop();
     void OnLoadObject(const char *filename, XObjectArray *objArray);
     void OnLoadScript(CKBehavior *script);
     void OnProcess();
@@ -105,10 +105,11 @@ private:
     void OnLoadLevelinit();
     void OnLoadSounds();
     void InstallBallBehaviorPatch();
-    void CloseBallBehaviorPatch(const char *operation);
+    bool CloseBallBehaviorPatch(const char *operation);
 
     ModContext &m_Context;
     Logger m_Logger{"GameplayTypes"};
+    bool m_Started = false;
 
     CKDataArray *m_PhysicsBall = nullptr;
     CKGroup *m_AllBalls = nullptr;

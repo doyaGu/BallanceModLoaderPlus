@@ -32,8 +32,8 @@ public:
     const ::Config &GetConfig() const noexcept { return m_Config; }
     void FlushConfig(bool saveAll, bool dispatchNotifications);
 
-    void Start();
-    void Stop();
+    bool Start();
+    bool Stop();
 
     void OnLoadObject(const char *filename);
     void OnLoadScript(CKBehavior *script);
@@ -103,7 +103,7 @@ private:
     void InitConfigs();
     void InitGUI();
     void StartFeatures();
-    void StopFeatures();
+    bool StopFeatures();
     FontCommandContext GetFontCommandContext() const;
     void ConfigureUiFonts();
     void RefreshFontChoices();
@@ -143,6 +143,12 @@ private:
 
     std::string m_ImGuiIniFilename;
     std::string m_ImGuiLogFilename;
+
+    bool m_Started = false;
+    bool m_AnsiProviderSet = false;
+    bool m_ConfigLoaded = false;
+    bool m_GuiInited = false;
+    bool m_FeaturesStarted = false;
 
 #ifndef NDEBUG
     bool m_ShowImGuiDemo = false;

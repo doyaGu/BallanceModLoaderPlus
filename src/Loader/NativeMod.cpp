@@ -81,14 +81,6 @@ std::unique_ptr<NativeMod> NativeMod::Query(ModContext *host, const BML_ModInter
         COPY_CALLBACK(OnUnload);
         COPY_CALLBACK(OnProcess);
         COPY_CALLBACK(OnRender);
-        COPY_CALLBACK(OnGameEvent);
-        COPY_CALLBACK(OnCheatEnabled);
-        COPY_CALLBACK(OnLoadObject);
-        COPY_CALLBACK(OnLoadScript);
-        COPY_CALLBACK(OnCommandEvent);
-        COPY_CALLBACK(OnModifyConfig);
-        COPY_CALLBACK(OnPhysicalize);
-        COPY_CALLBACK(OnUnphysicalize);
 #undef COPY_CALLBACK
     }
     result->m_Create = api->Create;
@@ -148,16 +140,28 @@ int NativeMod::Load() {
 int NativeMod::Unload() {
     if (!m_Instance || m_Unloaded)
         return BML_OK;
+    if (m_UnloadFailed)
+        return m_UnloadFailureCode;
     m_Unloading = true;
-    int code = m_Callbacks.OnUnload ? m_Callbacks.OnUnload(m_Instance, m_Context) : BML_OK;
+    int code = BML_ERROR_FAIL;
+    try {
+        code = m_Callbacks.OnUnload ? m_Callbacks.OnUnload(m_Instance, m_Context) : BML_OK;
+    } catch (...) {
+        m_UnloadFailed = true;
+        m_UnloadFailureCode = BML_ERROR_FAIL;
+        Fail(BML_ERROR_FAIL, "OnUnload exception");
+        return BML_ERROR_FAIL;
+    }
     if (code != BML_OK) {
         if (code == BML_ERROR_BUSY) {
             m_Unloading = false;
             m_Diagnostic = std::string("OnUnload returned ") + std::to_string(code);
             return BML_ERROR_BUSY;
         }
+        m_UnloadFailed = true;
+        m_UnloadFailureCode = code < 0 ? code : BML_ERROR_FAIL;
         Fail(code, "OnUnload");
-        return code < 0 ? code : BML_ERROR_FAIL;
+        return m_UnloadFailureCode;
     }
     m_Unloaded = true;
     return BML_OK;

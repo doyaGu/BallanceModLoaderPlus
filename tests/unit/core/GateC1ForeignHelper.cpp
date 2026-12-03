@@ -13,6 +13,12 @@ int BML_CDECL ForeignMenuDrawImpl(void *, BML_ModMenuPageFrame *) {
     return BML_OK;
 }
 
+int BML_CDECL ForeignGameEventImpl(void *, BML_ModContextHandle, const BML_GameEventPayload *) {
+    return BML_OK;
+}
+
+void BML_CDECL ForeignEventReleaseImpl(void *) {}
+
 const char kForeignInterfaceId[] = "test.gate_c1.foreign";
 const BML_InterfaceHeader kForeignInterfaceHeader =
     BML_IFACE_HEADER(BML_InterfaceHeader, kForeignInterfaceId, 1, 0);
@@ -54,6 +60,14 @@ BML_CommandExecute ForeignCommandExecute() {
 
 BML_ModMenuPageDraw ForeignModMenuDraw() {
     return &ForeignMenuDrawImpl;
+}
+
+BML_GameEventCallback ForeignGameEventCallback() {
+    return &ForeignGameEventImpl;
+}
+
+BML_EventReleaseCallback ForeignEventReleaseCallback() {
+    return &ForeignEventReleaseImpl;
 }
 
 const void *ForeignInterfaceHeader() {

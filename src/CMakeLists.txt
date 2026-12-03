@@ -82,6 +82,7 @@ set(BML_PUBLIC_HEADERS
         ${BML_INCLUDE_DIR}/BML/Mod.h
         ${BML_INCLUDE_DIR}/BML/Context.hpp
         ${BML_INCLUDE_DIR}/BML/Log.hpp
+        ${BML_INCLUDE_DIR}/BML/Events.h
         ${BML_INCLUDE_DIR}/BML/Events.hpp
         ${BML_INCLUDE_DIR}/BML/Mods.hpp
         ${BML_INCLUDE_DIR}/BML/Resources.hpp
@@ -172,6 +173,8 @@ set(BML_API_PRIVATE_HEADERS
         Api/BehaviorApi.h
         Api/BuiltinCapabilities.h
         Api/CommandApi.h
+        Api/EventApi.h
+        Api/EventRegistry.h
         Api/InterfaceRegistry.h
         Api/ObjectRefs.h
 )
@@ -192,6 +195,8 @@ set(BML_API_SOURCES
         Api/GameplayRegistrationApi.cpp
         Api/BuiltinCapabilities.cpp
         Api/CommandApi.cpp
+        Api/EventApi.cpp
+        Api/EventRegistry.cpp
         Api/Errors.cpp
         Api/Interfaces.cpp
         Api/InterfaceRegistry.cpp

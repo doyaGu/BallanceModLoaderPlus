@@ -209,6 +209,8 @@ void CustomMaps::OnUnload() {
     m_Behavior.Reset();
     m_Staging.Shutdown();
     m_MapsDirectory.clear();
+    if (m_BML)
+        (void) m_BML->RetireCallbackCommands(this);
     m_Logger = nullptr;
     m_CKContext = nullptr;
     m_BML = nullptr;

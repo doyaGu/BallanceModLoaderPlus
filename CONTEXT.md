@@ -13,29 +13,50 @@ identity.
 
 **Mod Loader** — The private runtime owner of Mod discovery, identity,
 dependencies, callback registration, native DLLs, script Mod instances, and
-script reload. `ModContext::StartRuntime()` starts host services before
-`ModLoader::Start()` activates Mods; `ModContext::StopRuntime()` deactivates
-Mods before host services and rendering teardown. Each activation receives an
-opaque non-reused `BML_ModContextHandle` capability in `ModResourceRegistry`,
-guarded by non-blocking dispatch/owner leases and `ModCallFrame` TLS reentrancy
-tracking (zero return-address inference). If owner cleanup or AngelScript/IMC
-teardown cannot complete (returning `BML_ERROR_BUSY` or failure), the Loader
-retains the instance, DLL, and runtime for retry on a later safepoint, and
-`Abandon()` isolates un-drainable work rather than blocking on locks or freeing
-live code.
+script reload. `ModContext::StartRuntime()` starts host services in strict
+stage order (`"BML"` owner → `GameplayTypeRegistry` → `LoaderServices` →
+`ModLoader`) and rolls back only completed stages in reverse on failure,
+unwinding partially activated consumers before their providers.
+`ModContext::StopRuntime()` blocks new frame production, discards draw data,
+deactivates Mods in reverse dependency order (retaining providers until
+consumers and their final releases complete, flushing pending config
+notifications at most once before the first `OnUnload`, and retiring each
+owner's Behavior state before draining Command/Event/Timer/Input/IMC/UI
+registrations), then stops `LoaderServices`, `GameplayTypeRegistry`, and the
+`"BML"` owner. Each activation receives an opaque non-reused
+`BML_ModContextHandle` capability in `ModResourceRegistry`, guarded by
+non-blocking dispatch/owner leases and `ModCallFrame` TLS reentrancy tracking
+(zero return-address inference). If overlay rendering is in flight, or owner
+cleanup / AngelScript / IMC teardown cannot complete (returning `BML_ERROR_BUSY`
+or failure), the Loader retains the instance, DLL, renderer, and runtime for
+retry on a later safepoint, and `Abandon()` isolates un-drainable work rather
+than blocking on locks or freeing live code.
 
 **Runtime Context** — The host-owned services reached through per-Mod native
 Context handles and private host/script adapters. It borrows CK managers and
-owns `LoaderServices`, `GameplayTypeRegistry`, Config, Command, Behavior, IMC,
-DataShare, UI, directories, and logging. `StartRuntime()` initializes host
-services before activating Mods and `StopRuntime()` stops Mods before tearing
-down host services. Mod identity, dependency declarations, and module ownership
-belong to the Mod Loader; Runtime Context composes that owner without duplicating
-its query surface. Public C API calls borrow the Context for their duration.
-Shutdown first stops Mods, then refuses new borrows before releasing services;
-an in-flight borrow prevents final destruction.
+owns `LoaderServices`, `GameplayTypeRegistry`, Event, Config, Command, Behavior,
+IMC, DataShare, UI, directories, and logging. `Init()` records completed stages
+and rolls back only completed stages in reverse on failure. `StartRuntime()`
+initializes host services before activating Mods and `StopRuntime()` stops Mods
+before tearing down host services. Mod identity, dependency declarations, and
+module ownership belong to the Mod Loader; Runtime Context composes that owner
+without duplicating its query surface. Public C API calls borrow the Context for
+their duration. `Shutdown()` stops frame production, discards draw data, closes
+new API borrows and confirms active borrows have returned, then unregisters
+AngelScript bindings, IMC, engine hooks, Overlay renderer, and Overlay platform
+in dependency-safe order (keeping CK and logger alive until final teardown);
+any `BUSY` or detach failure retains that stage and its dependencies for retry.
 The Loader requests owner and registration cleanup through Context operations;
 it does not access Context-owned registries or locks directly.
+
+**Event Registry** — The unified host event service behind the versioned
+`bml.event` C interface (`include/BML/Events.h`), `BML::Events` C++ SDK
+(`include/BML/Events.hpp`), and AngelScript `ScriptEventService`. `BML_ModCallbacks`
+retains only lifecycle and frame entry points (`OnLoad`, `OnUnload`, `OnProcess`,
+`OnRender`); all game, cheat, object/script load, command, config, and physics
+notifications dispatch once from the host through `ModResourceRegistry`-backed
+tokens in topological owner order with per-owner sequence upper bounds,
+immediate logical cancellation, and out-of-lock safepoint `Release`.
 
 **In-tree Native Mods** — Optional Mod Projects under `mods/`. They build against
 the BML target in the SDL workspace but remain separate runtime modules;
@@ -356,7 +377,8 @@ and share the Behavior Runtime used by the owner-scoped authoring projection.
   `StartRuntime()`/`StopRuntime()`, and private host/script adapters;
   `ModManager.*` connects both to CK manager lifecycle (retaining the renderer
   if runtime stop fails).
-- src/Api/ adapts public BML interfaces to private implementations.
+- src/Api/ adapts public BML interfaces to private implementations, including
+  `EventRegistry.*` and `EventApi.*` for the unified `bml.event` host registry.
   src/Api/Behavior/ holds the Behavior C table and the Codec that reads and
   writes its records.
 - src/Engine/ holds the shared CK text and DataArray adapters used by the native

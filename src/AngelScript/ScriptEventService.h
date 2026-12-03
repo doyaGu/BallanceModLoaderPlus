@@ -5,7 +5,9 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 
+#include "BML/Events.h"
 #include "ScriptCallbackEvents.h"
 #include "ScriptRuntimeScope.h"
 
@@ -19,25 +21,10 @@ class ScriptModContextView;
 class ScriptModRuntime;
 class ScriptEventServiceState;
 
-enum class ScriptEventChannelId {
-    GameEvent = 0,
-    CheatChanged = 1,
-    LoadObject = 2,
-    LoadScript = 3,
-    Command = 4,
-    ConfigChanged = 5,
-    Physicalize = 6,
-    Unphysicalize = 7,
-    Count
-};
-
 class ScriptEventHandle {
 public:
     ScriptEventHandle() = default;
-    ScriptEventHandle(std::weak_ptr<ScriptEventServiceState> state,
-                      ScriptEventChannelId channel,
-                      std::uint64_t id,
-                      std::uint64_t generation);
+    ScriptEventHandle(std::weak_ptr<ScriptEventServiceState> state, BML_EventHandle hostHandle);
 
     void AddRef();
     void Release();
@@ -49,9 +36,7 @@ public:
 private:
     int m_RefCount = 1;
     std::weak_ptr<ScriptEventServiceState> m_State;
-    ScriptEventChannelId m_Channel = ScriptEventChannelId::GameEvent;
-    std::uint64_t m_Id = 0;
-    std::uint64_t m_Generation = 0;
+    BML_EventHandle m_HostHandle = BML_EVENT_INVALID_HANDLE;
 };
 
 class ScriptEventService {
@@ -67,7 +52,7 @@ public:
               ScriptModRuntime *runtime,
               ScriptModContextView *contextView);
     void Freeze();
-    bool Release();
+    bool Release(bool *outRetryable = nullptr, std::string *outDiagnostic = nullptr);
 
     int On(ScriptGameEvent event, asIScriptFunction *callback, ScriptEventHandle *&outHandle);
     int OnAnyGameEvent(asIScriptFunction *callback, ScriptEventHandle *&outHandle);
@@ -81,15 +66,6 @@ public:
     int OnPhysicalize(asIScriptFunction *callback, ScriptEventHandle *&outHandle);
     int OnUnphysicalize(asIScriptFunction *callback, ScriptEventHandle *&outHandle);
 
-    bool DispatchGameEvent(ScriptGameEvent event);
-    bool DispatchCheatChanged(const ScriptCheatEventView &event);
-    bool DispatchLoadObject(const ScriptLoadObjectEventView &event);
-    bool DispatchLoadScript(const ScriptLoadScriptEventView &event);
-    bool DispatchCommand(const ScriptCommandEventView &event);
-    bool DispatchConfigChanged(const ScriptConfigEventView &event);
-    bool DispatchPhysicalize(const ScriptPhysicalizeEventView &event);
-    bool DispatchUnphysicalize(const ScriptObjectEventView &event);
-
     bool HasRegisteredDelegate(const asIScriptFunction *callback) const;
     size_t GetListenerCount() const;
 
@@ -98,6 +74,7 @@ public:
                                  bool wildcard,
                                  std::function<void()> callback,
                                  ScriptEventHandle *&outHandle);
+    bool DispatchGameEvent(ScriptGameEvent event);
 #endif
 
 private:

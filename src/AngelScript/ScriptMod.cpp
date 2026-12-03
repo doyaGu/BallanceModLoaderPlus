@@ -469,215 +469,6 @@ void ScriptMod::OnUnload() {
     TouchModGeneration();
 }
 
-void ScriptMod::OnLoadObject(const char *filename,
-                             CKBOOL isMap,
-                             const char *masterName,
-                             CK_CLASSID filterClass,
-                             CKBOOL addToScene,
-                             CKBOOL reuseMeshes,
-                             CKBOOL reuseMaterials,
-                             CKBOOL dynamic,
-                              XObjectArray *objArray,
-                              CKObject *masterObj) {
-    ScriptModCallScope callScope(this);
-    if (!callScope.Entered())
-        return;
-    if (!CanDispatchScriptCallback())
-        return;
-
-    ScriptLoadObjectEventView event(filename,
-                                    isMap,
-                                    masterName,
-                                    filterClass,
-                                    addToScene,
-                                    reuseMeshes,
-                                    reuseMaterials,
-                                    dynamic,
-                                    m_Context ? m_Context->GetCKContext() : nullptr,
-                                    objArray,
-                                    masterObj);
-    (void)m_Events.DispatchLoadObject(event);
-}
-
-void ScriptMod::OnLoadScript(const char *filename, CKBehavior *script) {
-    ScriptModCallScope callScope(this);
-    if (!callScope.Entered())
-        return;
-    if (!CanDispatchScriptCallback())
-        return;
-
-    ScriptLoadScriptEventView event(m_Context ? m_Context->GetCKContext() : nullptr,
-                                    filename,
-                                    script);
-    (void)m_Events.DispatchLoadScript(event);
-}
-
-void ScriptMod::OnModifyConfig(const char *category, const char *key, Property *prop) {
-    ScriptModCallScope callScope(this);
-    if (!callScope.Entered())
-        return;
-    if (!CanDispatchScriptCallback())
-        return;
-
-    const std::string eventCategory = category ? category : "";
-    const std::string eventKey = key ? key : "";
-    for (const auto &activeEvent : m_ActiveConfigEvents) {
-        if (activeEvent.first == eventCategory && activeEvent.second == eventKey)
-            return;
-    }
-
-    struct ActiveConfigEventGuard {
-        explicit ActiveConfigEventGuard(std::vector<std::pair<std::string, std::string>> &events,
-                                        std::string category,
-                                        std::string key)
-            : Events(events) {
-            Events.emplace_back(std::move(category), std::move(key));
-        }
-
-        ~ActiveConfigEventGuard() {
-            Events.pop_back();
-        }
-
-        std::vector<std::pair<std::string, std::string>> &Events;
-    };
-
-    ActiveConfigEventGuard activeEvent(m_ActiveConfigEvents, eventCategory, eventKey);
-    ScriptConfigEventView event(GetID(), category, key, prop);
-    (void)m_Events.DispatchConfigChanged(event);
-}
-
-void ScriptMod::OnPreStartMenu() {
-    CallGameEvent(ScriptGameEventPreStartMenu);
-}
-
-void ScriptMod::OnPostStartMenu() {
-    CallGameEvent(ScriptGameEventPostStartMenu);
-}
-
-void ScriptMod::OnExitGame() {
-    CallGameEvent(ScriptGameEventExitGame);
-}
-
-void ScriptMod::OnPreLoadLevel() {
-    CallGameEvent(ScriptGameEventPreLoadLevel);
-}
-
-void ScriptMod::OnPostLoadLevel() {
-    CallGameEvent(ScriptGameEventPostLoadLevel);
-}
-
-void ScriptMod::OnStartLevel() {
-    CallGameEvent(ScriptGameEventStartLevel);
-}
-
-void ScriptMod::OnPreResetLevel() {
-    CallGameEvent(ScriptGameEventPreResetLevel);
-}
-
-void ScriptMod::OnPostResetLevel() {
-    CallGameEvent(ScriptGameEventPostResetLevel);
-}
-
-void ScriptMod::OnPauseLevel() {
-    CallGameEvent(ScriptGameEventPauseLevel);
-}
-
-void ScriptMod::OnUnpauseLevel() {
-    CallGameEvent(ScriptGameEventUnpauseLevel);
-}
-
-void ScriptMod::OnPreExitLevel() {
-    CallGameEvent(ScriptGameEventPreExitLevel);
-}
-
-void ScriptMod::OnPostExitLevel() {
-    CallGameEvent(ScriptGameEventPostExitLevel);
-}
-
-void ScriptMod::OnPreNextLevel() {
-    CallGameEvent(ScriptGameEventPreNextLevel);
-}
-
-void ScriptMod::OnPostNextLevel() {
-    CallGameEvent(ScriptGameEventPostNextLevel);
-}
-
-void ScriptMod::OnDead() {
-    CallGameEvent(ScriptGameEventDead);
-}
-
-void ScriptMod::OnPreEndLevel() {
-    CallGameEvent(ScriptGameEventPreEndLevel);
-}
-
-void ScriptMod::OnPostEndLevel() {
-    CallGameEvent(ScriptGameEventPostEndLevel);
-}
-
-void ScriptMod::OnCounterActive() {
-    CallGameEvent(ScriptGameEventCounterActive);
-}
-
-void ScriptMod::OnCounterInactive() {
-    CallGameEvent(ScriptGameEventCounterInactive);
-}
-
-void ScriptMod::OnBallNavActive() {
-    CallGameEvent(ScriptGameEventBallNavActive);
-}
-
-void ScriptMod::OnBallNavInactive() {
-    CallGameEvent(ScriptGameEventBallNavInactive);
-}
-
-void ScriptMod::OnCamNavActive() {
-    CallGameEvent(ScriptGameEventCamNavActive);
-}
-
-void ScriptMod::OnCamNavInactive() {
-    CallGameEvent(ScriptGameEventCamNavInactive);
-}
-
-void ScriptMod::OnBallOff() {
-    CallGameEvent(ScriptGameEventBallOff);
-}
-
-void ScriptMod::OnPreCheckpointReached() {
-    CallGameEvent(ScriptGameEventPreCheckpointReached);
-}
-
-void ScriptMod::OnPostCheckpointReached() {
-    CallGameEvent(ScriptGameEventPostCheckpointReached);
-}
-
-void ScriptMod::OnLevelFinish() {
-    CallGameEvent(ScriptGameEventLevelFinish);
-}
-
-void ScriptMod::OnGameOver() {
-    CallGameEvent(ScriptGameEventGameOver);
-}
-
-void ScriptMod::OnExtraPoint() {
-    CallGameEvent(ScriptGameEventExtraPoint);
-}
-
-void ScriptMod::OnPreSubLife() {
-    CallGameEvent(ScriptGameEventPreSubLife);
-}
-
-void ScriptMod::OnPostSubLife() {
-    CallGameEvent(ScriptGameEventPostSubLife);
-}
-
-void ScriptMod::OnPreLifeUp() {
-    CallGameEvent(ScriptGameEventPreLifeUp);
-}
-
-void ScriptMod::OnPostLifeUp() {
-    CallGameEvent(ScriptGameEventPostLifeUp);
-}
-
 void ScriptMod::OnProcess() {
     ScriptModCallScope callScope(this);
     if (!callScope.Entered())
@@ -702,102 +493,6 @@ void ScriptMod::OnRender(CK_RENDER_FLAGS flags) {
 
     ScriptDiagnostic diagnostic;
     FailIfEventCallFailed(m_Callbacks.CallRender(flags, diagnostic), diagnostic);
-}
-
-void ScriptMod::OnCheatEnabled(bool enable) {
-    ScriptModCallScope callScope(this);
-    if (!callScope.Entered())
-        return;
-    if (!CanDispatchScriptCallback())
-        return;
-
-    ScriptCheatEventView event(enable);
-    (void)m_Events.DispatchCheatChanged(event);
-}
-
-void ScriptMod::OnPhysicalize(CK3dEntity *target,
-                              CKBOOL fixed,
-                              float friction,
-                              float elasticity,
-                              float mass,
-                              const char *collGroup,
-                              CKBOOL startFrozen,
-                              CKBOOL enableColl,
-                              CKBOOL calcMassCenter,
-                              float linearDamp,
-                              float rotDamp,
-                              const char *collSurface,
-                              VxVector massCenter,
-                              int convexCnt,
-                              CKMesh **convexMesh,
-                              int ballCnt,
-                              VxVector *ballCenter,
-                              float *ballRadius,
-                              int concaveCnt,
-                              CKMesh **concaveMesh) {
-    ScriptModCallScope callScope(this);
-    if (!callScope.Entered())
-        return;
-    if (!CanDispatchScriptCallback())
-        return;
-
-    ScriptPhysicalizeEventView event(m_Context ? m_Context->GetCKContext() : nullptr,
-                                     target,
-                                     fixed,
-                                     friction,
-                                     elasticity,
-                                     mass,
-                                     collGroup,
-                                     startFrozen,
-                                     enableColl,
-                                     calcMassCenter,
-                                     linearDamp,
-                                     rotDamp,
-                                     collSurface,
-                                     massCenter,
-                                     convexCnt,
-                                     convexMesh,
-                                     ballCnt,
-                                     ballCenter,
-                                     ballRadius,
-                                     concaveCnt,
-                                     concaveMesh);
-    (void)m_Events.DispatchPhysicalize(event);
-}
-
-void ScriptMod::OnUnphysicalize(CK3dEntity *target) {
-    ScriptModCallScope callScope(this);
-    if (!callScope.Entered())
-        return;
-    if (!CanDispatchScriptCallback())
-        return;
-
-    ScriptObjectEventView event(m_Context ? m_Context->GetCKContext() : nullptr, target);
-    (void)m_Events.DispatchUnphysicalize(event);
-}
-
-void ScriptMod::OnPreCommandExecute(BML::CommandRecord *command,
-                                    const std::vector<std::string> &args) {
-    ScriptModCallScope callScope(this);
-    if (!callScope.Entered())
-        return;
-    if (!CanDispatchScriptCallback())
-        return;
-
-    ScriptCommandEventView event(ScriptCommandEventPre, command, &args);
-    (void)m_Events.DispatchCommand(event);
-}
-
-void ScriptMod::OnPostCommandExecute(BML::CommandRecord *command,
-                                     const std::vector<std::string> &args) {
-    ScriptModCallScope callScope(this);
-    if (!callScope.Entered())
-        return;
-    if (!CanDispatchScriptCallback())
-        return;
-
-    ScriptCommandEventView event(ScriptCommandEventPost, command, &args);
-    (void)m_Events.DispatchCommand(event);
 }
 
 void ScriptMod::SetLoadFailure(const std::string &diagnostic) {
@@ -1345,15 +1040,6 @@ bool ScriptMod::RegisterScriptModul(const std::string &modulName) {
     return true;
 }
 
-void ScriptMod::CallGameEvent(size_t eventIndex) {
-    ScriptModCallScope callScope(this);
-    if (!callScope.Entered())
-        return;
-    if (!CanDispatchScriptCallback())
-        return;
-    (void)m_Events.DispatchGameEvent(static_cast<ScriptGameEvent>(eventIndex));
-}
-
 void ScriptMod::CleanupFailedLoad() {
     const ScriptDiagnostic failureDiagnostic = m_State.GetLastDiagnostic();
     ScriptDiagnostic unloadDiagnostic;
@@ -1657,8 +1343,14 @@ bool ScriptMod::ReleaseScriptServices(bool *outRetryable, std::string *outDiagno
         m_AuthorRuntime->Accepting = false;
     }
 
-    if (!m_Events.Release())
-        recordFailure("Failed to release event listeners.", false);
+    bool eventRetryable = false;
+    std::string eventDiag;
+    if (!m_Events.Release(&eventRetryable, &eventDiag)) {
+        const std::string msg =
+            eventDiag.empty() ? std::string("Failed to release event listeners.") : eventDiag;
+        Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload, msg));
+        recordFailure(msg, eventRetryable);
+    }
 
     // Pages must release their script delegates before the module is unloaded.
     bool menuRetryable = false;

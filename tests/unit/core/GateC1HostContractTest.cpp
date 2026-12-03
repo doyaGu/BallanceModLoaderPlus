@@ -685,14 +685,6 @@ TEST(GateC1HostContractTest, ModManagerStopRuntimeRetainsContextWhileWorkerCallb
         &BlockingNativeUnload,
         nullptr,
         nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
     };
     static const BML_ModInterface modApi{
         BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),

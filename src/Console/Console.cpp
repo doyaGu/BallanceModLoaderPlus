@@ -173,6 +173,7 @@ void Console::ApplyMessageBoardDisplayPolicy() {
 }
 
 void Console::OnLoad(ModContext &bml, BML::CommandContext &commands, Logger &logger) {
+    m_BML = &bml;
     m_Commands = &commands;
     m_Logger = &logger;
 
@@ -184,7 +185,7 @@ void Console::OnLoad(ModContext &bml, BML::CommandContext &commands, Logger &log
     RegisterCommands(bml);
     AnsiText::Renderer::DefaultPalette().SaveSampleIfMissing();
 
-    const wchar_t *loaderDirectory = BML_GetModContext()->GetDirectory(BML_DIR_LOADER);
+    const wchar_t *loaderDirectory = bml.GetDirectory(BML_DIR_LOADER);
     if (loaderDirectory && loaderDirectory[0] != L'\0')
         m_History.SetPath(utils::CombinePathW(loaderDirectory, HistoryFileName));
     m_History.Load();
@@ -202,6 +203,7 @@ void Console::OnUnload() {
     m_OutputCallbackInstalled = false;
     m_Logger = nullptr;
     m_Commands = nullptr;
+    m_BML = nullptr;
 }
 
 void Console::CloseCommandBar() {
@@ -260,11 +262,13 @@ void Console::ClearMessages() {
 }
 
 void Console::PrintHistory(std::size_t lastCount) {
+    ModContext *context = m_BML ? m_BML : BML_GetModContext();
+    if (!context)
+        return;
     const std::vector<std::string> &entries = m_History.Entries();
     const std::size_t total = entries.size();
     const std::size_t first = lastCount == 0 || lastCount >= total ? 0 : total - lastCount;
     const std::size_t width = std::to_string(total).size();
-    ModContext *context = BML_GetModContext();
     for (std::size_t i = first; i < total; ++i) {
         std::string number = std::to_string(i + 1);
         if (number.size() < width)
@@ -290,8 +294,8 @@ void Console::OnCommandOutput(const char *message, void *userdata) {
 }
 
 void Console::RegisterCommands(ModContext &bml) {
-    ModContext *context = BML_GetModContext();
-    BML::Shell::Environment &environment = context->GetShellEnvironment();
+    ModContext *context = &bml;
+    BML::Shell::Environment &environment = bml.GetShellEnvironment();
     bml.RegisterCommand(std::make_unique<BML::Shell::CommandSet>(environment));
     bml.RegisterCommand(std::make_unique<BML::Shell::CommandAlias>(environment));
     bml.RegisterCommand(std::make_unique<BML::Shell::CommandUnalias>(environment));

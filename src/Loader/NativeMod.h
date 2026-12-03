@@ -93,6 +93,8 @@ private:
     std::atomic<bool> m_Loading{false};
     std::atomic<bool> m_Unloaded{false};
     std::atomic<bool> m_Unloading{false};
+    bool m_UnloadFailed = false;
+    int m_UnloadFailureCode = BML_OK;
     bool m_FailureCleanupAttempted = false;
     std::string m_Diagnostic;
     ModRecord m_Record;

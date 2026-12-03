@@ -64,8 +64,8 @@ void TimerApi::FinishProcess() {
     m_Registry.FinishProcess();
 }
 
-void TimerApi::CleanupOwner(ModRecord &owner) {
-    m_Registry.CleanupOwner(&owner);
+bool TimerApi::CleanupOwner(ModRecord &owner) {
+    return m_Registry.CleanupOwner(&owner);
 }
 
 namespace {

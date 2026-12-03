@@ -1,5 +1,6 @@
 #include "BML/Abi.h"
 #include "Api/HandleSequence.h"
+#include "Api/EventApi.h"
 #include "Loader/ModLoader.h"
 #include "Loader/ModContext.h"
 
@@ -99,6 +100,7 @@ bool ModLoader::Start() {
     }
 
     m_ShuttingDown = false;
+    m_PendingConfigFlushed = false;
 
     if ((!AreModsLoaded() && !LoadMods()) || !InitMods()) {
         (void) Stop();
@@ -118,15 +120,29 @@ bool ModLoader::Stop() {
             m_Context.GetLogger()->Error("ModLoader::Stop cannot unload Mods from a Mod callback.");
         return false;
     }
+    if (m_Context.IsCommandInvocationActiveOnCurrentThread()) {
+        if (m_Context.GetLogger())
+            m_Context.GetLogger()->Error("ModLoader::Stop cannot unload Mods from an active command.");
+        return false;
+    }
+    if (Overlay::IsImGuiRenderingInFlight()) {
+        if (m_Context.GetLogger())
+            m_Context.GetLogger()->Error("ModLoader::Stop deferred while overlay rendering is in flight.");
+        return false;
+    }
 
     try {
-        Overlay::ImGuiDiscardDrawData();
+        if (!Overlay::ImGuiDiscardDrawData()) {
+            if (m_Context.GetLogger())
+                m_Context.GetLogger()->Error("ModLoader::Stop deferred because overlay draw data is still in use.");
+            return false;
+        }
         if (!m_ModsInited && !m_ShuttingDown && (m_ModsLoaded || !m_Mods.empty())) {
             RollbackModActivation();
         }
         ShutdownMods();
         m_ShuttingDown = true;
-        UnloadMods();
+        UnloadMods(false);
     } catch (const std::exception &e) {
         if (m_Context.GetLogger())
             m_Context.GetLogger()->Error("ModLoader::Stop failed: %s", e.what());
@@ -285,33 +301,50 @@ bool ModLoader::CanUseProvider(const ModRecord *consumer, const ModRecord *provi
 }
 
 bool ModLoader::HasLiveDependents(const ModRecord *provider) const {
+    if (!provider || !provider->GetID())
+        return false;
     const std::string id = provider->GetID();
     for (const auto &entry : m_CNativeMods) {
-        if (entry.first == provider || !entry.second->HasInstance())
+        if (entry.first == provider)
+            continue;
+        if (!entry.second->HasInstance() &&
+            !m_Resources.HasActiveLeasesById(entry.second->GetID()))
             continue;
         for (const auto &dep : entry.second->Dependencies())
             if (id == dep.Id)
                 return true;
     }
-#if BML_ENABLE_ANGELSCRIPT
     for (ModRecord *candidate : m_Mods) {
-        if (candidate == provider)
+        if (!candidate || candidate == provider)
             continue;
-        auto *script = candidate->Script;
-        if (!script)
+        if (FindNativeMod(candidate))
             continue;
-        if (!script->IsLoaded())
+        bool live = false;
+#if BML_ENABLE_ANGELSCRIPT
+        if (auto *script = candidate->Script) {
+            live = script->IsLoaded() || script->IsPartiallyReleased() ||
+                   script->GetActiveScriptCallCount() > 0;
+        }
+#endif
+        const char *candidateId = candidate->GetID();
+        if (!live && candidateId && candidateId[0] != '\0')
+            live = m_Resources.HasActiveLeasesById(candidateId);
+        if (!live &&
+            std::find(m_ActiveMods.begin(), m_ActiveMods.end(), candidate) != m_ActiveMods.end())
+            live = true;
+        if (!live)
             continue;
         for (const auto &d : ReadDependencies(candidate))
             if (d.Id == id)
                 return true;
     }
-#endif
     return false;
 }
 
 void ModLoader::ProcessFailedNativeMods() {
-    if (!m_Context.IsMainThread() || IsModInvocationActiveOnCurrentThread())
+    if (!m_Context.IsMainThread() || IsModInvocationActiveOnCurrentThread() ||
+        m_Context.IsCommandInvocationActiveOnCurrentThread() ||
+        Overlay::IsImGuiRenderingInFlight())
         return;
     bool pending = false;
     for (const auto &entry : m_CNativeMods)
@@ -321,8 +354,19 @@ void ModLoader::ProcessFailedNativeMods() {
         }
     if (!pending)
         return;
-    for (auto &entry : m_CNativeMods) {
-        auto &native = *entry.second;
+
+    // Process in reverse registration/dependency order so failed consumers
+    // retire before their providers.
+    std::vector<ModRecord *> order;
+    {
+        std::shared_lock<std::shared_mutex> lock(m_ModRegistryMutex);
+        order = m_Mods;
+    }
+    for (auto rit = order.rbegin(); rit != order.rend(); ++rit) {
+        NativeMod *nativePtr = FindNativeMod(*rit);
+        if (!nativePtr)
+            continue;
+        auto &native = *nativePtr;
         if (HasLiveDependents(&native.Registration()) || !native.NeedsFailureCleanup())
             continue;
         m_Context.StopModWork(&native.Registration());
@@ -363,41 +407,35 @@ void ModLoader::ProcessFailedNativeMods() {
         m_ActiveMods.erase(
             std::remove(m_ActiveMods.begin(), m_ActiveMods.end(), &native.Registration()),
             m_ActiveMods.end());
+        RemoveDispatchableOwner(&native.Registration());
     }
 }
 
-void ModLoader::DispatchConfigChange(ModRecord *mod, const char *category, const char *key,
-                                     Property *property) {
-    try {
-        ModInvocation invocation(this, mod);
-        if (auto *native = FindNativeMod(mod)) {
-            if (native->IsFailed())
-                return;
-            const BML_ConfigEvent event{sizeof(BML_ConfigEvent),
-                                        GetModGeneration(mod),
-                                        mod->GetID(),
-                                        category,
-                                        key,
-                                        property ? static_cast<uint32_t>(property->GetType())
-                                                 : BML_CONFIG_TYPE_NONE,
-                                        m_Context.GetConfigApi().HandleFor(*mod, property)};
-            if (auto callback = native->Callbacks().OnModifyConfig) {
-                const int code = callback(native->Instance(), native->Context(), &event);
-                if (code != BML_OK) {
-                    FailOwner(mod, code, "OnModifyConfig");
-                    LogCallbackFailure(mod, native->Diagnostic().c_str());
-                }
-            }
-        } else {
-            mod->Notify<ModEvent::OnModifyConfig>(category, key, property);
-        }
-    } catch (const std::exception &e) {
-        if (m_Context.GetLogger())
-            m_Context.GetLogger()->Error("Exception in mod %s config callback: %s", mod->GetID(), e.what());
-    } catch (...) {
-        if (m_Context.GetLogger())
-            m_Context.GetLogger()->Error("Unknown exception in mod %s config callback", mod->GetID());
-    }
+std::shared_ptr<const std::vector<ModRecord *>> ModLoader::SnapshotDispatchableOwners() const {
+    std::lock_guard<std::mutex> lock(m_StateMutex);
+    return m_DispatchableOwners;
+}
+
+void ModLoader::AddDispatchableOwner(ModRecord *mod) {
+    if (!mod)
+        return;
+    std::lock_guard<std::mutex> lock(m_StateMutex);
+    auto next = m_DispatchableOwners ? std::make_shared<std::vector<ModRecord *>>(*m_DispatchableOwners)
+                                     : std::make_shared<std::vector<ModRecord *>>();
+    if (std::find(next->begin(), next->end(), mod) == next->end())
+        next->push_back(mod);
+    m_DispatchableOwners = std::move(next);
+}
+
+void ModLoader::RemoveDispatchableOwner(ModRecord *mod) {
+    if (!mod)
+        return;
+    std::lock_guard<std::mutex> lock(m_StateMutex);
+    if (!m_DispatchableOwners)
+        return;
+    auto next = std::make_shared<std::vector<ModRecord *>>(*m_DispatchableOwners);
+    next->erase(std::remove(next->begin(), next->end(), mod), next->end());
+    m_DispatchableOwners = std::move(next);
 }
 
 std::wstring ModLoader::GetModRootDirectory(const char *modId) const {
@@ -512,7 +550,7 @@ bool ModLoader::LoadMods() {
     return false;
 }
 
-void ModLoader::UnloadMods() {
+void ModLoader::UnloadMods(bool runShutdown) {
     if (!m_Context.IsInited() && m_Mods.empty())
         return;
     if (!m_Context.IsMainThread()) {
@@ -526,21 +564,24 @@ void ModLoader::UnloadMods() {
         m_ScriptHotReload->Stop();
 #endif
 
-    if (AreModsInited())
+    if (runShutdown && AreModsInited())
         ShutdownMods();
 
-    std::vector<std::string> modNames(m_Mods.size());
+    std::vector<std::pair<std::string, ModRecord *>> entries(m_Mods.size());
     {
         std::shared_lock<std::shared_mutex> lock(m_ModRegistryMutex);
         for (const auto &entry : m_ModIndex) {
-            if (entry.second < modNames.size())
-                modNames[entry.second] = entry.first;
+            if (entry.second < entries.size())
+                entries[entry.second] = {entry.first, m_Mods[entry.second]};
         }
     }
 
-    for (auto rit = modNames.rbegin(); rit != modNames.rend(); ++rit) {
-        if (!rit->empty())
-            UnloadMod(*rit);
+    for (auto rit = entries.rbegin(); rit != entries.rend(); ++rit) {
+        if (rit->first.empty() || !rit->second)
+            continue;
+        if (std::find(m_ActiveMods.begin(), m_ActiveMods.end(), rit->second) != m_ActiveMods.end())
+            continue;
+        UnloadMod(rit->first);
     }
 
     if (!m_Mods.empty()) {
@@ -561,6 +602,7 @@ void ModLoader::UnloadMods() {
     }
 
     m_ModsLoaded = false;
+    m_PendingConfigFlushed = false;
 }
 
 bool ModLoader::InitMods() {
@@ -568,6 +610,7 @@ bool ModLoader::InitMods() {
         return false;
 
     m_ShuttingDown = false;
+    m_PendingConfigFlushed = false;
     m_ActiveMods.clear();
     try {
         m_ActiveMods.reserve(m_Mods.size());
@@ -598,20 +641,31 @@ bool ModLoader::InitMods() {
                 continue; // Skip this mod but continue loading others
             }
 
-            // Preserve the legacy behavior that lets a mod receive callbacks
+            // Preserve the behavior that lets a mod receive events
             // which it triggers from its own OnLoad implementation.
             FillCallbackMap(mod);
+            AddDispatchableOwner(mod);
             {
                 ModInvocation invocation(this, mod);
                 if (auto *native = FindNativeMod(mod)) {
                     const int created = native->Create(IssueModContext(mod));
                     if (created != BML_OK || native->Load() != BML_OK) {
+                        RemoveDispatchableOwner(mod);
+                        if (const BML_ModContextHandle handle = native->Context())
+                            m_Resources.FreezeOwner(handle);
+                        (void)m_Context.GetEventApi().CleanupOwner(mod);
                         m_Context.GetLogger()->Error("Cannot activate Mod %s: %s", activatingModId,
                                                      native->Diagnostic().c_str());
                         continue;
                     }
                 } else {
                     mod->Notify<ModEvent::OnLoad>();
+#if BML_ENABLE_ANGELSCRIPT
+                    if (mod->Script && (mod->Script->IsFailed() || !mod->Script->IsLoaded())) {
+                        RemoveDispatchableOwner(mod);
+                        (void)m_Context.GetEventApi().CleanupOwner(mod);
+                    }
+#endif
                 }
             }
             // Capacity was reserved before activation, so recording success
@@ -689,7 +743,8 @@ bool ModLoader::InitMods() {
 }
 
 void ModLoader::ShutdownMods() {
-    if (!m_Context.IsInited() || !AreModsLoaded() || (!AreModsInited() && m_ActiveMods.empty()))
+    if ((!m_Context.IsInited() && m_ActiveMods.empty()) ||
+        (!AreModsInited() && m_ActiveMods.empty()))
         return;
     if (!m_Context.IsMainThread()) {
         if (m_Context.GetLogger())
@@ -706,19 +761,24 @@ void ModLoader::ShutdownMods() {
 
     DeactivateActiveMods(true);
 
-    m_ModsInited = false;
+    if (m_ActiveMods.empty())
+        m_ModsInited = false;
 }
 
 void ModLoader::DeactivateActiveMods(bool dispatchPendingNotifications) {
     // A normal shutdown still owes Mods notifications queued by the last frame.
-    // Deliver them before the first OnUnload so teardown remains the final callback.
-    // Activation rollback deliberately suppresses callbacks from incomplete OnLoad
-    // implementations and only persists their final values below.
+    // Deliver them at most once before the first OnUnload so teardown remains the final
+    // callback and retries never re-dispatch notifications after teardown starts.
+    // Activation rollback suppresses callbacks from incomplete OnLoad implementations
+    // and only persists their final values below.
     m_Context.SnapshotConfigMetadata();
-    if (dispatchPendingNotifications)
+    if (dispatchPendingNotifications && !m_PendingConfigFlushed) {
+        m_PendingConfigFlushed = true;
         m_Context.FlushConfigChanges();
+    }
 
     const auto active = m_ActiveMods;
+    std::vector<ModRecord *> completedNonNative;
     m_UnloadedMods.reserve(m_Mods.size());
     for (auto rit = active.rbegin(); rit != active.rend(); ++rit) {
         ModRecord *mod = *rit;
@@ -730,6 +790,7 @@ void ModLoader::DeactivateActiveMods(bool dispatchPendingNotifications) {
             (void)UnregisterMod(mod);
             continue;
         }
+        bool readyForCleanup = true;
         try {
             if (HasLiveDependents(mod))
                 continue;
@@ -744,6 +805,14 @@ void ModLoader::DeactivateActiveMods(bool dispatchPendingNotifications) {
                 mod->Notify<ModEvent::OnUnload>();
                 m_UnloadedMods.push_back(mod);
             }
+#if BML_ENABLE_ANGELSCRIPT
+            if (auto *script = mod->Script) {
+                if (script->IsPartiallyReleased())
+                    (void)script->TryRetryPartialReleaseCleanup();
+                if (script->IsPartiallyReleased() || script->GetActiveScriptCallCount() > 0)
+                    readyForCleanup = false;
+            }
+#endif
         } catch (const std::exception &e) {
             if (m_Context.GetLogger())
                 m_Context.GetLogger()->Error("Exception in a Mod unload callback: %s", e.what());
@@ -751,14 +820,14 @@ void ModLoader::DeactivateActiveMods(bool dispatchPendingNotifications) {
             if (m_Context.GetLogger())
                 m_Context.GetLogger()->Error("Unknown exception in a Mod unload callback.");
         }
-        try {
-            const char *ownerId = mod ? mod->GetID() : nullptr;
-            if (ownerId && ownerId[0] != '\0')
-                m_Context.RetireModBehaviorState(ownerId);
-        } catch (...) {
-            if (m_Context.GetLogger())
-                m_Context.GetLogger()->Error("Failed to resolve a Mod id during Behavior cleanup.");
-        }
+        if (!readyForCleanup)
+            continue;
+        // Flush any config changes made during OnUnload before UnregisterMod detaches config,
+        // then unregister this consumer immediately so its providers see zero live dependents
+        // on the next iteration of this reverse-order pass.
+        m_Context.FlushConfigChanges(true, false);
+        if (UnregisterMod(mod))
+            completedNonNative.push_back(mod);
     }
 
     // OnUnload may change configuration, but it is the Mod's final callback. Drain
@@ -766,72 +835,93 @@ void ModLoader::DeactivateActiveMods(bool dispatchPendingNotifications) {
     // without calling back into Mod metadata.
     m_Context.FlushConfigChanges(true, false);
 
-    for (auto rit = active.rbegin(); rit != active.rend(); ++rit) {
-        ModRecord *mod = *rit;
-        if (!GetModGeneration(mod))
-            continue;
+    m_Context.GetTimerApi().FinishProcess();
+    m_ActiveMods.erase(
+        std::remove_if(m_ActiveMods.begin(), m_ActiveMods.end(),
+                       [&](ModRecord *mod) {
+                           return !GetModGeneration(mod) ||
+                                  std::find(completedNonNative.begin(), completedNonNative.end(),
+                                            mod) != completedNonNative.end();
+                       }),
+        m_ActiveMods.end());
+
+    if (m_ActiveMods.empty()) {
         try {
-            if (auto *native = FindNativeMod(mod); native && !native->CanDestroy())
-                continue;
-            if (std::find(m_UnloadedMods.begin(), m_UnloadedMods.end(), mod) ==
-                m_UnloadedMods.end())
-                continue;
-            if (HasLiveDependents(mod))
-                continue;
-            const char *ownerId = mod ? mod->GetID() : nullptr;
-            if (ownerId && ownerId[0] != '\0')
-                m_Context.CleanupModState(ownerId);
+            TimerScheduler::CancelAll();
+            if (CKTimeManager *timeManager = m_Context.GetTimeManager()) {
+                TimerScheduler::ProcessAll(timeManager->GetMainTickCount(),
+                                           timeManager->GetAbsoluteTime() / 1000.0f);
+            } else {
+                TimerScheduler::ProcessAll(0, 0.0f);
+            }
         } catch (...) {
             if (m_Context.GetLogger())
-                m_Context.GetLogger()->Error("Failed to resolve a Mod id during owner-state cleanup.");
+                m_Context.GetLogger()->Error("Failed to clean Mod timers during shutdown.");
         }
-    }
-
-    try {
-        TimerScheduler::CancelAll();
-        if (CKTimeManager *timeManager = m_Context.GetTimeManager()) {
-            TimerScheduler::ProcessAll(timeManager->GetMainTickCount(),
-                                       timeManager->GetAbsoluteTime() / 1000.0f);
-        } else {
-            TimerScheduler::ProcessAll(0, 0.0f);
-        }
-    } catch (...) {
-        if (m_Context.GetLogger())
-            m_Context.GetLogger()->Error("Failed to clean Mod timers during shutdown.");
-    }
-
-    m_Context.GetTimerApi().FinishProcess();
-    m_ActiveMods.erase(std::remove_if(m_ActiveMods.begin(), m_ActiveMods.end(),
-                                      [&](ModRecord *mod) {
-                                          return !GetModGeneration(mod) ||
-                                                 std::find(m_UnloadedMods.begin(),
-                                                           m_UnloadedMods.end(),
-                                                           mod) != m_UnloadedMods.end();
-                                      }),
-                       m_ActiveMods.end());
-    if (m_ActiveMods.empty()) {
+        m_Context.GetTimerApi().FinishProcess();
         {
             std::lock_guard<std::mutex> lock(m_StateMutex);
             m_CallbackMap.clear();
+            m_DispatchableOwners.reset();
         }
-        m_Context.ClearCommands();
     }
 }
 
 void ModLoader::RollbackModActivation() {
     m_ShuttingDown = true;
+    m_PendingConfigFlushed = true;
 #if BML_ENABLE_ANGELSCRIPT
     if (m_ScriptHotReload)
         m_ScriptHotReload->Stop();
 #endif
+
+    // Retire partially activated mods (not yet in m_ActiveMods) in reverse topological
+    // order FIRST so a consumer whose Create/OnLoad failed or threw unwinds before any
+    // already-active provider it depended on.
+    std::vector<ModRecord *> snapshot;
+    {
+        std::shared_lock<std::shared_mutex> lock(m_ModRegistryMutex);
+        snapshot = m_Mods;
+    }
+    for (auto rit = snapshot.rbegin(); rit != snapshot.rend(); ++rit) {
+        ModRecord *mod = *rit;
+        if (!mod || !GetModGeneration(mod))
+            continue;
+        if (std::find(m_ActiveMods.begin(), m_ActiveMods.end(), mod) != m_ActiveMods.end())
+            continue;
+        try {
+            m_Context.StopModWork(mod);
+            if (auto *native = FindNativeMod(mod)) {
+                if (const BML_ModContextHandle handle = native->Context())
+                    m_Resources.FreezeOwner(handle);
+                if (native->HasInstance() && UnregisterMod(mod))
+                    continue;
+            }
+            const char *ownerId = mod->GetID();
+            if (ownerId && ownerId[0] != '\0')
+                m_Context.CleanupModState(ownerId);
+        } catch (...) {
+            if (m_Context.GetLogger())
+                m_Context.GetLogger()->Error("Failed to roll back partially activated Mod state.");
+        }
+    }
+
+    // Now deactivate every already-active mod in reverse dependency order.
     DeactivateActiveMods(false);
 
-    // A throwing OnLoad may publish owner-scoped state before the Mod becomes
-    // active. Retire every owner because only completed activations reached the
-    // active list cleaned by DeactivateActiveMods.
-    for (ModRecord *mod : m_Mods) {
+    // Final reverse-order sweep for any remaining owners whose cleanup was skipped.
+    {
+        std::shared_lock<std::shared_mutex> lock(m_ModRegistryMutex);
+        snapshot = m_Mods;
+    }
+    for (auto rit = snapshot.rbegin(); rit != snapshot.rend(); ++rit) {
+        ModRecord *mod = *rit;
+        if (!mod || !GetModGeneration(mod))
+            continue;
+        if (std::find(m_ActiveMods.begin(), m_ActiveMods.end(), mod) != m_ActiveMods.end())
+            continue;
         try {
-            const char *ownerId = mod ? mod->GetID() : nullptr;
+            const char *ownerId = mod->GetID();
             if (ownerId && ownerId[0] != '\0')
                 m_Context.CleanupModState(ownerId);
         } catch (...) {
@@ -839,7 +929,8 @@ void ModLoader::RollbackModActivation() {
                 m_Context.GetLogger()->Error("Failed to resolve a Mod id during activation rollback.");
         }
     }
-    m_ModsInited = false;
+    if (m_ActiveMods.empty())
+        m_ModsInited = false;
 }
 
 int ModLoader::GetModCount() {
@@ -1818,7 +1909,9 @@ bool ModLoader::UnregisterMod(ModRecord *mod) {
     if (!m_Context.IsMainThread())
         return false;
 
-    if (m_CallFrame.IsCallActiveOnCurrentThread())
+    if (m_CallFrame.IsCallActiveOnCurrentThread() ||
+        m_Context.IsCommandInvocationActiveOnCurrentThread() ||
+        Overlay::IsImGuiRenderingInFlight())
         return false;
 
     try {
@@ -1838,6 +1931,14 @@ bool ModLoader::UnregisterMod(ModRecord *mod) {
         }
         if (HasLiveDependents(mod))
             return false;
+#if BML_ENABLE_ANGELSCRIPT
+        if (auto *scriptMod = mod->Script) {
+            if (scriptMod->IsPartiallyReleased())
+                (void)scriptMod->TryRetryPartialReleaseCleanup();
+            if (scriptMod->IsPartiallyReleased() || scriptMod->GetActiveScriptCallCount() > 0)
+                return false;
+        }
+#endif
         m_Context.StopModWork(mod);
         m_Resources.FreezeOwnerById(modIdCopy);
         (void)m_Resources.PumpFinalReleases();
@@ -1895,13 +1996,19 @@ bool ModLoader::UnregisterMod(ModRecord *mod) {
             if (ownedDllHandle && !m_NativeModRegistry.Remove(modIdCopy))
                 throw std::logic_error("native Mod registry lost its DLL association");
 
-            // Remove from callback map to prevent dangling pointer in BroadcastCallback
+            // Remove from callback map and dispatchable owners to prevent dangling pointers
             for (auto &kv : m_CallbackMap) {
                 if (!kv.second)
                     continue;
                 auto next = std::make_shared<std::vector<ModRecord *>>(*kv.second);
                 next->erase(std::remove(next->begin(), next->end(), mod), next->end());
                 kv.second = std::move(next);
+            }
+            if (m_DispatchableOwners) {
+                auto nextOwners = std::make_shared<std::vector<ModRecord *>>(*m_DispatchableOwners);
+                nextOwners->erase(std::remove(nextOwners->begin(), nextOwners->end(), mod),
+                                  nextOwners->end());
+                m_DispatchableOwners = std::move(nextOwners);
             }
 
             const auto registeredId = m_ModIndex.find(modIdCopy);
@@ -2095,33 +2202,15 @@ bool ModLoader::ResolveDependencies() {
 
 bool ModLoader::Subscribed(const NativeMod &mod, ModEvent event) {
     const auto &callbacks = mod.Callbacks();
-    if (event < ModEvent::OnLoad)
-        return callbacks.OnGameEvent != nullptr;
     switch (event) {
     case ModEvent::OnLoad:
         return callbacks.OnLoad != nullptr;
     case ModEvent::OnUnload:
         return callbacks.OnUnload != nullptr;
-    case ModEvent::OnModifyConfig:
-        return callbacks.OnModifyConfig != nullptr;
-    case ModEvent::OnLoadObject:
-        return callbacks.OnLoadObject != nullptr;
-    case ModEvent::OnLoadScript:
-        return callbacks.OnLoadScript != nullptr;
     case ModEvent::OnProcess:
         return callbacks.OnProcess != nullptr;
     case ModEvent::OnRender:
         return callbacks.OnRender != nullptr;
-    case ModEvent::OnCheatEnabled:
-        return callbacks.OnCheatEnabled != nullptr;
-    case ModEvent::OnPhysicalize:
-        return callbacks.OnPhysicalize != nullptr;
-    case ModEvent::OnUnphysicalize:
-        return callbacks.OnUnphysicalize != nullptr;
-    case ModEvent::OnPreCommandExecute:
-        return callbacks.OnCommandEvent != nullptr;
-    case ModEvent::OnPostCommandExecute:
-        return callbacks.OnCommandEvent != nullptr;
     default:
         return false;
     }

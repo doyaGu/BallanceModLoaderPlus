@@ -8,6 +8,7 @@
 #include "BML/Interface.h"
 #include "BML/Interface.hpp"
 #include "BML/BML.h"
+#include "BML/Events.h"
 #include "BML/Mod.hpp"
 #include "BML/Config.hpp"
 #include "BML/Timer.hpp"

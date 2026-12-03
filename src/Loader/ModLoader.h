@@ -111,10 +111,15 @@ public:
 
     void AddActiveModForTest(ModRecord *mod) {
         m_ActiveMods.push_back(mod);
+        AddDispatchableOwner(mod);
     }
 
     void AttachNativeModForTest(ModRecord *mod, std::unique_ptr<NativeMod> native) {
         m_CNativeMods.emplace(mod, std::move(native));
+    }
+
+    bool InitModsForTest() {
+        return InitMods();
     }
 #endif
 
@@ -172,13 +177,7 @@ public:
         }
     }
 
-    template <ModEvent Event> void BroadcastMessage(const char *msg) {
-        LogMessage(msg);
-        BroadcastCallback<Event>();
-    }
-
-    void DispatchConfigChange(ModRecord *mod, const char *category, const char *key,
-                              Property *property);
+    std::shared_ptr<const std::vector<ModRecord *>> SnapshotDispatchableOwners() const;
 
 private:
     class ModInvocation final {
@@ -210,7 +209,7 @@ private:
 
     int RegisterDependency(ModRecord *mod, const ModDependency &dependency);
     bool LoadMods();
-    void UnloadMods();
+    void UnloadMods(bool runShutdown = true);
     bool InitMods();
     void ShutdownMods();
     void DeactivateActiveMods(bool dispatchPendingNotifications);
@@ -257,12 +256,15 @@ private:
     int EvaluateActivationDependencies(ModRecord *mod, std::string *diagnostic) const;
     bool ResolveDependencies();
     void FillCallbackMap(ModRecord *mod);
+    void AddDispatchableOwner(ModRecord *mod);
+    void RemoveDispatchableOwner(ModRecord *mod);
     static bool Subscribed(const NativeMod &mod, ModEvent event);
 
     ModContext &m_Context;
     std::atomic<bool> m_ModsLoaded{false};
     std::atomic<bool> m_ModsInited{false};
     std::atomic<bool> m_ShuttingDown{false};
+    bool m_PendingConfigFlushed = false;
 #if BML_ENABLE_ANGELSCRIPT
     std::vector<std::unique_ptr<BML::ScriptMod>> m_ScriptMods;
     std::unique_ptr<BML::ScriptDevToolsService> m_ScriptDevTools;
@@ -279,6 +281,7 @@ private:
     std::uint64_t m_ModRegistryRevision = 0;
     std::unordered_map<ModRecord *, std::vector<ModDependency>> m_ModDependencies;
     std::unordered_map<ModEvent, std::shared_ptr<const std::vector<ModRecord *>>> m_CallbackMap;
+    std::shared_ptr<const std::vector<ModRecord *>> m_DispatchableOwners;
 
     // Non-blocking capability/lifecycle coordinator and call-frame tracker.
     // Acquire m_StateMutex before m_ModRegistryMutex when both are needed.

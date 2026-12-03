@@ -143,7 +143,8 @@ public:
         }
     }
 
-    void CleanupOwner(const void *owner) {
+    bool CleanupOwner(const void *owner) {
+        bool remaining = false;
         for (auto it = m_Records.begin(); it != m_Records.end();) {
             const auto record = it->second;
             ++it;
@@ -154,8 +155,11 @@ public:
             if (!record->Calls) {
                 Retire(record->Handle);
                 it = m_Records.begin();
+            } else {
+                remaining = true;
             }
         }
+        return !remaining;
     }
 
     size_t Size() const noexcept { return m_Records.size(); }

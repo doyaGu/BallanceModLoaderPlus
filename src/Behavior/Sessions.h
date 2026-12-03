@@ -72,7 +72,7 @@ public:
     ~Sessions();
 
     std::uint64_t RegisterOwner(std::string ownerId);
-    void RetireOwner(const std::string &ownerId);
+    Status RetireOwner(const std::string &ownerId);
     void StopOwnerAdmission(const std::string &ownerId) noexcept;
 
     Status OpenSession(const std::string &ownerId, std::uintptr_t &sessionId);
@@ -179,6 +179,12 @@ private:
         std::shared_ptr<Watch> Value;
     };
 
+    struct ClosingWatch {
+        std::string OwnerId;
+        std::uint64_t OwnerGeneration = 0;
+        std::shared_ptr<Watch> Value;
+    };
+
     [[nodiscard]] Status Ready() const;
     [[nodiscard]] std::uintptr_t NextId();
     [[nodiscard]] Session *FindSession(std::uintptr_t sessionId);
@@ -194,8 +200,9 @@ private:
     void QueueClose(std::shared_ptr<Run> run);
     [[nodiscard]] bool CloseQueuedRuns();
     void CloseOwner(const std::string &ownerId, std::uint64_t generation);
-    void DrainOwner(const std::string &ownerId, std::uint64_t generation);
-    void QueueWatch(std::shared_ptr<Watch> watch);
+    Status DrainOwner(const std::string &ownerId, std::uint64_t generation);
+    void QueueWatch(std::string ownerId, std::uint64_t generation,
+                    std::shared_ptr<Watch> watch);
     void CollectWatches();
     void RetireWorldHandles();
 
@@ -210,7 +217,7 @@ private:
     std::unordered_map<std::uintptr_t, std::shared_ptr<Run>> m_Runs;
     std::vector<std::shared_ptr<Run>> m_CloseQueue;
     std::unordered_map<std::uintptr_t, OwnedWatch> m_Watches;
-    std::vector<std::shared_ptr<Watch>> m_ClosingWatches;
+    std::vector<ClosingWatch> m_ClosingWatches;
     std::vector<std::pair<std::uintptr_t, std::shared_ptr<Watch>>>
         m_FrameWatches;
     WatchReadings m_WatchReadings;

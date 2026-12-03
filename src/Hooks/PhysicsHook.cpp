@@ -6,6 +6,7 @@
 #include "Hooks/VTablePatch.h"
 #include "Hooks/VTables.h"
 #endif
+#include "Api/EventApi.h"
 #include "HookUtils.h"
 #include "Loader/ModContext.h"
 
@@ -191,7 +192,7 @@ int HookLifecycle::Physicalize(const CKBehaviorContext &behcontext) {
         VxVector shiftMassCenter;
         beh->GetLocalParameterValue(3, &shiftMassCenter);
 
-        modContext->GetModLoader().BroadcastCallback<ModEvent::OnPhysicalize>(
+        modContext->GetEventApi().DispatchPhysicalize(
             target, fixed, friction, elasticity, mass, collisionGroup, startFrozen, enableCollision,
             autoCalcMassCenter, linearSpeedDampening, rotSpeedDampening, collisionSurface,
             shiftMassCenter, convexCount, convexMesh, ballCount, ballCenter, ballRadius,
@@ -201,7 +202,7 @@ int HookLifecycle::Physicalize(const CKBehaviorContext &behcontext) {
         delete[] ballRadius;
         delete[] concaveMesh;
     } else {
-        modContext->GetModLoader().BroadcastCallback<ModEvent::OnUnphysicalize>(target);
+        modContext->GetEventApi().DispatchUnphysicalize(target);
     }
 
     return original(behcontext);

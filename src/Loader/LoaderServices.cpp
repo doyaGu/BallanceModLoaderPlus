@@ -181,61 +181,109 @@ void LoaderServices::FlushConfig(bool saveAll, bool dispatchNotifications) {
     }
 }
 
-void LoaderServices::Start() {
-    m_CKContext = m_Context.GetCKContext();
-    m_TimeManager = m_CKContext ? m_CKContext->GetTimeManager() : nullptr;
+bool LoaderServices::Start() {
+    if (m_Started)
+        return true;
+    if (m_Context.LoaderContextHandle() == 0) {
+        m_Logger.Error("Cannot start LoaderServices before the BML owner is registered");
+        return false;
+    }
 
-    auto behavior = Behavior::Session::Open(m_Context.LoaderContextHandle());
-    if (behavior)
-        m_Behavior = std::move(behavior).Value();
-    else
-        m_Logger.Warn("Behavior authoring is unavailable to Loader services: %s",
-                      behavior.GetStatus().Message.empty()
-                          ? "could not open the BML session"
-                          : behavior.GetStatus().Message.c_str());
+    try {
+        m_CKContext = m_Context.GetCKContext();
+        m_TimeManager = m_CKContext ? m_CKContext->GetTimeManager() : nullptr;
 
-    AnsiPalette::SetLoaderDirProvider([path = utils::Utf8ToUtf16(m_Context.GetDirectoryUtf8(BML_DIR_LOADER))] {
-        return path;
-    });
+        auto behavior = Behavior::Session::Open(m_Context.LoaderContextHandle());
+        if (behavior)
+            m_Behavior = std::move(behavior).Value();
+        else
+            m_Logger.Warn("Behavior authoring is unavailable to Loader services: %s",
+                          behavior.GetStatus().Message.empty()
+                              ? "could not open the BML session"
+                              : behavior.GetStatus().Message.c_str());
 
-    (void) m_Context.LoadConfig(&m_Config);
-    InitConfigs();
-    ApplySettings(Startup);
-    m_HUD.ApplyConfig();
-    m_Console.ApplyConfig();
-    m_CustomMaps.ApplyConfig();
-    InitGUI();
-    StartFeatures();
+        AnsiPalette::SetLoaderDirProvider(
+            [path = utils::Utf8ToUtf16(m_Context.GetDirectoryUtf8(BML_DIR_LOADER))] {
+                return path;
+            });
+        m_AnsiProviderSet = true;
+
+        (void) m_Context.LoadConfig(&m_Config);
+        InitConfigs();
+        m_ConfigLoaded = true;
+        ApplySettings(Startup);
+        m_HUD.ApplyConfig();
+        m_Console.ApplyConfig();
+        m_CustomMaps.ApplyConfig();
+
+        InitGUI();
+        m_GuiInited = true;
+
+        StartFeatures();
+        m_FeaturesStarted = true;
+        m_Started = true;
+        return true;
+    } catch (const std::exception &e) {
+        m_Logger.Error("Failed to start LoaderServices: %s", e.what());
+    } catch (...) {
+        m_Logger.Error("Failed to start LoaderServices due to an unknown exception.");
+    }
+    (void) Stop();
+    return false;
 }
 
-void LoaderServices::Stop() {
+bool LoaderServices::Stop() {
+    if (!m_Started && !m_FeaturesStarted && !m_GuiInited && !m_AnsiProviderSet &&
+        !m_ConfigLoaded && !m_Behavior && !m_CKContext) {
+        return true;
+    }
+
 #if BML_ENABLE_UI_AUTOMATION
     UiAutomation::Shutdown();
 #endif
-    StopFeatures();
-    AnsiPalette::SetLoaderDirProvider({});
+    if (m_FeaturesStarted) {
+        if (!StopFeatures())
+            return false;
+        UnbindGameplayTimer();
+        m_Console.OnUnload();
+        m_HUD.OnUnload();
+        m_CustomMaps.OnUnload();
+        m_GameplayTweaks.OnUnload();
+        m_GameEventHooks.OnUnload();
+        m_ModsMenuEntry.Unload();
+        m_FeaturesStarted = false;
+    }
 
-    UnbindGameplayTimer();
-    m_Console.OnUnload();
-    m_HUD.OnUnload();
-    m_CustomMaps.OnUnload();
-    m_GameplayTweaks.OnUnload();
-    m_GameEventHooks.OnUnload();
-    m_ModsMenuEntry.Unload();
+    if (m_AnsiProviderSet) {
+        AnsiPalette::SetLoaderDirProvider({});
+        m_AnsiProviderSet = false;
+    }
+
     m_Behavior.Reset();
 
-    BuiHost::CleanupResources(m_CKContext);
-
-    if (m_EnableIniSettings && m_EnableIniSettings->GetBoolean()) {
-        Overlay::ImGuiContextScope imguiScope;
-        if (imguiScope.IsActive()) {
-            ImGui::SaveIniSettingsToDisk(m_ImGuiIniFilename.c_str());
+    if (m_GuiInited) {
+        {
+            Overlay::ImGuiContextScope imguiScope;
+            if (imguiScope.IsActive()) {
+                if (m_EnableIniSettings && m_EnableIniSettings->GetBoolean() &&
+                    !m_ImGuiIniFilename.empty()) {
+                    ImGui::SaveIniSettingsToDisk(m_ImGuiIniFilename.c_str());
+                }
+                ImGui::GetIO().LogFilename = nullptr;
+            }
         }
+        BuiHost::CleanupResources(m_CKContext);
+        m_GuiInited = false;
     }
 
     m_TimeManager = nullptr;
     m_CKContext = nullptr;
-    FlushConfig(false, false);
+    if (m_ConfigLoaded) {
+        FlushConfig(false, false);
+        m_ConfigLoaded = false;
+    }
+    m_Started = false;
+    return true;
 }
 
 void LoaderServices::StartFeatures() {
@@ -254,9 +302,11 @@ void LoaderServices::StartFeatures() {
     RegisterBuiltinCapabilities(m_Context, m_Logger);
 }
 
-void LoaderServices::StopFeatures() {
-    (void) m_Context.RetireCallbackCommands(&m_Context);
+bool LoaderServices::StopFeatures() {
+    if (!m_Context.RetireCallbackCommands(&m_Context))
+        return false;
     UnregisterBuiltinCapabilities(m_Context);
+    return true;
 }
 
 void LoaderServices::OnLoadObject(const char *filename) {

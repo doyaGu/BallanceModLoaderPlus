@@ -107,12 +107,14 @@ if (BML_WITH_ANGELSCRIPT)
             SOURCES
             ScriptEventServiceTest.cpp
             ScriptServiceLifecycleStubs.cpp
+            ${BML_SOURCE_DIR}/Api/EventRegistry.cpp
             ${BML_SOURCE_DIR}/AngelScript/ScriptEventService.cpp
             ${BML_SOURCE_DIR}/AngelScript/ScriptCallbackEvents.cpp
             ${BML_SOURCE_DIR}/AngelScript/ScriptDiagnostic.cpp
             ${BML_SOURCE_DIR}/AngelScript/ScriptFunctionSupport.cpp
             ${BML_SOURCE_DIR}/AngelScript/ScriptStringInterop.cpp
             ${BML_SOURCE_DIR}/Loader/ModCallFrame.cpp
+            ${BML_SOURCE_DIR}/Loader/ModResourceRegistry.cpp
             DEPENDENCIES
             BML_StringUtils
             CK2 VxMath

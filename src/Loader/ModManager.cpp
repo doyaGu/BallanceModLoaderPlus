@@ -52,9 +52,9 @@ CKERROR ModManager::OnCKInit() {
 }
 
 CKERROR ModManager::OnCKEnd() {
-    const bool stopped = StopRuntime();
-    const bool shutdown = m_ModContext->Shutdown();
-    return stopped && shutdown ? CK_OK : CKERR_NOTINITIALIZED;
+    if (!StopRuntime())
+        return CKERR_NOTINITIALIZED;
+    return m_ModContext->Shutdown() ? CK_OK : CKERR_NOTINITIALIZED;
 }
 
 CKERROR ModManager::OnCKPlay() {
@@ -66,11 +66,12 @@ CKERROR ModManager::OnCKPlay() {
 }
 
 CKERROR ModManager::OnCKReset() {
-    const bool stopped = StopRuntime();
+    if (!StopRuntime())
+        return CKERR_NOTINITIALIZED;
     if (m_ModContext)
         m_ModContext->ResetVirtoolsWorld();
 
-    return stopped ? CK_OK : CKERR_NOTINITIALIZED;
+    return CK_OK;
 }
 
 CKERROR ModManager::PreClearAll() {
@@ -163,11 +164,20 @@ bool ModManager::StartRuntime() {
     }
 
     m_RenderContext = renderContext;
+    Overlay::SetFrameProductionBlocked(false);
     Overlay::ImGuiContextScope scope;
     if (!m_ModContext->StartRuntime()) {
-        Overlay::ImGuiShutdownRenderer(m_Context);
-        m_ModContext->DetachRenderHook();
-        m_RenderContext = nullptr;
+        const bool fullyRolledBack =
+            !m_ModContext->AreModsLoaded() &&
+            !m_ModContext->AreModsInited() &&
+            m_ModContext->GetModLoader().GetModCount() == 0 &&
+            m_ModContext->GetLoaderServices() == nullptr &&
+            m_ModContext->GetGameplayTypeRegistry() == nullptr &&
+            m_ModContext->LoaderContextHandle() == 0;
+        if (fullyRolledBack && Overlay::ImGuiShutdownRenderer(m_Context)) {
+            if (m_ModContext->DetachRenderHook())
+                m_RenderContext = nullptr;
+        }
         return false;
     }
 
@@ -183,30 +193,35 @@ bool ModManager::StopRuntime() {
     if (!m_ModContext)
         return true;
 
-    if (auto *input = m_ModContext->GetInputManager())
-        DeferInputPostProcess(*input, false);
+    Overlay::SetFrameProductionBlocked(true);
+    if (Overlay::IsImGuiRenderingInFlight()) {
+        if (m_ModContext->GetLogger())
+            m_ModContext->GetLogger()->Error(
+                "Retaining ImGui renderer and hooks because overlay rendering is currently in flight.");
+        return false;
+    }
 
-    bool stopped = true;
+    if (!m_ModContext->StopRuntime()) {
+        if (m_ModContext->GetLogger())
+            m_ModContext->GetLogger()->Error(
+                "Retaining ImGui renderer and hooks because Mod runtime stop did not complete.");
+        return false;
+    }
+
     if (m_RenderContext) {
         Overlay::ImGuiContextScope scope;
-        Overlay::ImGuiEndFrame();
+        if (!Overlay::ImGuiShutdownRenderer(m_Context)) {
+            if (m_ModContext->GetLogger())
+                m_ModContext->GetLogger()->Error(
+                    "Retaining ImGui renderer and hooks because renderer shutdown is busy.");
+            return false;
+        }
         SetOverlayCursorVisible(false);
-        stopped = m_ModContext->StopRuntime();
-        if (!stopped) {
-            if (m_ModContext->GetLogger())
-                m_ModContext->GetLogger()->Error("Retaining ImGui renderer and hooks because Mod runtime stop did not complete.");
-            return false;
-        }
-        Overlay::ImGuiShutdownRenderer(m_Context);
         m_RenderContext = nullptr;
-    } else {
-        stopped = m_ModContext->StopRuntime();
-        if (!stopped) {
-            if (m_ModContext->GetLogger())
-                m_ModContext->GetLogger()->Error("Retaining hooks because Mod runtime stop did not complete.");
-            return false;
-        }
     }
+
+    if (auto *input = m_ModContext->GetInputManager())
+        DeferInputPostProcess(*input, false);
 
     const bool detached = m_ModContext->DetachRenderHook();
     if (!detached && m_ModContext->GetLogger())

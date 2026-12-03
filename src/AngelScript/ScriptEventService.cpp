@@ -1,16 +1,19 @@
 #include "ScriptEventService.h"
 
-#include <array>
-#include <atomic>
 #include <mutex>
 #include <new>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "Api/EventApi.h"
+#include "Api/EventRegistry.h"
 #include "Api/ModApi.h"
 #include "BML/Detail/Api.hpp"
 #include "Loader/ModContext.h"
+#include "Loader/ModRecord.h"
+#include "Loader/ModResourceRegistry.h"
 #include "ScriptAngelScriptHandle.h"
 #include "ScriptDiagnostic.h"
 #include "ScriptFunctionSupport.h"
@@ -20,32 +23,30 @@
 
 namespace BML {
 
-enum class ScriptCommandPhaseFilter {
-    All = 0,
-    Pre = 1,
-    Post = 2,
+namespace {
+
+struct TrackedBinding {
+    asIScriptFunction *Callback = nullptr;
+    std::shared_ptr<ScriptControlTicket> Ticket;
 };
 
-struct ScriptEventListenerNode {
-    std::uint64_t Id = 0;
-    std::uint64_t Generation = 0;
-    int FilterValue = -1;
-    bool Wildcard = false;
-    ScriptCommandPhaseFilter CommandFilter = ScriptCommandPhaseFilter::All;
-    bool Canceled = false;
-    int InFlight = 0;
+struct ScriptEventBinding {
+    std::weak_ptr<ScriptEventServiceState> State;
+    Api::EventFamily Family = Api::EventFamily::Game;
+    bool WildcardGame = false;
     asIScriptFunction *Callback = nullptr;
     bool OwnsFunctionRef = false;
     std::shared_ptr<ScriptControlTicket> Ticket;
+    BML_EventHandle HostHandle = BML_EVENT_INVALID_HANDLE;
 #ifdef BML_TEST
     std::function<void()> TestCallback;
 #endif
 
-    ScriptEventListenerNode() = default;
-    ScriptEventListenerNode(const ScriptEventListenerNode &) = delete;
-    ScriptEventListenerNode &operator=(const ScriptEventListenerNode &) = delete;
+    ScriptEventBinding() = default;
+    ScriptEventBinding(const ScriptEventBinding &) = delete;
+    ScriptEventBinding &operator=(const ScriptEventBinding &) = delete;
 
-    ~ScriptEventListenerNode() {
+    ~ScriptEventBinding() {
         if (OwnsFunctionRef && Callback) {
             Callback->Release();
             Callback = nullptr;
@@ -54,95 +55,247 @@ struct ScriptEventListenerNode {
     }
 };
 
-struct ScriptEventChannelState {
-    int DispatchDepth = 0;
-    bool Compacting = false;
-    std::vector<std::shared_ptr<ScriptEventListenerNode>> Nodes;
-};
+} // namespace
 
 class ScriptEventServiceState {
 public:
     mutable std::mutex Mutex;
     ModContext *Context = nullptr;
     ScriptMod *Owner = nullptr;
+    ModRecord *OwnerRecord = nullptr;
     ScriptModRuntime *Runtime = nullptr;
     ScriptModContextView *ContextView = nullptr;
+    Api::EventRegistry *Registry = nullptr;
+    BML_ModContextHandle OwnerContext = 0;
     bool Active = false;
     bool Accepting = false;
-    std::uint64_t NextId = 1;
-    std::uint64_t NextGeneration = 1;
-    std::array<ScriptEventChannelState, static_cast<size_t>(ScriptEventChannelId::Count)> Channels;
+    std::unordered_map<BML_EventHandle, TrackedBinding> ActiveBindings;
+#ifdef BML_TEST
+    // Declared so destruction runs TestRegistry -> TestResources -> TestOwnerRecord.
+    std::unique_ptr<ModRecord> TestOwnerRecord;
+    std::unique_ptr<ModResourceRegistry> TestResources;
+    std::unique_ptr<Api::EventRegistry> TestRegistry;
+#endif
 };
 
-static ScriptEventChannelState &ChannelAt(ScriptEventServiceState &state, ScriptEventChannelId id) {
-    return state.Channels[static_cast<size_t>(id)];
+namespace {
+
+void BML_CDECL ReleaseScriptBinding(void *userData) noexcept {
+    auto *binding = static_cast<ScriptEventBinding *>(userData);
+    if (!binding)
+        return;
+    if (auto state = binding->State.lock()) {
+        std::lock_guard<std::mutex> guard(state->Mutex);
+        if (binding->HostHandle != BML_EVENT_INVALID_HANDLE)
+            state->ActiveBindings.erase(binding->HostHandle);
+    }
+    if (binding->Ticket)
+        binding->Ticket->Terminal = true;
+    delete binding;
 }
 
-static const ScriptEventChannelState &ChannelAt(const ScriptEventServiceState &state,
-                                                ScriptEventChannelId id) {
-    return state.Channels[static_cast<size_t>(id)];
-}
+template <class WriteArgsFn>
+int ExecuteScriptEventCallback(ScriptMod *owner,
+                               asIScriptFunction *callback,
+                               const char *failurePrefix,
+                               WriteArgsFn &&writeArgs) noexcept {
+    try {
+        struct ArgsPayload {
+            const std::decay_t<WriteArgsFn> *Writer;
+        } argsPayload{&writeArgs};
 
-static std::vector<std::shared_ptr<ScriptEventListenerNode>>
-CompactChannelLocked(ScriptEventChannelState &channel) {
-    std::vector<std::shared_ptr<ScriptEventListenerNode>> released;
-    if (channel.DispatchDepth > 0 || channel.Compacting)
-        return released;
-    channel.Compacting = true;
-    size_t write = 0;
-    for (size_t i = 0; i < channel.Nodes.size(); ++i) {
-        const auto &node = channel.Nodes[i];
-        if (!node || (node->Canceled && node->InFlight == 0)) {
-            if (node)
-                released.push_back(std::move(channel.Nodes[i]));
-        } else {
-            if (write != i)
-                channel.Nodes[write] = std::move(channel.Nodes[i]);
-            ++write;
+        ScriptFunctionCall call;
+        call.Function = callback;
+        call.Object = nullptr;
+        call.Owner = owner;
+        call.Phase = ScriptDiagnosticPhase::Callback;
+        call.FailurePrefix = failurePrefix;
+        call.InvalidStateMessage = "Event listener has invalid runtime state.";
+        call.ContextFailureMessage = "Unable to create AngelScript context for event listener.";
+        call.SuspendedMessage = "script event listener suspended";
+        call.WriteArgs = [](asIScriptContext *ctx, void *userdata) -> int {
+            auto *p = static_cast<ArgsPayload *>(userdata);
+            return (*p->Writer)(ctx);
+        };
+        call.UserData = &argsPayload;
+
+        ScriptDiagnostic diagnostic;
+        if (!ExecuteScriptFunction(call, diagnostic)) {
+            if (owner)
+                owner->ReportCallbackFailure(diagnostic);
+            return BML_ERROR_SCRIPT_EXECUTION;
         }
+        return BML_OK;
+    } catch (...) {
+        if (owner) {
+            owner->ReportCallbackFailure(MakeScriptDiagnostic(
+                ScriptDiagnosticPhase::Callback,
+                std::string(failurePrefix ? failurePrefix : "Event listener failed") +
+                    ": unexpected host exception."));
+        }
+        return BML_ERROR_SCRIPT_EXECUTION;
     }
-    channel.Nodes.resize(write);
-    channel.Compacting = false;
-    return released;
 }
 
-static std::shared_ptr<ScriptEventListenerNode>
-FindNodeLocked(ScriptEventChannelState &channel, std::uint64_t id, std::uint64_t generation) {
-    for (const auto &node : channel.Nodes) {
-        if (node && node->Id == id && node->Generation == generation && !node->Canceled)
-            return node;
-    }
-    return nullptr;
-}
+int InvokeScriptBinding(void *userData, BML_ModContextHandle, const void *payload) noexcept {
+    auto *binding = static_cast<ScriptEventBinding *>(userData);
+    if (!binding || !payload)
+        return BML_OK;
 
-static int CancelEventNode(const std::shared_ptr<ScriptEventServiceState> &state,
-                           ScriptEventChannelId channelId,
-                           std::uint64_t id,
-                           std::uint64_t generation) {
+    auto state = binding->State.lock();
     if (!state)
-        return BML_ERROR_INVALID_HANDLE;
+        return BML_OK;
 
-    std::vector<std::shared_ptr<ScriptEventListenerNode>> released;
-    std::shared_ptr<ScriptEventListenerNode> target;
+    ScriptMod *owner = nullptr;
+    ScriptModContextView *contextView = nullptr;
     {
         std::lock_guard<std::mutex> guard(state->Mutex);
         if (!state->Active)
-            return BML_ERROR_INVALID_HANDLE;
-        ScriptEventChannelState &channel = ChannelAt(*state, channelId);
-        target = FindNodeLocked(channel, id, generation);
-        if (!target)
-            return BML_ERROR_INVALID_HANDLE;
-        target->Canceled = true;
-        if (target->Ticket)
-            target->Ticket->Terminal = true;
-        released = CompactChannelLocked(channel);
+            return BML_OK;
+        owner = state->Owner;
+        contextView = state->ContextView;
     }
-    target.reset();
-    released.clear();
-    return BML_OK;
+
+#ifdef BML_TEST
+    if (binding->TestCallback) {
+        try {
+            binding->TestCallback();
+            return BML_OK;
+        } catch (...) {
+            return BML_ERROR_FAIL;
+        }
+    }
+#endif
+
+    if (!binding->Callback || !contextView)
+        return BML_OK;
+
+    struct CallScopeGuard {
+        ScriptMod *Owner = nullptr;
+        bool Entered = false;
+        explicit CallScopeGuard(ScriptMod *mod) : Owner(mod) {
+            if (Owner)
+                Entered = Owner->EnterScriptCall();
+        }
+        ~CallScopeGuard() {
+            if (Owner && Entered)
+                Owner->LeaveScriptCall();
+        }
+    } callScope(owner);
+
+    if (owner) {
+        if (!callScope.Entered)
+            return BML_OK;
+        if (!owner->CanDispatchScriptCallback())
+            return BML_OK;
+    }
+
+    switch (binding->Family) {
+    case Api::EventFamily::Game: {
+        const auto &game = *static_cast<const BML_GameEventPayload *>(payload);
+        const ScriptGameEvent scriptEvent = static_cast<ScriptGameEvent>(game.Event);
+        return ExecuteScriptEventCallback(
+            owner, binding->Callback, GetScriptGameEventName(static_cast<int>(scriptEvent)),
+            [contextView, wildcard = binding->WildcardGame,
+             scriptEvent](asIScriptContext *ctx) -> int {
+                int code = ctx->SetArgObject(0, contextView);
+                if (code >= 0 && wildcard)
+                    code = ctx->SetArgDWord(1, static_cast<asDWORD>(scriptEvent));
+                return code;
+            });
+    }
+    case Api::EventFamily::Cheat: {
+        const auto &cheat = *static_cast<const BML_CheatEvent *>(payload);
+        ScriptCheatEventView view(cheat.Enabled != 0);
+        return ExecuteScriptEventCallback(
+            owner, binding->Callback, "OnCheatChanged listener failed",
+            [contextView, &view](asIScriptContext *ctx) -> int {
+                int code = ctx->SetArgObject(0, contextView);
+                if (code >= 0)
+                    code = ctx->SetArgObject(1, &view);
+                return code;
+            });
+    }
+    case Api::EventFamily::LoadObject: {
+        const auto &loadObj = *static_cast<const BML_LoadObjectEvent *>(payload);
+        ScriptLoadObjectEventView view(loadObj);
+        return ExecuteScriptEventCallback(
+            owner, binding->Callback, "OnLoadObject listener failed",
+            [contextView, &view](asIScriptContext *ctx) -> int {
+                int code = ctx->SetArgObject(0, contextView);
+                if (code >= 0)
+                    code = ctx->SetArgObject(1, &view);
+                return code;
+            });
+    }
+    case Api::EventFamily::LoadScript: {
+        const auto &loadScript = *static_cast<const BML_LoadScriptEvent *>(payload);
+        ScriptLoadScriptEventView view(loadScript);
+        return ExecuteScriptEventCallback(
+            owner, binding->Callback, "OnLoadScript listener failed",
+            [contextView, &view](asIScriptContext *ctx) -> int {
+                int code = ctx->SetArgObject(0, contextView);
+                if (code >= 0)
+                    code = ctx->SetArgObject(1, &view);
+                return code;
+            });
+    }
+    case Api::EventFamily::Command: {
+        const auto &cmd = *static_cast<const BML_CommandEvent *>(payload);
+        ScriptCommandEventView view(cmd);
+        const char *prefix = (cmd.Phase == BML_COMMAND_EVENT_PRE)
+                                 ? "OnPreCommand listener failed"
+                                 : "OnPostCommand listener failed";
+        return ExecuteScriptEventCallback(
+            owner, binding->Callback, prefix, [contextView, &view](asIScriptContext *ctx) -> int {
+                int code = ctx->SetArgObject(0, contextView);
+                if (code >= 0)
+                    code = ctx->SetArgObject(1, &view);
+                return code;
+            });
+    }
+    case Api::EventFamily::Config: {
+        const auto &cfg = *static_cast<const BML_ConfigEvent *>(payload);
+        ScriptConfigEventView view(cfg, contextView->RuntimeScope());
+        return ExecuteScriptEventCallback(
+            owner, binding->Callback, "OnConfigChanged listener failed",
+            [contextView, &view](asIScriptContext *ctx) -> int {
+                int code = ctx->SetArgObject(0, contextView);
+                if (code >= 0)
+                    code = ctx->SetArgObject(1, &view);
+                return code;
+            });
+    }
+    case Api::EventFamily::Physicalize: {
+        const auto &phys = *static_cast<const BML_PhysicalizeEvent *>(payload);
+        ScriptPhysicalizeEventView view(phys);
+        return ExecuteScriptEventCallback(
+            owner, binding->Callback, "OnPhysicalize listener failed",
+            [contextView, &view](asIScriptContext *ctx) -> int {
+                int code = ctx->SetArgObject(0, contextView);
+                if (code >= 0)
+                    code = ctx->SetArgObject(1, &view);
+                return code;
+            });
+    }
+    case Api::EventFamily::Unphysicalize: {
+        const auto &obj = *static_cast<const BML_ObjectEvent *>(payload);
+        ScriptObjectEventView view(obj);
+        return ExecuteScriptEventCallback(
+            owner, binding->Callback, "OnUnphysicalize listener failed",
+            [contextView, &view](asIScriptContext *ctx) -> int {
+                int code = ctx->SetArgObject(0, contextView);
+                if (code >= 0)
+                    code = ctx->SetArgObject(1, &view);
+                return code;
+            });
+    }
+    default:
+        return BML_OK;
+    }
 }
 
-static bool HasContextAndEventSignature(asIScriptFunction *callback, const char *eventTypeDecl) {
+bool HasContextAndEventSignature(asIScriptFunction *callback, const char *eventTypeDecl) {
     if (!callback)
         return false;
     const ScriptFunctionParam params[] = {
@@ -152,7 +305,7 @@ static bool HasContextAndEventSignature(asIScriptFunction *callback, const char 
     return ScriptFunctionHasSignature(callback, asTYPEID_VOID, params, 2);
 }
 
-static bool HasGameEventSignature(asIScriptFunction *callback, bool wildcard) {
+bool HasGameEventSignature(asIScriptFunction *callback, bool wildcard) {
     if (!callback)
         return false;
     if (wildcard) {
@@ -168,22 +321,138 @@ static bool HasGameEventSignature(asIScriptFunction *callback, bool wildcard) {
     return ScriptFunctionHasSignature(callback, asTYPEID_VOID, params, 1);
 }
 
-static void RecordEventDiagnostic(const std::shared_ptr<ScriptEventServiceState> &state,
-                                  const ScriptDiagnostic &diagnostic,
-                                  bool fail) {
-    if (!state || !state->Owner)
-        return;
-    if (fail)
-        state->Owner->ReportCallbackFailure(diagnostic);
-    else
-        state->Owner->RecordScriptDiagnostic(diagnostic);
+int CancelTrackedHandle(const std::shared_ptr<ScriptEventServiceState> &state,
+                        BML_EventHandle hostHandle) {
+    if (!state || hostHandle == BML_EVENT_INVALID_HANDLE)
+        return BML_ERROR_INVALID_HANDLE;
+
+    Api::EventRegistry *registry = nullptr;
+    BML_ModContextHandle ownerContext = 0;
+    bool isMainThread = true;
+    {
+        std::lock_guard<std::mutex> guard(state->Mutex);
+        if (!state->Active || !state->Registry || state->OwnerContext == 0)
+            return BML_ERROR_INVALID_HANDLE;
+        const auto it = state->ActiveBindings.find(hostHandle);
+        if (it == state->ActiveBindings.end())
+            return BML_ERROR_INVALID_HANDLE;
+        if (it->second.Ticket)
+            it->second.Ticket->Terminal = true;
+        state->ActiveBindings.erase(it);
+        registry = state->Registry;
+        ownerContext = state->OwnerContext;
+        if (state->Context)
+            isMainThread = state->Context->IsMainThread();
+    }
+
+    const int status = registry->Unsubscribe(ownerContext, hostHandle);
+    if (status == BML_OK && isMainThread)
+        (void)registry->Resources().PumpFinalReleases();
+    return status;
 }
 
+int SubscribeScriptEvent(const std::shared_ptr<ScriptEventServiceState> &state,
+                         Api::EventFamily family,
+                         uint32_t filterCode,
+                         bool wildcardGame,
+                         asIScriptFunction *callback,
+                         ScriptEventHandle *&outHandle) {
+    outHandle = nullptr;
+    if (!state)
+        return BML_ERROR_INVALID_HANDLE;
+    if (!callback)
+        return BML_ERROR_INVALID_PARAMETER;
+
+    ModContext *context = nullptr;
+    ScriptMod *owner = nullptr;
+    ModRecord *ownerRecord = nullptr;
+    Api::EventRegistry *registry = nullptr;
+    BML_ModContextHandle ownerContext = 0;
+    std::shared_ptr<ScriptRuntimeScope> authorScope;
+    {
+        std::lock_guard<std::mutex> guard(state->Mutex);
+        if (!state->Active || !state->Context || !state->Owner || !state->OwnerRecord ||
+            !state->Registry || state->OwnerContext == 0) {
+            return BML_ERROR_INVALID_HANDLE;
+        }
+        if (!state->Accepting)
+            return BML_ERROR_FROZEN;
+        context = state->Context;
+        owner = state->Owner;
+        ownerRecord = state->OwnerRecord;
+        registry = state->Registry;
+        ownerContext = state->OwnerContext;
+        authorScope = state->ContextView ? state->ContextView->RuntimeScope().lock() : nullptr;
+    }
+
+    if (!context->IsMainThread())
+        return BML_ERROR_WRONG_THREAD;
+    if (!Api::AcceptsModWork(*context, *ownerRecord))
+        return BML_ERROR_FROZEN;
+
+    auto *binding = new (std::nothrow) ScriptEventBinding();
+    if (!binding)
+        return BML_ERROR_OUT_OF_MEMORY;
+    binding->State = state;
+    binding->Family = family;
+    binding->WildcardGame = wildcardGame;
+    callback->AddRef();
+    binding->Callback = callback;
+    binding->OwnsFunctionRef = true;
+    binding->Ticket = std::make_shared<ScriptControlTicket>(authorScope);
+
+    Api::EventRegistry::RegisterRequest req;
+    req.Family = family;
+    req.Owner = ownerRecord;
+    req.OwnerContext = ownerContext;
+    req.FilterCode = filterCode;
+    req.IsScript = true;
+    req.Script = &InvokeScriptBinding;
+    req.UserData = binding;
+    req.Release = &ReleaseScriptBinding;
+
+    BML_EventHandle hostHandle = BML_EVENT_INVALID_HANDLE;
+    const int regStatus = registry->Register(std::move(req), hostHandle);
+    if (regStatus != BML_OK) {
+        delete binding;
+        return regStatus;
+    }
+    binding->HostHandle = hostHandle;
+
+    auto *handle = new (std::nothrow) ScriptEventHandle(state, hostHandle);
+    if (!handle) {
+        (void)registry->Unsubscribe(ownerContext, hostHandle);
+        (void)registry->Resources().PumpFinalReleases();
+        return BML_ERROR_OUT_OF_MEMORY;
+    }
+    handle->Ticket = binding->Ticket;
+
+    int raceErr = BML_OK;
+    {
+        std::lock_guard<std::mutex> guard(state->Mutex);
+        if (!state->Active || !state->Accepting || state->Registry != registry ||
+            state->OwnerContext != ownerContext) {
+            raceErr = state->Active ? BML_ERROR_FROZEN : BML_ERROR_INVALID_HANDLE;
+        } else {
+            state->ActiveBindings.emplace(hostHandle, TrackedBinding{callback, binding->Ticket});
+        }
+    }
+    if (raceErr != BML_OK) {
+        delete handle;
+        (void)registry->Unsubscribe(ownerContext, hostHandle);
+        (void)registry->Resources().PumpFinalReleases();
+        return raceErr;
+    }
+
+    outHandle = handle;
+    return BML_OK;
+}
+
+} // namespace
+
 ScriptEventHandle::ScriptEventHandle(std::weak_ptr<ScriptEventServiceState> state,
-                                     ScriptEventChannelId channel,
-                                     std::uint64_t id,
-                                     std::uint64_t generation)
-    : m_State(std::move(state)), m_Channel(channel), m_Id(id), m_Generation(generation) {}
+                                     BML_EventHandle hostHandle)
+    : m_State(std::move(state)), m_HostHandle(hostHandle) {}
 
 void ScriptEventHandle::AddRef() {
     ++m_RefCount;
@@ -195,7 +464,7 @@ void ScriptEventHandle::Release() {
 }
 
 bool ScriptEventHandle::IsValid() const {
-    if (!Ticket)
+    if (!Ticket || m_HostHandle == BML_EVENT_INVALID_HANDLE)
         return false;
     ScriptRuntimeAccess access(*Ticket);
     if (access.Code() != BML_OK)
@@ -204,9 +473,10 @@ bool ScriptEventHandle::IsValid() const {
     if (!state)
         return false;
     std::lock_guard<std::mutex> guard(state->Mutex);
-    if (!state->Active)
+    if (!state->Active || !state->Registry || state->OwnerContext == 0)
         return false;
-    return FindNodeLocked(ChannelAt(*state, m_Channel), m_Id, m_Generation) != nullptr;
+    return state->ActiveBindings.find(m_HostHandle) != state->ActiveBindings.end() &&
+           state->Registry->IsHandleActive(state->OwnerContext, m_HostHandle);
 }
 
 int ScriptEventHandle::Cancel() try {
@@ -218,7 +488,7 @@ int ScriptEventHandle::Cancel() try {
     auto state = m_State.lock();
     if (!state)
         return BML_ERROR_INVALID_HANDLE;
-    int code = CancelEventNode(state, m_Channel, m_Id, m_Generation);
+    const int code = CancelTrackedHandle(state, m_HostHandle);
     if (code == BML_OK)
         Ticket->Terminal = true;
     return code;
@@ -233,7 +503,7 @@ ScriptEventService::ScriptEventService()
 
 ScriptEventService::~ScriptEventService() {
     try {
-        Release();
+        (void)Release();
     } catch (...) {
     }
 }
@@ -242,17 +512,52 @@ bool ScriptEventService::Bind(ModContext *context,
                               ScriptMod *owner,
                               ScriptModRuntime *runtime,
                               ScriptModContextView *contextView) {
-    Release();
+    if (!Release())
+        return false;
     try {
         m_State = std::make_shared<ScriptEventServiceState>();
     } catch (const std::bad_alloc &) {
         return false;
     }
+
+    Api::EventRegistry *registry = nullptr;
+    ModRecord *ownerRecord = nullptr;
+    BML_ModContextHandle ownerContext = 0;
+
+    if (context) {
+        if (!owner || !contextView)
+            return false;
+        auto authorScope = contextView->RuntimeScope().lock();
+        if (!authorScope || authorScope->Context == 0)
+            return false;
+        registry = &context->GetEventApi().Registry();
+        ownerRecord = &owner->Registration();
+        ownerContext = authorScope->Context;
+    } else {
+#ifdef BML_TEST
+        m_State->TestOwnerRecord = std::make_unique<ModRecord>(nullptr);
+        m_State->TestResources = std::make_unique<ModResourceRegistry>();
+        m_State->TestRegistry = std::make_unique<Api::EventRegistry>(*m_State->TestResources);
+        if (m_State->TestResources->IssueOwner("test.script", m_State->TestOwnerRecord.get(),
+                                               nullptr, 1, OwnerKind::Script,
+                                               ownerContext) != BML_OK) {
+            return false;
+        }
+        registry = m_State->TestRegistry.get();
+        ownerRecord = m_State->TestOwnerRecord.get();
+#else
+        return false;
+#endif
+    }
+
     std::lock_guard<std::mutex> guard(m_State->Mutex);
     m_State->Context = context;
     m_State->Owner = owner;
+    m_State->OwnerRecord = ownerRecord;
     m_State->Runtime = runtime;
     m_State->ContextView = contextView;
+    m_State->Registry = registry;
+    m_State->OwnerContext = ownerContext;
     m_State->Active = true;
     m_State->Accepting = true;
     return true;
@@ -262,435 +567,196 @@ void ScriptEventService::Freeze() {
     std::shared_ptr<ScriptEventServiceState> state = m_State;
     if (!state)
         return;
-    std::vector<std::shared_ptr<ScriptEventListenerNode>> released;
+
+    Api::EventRegistry *registry = nullptr;
+    BML_ModContextHandle ownerContext = 0;
+    bool isMainThread = true;
     {
         std::lock_guard<std::mutex> guard(state->Mutex);
         state->Accepting = false;
-        for (auto &channel : state->Channels) {
-            for (const auto &node : channel.Nodes) {
-                if (node) {
-                    node->Canceled = true;
-                    if (node->Ticket)
-                        node->Ticket->Terminal = true;
-                }
-            }
-            auto compacted = CompactChannelLocked(channel);
-            released.insert(released.end(),
-                            std::make_move_iterator(compacted.begin()),
-                            std::make_move_iterator(compacted.end()));
+        for (auto &entry : state->ActiveBindings) {
+            if (entry.second.Ticket)
+                entry.second.Ticket->Terminal = true;
         }
+        state->ActiveBindings.clear();
+        registry = state->Registry;
+        ownerContext = state->OwnerContext;
+        if (state->Context)
+            isMainThread = state->Context->IsMainThread();
     }
-    released.clear();
+
+    if (registry && ownerContext != 0) {
+        registry->CancelContext(ownerContext);
+        if (isMainThread)
+            (void)registry->Resources().PumpFinalReleases();
+    }
 }
 
-bool ScriptEventService::Release() {
+bool ScriptEventService::Release(bool *outRetryable, std::string *outDiagnostic) {
+    if (outRetryable)
+        *outRetryable = false;
+    if (outDiagnostic)
+        outDiagnostic->clear();
+
     std::shared_ptr<ScriptEventServiceState> state = m_State;
     if (!state)
         return true;
 
-    std::vector<std::shared_ptr<ScriptEventListenerNode>> released;
+    Api::EventRegistry *registry = nullptr;
+    BML_ModContextHandle ownerContext = 0;
+    bool isMainThread = true;
     {
         std::lock_guard<std::mutex> guard(state->Mutex);
         state->Accepting = false;
         state->Active = false;
-        for (auto &channel : state->Channels) {
-            for (const auto &node : channel.Nodes) {
-                if (node) {
-                    node->Canceled = true;
-                    if (node->Ticket)
-                        node->Ticket->Terminal = true;
-                }
-            }
-            auto moved = std::move(channel.Nodes);
-            channel.Nodes.clear();
-            for (auto &node : moved) {
-                if (node)
-                    released.push_back(std::move(node));
-            }
+        for (auto &entry : state->ActiveBindings) {
+            if (entry.second.Ticket)
+                entry.second.Ticket->Terminal = true;
         }
-        state->Context = nullptr;
-        state->Owner = nullptr;
-        state->Runtime = nullptr;
-        state->ContextView = nullptr;
+        state->ActiveBindings.clear();
+        registry = state->Registry;
+        ownerContext = state->OwnerContext;
+        if (state->Context)
+            isMainThread = state->Context->IsMainThread();
     }
-    released.clear();
+
+    if (registry && ownerContext != 0) {
+        registry->CancelContext(ownerContext);
+        if (isMainThread)
+            (void)registry->Resources().PumpFinalReleases();
+        if (registry->HasLiveEntriesForContext(ownerContext)) {
+            if (outRetryable)
+                *outRetryable = true;
+            if (outDiagnostic)
+                *outDiagnostic = "Script event listeners still have active in-flight dispatch leases.";
+            return false;
+        }
+    }
+
+    std::lock_guard<std::mutex> guard(state->Mutex);
+    state->Context = nullptr;
+    state->Owner = nullptr;
+    state->OwnerRecord = nullptr;
+    state->Runtime = nullptr;
+    state->ContextView = nullptr;
+    state->Registry = nullptr;
+    state->OwnerContext = 0;
+#ifdef BML_TEST
+    state->TestRegistry.reset();
+    state->TestResources.reset();
+    state->TestOwnerRecord.reset();
+#endif
     return true;
 }
 
-static int SubscribeScriptEvent(const std::shared_ptr<ScriptEventServiceState> &state,
-                                ScriptEventChannelId channelId,
-                                int filterValue,
-                                bool wildcard,
-                                ScriptCommandPhaseFilter commandFilter,
-                                asIScriptFunction *callback,
-                                ScriptEventHandle *&outHandle) {
-    outHandle = nullptr;
-    if (!state)
-        return BML_ERROR_INVALID_HANDLE;
-    if (!callback)
-        return BML_ERROR_INVALID_PARAMETER;
-
-    ModContext *context = nullptr;
-    ScriptMod *owner = nullptr;
-    std::shared_ptr<ScriptRuntimeScope> authorScope;
-    {
-        std::lock_guard<std::mutex> guard(state->Mutex);
-        if (!state->Active || !state->Context || !state->Owner)
-            return BML_ERROR_INVALID_HANDLE;
-        if (!state->Accepting)
-            return BML_ERROR_FROZEN;
-        context = state->Context;
-        owner = state->Owner;
-        authorScope = state->ContextView ? state->ContextView->RuntimeScope().lock() : nullptr;
-    }
-
-    if (!context->IsMainThread())
-        return BML_ERROR_WRONG_THREAD;
-    if (!Api::AcceptsModWork(*context, owner->Registration()))
-        return BML_ERROR_FROZEN;
-
-    auto node = std::make_shared<ScriptEventListenerNode>();
-    node->FilterValue = filterValue;
-    node->Wildcard = wildcard;
-    node->CommandFilter = commandFilter;
-    callback->AddRef();
-    node->Callback = callback;
-    node->OwnsFunctionRef = true;
-    node->Ticket = std::make_shared<ScriptControlTicket>(authorScope);
-
-    {
-        std::lock_guard<std::mutex> guard(state->Mutex);
-        if (!state->Active || !state->Accepting || state->Context != context || state->Owner != owner)
-            return state->Active ? BML_ERROR_FROZEN : BML_ERROR_INVALID_HANDLE;
-        node->Id = state->NextId++;
-        if (state->NextId == 0)
-            state->NextId = 1;
-        node->Generation = state->NextGeneration++;
-        if (state->NextGeneration == 0)
-            state->NextGeneration = 1;
-
-        auto *handle =
-            new (std::nothrow) ScriptEventHandle(state, channelId, node->Id, node->Generation);
-        if (!handle)
-            return BML_ERROR_OUT_OF_MEMORY;
-        handle->Ticket = node->Ticket;
-
-        ChannelAt(*state, channelId).Nodes.push_back(std::move(node));
-        outHandle = handle;
-    }
-    return BML_OK;
-}
-
 int ScriptEventService::On(ScriptGameEvent event,
-                             asIScriptFunction *callback,
-                             ScriptEventHandle *&outHandle) {
+                           asIScriptFunction *callback,
+                           ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
     if (event < 0 || event >= ScriptGameEventCount || !HasGameEventSignature(callback, false))
         return BML_ERROR_INVALID_PARAMETER;
-    return SubscribeScriptEvent(m_State, ScriptEventChannelId::GameEvent, static_cast<int>(event),
-                                false, ScriptCommandPhaseFilter::All, callback, outHandle);
+    return SubscribeScriptEvent(m_State, Api::EventFamily::Game, static_cast<uint32_t>(event),
+                                false, callback, outHandle);
 }
 
 int ScriptEventService::OnAnyGameEvent(asIScriptFunction *callback,
-                                         ScriptEventHandle *&outHandle) {
+                                       ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
     if (!HasGameEventSignature(callback, true))
         return BML_ERROR_INVALID_PARAMETER;
-    return SubscribeScriptEvent(m_State, ScriptEventChannelId::GameEvent, -1, true,
-                                ScriptCommandPhaseFilter::All, callback, outHandle);
+    return SubscribeScriptEvent(m_State, Api::EventFamily::Game, BML_GAME_EVENT_ANY, true,
+                                callback, outHandle);
 }
 
 int ScriptEventService::OnCheatChanged(asIScriptFunction *callback,
-                                         ScriptEventHandle *&outHandle) {
+                                       ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
     if (!HasContextAndEventSignature(callback, "BML::CheatEvent"))
         return BML_ERROR_INVALID_PARAMETER;
-    return SubscribeScriptEvent(m_State, ScriptEventChannelId::CheatChanged, 0, false,
-                                ScriptCommandPhaseFilter::All, callback, outHandle);
+    return SubscribeScriptEvent(m_State, Api::EventFamily::Cheat, 0, false, callback, outHandle);
 }
 
 int ScriptEventService::OnLoadObject(asIScriptFunction *callback,
-                                       ScriptEventHandle *&outHandle) {
+                                     ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
     if (!HasContextAndEventSignature(callback, "BML::LoadObjectEvent"))
         return BML_ERROR_INVALID_PARAMETER;
-    return SubscribeScriptEvent(m_State, ScriptEventChannelId::LoadObject, 0, false,
-                                ScriptCommandPhaseFilter::All, callback, outHandle);
+    return SubscribeScriptEvent(m_State, Api::EventFamily::LoadObject, 0, false, callback,
+                                outHandle);
 }
 
 int ScriptEventService::OnLoadScript(asIScriptFunction *callback,
-                                       ScriptEventHandle *&outHandle) {
+                                     ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
     if (!HasContextAndEventSignature(callback, "BML::LoadScriptEvent"))
         return BML_ERROR_INVALID_PARAMETER;
-    return SubscribeScriptEvent(m_State, ScriptEventChannelId::LoadScript, 0, false,
-                                ScriptCommandPhaseFilter::All, callback, outHandle);
+    return SubscribeScriptEvent(m_State, Api::EventFamily::LoadScript, 0, false, callback,
+                                outHandle);
 }
 
 int ScriptEventService::OnCommand(asIScriptFunction *callback, ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
     if (!HasContextAndEventSignature(callback, "BML::CommandEvent"))
         return BML_ERROR_INVALID_PARAMETER;
-    return SubscribeScriptEvent(m_State, ScriptEventChannelId::Command, 0, false,
-                                ScriptCommandPhaseFilter::All, callback, outHandle);
+    return SubscribeScriptEvent(m_State, Api::EventFamily::Command, BML_COMMAND_EVENT_PHASE_ANY,
+                                false, callback, outHandle);
 }
 
 int ScriptEventService::OnPreCommand(asIScriptFunction *callback,
-                                       ScriptEventHandle *&outHandle) {
+                                     ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
     if (!HasContextAndEventSignature(callback, "BML::CommandEvent"))
         return BML_ERROR_INVALID_PARAMETER;
-    return SubscribeScriptEvent(m_State, ScriptEventChannelId::Command, 0, false,
-                                ScriptCommandPhaseFilter::Pre, callback, outHandle);
+    return SubscribeScriptEvent(m_State, Api::EventFamily::Command, BML_COMMAND_EVENT_PRE, false,
+                                callback, outHandle);
 }
 
 int ScriptEventService::OnPostCommand(asIScriptFunction *callback,
-                                        ScriptEventHandle *&outHandle) {
+                                      ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
     if (!HasContextAndEventSignature(callback, "BML::CommandEvent"))
         return BML_ERROR_INVALID_PARAMETER;
-    return SubscribeScriptEvent(m_State, ScriptEventChannelId::Command, 0, false,
-                                ScriptCommandPhaseFilter::Post, callback, outHandle);
+    return SubscribeScriptEvent(m_State, Api::EventFamily::Command, BML_COMMAND_EVENT_POST, false,
+                                callback, outHandle);
 }
 
 int ScriptEventService::OnConfigChanged(asIScriptFunction *callback,
-                                          ScriptEventHandle *&outHandle) {
+                                        ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
     if (!HasContextAndEventSignature(callback, "BML::ConfigEvent"))
         return BML_ERROR_INVALID_PARAMETER;
-    return SubscribeScriptEvent(m_State, ScriptEventChannelId::ConfigChanged, 0, false,
-                                ScriptCommandPhaseFilter::All, callback, outHandle);
+    return SubscribeScriptEvent(m_State, Api::EventFamily::Config, 0, false, callback, outHandle);
 }
 
 int ScriptEventService::OnPhysicalize(asIScriptFunction *callback,
-                                        ScriptEventHandle *&outHandle) {
+                                      ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
     if (!HasContextAndEventSignature(callback, "BML::PhysicalizeEvent"))
         return BML_ERROR_INVALID_PARAMETER;
-    return SubscribeScriptEvent(m_State, ScriptEventChannelId::Physicalize, 0, false,
-                                ScriptCommandPhaseFilter::All, callback, outHandle);
+    return SubscribeScriptEvent(m_State, Api::EventFamily::Physicalize, 0, false, callback,
+                                outHandle);
 }
 
 int ScriptEventService::OnUnphysicalize(asIScriptFunction *callback,
-                                          ScriptEventHandle *&outHandle) {
+                                        ScriptEventHandle *&outHandle) {
     outHandle = nullptr;
     if (!HasContextAndEventSignature(callback, "BML::ObjectEvent"))
         return BML_ERROR_INVALID_PARAMETER;
-    return SubscribeScriptEvent(m_State, ScriptEventChannelId::Unphysicalize, 0, false,
-                                ScriptCommandPhaseFilter::All, callback, outHandle);
-}
-
-template <class FilterPred, class WriteArgsFn>
-static bool DispatchEventChannel(const std::shared_ptr<ScriptEventServiceState> &state,
-                                 ScriptEventChannelId channelId,
-                                 const char *failurePrefix,
-                                 FilterPred &&matches,
-                                 WriteArgsFn &&writeArgs) {
-    if (!state)
-        return true;
-
-    size_t limit = 0;
-    ScriptMod *owner = nullptr;
-    {
-        std::lock_guard<std::mutex> guard(state->Mutex);
-        if (!state->Active || !state->ContextView)
-            return true;
-        owner = state->Owner;
-        if (owner && !owner->CanDispatchScriptServiceCallback())
-            return true;
-        ScriptEventChannelState &channel = ChannelAt(*state, channelId);
-        if (channel.Nodes.empty())
-            return true;
-        ++channel.DispatchDepth;
-        limit = channel.Nodes.size();
-    }
-
-    struct DepthGuard {
-        std::shared_ptr<ScriptEventServiceState> State;
-        ScriptEventChannelId ChannelId;
-        ~DepthGuard() {
-            std::vector<std::shared_ptr<ScriptEventListenerNode>> released;
-            {
-                std::lock_guard<std::mutex> guard(State->Mutex);
-                ScriptEventChannelState &channel = ChannelAt(*State, ChannelId);
-                if (channel.DispatchDepth > 0)
-                    --channel.DispatchDepth;
-                released = CompactChannelLocked(channel);
-            }
-            released.clear();
-        }
-    } depthGuard{state, channelId};
-
-    bool overallOk = true;
-    for (size_t i = 0; i < limit; ++i) {
-        std::shared_ptr<ScriptEventListenerNode> node;
-        ScriptModContextView *contextView = nullptr;
-        {
-            std::lock_guard<std::mutex> guard(state->Mutex);
-            if (!state->Active)
-                break;
-            owner = state->Owner;
-            contextView = state->ContextView;
-            if (owner && !owner->CanDispatchScriptServiceCallback())
-                break;
-            ScriptEventChannelState &channel = ChannelAt(*state, channelId);
-            if (i >= channel.Nodes.size())
-                break;
-            node = channel.Nodes[i];
-            if (!node || node->Canceled || !matches(*node))
-                continue;
-            ++node->InFlight;
-        }
-
-        struct NodeInFlightGuard {
-            std::shared_ptr<ScriptEventServiceState> State;
-            std::shared_ptr<ScriptEventListenerNode> Node;
-            ~NodeInFlightGuard() {
-                if (Node) {
-                    std::lock_guard<std::mutex> guard(State->Mutex);
-                    if (Node->InFlight > 0)
-                        --Node->InFlight;
-                }
-            }
-        } inFlightGuard{state, node};
-
-#ifdef BML_TEST
-        if (node->TestCallback) {
-            node->TestCallback();
-            continue;
-        }
-#endif
-        if (!node->Callback || !contextView)
-            continue;
-
-        struct ArgsPayload {
-            ScriptModContextView *ContextView;
-            const ScriptEventListenerNode *Node;
-            const std::decay_t<WriteArgsFn> *Writer;
-        } payload{contextView, node.get(), &writeArgs};
-
-        ScriptFunctionCall call;
-        call.Function = node->Callback;
-        call.Object = nullptr;
-        call.Owner = owner;
-        call.Phase = ScriptDiagnosticPhase::Callback;
-        call.FailurePrefix = failurePrefix;
-        call.InvalidStateMessage = "Event listener has invalid runtime state.";
-        call.ContextFailureMessage = "Unable to create AngelScript context for event listener.";
-        call.SuspendedMessage = "script event listener suspended";
-        call.WriteArgs = [](asIScriptContext *ctx, void *userdata) -> int {
-            auto *p = static_cast<ArgsPayload *>(userdata);
-            return (*p->Writer)(ctx, p->ContextView, *p->Node);
-        };
-        call.UserData = &payload;
-
-        ScriptDiagnostic diagnostic;
-        if (!ExecuteScriptFunction(call, diagnostic)) {
-            overallOk = false;
-            RecordEventDiagnostic(state, diagnostic, true);
-            break;
-        }
-    }
-
-    return overallOk;
-}
-
-bool ScriptEventService::DispatchGameEvent(ScriptGameEvent event) {
-    return DispatchEventChannel(
-        m_State, ScriptEventChannelId::GameEvent, GetScriptGameEventName(event),
-        [event](const ScriptEventListenerNode &node) {
-            return node.Wildcard || node.FilterValue == static_cast<int>(event);
-        },
-        [event](asIScriptContext *ctx, ScriptModContextView *contextView,
-                const ScriptEventListenerNode &node) -> int {
-            int code = ctx->SetArgObject(0, contextView);
-            if (code >= 0 && node.Wildcard)
-                code = ctx->SetArgDWord(1, static_cast<asDWORD>(event));
-            return code;
-        });
-}
-
-template <class EventView>
-static bool DispatchPayloadChannel(const std::shared_ptr<ScriptEventServiceState> &state,
-                                   ScriptEventChannelId channelId,
-                                   const char *failurePrefix,
-                                   const EventView &event) {
-    return DispatchEventChannel(
-        state, channelId, failurePrefix, [](const ScriptEventListenerNode &) { return true; },
-        [&event](asIScriptContext *ctx, ScriptModContextView *contextView,
-                 const ScriptEventListenerNode &) -> int {
-            int code = ctx->SetArgObject(0, contextView);
-            if (code >= 0)
-                code = ctx->SetArgObject(1, const_cast<EventView *>(&event));
-            return code;
-        });
-}
-
-bool ScriptEventService::DispatchCheatChanged(const ScriptCheatEventView &event) {
-    return DispatchPayloadChannel(m_State, ScriptEventChannelId::CheatChanged,
-                                  "OnCheatChanged listener failed", event);
-}
-
-bool ScriptEventService::DispatchLoadObject(const ScriptLoadObjectEventView &event) {
-    return DispatchPayloadChannel(m_State, ScriptEventChannelId::LoadObject,
-                                  "OnLoadObject listener failed", event);
-}
-
-bool ScriptEventService::DispatchLoadScript(const ScriptLoadScriptEventView &event) {
-    return DispatchPayloadChannel(m_State, ScriptEventChannelId::LoadScript,
-                                  "OnLoadScript listener failed", event);
-}
-
-bool ScriptEventService::DispatchCommand(const ScriptCommandEventView &event) {
-    const ScriptCommandEventPhase phase = event.GetPhase();
-    return DispatchEventChannel(
-        m_State, ScriptEventChannelId::Command,
-        phase == ScriptCommandEventPre ? "OnPreCommand listener failed"
-                                       : "OnPostCommand listener failed",
-        [phase](const ScriptEventListenerNode &node) {
-            if (node.CommandFilter == ScriptCommandPhaseFilter::Pre)
-                return phase == ScriptCommandEventPre;
-            if (node.CommandFilter == ScriptCommandPhaseFilter::Post)
-                return phase == ScriptCommandEventPost;
-            return true;
-        },
-        [&event](asIScriptContext *ctx, ScriptModContextView *contextView,
-                 const ScriptEventListenerNode &) -> int {
-            int code = ctx->SetArgObject(0, contextView);
-            if (code >= 0)
-                code = ctx->SetArgObject(1, const_cast<ScriptCommandEventView *>(&event));
-            return code;
-        });
-}
-
-bool ScriptEventService::DispatchConfigChanged(const ScriptConfigEventView &event) {
-    return DispatchPayloadChannel(m_State, ScriptEventChannelId::ConfigChanged,
-                                  "OnConfigChanged listener failed", event);
-}
-
-bool ScriptEventService::DispatchPhysicalize(const ScriptPhysicalizeEventView &event) {
-    return DispatchPayloadChannel(m_State, ScriptEventChannelId::Physicalize,
-                                  "OnPhysicalize listener failed", event);
-}
-
-bool ScriptEventService::DispatchUnphysicalize(const ScriptObjectEventView &event) {
-    return DispatchPayloadChannel(m_State, ScriptEventChannelId::Unphysicalize,
-                                  "OnUnphysicalize listener failed", event);
+    return SubscribeScriptEvent(m_State, Api::EventFamily::Unphysicalize, 0, false, callback,
+                                outHandle);
 }
 
 bool ScriptEventService::HasRegisteredDelegate(const asIScriptFunction *callback) const {
     if (!callback || !m_State)
         return false;
     std::lock_guard<std::mutex> guard(m_State->Mutex);
-    for (const auto &channel : m_State->Channels) {
-        for (const auto &node : channel.Nodes) {
-            if (!node || node->Canceled || !node->Callback)
-                continue;
-            if (node->Callback == callback ||
-                (node->Callback->GetFuncType() == asFUNC_DELEGATE &&
-                 node->Callback->GetDelegateFunction() == callback)) {
-                return true;
-            }
+    for (const auto &entry : m_State->ActiveBindings) {
+        const asIScriptFunction *fn = entry.second.Callback;
+        if (!fn)
+            continue;
+        if (fn == callback ||
+            (fn->GetFuncType() == asFUNC_DELEGATE && fn->GetDelegateFunction() == callback)) {
+            return true;
         }
     }
     return false;
@@ -700,14 +766,7 @@ size_t ScriptEventService::GetListenerCount() const {
     if (!m_State)
         return 0;
     std::lock_guard<std::mutex> guard(m_State->Mutex);
-    size_t count = 0;
-    for (const auto &channel : m_State->Channels) {
-        for (const auto &node : channel.Nodes) {
-            if (node && !node->Canceled)
-                ++count;
-        }
-    }
-    return count;
+    return m_State->ActiveBindings.size();
 }
 
 #ifdef BML_TEST
@@ -723,35 +782,114 @@ int ScriptEventService::AddTestGameEventListener(ScriptGameEvent event,
     if (!wildcard && (event < 0 || event >= ScriptGameEventCount))
         return BML_ERROR_INVALID_PARAMETER;
 
-    std::lock_guard<std::mutex> guard(m_State->Mutex);
-    if (!m_State->Active)
-        return BML_ERROR_INVALID_HANDLE;
-    if (!m_State->Accepting)
-        return BML_ERROR_FROZEN;
+    Api::EventRegistry *registry = nullptr;
+    ModRecord *ownerRecord = nullptr;
+    BML_ModContextHandle ownerContext = 0;
+    std::shared_ptr<ScriptRuntimeScope> authorScope;
+    {
+        std::lock_guard<std::mutex> guard(m_State->Mutex);
+        if (!m_State->Active || !m_State->Registry || !m_State->OwnerRecord ||
+            m_State->OwnerContext == 0) {
+            return BML_ERROR_INVALID_HANDLE;
+        }
+        if (!m_State->Accepting)
+            return BML_ERROR_FROZEN;
+        registry = m_State->Registry;
+        ownerRecord = m_State->OwnerRecord;
+        ownerContext = m_State->OwnerContext;
+        authorScope = m_State->ContextView ? m_State->ContextView->RuntimeScope().lock() : nullptr;
+    }
 
-    auto node = std::make_shared<ScriptEventListenerNode>();
-    node->Id = m_State->NextId++;
-    if (m_State->NextId == 0)
-        m_State->NextId = 1;
-    node->Generation = m_State->NextGeneration++;
-    if (m_State->NextGeneration == 0)
-        m_State->NextGeneration = 1;
-    node->FilterValue = wildcard ? -1 : static_cast<int>(event);
-    node->Wildcard = wildcard;
-    node->TestCallback = std::move(callback);
-    auto authorScope =
-        m_State->ContextView ? m_State->ContextView->RuntimeScope().lock() : nullptr;
-    node->Ticket = std::make_shared<ScriptControlTicket>(authorScope);
-
-    auto *handle = new (std::nothrow) ScriptEventHandle(
-        m_State, ScriptEventChannelId::GameEvent, node->Id, node->Generation);
-    if (!handle)
+    auto *binding = new (std::nothrow) ScriptEventBinding();
+    if (!binding)
         return BML_ERROR_OUT_OF_MEMORY;
-    handle->Ticket = node->Ticket;
+    binding->State = m_State;
+    binding->Family = Api::EventFamily::Game;
+    binding->WildcardGame = wildcard;
+    binding->TestCallback = std::move(callback);
+    binding->Ticket = std::make_shared<ScriptControlTicket>(authorScope);
 
-    ChannelAt(*m_State, ScriptEventChannelId::GameEvent).Nodes.push_back(std::move(node));
+    Api::EventRegistry::RegisterRequest req;
+    req.Family = Api::EventFamily::Game;
+    req.Owner = ownerRecord;
+    req.OwnerContext = ownerContext;
+    req.FilterCode = wildcard ? BML_GAME_EVENT_ANY : static_cast<uint32_t>(event);
+    req.IsScript = true;
+    req.Script = &InvokeScriptBinding;
+    req.UserData = binding;
+    req.Release = &ReleaseScriptBinding;
+
+    BML_EventHandle hostHandle = BML_EVENT_INVALID_HANDLE;
+    const int regStatus = registry->Register(std::move(req), hostHandle);
+    if (regStatus != BML_OK) {
+        delete binding;
+        return regStatus;
+    }
+    binding->HostHandle = hostHandle;
+
+    auto *handle = new (std::nothrow) ScriptEventHandle(m_State, hostHandle);
+    if (!handle) {
+        (void)registry->Unsubscribe(ownerContext, hostHandle);
+        (void)registry->Resources().PumpFinalReleases();
+        return BML_ERROR_OUT_OF_MEMORY;
+    }
+    handle->Ticket = binding->Ticket;
+
+    int raceErr = BML_OK;
+    {
+        std::lock_guard<std::mutex> guard(m_State->Mutex);
+        if (!m_State->Active || !m_State->Accepting) {
+            raceErr = m_State->Active ? BML_ERROR_FROZEN : BML_ERROR_INVALID_HANDLE;
+        } else {
+            m_State->ActiveBindings.emplace(hostHandle, TrackedBinding{nullptr, binding->Ticket});
+        }
+    }
+    if (raceErr != BML_OK) {
+        delete handle;
+        (void)registry->Unsubscribe(ownerContext, hostHandle);
+        (void)registry->Resources().PumpFinalReleases();
+        return raceErr;
+    }
+
     outHandle = handle;
     return BML_OK;
+}
+
+bool ScriptEventService::DispatchGameEvent(ScriptGameEvent event) {
+    if (!m_State)
+        return true;
+
+    Api::EventRegistry *registry = nullptr;
+    ModRecord *ownerRecord = nullptr;
+    {
+        std::lock_guard<std::mutex> guard(m_State->Mutex);
+        if (!m_State->Active || !m_State->Registry || !m_State->OwnerRecord)
+            return true;
+        registry = m_State->Registry;
+        ownerRecord = m_State->OwnerRecord;
+    }
+
+    const BML_GameEventPayload payload{sizeof(BML_GameEventPayload), static_cast<uint32_t>(event)};
+    std::vector<std::shared_ptr<Api::EventRegistry::Entry>> candidates;
+    registry->SnapshotOwnerCandidates(Api::EventFamily::Game, ownerRecord, candidates);
+
+    bool ok = true;
+    auto &resources = registry->Resources();
+    for (const auto &entry : candidates) {
+        if (!Api::EventRegistry::MatchesFilter(*entry, &payload))
+            continue;
+        ModResourceRegistry::DispatchLease lease;
+        if (!resources.TryEnterDispatch(entry->Token, lease))
+            continue;
+        const int status = Api::EventRegistry::InvokeEntry(*entry, &payload);
+        lease.Release();
+        if (status != BML_OK) {
+            ok = false;
+            break;
+        }
+    }
+    (void)resources.PumpFinalReleases();
+    return ok;
 }
 #endif
 

@@ -33,7 +33,8 @@ int CountPorts(const Behavior::Node &node, Behavior::SlotKind kind) {
 }
 
 void OpenModsMenu() {
-    BML_GetModContext()->OpenModsMenu();
+    if (ModContext *context = BML_GetModContext())
+        context->OpenModsMenu();
 }
 
 Behavior::Result<Behavior::Node> FindFirstNeighbor(

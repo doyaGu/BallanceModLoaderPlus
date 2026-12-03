@@ -2,6 +2,7 @@
 #include "BML/Behavior.h"
 #include "BML/Command.h"
 #include "BML/DataShare.h"
+#include "BML/Events.h"
 #include "BML/Gameplay.h"
 #include "BML/Mod.h"
 #include "BML/ModMenu.h"
@@ -528,4 +529,37 @@ int BML_TestCAbiBehaviorInterface(BML_BehaviorRun run) {
     return behavior->TakeFrames(run, NULL, 0, sizeof(BML_BehaviorRunFrame),
                                 NULL, 0, &frameCount, &payloadSize,
                                 &status) == BML_ERROR_BUFFER_TOO_SMALL;
+}
+
+static int BML_CDECL BML_TestCAbiGameEvent(void *userData, BML_ModContextHandle context,
+                                           const BML_GameEventPayload *event) {
+    (void)userData;
+    (void)context;
+    return event && event->StructSize >= BML_GAME_EVENT_PAYLOAD_1_0_SIZE ? BML_OK
+                                                                         : BML_ERROR_INVALID_PARAMETER;
+}
+
+int BML_TestCAbiEventInterface(BML_ModContextHandle context, BML_EventHandle *outHandle) {
+    const void *found = NULL;
+    const BML_EventInterface *events = NULL;
+    BML_GameEventSubscription sub = {
+        sizeof(BML_GameEventSubscription),
+        BML_GAME_EVENT_ANY,
+        &BML_TestCAbiGameEvent,
+        NULL,
+        NULL,
+    };
+    int status;
+    if (!outHandle)
+        return BML_ERROR_INVALID_PARAMETER;
+    status = BML_GetInterface(BML_EVENT_INTERFACE_ID, BML_EVENT_INTERFACE_MAJOR, &found);
+    if (status != BML_OK)
+        return status;
+    events = (const BML_EventInterface *)found;
+    if (!BML_IFACE_HAS(events, BML_EventInterface, Unsubscribe))
+        return BML_ERROR_VERSION_MISMATCH;
+    status = events->SubscribeGame(context, &sub, outHandle);
+    if (status != BML_OK)
+        return status;
+    return events->Unsubscribe(context, *outHandle);
 }

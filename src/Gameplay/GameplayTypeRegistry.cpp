@@ -292,28 +292,41 @@ Behavior::Result<void> BuildGameplayEdit(
 GameplayTypeRegistry::GameplayTypeRegistry(ModContext &context) noexcept
     : m_Context(context) {}
 
-void GameplayTypeRegistry::Start() {
+bool GameplayTypeRegistry::Start() {
+    if (m_Started)
+        return true;
+    if (m_Context.LoaderContextHandle() == 0) {
+        m_Logger.Error("Cannot start GameplayTypeRegistry before the BML owner is registered");
+        return false;
+    }
     auto opened = Behavior::Session::Open(m_Context.LoaderContextHandle());
     if (!opened) {
         m_Logger.Error("Behavior authoring is unavailable for gameplay types: %s",
                        opened.GetStatus().Message.empty() ? "could not open the owner session"
                                                           : opened.GetStatus().Message.c_str());
-        return;
+        return false;
     }
     m_Behavior = std::move(opened).Value();
+    m_Started = true;
+    return true;
 }
 
-void GameplayTypeRegistry::Stop() {
-    CloseBallBehaviorPatch("unload");
+bool GameplayTypeRegistry::Stop() {
+    if (!CloseBallBehaviorPatch("unload"))
+        return false;
     m_Behavior.Reset();
     m_GameplayScript = {};
     m_EventHandler = {};
     m_BallPatchPending = false;
+    m_PhysicsBall = nullptr;
+    m_AllBalls = nullptr;
     m_BallTypes.clear();
     m_FloorTypes.clear();
     m_Moduls.clear();
     m_ModulConvexes.clear();
     m_ModulBalls.clear();
+    m_Started = false;
+    return true;
 }
 
 void GameplayTypeRegistry::OnLoadObject(const char *filename, XObjectArray *) {
@@ -835,9 +848,9 @@ void GameplayTypeRegistry::InstallBallBehaviorPatch() {
     m_Logger.Info("Applied the new-ball Behavior Patch");
 }
 
-void GameplayTypeRegistry::CloseBallBehaviorPatch(const char *operation) {
+bool GameplayTypeRegistry::CloseBallBehaviorPatch(const char *operation) {
     if (!m_BallPatch)
-        return;
+        return true;
 
     auto closed = m_BallPatch.Close();
     if (!closed) {
@@ -845,7 +858,9 @@ void GameplayTypeRegistry::CloseBallBehaviorPatch(const char *operation) {
                        operation ? operation : "cleanup",
                        closed.GetStatus().Message.empty() ? "the Patch could not be closed"
                                                           : closed.GetStatus().Message.c_str());
+        return false;
     }
+    return closed.Value() == Behavior::CloseState::Closed;
 }
 
 } // namespace BML

@@ -8,7 +8,9 @@
 #include "BML/Behavior.h"
 #include "BML/Command.h"
 #include "BML/DataShare.h"
+#include "BML/Events.h"
 #include "BML/Interface.h"
+#include "BML/Mod.h"
 #include "BML/ModMenu.h"
 #include "BML/Time.h"
 #include "BML/Scene.h"
@@ -391,6 +393,65 @@ TEST(InterfaceStructOffsets, DataShareWatchRecords) {
     EXPECT_GOLDEN_OFFSET(BML_DataShareWatchDesc, Release, 28, 40);
     EXPECT_GOLDEN_OFFSET(BML_DataShareWatchDesc, UserData, 32, 48);
     EXPECT_EQ(sizeof(BML_DataShareWatchDesc), AbiSize(36, 56));
+}
+
+TEST(InterfaceStructOffsets, EventRecordsAndInterface) {
+    EXPECT_TRUE(std::is_standard_layout<BML_ModCallbacks>::value);
+    EXPECT_GOLDEN_OFFSET(BML_ModCallbacks, StructSize, 0, 0);
+    EXPECT_GOLDEN_OFFSET(BML_ModCallbacks, OnLoad, 4, 8);
+    EXPECT_GOLDEN_OFFSET(BML_ModCallbacks, OnUnload, 8, 16);
+    EXPECT_GOLDEN_OFFSET(BML_ModCallbacks, OnProcess, 12, 24);
+    EXPECT_GOLDEN_OFFSET(BML_ModCallbacks, OnRender, 16, 32);
+    EXPECT_EQ(sizeof(BML_ModCallbacks), AbiSize(20, 40));
+
+    EXPECT_TRUE(std::is_standard_layout<BML_GameEventPayload>::value);
+    EXPECT_GOLDEN_OFFSET(BML_GameEventPayload, StructSize, 0, 0);
+    EXPECT_GOLDEN_OFFSET(BML_GameEventPayload, Event, 4, 8);
+    EXPECT_EQ(sizeof(BML_GameEventPayload), AbiSize(8, 16));
+
+    EXPECT_GOLDEN_OFFSET(BML_GameEventSubscription, StructSize, 0, 0);
+    EXPECT_GOLDEN_OFFSET(BML_GameEventSubscription, Event, 4, 8);
+    EXPECT_GOLDEN_OFFSET(BML_GameEventSubscription, Callback, 8, 16);
+    EXPECT_GOLDEN_OFFSET(BML_GameEventSubscription, UserData, 12, 24);
+    EXPECT_GOLDEN_OFFSET(BML_GameEventSubscription, Release, 16, 32);
+    EXPECT_EQ(sizeof(BML_GameEventSubscription), AbiSize(20, 40));
+
+    EXPECT_GOLDEN_OFFSET(BML_CheatEventSubscription, StructSize, 0, 0);
+    EXPECT_GOLDEN_OFFSET(BML_CheatEventSubscription, Callback, 4, 8);
+    EXPECT_GOLDEN_OFFSET(BML_CheatEventSubscription, UserData, 8, 16);
+    EXPECT_GOLDEN_OFFSET(BML_CheatEventSubscription, Release, 12, 24);
+    EXPECT_EQ(sizeof(BML_CheatEventSubscription), AbiSize(16, 32));
+    EXPECT_EQ(sizeof(BML_LoadObjectEventSubscription), AbiSize(16, 32));
+    EXPECT_EQ(sizeof(BML_LoadScriptEventSubscription), AbiSize(16, 32));
+    EXPECT_EQ(sizeof(BML_PhysicalizeEventSubscription), AbiSize(16, 32));
+    EXPECT_EQ(sizeof(BML_ObjectEventSubscription), AbiSize(16, 32));
+
+    EXPECT_GOLDEN_OFFSET(BML_CommandEventSubscription, StructSize, 0, 0);
+    EXPECT_GOLDEN_OFFSET(BML_CommandEventSubscription, Phase, 4, 8);
+    EXPECT_GOLDEN_OFFSET(BML_CommandEventSubscription, Callback, 8, 16);
+    EXPECT_GOLDEN_OFFSET(BML_CommandEventSubscription, UserData, 12, 24);
+    EXPECT_GOLDEN_OFFSET(BML_CommandEventSubscription, Release, 16, 32);
+    EXPECT_EQ(sizeof(BML_CommandEventSubscription), AbiSize(20, 40));
+
+    EXPECT_GOLDEN_OFFSET(BML_ConfigEventSubscription, StructSize, 0, 0);
+    EXPECT_GOLDEN_OFFSET(BML_ConfigEventSubscription, Category, 4, 8);
+    EXPECT_GOLDEN_OFFSET(BML_ConfigEventSubscription, Key, 8, 16);
+    EXPECT_GOLDEN_OFFSET(BML_ConfigEventSubscription, Callback, 12, 24);
+    EXPECT_GOLDEN_OFFSET(BML_ConfigEventSubscription, UserData, 16, 32);
+    EXPECT_GOLDEN_OFFSET(BML_ConfigEventSubscription, Release, 20, 40);
+    EXPECT_EQ(sizeof(BML_ConfigEventSubscription), AbiSize(24, 48));
+
+    EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribeGame, 12, 24);
+    EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribeCheat, 16, 32);
+    EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribeLoadObject, 20, 40);
+    EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribeLoadScript, 24, 48);
+    EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribeCommand, 28, 56);
+    EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribeConfig, 32, 64);
+    EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribePhysicalize, 36, 72);
+    EXPECT_GOLDEN_OFFSET(BML_EventInterface, SubscribeUnphysicalize, 40, 80);
+    EXPECT_GOLDEN_OFFSET(BML_EventInterface, Unsubscribe, 44, 88);
+    EXPECT_EQ(sizeof(BML_EventInterface), AbiSize(48, 96));
+    ExpectGrowthRules<BML_EventInterface>("bml.event", 48, 96, 0, BML_EVENT_INTERFACE_MINOR);
 }
 
 } // namespace

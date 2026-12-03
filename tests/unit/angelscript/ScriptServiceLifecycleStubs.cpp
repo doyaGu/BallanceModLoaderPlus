@@ -83,6 +83,10 @@ bool ScriptMod::EnterScriptCall() const {
     return true;
 }
 
+bool ScriptMod::CanDispatchScriptCallback() {
+    return true;
+}
+
 bool ScriptMod::CanDispatchScriptServiceCallback() {
     return true;
 }

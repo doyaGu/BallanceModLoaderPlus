@@ -11,7 +11,7 @@ Mod 必须重新编译；独立原 Windows 分支的 ABI 不在本次迁移范�
 | BMLEntry/BMLExit | BML_DEFINE_MOD(Type, Factory)，或 Mod.h 中的纯 C 表 |
 | RegisterDependency/RegisterOptionalDependency | Create 前的 Definition.Dependencies |
 | OnLoad/OnUnload/OnProcess/OnRender | 名称保留，增加 const BML::Context & |
-| 各游戏事件 override | 通过 `ctx.Events().On*`（`Events.hpp`）订阅，返回受 `ModSlot` 管理的 `Events::Handle` |
+| 各游戏事件 override | 通过 `ctx.Events().On*`（`Events.hpp`，底层为 `Events.h` 的版本化 `bml.event` C 表）订阅，返回受 `ModSlot` 管理的 `Events::Handle` |
 | 引擎事件的裸 CK 参数 | 具名记录、ObjectRef、借用 span |
 | GetLogger()->Info/Warn/Error | `ctx.Log().Info/Warn/Error`，UTF-8 文本 |
 | GetConfig/GetProperty、IProperty | Config::View(ctx)、DeclareProperty/FindProperty、Property 值 |
@@ -30,7 +30,9 @@ Mod 必须重新编译；独立原 Windows 分支的 ABI 不在本次迁移范�
 | 旧 C++ provider bootstrap | 声明 provider 依赖，复用 Interface.h/.hpp 的 C 表（`BML_GetModInterfaceFor`） |
 
 配置文件、Command、Behavior、IMC 的既有协议与语义保留；Mod API major 2 在
-`RegisterInterface`/`UnregisterInterface`、`GetModInterfaceFor`、`Command`、
+`BML_ModCallbacks` 中仅保留 `OnLoad`、`OnUnload`、`OnProcess`、`OnRender` 4 个入口
+（业务事件统一由 `Events.h` 的版本化 `bml.event` C 表订阅），并在
+`RegisterInterface`/`UnregisterInterface`、`GetModInterfaceFor`、`Command`、`Events`、
 `ModMenu`、`BML_Imc_OpenClient`、`Behavior::OpenSession` 以及
 `BML_DataShare_Watch`/`CancelWatch` 上统一显式传入 `BML_ModContextHandle`（移除返回地址推断）。
 

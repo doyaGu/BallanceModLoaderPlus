@@ -1,6 +1,7 @@
 // Frozen 1.0 layouts, compiled for every supported target by NativeApiLayoutTest.
 #pragma pack(push, 1)
 #include "BML/Mod.h"
+#include "BML/Events.h"
 #include "BML/Config.h"
 #include "BML/Timer.h"
 #include "BML/Input.h"
@@ -27,8 +28,19 @@ BML_RECORD(BML_InterfaceHeader, 12, 24);
 BML_RECORD(BML_ModDependency, 16, 32);
 BML_RECORD(BML_ModDefinition, 40, 80);
 BML_RECORD(BML_ModInfo, 32, 40);
+BML_RECORD(BML_ModCallbacks, 20, 40);
 BML_RECORD(BML_ModInterface, 28, 56);
 BML_RECORD(BML_ModContextInterface, 48, 96);
+BML_RECORD(BML_GameEventPayload, 8, 16);
+BML_RECORD(BML_GameEventSubscription, 20, 40);
+BML_RECORD(BML_CheatEventSubscription, 16, 32);
+BML_RECORD(BML_LoadObjectEventSubscription, 16, 32);
+BML_RECORD(BML_LoadScriptEventSubscription, 16, 32);
+BML_RECORD(BML_CommandEventSubscription, 20, 40);
+BML_RECORD(BML_ConfigEventSubscription, 24, 48);
+BML_RECORD(BML_PhysicalizeEventSubscription, 16, 32);
+BML_RECORD(BML_ObjectEventSubscription, 16, 32);
+BML_RECORD(BML_EventInterface, 48, 96);
 BML_RECORD(BML_ConfigValue, 12, 24);
 BML_RECORD(BML_ConfigInterface, 56, 112);
 BML_RECORD(BML_TimerDefinition, 48, 56);

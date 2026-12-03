@@ -20,6 +20,7 @@
 #include "Api/BuiltinCapabilities.h"
 #include "Api/BehaviorApi.h"
 #include "Api/CommandApi.h"
+#include "Api/EventApi.h"
 #include "Api/ModApi.h"
 #include "Api/BuiApi.h"
 #include "Api/InteropApi.h"
@@ -472,6 +473,7 @@ const InterfaceEntry kInterfaces[] = {
 #endif
     {BML_BEHAVIOR_INTERFACE_ID, BML_BEHAVIOR_INTERFACE_MAJOR, &BML::Api::BehaviorInterface()},
     {BML_COMMAND_INTERFACE_ID, BML_COMMAND_INTERFACE_MAJOR, &BML::Api::CommandInterface()},
+    {BML_EVENT_INTERFACE_ID, BML_EVENT_INTERFACE_MAJOR, &BML::Api::EventInterface()},
     {BML_GAMEPLAY_INTERFACE_ID, BML_GAMEPLAY_INTERFACE_MAJOR, &kGameplayInterface},
     {BML_MOD_MENU_INTERFACE_ID, BML_MOD_MENU_INTERFACE_MAJOR, &ModMenuInterface},
     {BML_TIME_INTERFACE_ID, BML_TIME_INTERFACE_MAJOR, &kTimeInterface},

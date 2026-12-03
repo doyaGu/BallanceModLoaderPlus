@@ -15,12 +15,25 @@
 #include "backends/imgui_impl_win32.h"
 #endif
 
+#include <atomic>
+
 namespace Overlay {
     ImGuiContext *g_ImGuiContext = nullptr;
     bool g_PlatformInitialized = false;
     bool g_RendererInitialized = false;
     bool g_DrawDataReady = false;
     bool g_NewFrame = false;
+    std::atomic<int> g_RenderInFlight{0};
+    std::atomic<bool> g_FrameProductionBlocked{false};
+
+    namespace {
+    struct RenderInFlightGuard final {
+        RenderInFlightGuard() noexcept { g_RenderInFlight.fetch_add(1, std::memory_order_acq_rel); }
+        ~RenderInFlightGuard() { g_RenderInFlight.fetch_sub(1, std::memory_order_acq_rel); }
+        RenderInFlightGuard(const RenderInFlightGuard &) = delete;
+        RenderInFlightGuard &operator=(const RenderInFlightGuard &) = delete;
+    };
+    } // namespace
 
     ImGuiContext *GetImGuiContext() {
         return g_ImGuiContext;
@@ -34,7 +47,22 @@ namespace Overlay {
         return g_NewFrame;
     }
 
+    bool IsImGuiRenderingInFlight() noexcept {
+        return g_RenderInFlight.load(std::memory_order_acquire) > 0;
+    }
+
+    bool IsFrameProductionBlocked() noexcept {
+        return g_FrameProductionBlocked.load(std::memory_order_acquire);
+    }
+
+    void SetFrameProductionBlocked(bool blocked) noexcept {
+        g_FrameProductionBlocked.store(blocked, std::memory_order_release);
+    }
+
     ImGuiContext *ImGuiCreateContext() {
+        if (g_ImGuiContext)
+            return g_ImGuiContext;
+
         // Setup Dear ImGui context
         IMGUI_CHECKVERSION();
 
@@ -47,30 +75,42 @@ namespace Overlay {
 
         ImGui::SetCurrentContext(previousContext);
 
+        g_DrawDataReady = false;
+        g_NewFrame = false;
+        g_FrameProductionBlocked.store(false, std::memory_order_release);
         return g_ImGuiContext;
     }
 
-    void ImGuiDestroyContext() {
+    bool ImGuiDestroyContext() {
+        if (IsImGuiRenderingInFlight())
+            return false;
+
         ImGuiContext *context = g_ImGuiContext;
         if (!context)
-            return;
+            return true;
 
-        {
-            ImGuiContextScope scope;
-            ImGuiEndFrame();
-        }
-        ImGuiShutdownRenderer(nullptr);
+        if (!ImGuiDiscardDrawData())
+            return false;
+        if (!ImGuiShutdownRenderer(nullptr))
+            return false;
         if (!ImGuiShutdownPlatform(nullptr))
-            return;
+            return false;
 
         g_ImGuiContext = nullptr;
         g_DrawDataReady = false;
         g_NewFrame = false;
+        g_FrameProductionBlocked.store(false, std::memory_order_release);
 
         ImGui::DestroyContext(context);
+        return true;
     }
 
     bool ImGuiInitPlatform(CKContext *context) {
+        if (g_PlatformInitialized)
+            return true;
+        if (!g_ImGuiContext)
+            return false;
+
         ImGuiContextScope scope;
 
 #if BML_RUNTIME_SDL
@@ -94,12 +134,20 @@ namespace Overlay {
     }
 
     bool ImGuiInitRenderer(CKContext *context) {
+        if (g_RendererInitialized) {
+            g_FrameProductionBlocked.store(false, std::memory_order_release);
+            return true;
+        }
+        if (!g_ImGuiContext)
+            return false;
+
         ImGuiContextScope scope;
 
         if (!ImGui_ImplCK2_Init(context))
             return false;
 
         g_DrawDataReady = false;
+        g_FrameProductionBlocked.store(false, std::memory_order_release);
         g_RendererInitialized = true;
 
         return true;
@@ -107,6 +155,8 @@ namespace Overlay {
 
     bool ImGuiShutdownPlatform(CKContext *context) {
         (void) context;
+        if (IsImGuiRenderingInFlight() || g_RendererInitialized)
+            return false;
         if (!PlatformInput::Detach())
             return false;
         if (!g_PlatformInitialized)
@@ -122,10 +172,16 @@ namespace Overlay {
         return true;
     }
 
-    void ImGuiShutdownRenderer(CKContext *context) {
+    bool ImGuiShutdownRenderer(CKContext *context) {
         (void) context;
-        if (!g_RendererInitialized)
-            return;
+        if (IsImGuiRenderingInFlight())
+            return false;
+        if (!g_RendererInitialized) {
+            g_DrawDataReady = false;
+            return true;
+        }
+        if (!ImGuiDiscardDrawData())
+            return false;
 
         ImGuiContextScope scope;
 
@@ -133,9 +189,12 @@ namespace Overlay {
 
         g_DrawDataReady = false;
         g_RendererInitialized = false;
+        return true;
     }
 
     void ImGuiNewFrame() {
+        if (IsFrameProductionBlocked() || IsImGuiRenderingInFlight())
+            return;
         if (g_RendererInitialized && !g_NewFrame) {
             g_DrawDataReady = false;
 
@@ -187,12 +246,19 @@ namespace Overlay {
         }
     }
 
-    void ImGuiDiscardDrawData() {
+    bool ImGuiDiscardDrawData() {
+        if (IsImGuiRenderingInFlight())
+            return false;
         ImGuiContextScope scope;
-        if (!scope.IsActive()) return;
+        if (!scope.IsActive()) {
+            g_DrawDataReady = false;
+            g_NewFrame = false;
+            return true;
+        }
         ImGuiEndFrame();
         g_DrawDataReady = false;
         if (ImDrawData *data = ImGui::GetDrawData()) data->Valid = false;
+        return true;
     }
 
     void ImGuiOnRender() {
@@ -201,9 +267,30 @@ namespace Overlay {
         // Custom draw callbacks are module code too. A reentrant Stop may not
         // unload them while the backend is consuming their command list.
         auto invocation = context->GetModLoader().EnterModCall();
-        if (g_DrawDataReady) {
+        RenderInFlightGuard renderGuard;
+        if (g_DrawDataReady && g_RendererInitialized) {
             ImGuiContextScope scope;
             ImGui_ImplCK2_RenderDrawData(ImGui::GetDrawData());
         }
+    }
+
+    ScopedRenderInFlightForTest::ScopedRenderInFlightForTest() noexcept {
+        g_RenderInFlight.fetch_add(1, std::memory_order_acq_rel);
+    }
+
+    ScopedRenderInFlightForTest::~ScopedRenderInFlightForTest() {
+        g_RenderInFlight.fetch_sub(1, std::memory_order_acq_rel);
+    }
+
+    bool IsPlatformInitializedForTest() noexcept {
+        return g_PlatformInitialized;
+    }
+
+    bool HasDrawDataReadyForTest() noexcept {
+        return g_DrawDataReady;
+    }
+
+    void SetDrawDataReadyForTest(bool ready) noexcept {
+        g_DrawDataReady = ready;
     }
 }

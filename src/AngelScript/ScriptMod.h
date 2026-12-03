@@ -113,57 +113,8 @@ public:
 
     void OnLoad();
     void OnUnload();
-    void OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName,
-                      CK_CLASSID filterClass, CKBOOL addToScene, CKBOOL reuseMeshes,
-                      CKBOOL reuseMaterials, CKBOOL dynamic, XObjectArray *objArray,
-                      CKObject *masterObj);
-    void OnLoadScript(const char *filename, CKBehavior *script);
-    void OnModifyConfig(const char *category, const char *key, Property *prop);
-    void OnPreStartMenu();
-    void OnPostStartMenu();
-    void OnExitGame();
-    void OnPreLoadLevel();
-    void OnPostLoadLevel();
-    void OnStartLevel();
-    void OnPreResetLevel();
-    void OnPostResetLevel();
-    void OnPauseLevel();
-    void OnUnpauseLevel();
-    void OnPreExitLevel();
-    void OnPostExitLevel();
-    void OnPreNextLevel();
-    void OnPostNextLevel();
-    void OnDead();
-    void OnPreEndLevel();
-    void OnPostEndLevel();
-    void OnCounterActive();
-    void OnCounterInactive();
-    void OnBallNavActive();
-    void OnBallNavInactive();
-    void OnCamNavActive();
-    void OnCamNavInactive();
-    void OnBallOff();
-    void OnPreCheckpointReached();
-    void OnPostCheckpointReached();
-    void OnLevelFinish();
-    void OnGameOver();
-    void OnExtraPoint();
-    void OnPreSubLife();
-    void OnPostSubLife();
-    void OnPreLifeUp();
-    void OnPostLifeUp();
     void OnProcess();
     void OnRender(CK_RENDER_FLAGS flags);
-    void OnCheatEnabled(bool enable);
-    void OnPhysicalize(CK3dEntity *target, CKBOOL fixed, float friction, float elasticity,
-                       float mass, const char *collGroup, CKBOOL startFrozen, CKBOOL enableColl,
-                       CKBOOL calcMassCenter, float linearDamp, float rotDamp,
-                       const char *collSurface, VxVector massCenter, int convexCnt,
-                       CKMesh **convexMesh, int ballCnt, VxVector *ballCenter, float *ballRadius,
-                       int concaveCnt, CKMesh **concaveMesh);
-    void OnUnphysicalize(CK3dEntity *target);
-    void OnPreCommandExecute(BML::CommandRecord *command, const std::vector<std::string> &args);
-    void OnPostCommandExecute(BML::CommandRecord *command, const std::vector<std::string> &args);
 
     bool IsFailed() const { return m_State.IsFailed(); }
     bool IsLoaded() const { return m_State.IsLoaded(); }
@@ -326,6 +277,7 @@ public:
     ScriptModReloadResult TryHotReloadDryRun(const ScriptModReloadOptions &options);
     void ProcessQueuedScriptServiceCallbacks();
     void ProcessFailureCleanup();
+    bool CanDispatchScriptCallback();
     bool CanDispatchScriptServiceCallback();
     bool EnterScriptCall() const;
     void LeaveScriptCall() const;
@@ -370,7 +322,6 @@ private:
                             const std::string &restoreFromVersion = std::string(),
                             bool migrateState = true,
                             std::vector<ScriptModReloadDiagnosticField> *failureFields = nullptr);
-    void CallGameEvent(size_t eventIndex);
     void CleanupFailedLoad();
     void FailIfEventCallFailed(bool ok, const ScriptDiagnostic &diagnostic);
     void Record(const ScriptDiagnostic &diagnostic);
@@ -388,7 +339,6 @@ private:
     bool ReleaseRuntime();
     bool ReleaseRuntimeOnly(ScriptModRuntime &runtime, bool *outRetryable = nullptr);
     bool RebindServices();
-    bool CanDispatchScriptCallback();
     void FenceCallbacksForCurrentFrame();
     void SetReloadDiagnostic(const std::string &diagnostic);
     void SetReloadDiagnostic(const ScriptDiagnostic &diagnostic);
@@ -444,7 +394,6 @@ private:
     HostRegistrationMode m_HostRegistrationMode = HostRegistrationMode::Capture;
     std::vector<ScriptModHostRegistration> m_HostRegistrations;
     std::vector<ScriptModHostRegistration> m_PendingHostRegistrations;
-    std::vector<std::pair<std::string, std::string>> m_ActiveConfigEvents;
 };
 
 bool IsFailedScriptMod(const ModRecord *mod);

@@ -1,10 +1,12 @@
 #ifndef BML_SCRIPTCALLBACKEVENTS_H
 #define BML_SCRIPTCALLBACKEVENTS_H
 
+#include <memory>
 #include <string>
 #include <vector>
 #include "BML/Types.h"
 #include "BML/Config.h"
+#include "BML/Events.h"
 
 #include "Console/CommandRecord.h"
 #include "Loader/ModRecord.h"
@@ -80,6 +82,7 @@ private:
 class ScriptLoadObjectEventView {
 public:
     ScriptLoadObjectEventView() = default;
+    explicit ScriptLoadObjectEventView(const BML_LoadObjectEvent &event);
     ScriptLoadObjectEventView(const char *filename,
                               CKBOOL isMap,
                               const char *masterName,
@@ -126,6 +129,7 @@ private:
 class ScriptLoadScriptEventView {
 public:
     ScriptLoadScriptEventView() = default;
+    explicit ScriptLoadScriptEventView(const BML_LoadScriptEvent &event);
     ScriptLoadScriptEventView(CKContext *context, const char *filename, CKBehavior *script);
     std::string GetFilename() const;
     int GetScriptId() const { return m_ScriptId; }
@@ -141,6 +145,7 @@ private:
 class ScriptCommandEventView {
 public:
     ScriptCommandEventView() = default;
+    explicit ScriptCommandEventView(const BML_CommandEvent &event);
     ScriptCommandEventView(ScriptCommandEventPhase phase, BML::CommandRecord *command,
                            const std::vector<std::string> *args);
 
@@ -168,6 +173,8 @@ private:
 class ScriptConfigEventView {
 public:
     ScriptConfigEventView() = default;
+    ScriptConfigEventView(const BML_ConfigEvent &event,
+                          std::weak_ptr<ScriptRuntimeScope> scope);
     ScriptConfigEventView(const char *modId, const char *category, const char *key,
                           Property *property);
     std::string GetModId() const;
@@ -191,6 +198,7 @@ private:
 class ScriptPhysicalizeEventView {
 public:
     ScriptPhysicalizeEventView() = default;
+    explicit ScriptPhysicalizeEventView(const BML_PhysicalizeEvent &event);
     ScriptPhysicalizeEventView(CKContext *context,
                                CK3dEntity *target,
                                CKBOOL fixed,
@@ -275,6 +283,7 @@ private:
 class ScriptObjectEventView {
 public:
     explicit ScriptObjectEventView(CKContext *context = nullptr, CK3dEntity *target = nullptr);
+    explicit ScriptObjectEventView(const BML_ObjectEvent &event);
     int GetTargetId() const { return m_TargetId; }
     std::string GetTargetName() const;
     CK3dEntity *BorrowTarget() const;

@@ -232,3 +232,143 @@ set_target_properties(GateC1HostContractTest PROPERTIES
 )
 add_dependencies(GateC1HostContractTest BML_BuildVersionHeader)
 add_test(NAME GateC1HostContractTest COMMAND $<TARGET_FILE:GateC1HostContractTest>)
+
+add_executable(EventApiContractTest
+    EventApiContractTest.cpp
+    $<TARGET_OBJECTS:BML_Objects>
+)
+target_include_directories(EventApiContractTest PRIVATE
+    "${BML_INCLUDE_DIR}"
+    "${BML_ABI_INCLUDE_DIR}"
+    "${BML_SOURCE_DIR}"
+    "${BML_SOURCE_DIR}/Utils"
+    "${IMGUI_SOURCE_DIR}"
+    "${BML_BUILD_VERSION_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+if (BML_WITH_ANGELSCRIPT)
+    target_include_directories(EventApiContractTest PRIVATE
+        "${BML_SOURCE_DIR}/AngelScript"
+        "${CKANGELSCRIPT_INCLUDE_DIR}"
+        "${CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR}"
+    )
+    if (TARGET CKAngelScript)
+        add_dependencies(EventApiContractTest CKAngelScript)
+        target_compile_definitions(EventApiContractTest PRIVATE
+            "BML_TEST_ANGELSCRIPT_PLUGIN_PATH=\"$<TARGET_FILE:CKAngelScript>\""
+        )
+    elseif (DEFINED CKANGELSCRIPT_RUNTIME_DLL AND NOT "${CKANGELSCRIPT_RUNTIME_DLL}" STREQUAL "")
+        target_compile_definitions(EventApiContractTest PRIVATE
+            "BML_TEST_ANGELSCRIPT_PLUGIN_PATH=\"${CKANGELSCRIPT_RUNTIME_DLL}\""
+        )
+    endif ()
+endif ()
+target_link_libraries(EventApiContractTest PRIVATE
+    gtest_main
+    gmock
+    GateC1ForeignHelper
+    BML::CK2
+    BML::VxMath
+    BMLUtils
+    onig
+)
+if (BML_RUNTIME_SDL)
+    target_link_libraries(EventApiContractTest PRIVATE SDL3::SDL3)
+else ()
+    target_link_libraries(EventApiContractTest PRIVATE minhook)
+endif ()
+if (WIN32)
+    target_link_libraries(EventApiContractTest PRIVATE imm32 comctl32 ole32 oleaut32 uuid)
+endif ()
+target_compile_definitions(EventApiContractTest PRIVATE
+    BML_RUNTIME_SDL=${BML_RUNTIME_SDL}
+    IMGUI_USER_CONFIG="BMLImGuiConfig.h"
+    BML_BUILD_CONFIGURATION="$<CONFIG>"
+    BML_EXPORTS
+    IMGUI_EXPORT
+    BML_TEST
+    _WIN32_WINNT=0x0A00
+    WINVER=0x0A00
+    BML_ENABLE_ANGELSCRIPT=$<BOOL:${BML_WITH_ANGELSCRIPT}>
+    BML_ENABLE_BEHAVIOR_TEST_INTERFACE=$<BOOL:${BML_ENABLE_BEHAVIOR_TEST_INTERFACE}>
+    BML_ENABLE_UI_AUTOMATION=$<BOOL:${BML_BUILD_UI_AUTOMATION}>
+)
+target_compile_options(EventApiContractTest PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/Zc:strictStrings->
+)
+set_target_properties(EventApiContractTest PROPERTIES
+    FOLDER "Tests"
+    BUILD_RPATH "$<TARGET_FILE_DIR:GateC1ForeignHelper>"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+add_dependencies(EventApiContractTest BML_BuildVersionHeader)
+add_test(NAME EventApiContractTest COMMAND $<TARGET_FILE:EventApiContractTest>)
+
+add_executable(HostLifecycleTest
+    HostLifecycleTest.cpp
+    $<TARGET_OBJECTS:BML_Objects>
+)
+target_include_directories(HostLifecycleTest PRIVATE
+    "${BML_INCLUDE_DIR}"
+    "${BML_ABI_INCLUDE_DIR}"
+    "${BML_SOURCE_DIR}"
+    "${BML_SOURCE_DIR}/Utils"
+    "${IMGUI_SOURCE_DIR}"
+    "${BML_BUILD_VERSION_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+if (BML_WITH_ANGELSCRIPT)
+    target_include_directories(HostLifecycleTest PRIVATE
+        "${BML_SOURCE_DIR}/AngelScript"
+        "${CKANGELSCRIPT_INCLUDE_DIR}"
+        "${CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR}"
+    )
+    if (TARGET CKAngelScript)
+        add_dependencies(HostLifecycleTest CKAngelScript)
+        target_compile_definitions(HostLifecycleTest PRIVATE
+            "BML_TEST_ANGELSCRIPT_PLUGIN_PATH=\"$<TARGET_FILE:CKAngelScript>\""
+        )
+    elseif (DEFINED CKANGELSCRIPT_RUNTIME_DLL AND NOT "${CKANGELSCRIPT_RUNTIME_DLL}" STREQUAL "")
+        target_compile_definitions(HostLifecycleTest PRIVATE
+            "BML_TEST_ANGELSCRIPT_PLUGIN_PATH=\"${CKANGELSCRIPT_RUNTIME_DLL}\""
+        )
+    endif ()
+endif ()
+target_link_libraries(HostLifecycleTest PRIVATE
+    gtest_main
+    gmock
+    BML::CK2
+    BML::VxMath
+    BMLUtils
+    onig
+)
+if (BML_RUNTIME_SDL)
+    target_link_libraries(HostLifecycleTest PRIVATE SDL3::SDL3)
+else ()
+    target_link_libraries(HostLifecycleTest PRIVATE minhook)
+endif ()
+if (WIN32)
+    target_link_libraries(HostLifecycleTest PRIVATE imm32 comctl32 ole32 oleaut32 uuid)
+endif ()
+target_compile_definitions(HostLifecycleTest PRIVATE
+    BML_RUNTIME_SDL=${BML_RUNTIME_SDL}
+    IMGUI_USER_CONFIG="BMLImGuiConfig.h"
+    BML_BUILD_CONFIGURATION="$<CONFIG>"
+    BML_EXPORTS
+    IMGUI_EXPORT
+    BML_TEST
+    _WIN32_WINNT=0x0A00
+    WINVER=0x0A00
+    BML_ENABLE_ANGELSCRIPT=$<BOOL:${BML_WITH_ANGELSCRIPT}>
+    BML_ENABLE_BEHAVIOR_TEST_INTERFACE=$<BOOL:${BML_ENABLE_BEHAVIOR_TEST_INTERFACE}>
+    BML_ENABLE_UI_AUTOMATION=$<BOOL:${BML_BUILD_UI_AUTOMATION}>
+)
+target_compile_options(HostLifecycleTest PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/Zc:strictStrings->
+)
+set_target_properties(HostLifecycleTest PROPERTIES
+    FOLDER "Tests"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+add_dependencies(HostLifecycleTest BML_BuildVersionHeader)
+add_test(NAME HostLifecycleTest COMMAND $<TARGET_FILE:HostLifecycleTest>)

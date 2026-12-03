@@ -86,6 +86,28 @@ ScriptRenderEventView::ScriptRenderEventView(CK_RENDER_FLAGS flags)
 ScriptCheatEventView::ScriptCheatEventView(bool enabled)
     : m_Enabled(enabled) {}
 
+ScriptLoadObjectEventView::ScriptLoadObjectEventView(const BML_LoadObjectEvent &event)
+    : m_Filename(SafeString(event.Filename)),
+      m_IsMap(event.IsMap != 0),
+      m_MasterName(SafeString(event.MasterName)),
+      m_FilterClass(static_cast<int>(event.FilterClass)),
+      m_AddToScene(event.AddToScene != 0),
+      m_ReuseMeshes(event.ReuseMeshes != 0),
+      m_ReuseMaterials(event.ReuseMaterials != 0),
+      m_Dynamic(event.Dynamic != 0),
+      m_MasterRef(event.MasterObject),
+      m_MasterObjectId(ObjectId(BML::ResolveObject(event.MasterObject, CKCID_OBJECT))) {
+    if (event.Objects && event.ObjectCount > 0) {
+        m_ObjectIds.reserve(event.ObjectCount);
+        m_ObjectRefs.reserve(event.ObjectCount);
+        for (size_t i = 0; i < event.ObjectCount; ++i) {
+            const BML_ObjectRef ref = event.Objects[i];
+            m_ObjectRefs.push_back(ref);
+            m_ObjectIds.push_back(ObjectId(BML::ResolveObject(ref, CKCID_OBJECT)));
+        }
+    }
+}
+
 ScriptLoadObjectEventView::ScriptLoadObjectEventView(const char *filename,
                                                      CKBOOL isMap,
                                                      const char *masterName,
@@ -148,6 +170,11 @@ CKObject *ScriptLoadObjectEventView::ResolveObject(BML_ObjectRef reference, CK_C
     return BML::ResolveObject(reference, classId);
 }
 
+ScriptLoadScriptEventView::ScriptLoadScriptEventView(const BML_LoadScriptEvent &event)
+    : m_Filename(SafeString(event.Filename)),
+      m_ScriptId(ObjectId(BML::ResolveObject(event.Script, CKCID_BEHAVIOR))),
+      m_ScriptRef(event.Script) {}
+
 ScriptLoadScriptEventView::ScriptLoadScriptEventView(CKContext *context, const char *filename, CKBehavior *script)
     : m_Filename(SafeString(filename)), m_ScriptId(ObjectId(script)), m_ScriptRef(ReferenceObject(context, script)) {}
 
@@ -157,6 +184,20 @@ std::string ScriptLoadScriptEventView::GetFilename() const {
 
 CKBehavior *ScriptLoadScriptEventView::BorrowScript() const {
     return static_cast<CKBehavior *>(ResolveObject(m_ScriptRef, CKCID_BEHAVIOR));
+}
+
+ScriptCommandEventView::ScriptCommandEventView(const BML_CommandEvent &event)
+    : m_Phase(static_cast<ScriptCommandEventPhase>(event.Phase)),
+      m_CommandName(SafeString(event.Name)),
+      m_InvokedAs(SafeString(event.InvokedAs)),
+      m_IsCheat(event.Cheat != 0) {
+    if (m_InvokedAs.empty())
+        m_InvokedAs = m_CommandName;
+    if (event.Arguments && event.ArgumentCount > 0) {
+        m_Args.reserve(event.ArgumentCount);
+        for (size_t i = 0; i < event.ArgumentCount; ++i)
+            m_Args.emplace_back(SafeString(event.Arguments[i]));
+    }
 }
 
 ScriptCommandEventView::ScriptCommandEventView(ScriptCommandEventPhase phase,
@@ -218,6 +259,16 @@ bool ScriptCommandEventView::IsCheat() const {
     return m_IsCheat;
 }
 
+ScriptConfigEventView::ScriptConfigEventView(const BML_ConfigEvent &event,
+                                             std::weak_ptr<ScriptRuntimeScope> scope)
+    : m_ModId(SafeString(event.ModId)),
+      m_Category(SafeString(event.Category)),
+      m_Key(SafeString(event.Key)),
+      m_Type(static_cast<int>(event.Type)),
+      m_HasProperty(event.Property != 0),
+      m_PropertyHandle(event.Property),
+      m_PropertyScope(std::move(scope)) {}
+
 ScriptConfigEventView::ScriptConfigEventView(const char *modId, const char *category,
                                              const char *key, Property *property)
     : m_ModId(SafeString(modId)), m_Category(SafeString(category)), m_Key(SafeString(key)),
@@ -242,6 +293,48 @@ std::string ScriptConfigEventView::GetCategory() const {
 
 std::string ScriptConfigEventView::GetKey() const {
     return m_Key;
+}
+
+ScriptPhysicalizeEventView::ScriptPhysicalizeEventView(const BML_PhysicalizeEvent &event)
+    : m_TargetRef(event.Target),
+      m_Fixed(event.Fixed != 0),
+      m_Friction(event.Friction),
+      m_Elasticity(event.Elasticity),
+      m_Mass(event.Mass),
+      m_HasCollisionGroup(event.CollisionGroup != nullptr),
+      m_HasCollisionSurface(event.CollisionSurface != nullptr),
+      m_CollisionGroup(SafeString(event.CollisionGroup)),
+      m_StartFrozen(event.StartFrozen != 0),
+      m_EnableCollision(event.EnableCollision != 0),
+      m_AutoCalcMassCenter(event.CalcMassCenter != 0),
+      m_LinearDamp(event.LinearDamp),
+      m_RotDamp(event.RotDamp),
+      m_CollisionSurface(SafeString(event.CollisionSurface)),
+      m_MassCenter(event.MassCenter.x, event.MassCenter.y, event.MassCenter.z),
+      m_ConvexCount(static_cast<int>(event.ConvexCount)),
+      m_BallCount(static_cast<int>(event.SphereCount)),
+      m_ConcaveCount(static_cast<int>(event.ConcaveCount)) {
+    if (CKObject *target = BML::ResolveObject(event.Target, CKCID_3DENTITY)) {
+        m_TargetId = ObjectId(target);
+        m_TargetName = ObjectName(target);
+    }
+    if (event.ConvexMeshes && event.ConvexCount > 0)
+        m_ConvexMeshRefs.assign(event.ConvexMeshes, event.ConvexMeshes + event.ConvexCount);
+    if (event.SphereCount > 0) {
+        m_BallCenters.reserve(event.SphereCount);
+        m_BallRadii.reserve(event.SphereCount);
+        for (size_t i = 0; i < event.SphereCount; ++i) {
+            if (event.SphereCenters) {
+                m_BallCenters.emplace_back(event.SphereCenters[i].x, event.SphereCenters[i].y,
+                                           event.SphereCenters[i].z);
+            } else {
+                m_BallCenters.emplace_back();
+            }
+            m_BallRadii.push_back(event.SphereRadii ? event.SphereRadii[i] : 0.0f);
+        }
+    }
+    if (event.ConcaveMeshes && event.ConcaveCount > 0)
+        m_ConcaveMeshRefs.assign(event.ConcaveMeshes, event.ConcaveMeshes + event.ConcaveCount);
 }
 
 ScriptPhysicalizeEventView::ScriptPhysicalizeEventView(CKContext *context,
@@ -342,6 +435,14 @@ CK3dEntity *ScriptPhysicalizeEventView::BorrowTarget() const {
 
 CKObject *ScriptPhysicalizeEventView::ResolveObject(BML_ObjectRef reference, CK_CLASSID classId) const {
     return BML::ResolveObject(reference, classId);
+}
+
+ScriptObjectEventView::ScriptObjectEventView(const BML_ObjectEvent &event)
+    : m_TargetRef(event.Object) {
+    if (CKObject *target = BML::ResolveObject(event.Object, CKCID_3DENTITY)) {
+        m_TargetId = ObjectId(target);
+        m_TargetName = ObjectName(target);
+    }
 }
 
 ScriptObjectEventView::ScriptObjectEventView(CKContext *context, CK3dEntity *target)

@@ -66,6 +66,7 @@ class GameplayTypeRegistry;
 class LoaderServices;
 namespace Api {
 class CommandApi;
+class EventApi;
 }
 namespace UI {
 class FontRuntime;
@@ -130,11 +131,40 @@ public:
     bool StartRuntime();
     bool StopRuntime();
 
+    enum class LifecycleFaultPoint {
+        None,
+        InitOnig,
+        InitManagers,
+        InitHooks,
+        InitImGuiContext,
+        InitImGuiPlatform,
+        StartRegisterLoaderOwner,
+        StartGameplayTypes,
+        StartLoaderServices,
+        StartModLoader,
+        StopLoaderServices,
+        StopGameplayTypes,
+        StopRetireLoaderOwner,
+        ShutdownHooks,
+        ShutdownImGuiRenderer,
+        ShutdownImGuiPlatform,
+    };
+
+    void SetLifecycleFaultForTest(LifecycleFaultPoint point, int failCount = 1) noexcept;
+    void ClearLifecycleFaultForTest() noexcept;
+
 #ifdef BML_TEST
+    bool HasUiFontsForTest() const noexcept { return m_UiFonts != nullptr; }
+    bool HasManagersForTest() const noexcept { return m_TimeManager != nullptr; }
+    bool IsApiAccessClosedForTest() const noexcept { return m_ApiAccessClosed; }
+
     bool PrepareHeadlessHostForTest() {
         InitDirectories();
+        m_InitStages.Directories = true;
         InitLogger();
-        (void)GetManagers();
+        m_InitStages.Logger = true;
+        if (GetManagers())
+            m_InitStages.Managers = true;
         m_Inited = true;
         return true;
     }
@@ -243,6 +273,7 @@ public:
 
     BML::CommandContext &GetCommandContext() { return m_CommandContext; }
     BML::Api::CommandApi &GetCommandApi() { return *m_CommandApi; }
+    BML::Api::EventApi &GetEventApi() { return *m_EventApi; }
     BML_DataShare *GetDataShare(const char *name = nullptr);
 
     CKContext *GetCKContext() { return m_CKContext; }
@@ -488,8 +519,22 @@ public:
     void OnPostLifeUp();
 
 private:
+    struct InitStages {
+        bool Directories = false;
+        bool UiFonts = false;
+        bool Logger = false;
+        bool Onig = false;
+        bool Managers = false;
+        bool Hooks = false;
+        bool ImGuiContext = false;
+        bool ImGuiPlatform = false;
+    };
+
+    void RollbackInit() noexcept;
+    void ClearManagers() noexcept;
     void Abandon() noexcept;
     bool CloseApiAccess() noexcept;
+    bool ConsumeFaultForTest(LifecycleFaultPoint point) noexcept;
     void InitDirectories();
     void InitLogger();
     void ShutdownLogger();
@@ -526,6 +571,9 @@ private:
     std::unordered_map<const ModRecord *, std::array<ModDataPathKey, 5>> m_ModDataPaths;
     bool m_Inited = false;
     bool m_ApiAccessClosed = false;
+    InitStages m_InitStages{};
+    LifecycleFaultPoint m_FaultPoint = LifecycleFaultPoint::None;
+    int m_FaultRemaining = 0;
     enum class GamePhase { FrontEnd, Transitioning, ActiveLevel, PausedLevel };
     GamePhase m_GamePhase = GamePhase::FrontEnd;
     BML::ObjectRefs m_ObjectRefs;
@@ -560,9 +608,9 @@ private:
 
     BML::CommandContext m_CommandContext;
     std::unique_ptr<BML::Api::CommandApi> m_CommandApi;
+    BML::Shell::Environment m_ShellEnvironment;
     std::unique_ptr<ShellDispatcher> m_ShellDispatcher;
     std::unique_ptr<BML::Shell::Executor> m_Shell;
-    BML::Shell::Environment m_ShellEnvironment;
     std::vector<BML::Shell::OutputSink *> m_OutputSinks;
     BML::DataShareStore *m_DataShare = nullptr;
 
@@ -602,6 +650,7 @@ private:
     BML::Api::TimerApi m_TimerApi;
     BML::Api::ConfigApi m_ConfigApi;
     ModLoader m_Loader;
+    std::unique_ptr<BML::Api::EventApi> m_EventApi;
     BML_ModContextHandle m_LoaderContextHandle = 0;
     std::atomic<bool> m_LoaderOwnerActive{false};
     std::unique_ptr<BML::GameplayTypeRegistry> m_GameplayTypes;

@@ -53,7 +53,8 @@ Id、Name、Version 必填，Author、Description 可为空。Mod 版本与依�
 最低版本为空表示没有版本下限。不要在 OnProcess 中补注册依赖，SDK 也不会自动提高最低 Loader 版本。
 
 在 `Mod::Instance` 上按需重写 4 个生命周期与帧钩子（`OnLoad`、`OnUnload`、`OnProcess`、`OnRender`），
-其余游戏、引擎、配置、作弊与命令通知统一通过 `ctx.Events()`（`Events.hpp`）动态订阅：
+C 侧 `BML_ModCallbacks` 表也仅保留这 4 个入口；其余游戏、引擎、配置、作弊与命令通知统一通过版本化的
+`bml.event` C 表（`Events.h`）或 `ctx.Events()`（`Events.hpp`）动态订阅：
 
 - `OnLoadObject`、`OnLoadScript`、`OnPhysicalize`、`OnUnphysicalize`；
 - `OnModifyConfig`、`OnCheatEnabled`、`OnPreCommandExecute`、`OnPostCommandExecute`；
@@ -62,7 +63,9 @@ Id、Name、Version 必填，Author、Description 可为空。Mod 版本与依�
 
 各事件处理函数接收 `const BML::Context &` 及对应的类型化事件记录（如 `LoadObjectEvent`、
 `ConfigEvent`、`CommandEvent` 或空游戏事件视图）；引擎对象用 `ObjectRef` 标识，字符串和数组用借用视图表示。
-所有事件订阅都返回受 `ModSlot` 管理的 `Events::Handle`（配合 `BML::Scoped<Events::Handle>` 可实现 RAII 取消）。
+纯 C11 Mod 可直接通过 `BML_EVENT_INTERFACE_ID` 注册多个监听并分别取消，无需模块内 C++ 事件总线
+（参见 `examples/native-c-mod/Mod.c`）。C++ 侧所有事件订阅都返回受 `ModSlot` 管理的 `Events::Handle`
+（配合 `BML::Scoped<Events::Handle>` 可实现 RAII 取消）。
 
 OnProcess 在有效 ImGui 帧内运行，位于引擎管理器 PostProcess 和 Behavior 安全点之后。
 Timer、IMC、脚本 pump 保持原顺序，随后完成延迟输入清理和快照更新。
@@ -80,7 +83,7 @@ false 结束。失败的 Result 取值抛出 `BML::ResultError`（派生自 `std
 
 | 头文件 | 用途 |
 | --- | --- |
-| `Mod.h/.hpp`、`Events.hpp` | 主协议、Context、元数据、Mod 查询、事件订阅、日志、资源 |
+| `Mod.h/.hpp`、`Events.h/.hpp` | 主协议、Context、元数据、Mod 查询、版本化 `bml.event` 事件订阅、日志、资源 |
 | Config.h/.hpp | 类型化声明、非拥有 Property 视图 |
 | `Timer.h/.hpp` | 受 `ModSlot` 管理的定时器句柄、超时、循环、有限重复 |
 | Input.h/.hpp | 原始/过滤快照、设备屏蔽、光标、键盘重复 |

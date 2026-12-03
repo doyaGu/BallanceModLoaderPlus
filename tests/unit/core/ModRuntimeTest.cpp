@@ -16,6 +16,29 @@
 
 namespace {
 
+struct MockEventEntry {
+    enum class Family { Game, Cheat, LoadObject, LoadScript, Command, Config, Physicalize, Unphysicalize };
+    BML_EventHandle Handle = 0;
+    uint64_t Seq = 0;
+    BML_ModContextHandle Context = 0;
+    Family Kind = Family::Game;
+    uint32_t FilterCode = 0;
+    std::string FilterCategory;
+    std::string FilterKey;
+    BML_GameEventCallback GameCb = nullptr;
+    BML_CheatEventCallback CheatCb = nullptr;
+    BML_LoadObjectEventCallback LoadObjCb = nullptr;
+    BML_LoadScriptEventCallback LoadScriptCb = nullptr;
+    BML_CommandEventCallback CmdCb = nullptr;
+    BML_ConfigEventCallback CfgCb = nullptr;
+    BML_PhysicalizeEventCallback PhysCb = nullptr;
+    BML_ObjectEventCallback UnphysCb = nullptr;
+    void *UserData = nullptr;
+    BML_EventReleaseCallback Release = nullptr;
+    bool Canceled = false;
+    uint32_t InFlight = 0;
+};
+
 struct MockHostState {
     std::string OwnerId = "test.runtime";
     BML_ModHandle OwnerHandle = 42;
@@ -27,6 +50,9 @@ struct MockHostState {
     std::vector<BML_ModDefinition> ModDefs;
     std::vector<std::vector<BML_ModDependency>> ModDeps;
     std::vector<std::string> OwnedStrings;
+    BML_EventHandle NextEventHandle = 1;
+    uint64_t NextEventSeq = 1;
+    std::vector<std::shared_ptr<MockEventEntry>> EventEntries;
 
     void Reset() {
         OwnerId = "test.runtime";
@@ -39,6 +65,108 @@ struct MockHostState {
         ModDefs.clear();
         ModDeps.clear();
         OwnedStrings.clear();
+        auto leftover = std::move(EventEntries);
+        EventEntries.clear();
+        for (const auto &entry : leftover) {
+            if (entry && entry->Release)
+                entry->Release(entry->UserData);
+        }
+        NextEventHandle = 1;
+        NextEventSeq = 1;
+    }
+
+    int UnsubscribeEvent(BML_ModContextHandle ctx, BML_EventHandle handle) {
+        std::shared_ptr<MockEventEntry> releaseNow;
+        for (auto it = EventEntries.begin(); it != EventEntries.end(); ++it) {
+            if ((*it)->Handle == handle) {
+                if ((*it)->Context != ctx)
+                    return BML_ERROR_ACCESS_DENIED;
+                if ((*it)->Canceled)
+                    return BML_ERROR_INVALID_HANDLE;
+                (*it)->Canceled = true;
+                if ((*it)->InFlight == 0) {
+                    releaseNow = std::move(*it);
+                    EventEntries.erase(it);
+                }
+                break;
+            }
+        }
+        if (releaseNow) {
+            if (releaseNow->Release)
+                releaseNow->Release(releaseNow->UserData);
+            return BML_OK;
+        }
+        for (const auto &entry : EventEntries) {
+            if (entry->Handle == handle && entry->Canceled)
+                return BML_OK;
+        }
+        return BML_ERROR_INVALID_HANDLE;
+    }
+
+    void ReleaseCanceledIdle(const std::shared_ptr<MockEventEntry> &entry) {
+        if (!entry || !entry->Canceled || entry->InFlight != 0)
+            return;
+        auto it = std::find(EventEntries.begin(), EventEntries.end(), entry);
+        if (it != EventEntries.end()) {
+            auto removed = std::move(*it);
+            EventEntries.erase(it);
+            if (removed->Release)
+                removed->Release(removed->UserData);
+        }
+    }
+
+    template <class InvokeFn>
+    int DispatchEvents(BML_ModContextHandle ctx, MockEventEntry::Family kind, InvokeFn &&invoke) {
+        const uint64_t seqLimit = NextEventSeq;
+        std::vector<std::shared_ptr<MockEventEntry>> snapshot;
+        for (const auto &entry : EventEntries) {
+            if (entry && entry->Context == ctx && entry->Kind == kind && !entry->Canceled &&
+                entry->Seq < seqLimit) {
+                snapshot.push_back(entry);
+            }
+        }
+        for (const auto &entry : snapshot) {
+            if (entry->Canceled)
+                continue;
+            ++entry->InFlight;
+            const int rc = invoke(*entry);
+            --entry->InFlight;
+            if (entry->Canceled && entry->InFlight == 0)
+                ReleaseCanceledIdle(entry);
+            if (rc != BML_OK)
+                return rc;
+        }
+        return BML_OK;
+    }
+
+    int DispatchGame(BML_ModContextHandle ctx, BML_GameEvent ev) {
+        const BML_GameEventPayload payload{sizeof(payload), ev};
+        return DispatchEvents(ctx, MockEventEntry::Family::Game, [&](const MockEventEntry &e) {
+            if (e.FilterCode != BML_GAME_EVENT_ANY && e.FilterCode != ev)
+                return BML_OK;
+            return e.GameCb(e.UserData, ctx, &payload);
+        });
+    }
+
+    int DispatchCheat(BML_ModContextHandle ctx, const BML_CheatEvent *ev) {
+        return DispatchEvents(ctx, MockEventEntry::Family::Cheat, [&](const MockEventEntry &e) {
+            return e.CheatCb(e.UserData, ctx, ev);
+        });
+    }
+
+    int DispatchLoadObject(BML_ModContextHandle ctx, const BML_LoadObjectEvent *ev) {
+        return DispatchEvents(ctx, MockEventEntry::Family::LoadObject,
+                              [&](const MockEventEntry &e) {
+                                  return e.LoadObjCb(e.UserData, ctx, ev);
+                              });
+    }
+
+    int DispatchCommand(BML_ModContextHandle ctx, const BML_CommandEvent *ev) {
+        return DispatchEvents(ctx, MockEventEntry::Family::Command, [&](const MockEventEntry &e) {
+            if (e.FilterCode != BML_COMMAND_EVENT_PHASE_ANY && e.FilterCode != ev->Phase)
+                return BML_OK;
+            return e.CmdCb(e.UserData, ctx, ev);
+        });
     }
 };
 
@@ -241,6 +369,148 @@ void InvokeTestHostCallback(const std::shared_ptr<TestHostControl<CancelFn>> &ct
     }
 }
 
+const BML_EventInterface g_HostEventApi{
+    BML_IFACE_HEADER(BML_EventInterface, BML_EVENT_INTERFACE_ID, BML_EVENT_INTERFACE_MAJOR,
+                     BML_EVENT_INTERFACE_MINOR),
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const BML_GameEventSubscription *sub,
+                          BML_EventHandle *out) -> int {
+        if (!sub || !out || !sub->Callback)
+            return BML_ERROR_INVALID_PARAMETER;
+        auto e = std::make_shared<MockEventEntry>();
+        e->Handle = g_Host.NextEventHandle++;
+        e->Seq = g_Host.NextEventSeq++;
+        e->Context = ctx;
+        e->Kind = MockEventEntry::Family::Game;
+        e->FilterCode = sub->Event;
+        e->GameCb = sub->Callback;
+        e->UserData = sub->UserData;
+        e->Release = sub->Release;
+        *out = e->Handle;
+        g_Host.EventEntries.push_back(std::move(e));
+        return BML_OK;
+    }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const BML_CheatEventSubscription *sub,
+                          BML_EventHandle *out) -> int {
+        if (!sub || !out || !sub->Callback)
+            return BML_ERROR_INVALID_PARAMETER;
+        auto e = std::make_shared<MockEventEntry>();
+        e->Handle = g_Host.NextEventHandle++;
+        e->Seq = g_Host.NextEventSeq++;
+        e->Context = ctx;
+        e->Kind = MockEventEntry::Family::Cheat;
+        e->CheatCb = sub->Callback;
+        e->UserData = sub->UserData;
+        e->Release = sub->Release;
+        *out = e->Handle;
+        g_Host.EventEntries.push_back(std::move(e));
+        return BML_OK;
+    }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const BML_LoadObjectEventSubscription *sub,
+                          BML_EventHandle *out) -> int {
+        if (!sub || !out || !sub->Callback)
+            return BML_ERROR_INVALID_PARAMETER;
+        auto e = std::make_shared<MockEventEntry>();
+        e->Handle = g_Host.NextEventHandle++;
+        e->Seq = g_Host.NextEventSeq++;
+        e->Context = ctx;
+        e->Kind = MockEventEntry::Family::LoadObject;
+        e->LoadObjCb = sub->Callback;
+        e->UserData = sub->UserData;
+        e->Release = sub->Release;
+        *out = e->Handle;
+        g_Host.EventEntries.push_back(std::move(e));
+        return BML_OK;
+    }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const BML_LoadScriptEventSubscription *sub,
+                          BML_EventHandle *out) -> int {
+        if (!sub || !out || !sub->Callback)
+            return BML_ERROR_INVALID_PARAMETER;
+        auto e = std::make_shared<MockEventEntry>();
+        e->Handle = g_Host.NextEventHandle++;
+        e->Seq = g_Host.NextEventSeq++;
+        e->Context = ctx;
+        e->Kind = MockEventEntry::Family::LoadScript;
+        e->LoadScriptCb = sub->Callback;
+        e->UserData = sub->UserData;
+        e->Release = sub->Release;
+        *out = e->Handle;
+        g_Host.EventEntries.push_back(std::move(e));
+        return BML_OK;
+    }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const BML_CommandEventSubscription *sub,
+                          BML_EventHandle *out) -> int {
+        if (!sub || !out || !sub->Callback)
+            return BML_ERROR_INVALID_PARAMETER;
+        auto e = std::make_shared<MockEventEntry>();
+        e->Handle = g_Host.NextEventHandle++;
+        e->Seq = g_Host.NextEventSeq++;
+        e->Context = ctx;
+        e->Kind = MockEventEntry::Family::Command;
+        e->FilterCode = sub->Phase;
+        e->CmdCb = sub->Callback;
+        e->UserData = sub->UserData;
+        e->Release = sub->Release;
+        *out = e->Handle;
+        g_Host.EventEntries.push_back(std::move(e));
+        return BML_OK;
+    }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const BML_ConfigEventSubscription *sub,
+                          BML_EventHandle *out) -> int {
+        if (!sub || !out || !sub->Callback)
+            return BML_ERROR_INVALID_PARAMETER;
+        auto e = std::make_shared<MockEventEntry>();
+        e->Handle = g_Host.NextEventHandle++;
+        e->Seq = g_Host.NextEventSeq++;
+        e->Context = ctx;
+        e->Kind = MockEventEntry::Family::Config;
+        if (sub->Category)
+            e->FilterCategory = sub->Category;
+        if (sub->Key)
+            e->FilterKey = sub->Key;
+        e->CfgCb = sub->Callback;
+        e->UserData = sub->UserData;
+        e->Release = sub->Release;
+        *out = e->Handle;
+        g_Host.EventEntries.push_back(std::move(e));
+        return BML_OK;
+    }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const BML_PhysicalizeEventSubscription *sub,
+                          BML_EventHandle *out) -> int {
+        if (!sub || !out || !sub->Callback)
+            return BML_ERROR_INVALID_PARAMETER;
+        auto e = std::make_shared<MockEventEntry>();
+        e->Handle = g_Host.NextEventHandle++;
+        e->Seq = g_Host.NextEventSeq++;
+        e->Context = ctx;
+        e->Kind = MockEventEntry::Family::Physicalize;
+        e->PhysCb = sub->Callback;
+        e->UserData = sub->UserData;
+        e->Release = sub->Release;
+        *out = e->Handle;
+        g_Host.EventEntries.push_back(std::move(e));
+        return BML_OK;
+    }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const BML_ObjectEventSubscription *sub,
+                          BML_EventHandle *out) -> int {
+        if (!sub || !out || !sub->Callback)
+            return BML_ERROR_INVALID_PARAMETER;
+        auto e = std::make_shared<MockEventEntry>();
+        e->Handle = g_Host.NextEventHandle++;
+        e->Seq = g_Host.NextEventSeq++;
+        e->Context = ctx;
+        e->Kind = MockEventEntry::Family::Unphysicalize;
+        e->UnphysCb = sub->Callback;
+        e->UserData = sub->UserData;
+        e->Release = sub->Release;
+        *out = e->Handle;
+        g_Host.EventEntries.push_back(std::move(e));
+        return BML_OK;
+    }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle ctx, BML_EventHandle handle) -> int {
+        return g_Host.UnsubscribeEvent(ctx, handle);
+    }>::Call,
+};
+
 } // namespace
 
 #if BML_HAS_STD_FORMAT
@@ -256,12 +526,19 @@ struct std::formatter<ThrowingFormatterValue> : std::formatter<std::string_view>
 
 int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out) {
     *out = nullptr;
-    if (std::strcmp(id, BML_MOD_CONTEXT_INTERFACE_ID) != 0)
-        return BML_ERROR_NOT_FOUND;
-    if (major != 1)
-        return BML_ERROR_VERSION_MISMATCH;
-    *out = &g_HostContextApi;
-    return BML_OK;
+    if (std::strcmp(id, BML_MOD_CONTEXT_INTERFACE_ID) == 0) {
+        if (major != 1)
+            return BML_ERROR_VERSION_MISMATCH;
+        *out = &g_HostContextApi;
+        return BML_OK;
+    }
+    if (std::strcmp(id, BML_EVENT_INTERFACE_ID) == 0) {
+        if (major != BML_EVENT_INTERFACE_MAJOR)
+            return BML_ERROR_VERSION_MISMATCH;
+        *out = &g_HostEventApi;
+        return BML_OK;
+    }
+    return BML_ERROR_NOT_FOUND;
 }
 
 TEST(ModRuntime, SlotDestructionRetiresBeforeDestroyingInstanceAndPreservesResultError) {
@@ -440,8 +717,7 @@ TEST(ModRuntime, DuplicateLiveKeyRejectedAndMultiInstanceHandlesStayIsolated) {
     EXPECT_EQ(workerSubCode, BML_ERROR_WRONG_THREAD);
 
     // Events fire only on the target instance.
-    EXPECT_EQ(BML::Mod::Detail::Export<MultiMod>::OnGameEvent(inst1, 301, BML_GAME_EVENT_START_LEVEL),
-              BML_OK);
+    EXPECT_EQ(g_Host.DispatchGame(301, BML_GAME_EVENT_START_LEVEL), BML_OK);
     EXPECT_EQ(s1->ModInstance.Hits, 1);
     EXPECT_EQ(s2->ModInstance.Hits, 0);
 
@@ -535,9 +811,7 @@ TEST(ModRuntime, EventBusReallocSelfCancelNestedDispatchExceptionAndReclaim) {
             mod.Handles.push_back(std::move(added).Value());
         }
         // Nested dispatch sees newly added listeners while outer loop skips B and stops at limit.
-        EXPECT_EQ(BML::Mod::Detail::Export<BusMod>::OnGameEvent(mod.SelfInstance, 401,
-                                                                BML_GAME_EVENT_START_LEVEL),
-                  BML_OK);
+        EXPECT_EQ(g_Host.DispatchGame(401, BML_GAME_EVENT_START_LEVEL), BML_OK);
         if (mod.ThrowNext)
             throw BML::ResultError(BML_ERROR_NOT_FOUND, "listener aborted");
     });
@@ -563,8 +837,7 @@ TEST(ModRuntime, EventBusReallocSelfCancelNestedDispatchExceptionAndReclaim) {
         });
     ASSERT_TRUE(hAny && hPre && hPost);
 
-    EXPECT_EQ(BML::Mod::Detail::Export<BusMod>::OnGameEvent(instance, 401, BML_GAME_EVENT_START_LEVEL),
-              BML_OK);
+    EXPECT_EQ(g_Host.DispatchGame(401, BML_GAME_EVENT_START_LEVEL), BML_OK);
     // Outer trace: 1 (A), nested ran 100..163, B(2) was skipped cleanly!
     ASSERT_FALSE(mod.Trace.empty());
     EXPECT_EQ(mod.Trace.front(), 1);
@@ -585,19 +858,17 @@ TEST(ModRuntime, EventBusReallocSelfCancelNestedDispatchExceptionAndReclaim) {
         }
     });
     ASSERT_TRUE(hThrow);
-    EXPECT_EQ(BML::Mod::Detail::Export<BusMod>::OnGameEvent(instance, 401, BML_GAME_EVENT_PAUSE_LEVEL),
-              BML_ERROR_NOT_FOUND);
+    EXPECT_EQ(g_Host.DispatchGame(401, BML_GAME_EVENT_PAUSE_LEVEL), BML_ERROR_NOT_FOUND);
     EXPECT_EQ(mod.Trace.size(), 0u);
-    EXPECT_EQ(BML::Mod::Detail::Export<BusMod>::OnGameEvent(instance, 401, BML_GAME_EVENT_PAUSE_LEVEL),
-              BML_OK);
+    EXPECT_EQ(g_Host.DispatchGame(401, BML_GAME_EVENT_PAUSE_LEVEL), BML_OK);
     EXPECT_EQ(mod.Trace.size(), 16u); // newly added ran on second dispatch; DispatchDepth stayed balanced!
 
     // Command phases
     const char *args[] = {"arg"};
     BML_CommandEvent cmdPre{sizeof(BML_CommandEvent), BML_COMMAND_EVENT_PRE, "cmd", "cmd", args, 1, 0};
     BML_CommandEvent cmdPost{sizeof(BML_CommandEvent), BML_COMMAND_EVENT_POST, "cmd", "cmd", args, 1, 0};
-    EXPECT_EQ(BML::Mod::Detail::Export<BusMod>::OnCommandEvent(instance, 401, &cmdPre), BML_OK);
-    EXPECT_EQ(BML::Mod::Detail::Export<BusMod>::OnCommandEvent(instance, 401, &cmdPost), BML_OK);
+    EXPECT_EQ(g_Host.DispatchCommand(401, &cmdPre), BML_OK);
+    EXPECT_EQ(g_Host.DispatchCommand(401, &cmdPost), BML_OK);
     ASSERT_EQ(cmdPhases.size(), 2u);
     EXPECT_EQ(cmdPhases[0], BML::CommandEventPhase::Pre);
     EXPECT_EQ(cmdPhases[1], BML::CommandEventPhase::Post);
@@ -609,8 +880,7 @@ TEST(ModRuntime, EventBusReallocSelfCancelNestedDispatchExceptionAndReclaim) {
         BML::Scoped<BML::EventHandle> scoped(std::move(res).Value());
         EXPECT_TRUE(scoped->IsValid());
     }
-    EXPECT_EQ(BML::Mod::Detail::Export<BusMod>::OnGameEvent(instance, 401, BML_GAME_EVENT_DEAD),
-              BML_OK);
+    EXPECT_EQ(g_Host.DispatchGame(401, BML_GAME_EVENT_DEAD), BML_OK);
     EXPECT_EQ(std::find(mod.Trace.begin(), mod.Trace.end(), 77), mod.Trace.end());
 
     EXPECT_EQ(BML::Mod::Detail::Export<BusMod>::OnUnload(instance, 401), BML_OK);
@@ -1107,22 +1377,18 @@ TEST(ModRuntime, EventBusAndLegacyOverridesNeverDoubleDispatch) {
         auto &mod = slot->ModInstance;
         ASSERT_EQ(BML::Mod::Detail::Export<EventMod>::OnLoad(inst, 532), BML_OK);
 
-        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnGameEvent(inst, 532,
-                                                                  BML_GAME_EVENT_START_LEVEL),
-                  BML_OK);
-        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnGameEvent(inst, 532,
-                                                                  BML_GAME_EVENT_PAUSE_LEVEL),
-                  BML_OK);
+        EXPECT_EQ(g_Host.DispatchGame(532, BML_GAME_EVENT_START_LEVEL), BML_OK);
+        EXPECT_EQ(g_Host.DispatchGame(532, BML_GAME_EVENT_PAUSE_LEVEL), BML_OK);
         BML_CheatEvent cheat{sizeof(BML_CheatEvent), 1};
-        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnCheatEnabled(inst, 532, &cheat), BML_OK);
+        EXPECT_EQ(g_Host.DispatchCheat(532, &cheat), BML_OK);
         BML_LoadObjectEvent loadObj{sizeof(BML_LoadObjectEvent), "a.nmo", 0, "m", 0, 1, 1, 1, 0,
                                     nullptr, 0, 0};
-        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnLoadObject(inst, 532, &loadObj), BML_OK);
+        EXPECT_EQ(g_Host.DispatchLoadObject(532, &loadObj), BML_OK);
         const char *args[] = {"x"};
         BML_CommandEvent pre{sizeof(BML_CommandEvent), BML_COMMAND_EVENT_PRE, "c", "c", args, 1, 0};
         BML_CommandEvent post{sizeof(BML_CommandEvent), BML_COMMAND_EVENT_POST, "c", "c", args, 1, 0};
-        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnCommandEvent(inst, 532, &pre), BML_OK);
-        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnCommandEvent(inst, 532, &post), BML_OK);
+        EXPECT_EQ(g_Host.DispatchCommand(532, &pre), BML_OK);
+        EXPECT_EQ(g_Host.DispatchCommand(532, &post), BML_OK);
 
         EXPECT_EQ(mod.Start, 1);
         EXPECT_EQ(mod.Cheat, 1);
@@ -1133,12 +1399,8 @@ TEST(ModRuntime, EventBusAndLegacyOverridesNeverDoubleDispatch) {
         ASSERT_TRUE(mod.HStart.Cancel());
         const BML::Context ctx = BML::Mod::Detail::ContextAccess::Make(532, slot->Base.Generation);
         ASSERT_TRUE(ctx.Events().OnAnyGameEvent([&](BML::GameEvent) { ++mod.AnyGame; }));
-        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnGameEvent(inst, 532,
-                                                                  BML_GAME_EVENT_START_LEVEL),
-                  BML_OK);
-        EXPECT_EQ(BML::Mod::Detail::Export<EventMod>::OnGameEvent(inst, 532,
-                                                                  BML_GAME_EVENT_PAUSE_LEVEL),
-                  BML_OK);
+        EXPECT_EQ(g_Host.DispatchGame(532, BML_GAME_EVENT_START_LEVEL), BML_OK);
+        EXPECT_EQ(g_Host.DispatchGame(532, BML_GAME_EVENT_PAUSE_LEVEL), BML_OK);
         EXPECT_EQ(mod.AnyGame, 2);
         EXPECT_EQ(mod.Start, 1);
 
@@ -1175,9 +1437,7 @@ TEST(ModRuntime, GameEventAndWildcardShareSnapshotOrderAndNestedVisibility) {
                     mod.Trace.push_back("A_late");
             }));
             ASSERT_TRUE(ctx.Events().OnStartLevel([&] { mod.Trace.push_back("S_late"); }));
-            EXPECT_EQ(BML::Mod::Detail::Export<OrderMod>::OnGameEvent(inst, 541,
-                                                                    BML_GAME_EVENT_START_LEVEL),
-                      BML_OK);
+            EXPECT_EQ(g_Host.DispatchGame(541, BML_GAME_EVENT_START_LEVEL), BML_OK);
         }
     }));
     ASSERT_TRUE(ctx.Events().OnAnyGameEvent([&](BML::GameEvent ev) {
@@ -1185,9 +1445,7 @@ TEST(ModRuntime, GameEventAndWildcardShareSnapshotOrderAndNestedVisibility) {
             mod.Trace.push_back("A2");
     }));
 
-    EXPECT_EQ(BML::Mod::Detail::Export<OrderMod>::OnGameEvent(inst, 541,
-                                                              BML_GAME_EVENT_START_LEVEL),
-              BML_OK);
+    EXPECT_EQ(g_Host.DispatchGame(541, BML_GAME_EVENT_START_LEVEL), BML_OK);
 
     const std::vector<std::string> expected{
         "A1",
@@ -1236,13 +1494,11 @@ TEST(ModRuntime, SameBinaryMultiTuDualInstancesShareSlotMapWithoutCrossTalk) {
     ASSERT_TRUE(h2Res);
     auto h2 = std::move(h2Res).Value();
 
-    EXPECT_EQ(BML::Mod::Detail::Export<DualMod>::OnGameEvent(inst1, 601, BML_GAME_EVENT_PAUSE_LEVEL),
-              BML_OK);
+    EXPECT_EQ(g_Host.DispatchGame(601, BML_GAME_EVENT_PAUSE_LEVEL), BML_OK);
     EXPECT_EQ(count1, 1);
     EXPECT_EQ(count2, 0);
 
-    EXPECT_EQ(BML::Mod::Detail::Export<DualMod>::OnGameEvent(inst2, 602, BML_GAME_EVENT_PAUSE_LEVEL),
-              BML_OK);
+    EXPECT_EQ(g_Host.DispatchGame(602, BML_GAME_EVENT_PAUSE_LEVEL), BML_OK);
     EXPECT_EQ(count1, 1);
     EXPECT_EQ(count2, 1);
 
@@ -1251,12 +1507,10 @@ TEST(ModRuntime, SameBinaryMultiTuDualInstancesShareSlotMapWithoutCrossTalk) {
     EXPECT_FALSE(h2.IsValid());
     EXPECT_FALSE(BML::Tests::PeerTuIsHandleValid(h2));
 
-    EXPECT_EQ(BML::Mod::Detail::Export<DualMod>::OnGameEvent(inst2, 602, BML_GAME_EVENT_PAUSE_LEVEL),
-              BML_OK);
+    EXPECT_EQ(g_Host.DispatchGame(602, BML_GAME_EVENT_PAUSE_LEVEL), BML_OK);
     EXPECT_EQ(count2, 1);
 
-    EXPECT_EQ(BML::Mod::Detail::Export<DualMod>::OnGameEvent(inst1, 601, BML_GAME_EVENT_PAUSE_LEVEL),
-              BML_OK);
+    EXPECT_EQ(g_Host.DispatchGame(601, BML_GAME_EVENT_PAUSE_LEVEL), BML_OK);
     EXPECT_EQ(count1, 2);
 
     EXPECT_TRUE(h1.IsValid());
@@ -1416,9 +1670,7 @@ TEST(ModRuntime, EventBusClearAndCancelSafelyHandleNestedCancellationFromCapture
         EXPECT_FALSE(hB.IsValid());
         EXPECT_TRUE(hC.IsValid());
 
-        EXPECT_EQ(BML::Mod::Detail::Export<CancelMod>::OnGameEvent(inst, 612,
-                                                                   BML_GAME_EVENT_START_LEVEL),
-                  BML_OK);
+        EXPECT_EQ(g_Host.DispatchGame(612, BML_GAME_EVENT_START_LEVEL), BML_OK);
         EXPECT_EQ(hitsA, 0);
         EXPECT_EQ(hitsB, 0);
         EXPECT_EQ(hitsC, 1);

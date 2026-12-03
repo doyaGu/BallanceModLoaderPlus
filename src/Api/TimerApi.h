@@ -16,7 +16,7 @@ public:
     int Read(ModRecord &owner, BML_TimerHandle timer, BML_TimerVisitor visitor, void *userData);
     int Control(ModRecord &owner, BML_TimerHandle timer, uint32_t operation);
     void FinishProcess();
-    void CleanupOwner(ModRecord &owner);
+    bool CleanupOwner(ModRecord &owner);
 
     TimerRegistry &Registry() noexcept { return m_Registry; }
 

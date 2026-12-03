@@ -161,18 +161,6 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
         });
     }
 
-    static int BML_CDECL OnGameEvent(void *instance, BML_ModContextHandle contextHandle,
-                                     BML_GameEvent eventId) noexcept {
-        if (!instance)
-            return BML_ERROR_INVALID_PARAMETER;
-        auto *slot = static_cast<ModSlot<T> *>(instance);
-        return Callback(contextHandle, [&] {
-            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
-            (void)slot->Base.Events.DispatchGameEvent(ctx, eventId);
-            return BML_OK;
-        });
-    }
-
     static int BML_CDECL OnRender(void *instance, BML_ModContextHandle contextHandle,
                                   const BML_RenderEvent *record) noexcept {
         if (!instance || !record || record->StructSize < BML_RENDER_EVENT_1_0_SIZE)
@@ -182,130 +170,6 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
             const RenderEvent event{record->Flags};
             slot->ModInstance.OnRender(ContextAccess::Make(contextHandle, slot->Base.Generation),
                                        event);
-            return BML_OK;
-        });
-    }
-
-    static int BML_CDECL OnCheatEnabled(void *instance, BML_ModContextHandle contextHandle,
-                                        const BML_CheatEvent *record) noexcept {
-        if (!instance || !record || record->StructSize < BML_CHEAT_EVENT_1_0_SIZE)
-            return BML_ERROR_INVALID_PARAMETER;
-        auto *slot = static_cast<ModSlot<T> *>(instance);
-        return Callback(contextHandle, [&] {
-            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
-            const CheatEvent event{record->Enabled != 0};
-            (void)slot->Base.Events.DispatchCheatChanged(ctx, event);
-            return BML_OK;
-        });
-    }
-
-    static int BML_CDECL OnLoadObject(void *instance, BML_ModContextHandle contextHandle,
-                                      const BML_LoadObjectEvent *record) noexcept {
-        if (!instance || !record || record->StructSize < BML_LOAD_OBJECT_EVENT_1_0_SIZE)
-            return BML_ERROR_INVALID_PARAMETER;
-        auto *slot = static_cast<ModSlot<T> *>(instance);
-        return Callback(contextHandle, [&] {
-            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
-            const LoadObjectEvent event{Text(record->Filename),
-                                        record->IsMap != 0,
-                                        Text(record->MasterName),
-                                        record->FilterClass,
-                                        record->AddToScene != 0,
-                                        record->ReuseMeshes != 0,
-                                        record->ReuseMaterials != 0,
-                                        record->Dynamic != 0,
-                                        {record->Objects, record->ObjectCount},
-                                        record->MasterObject};
-            (void)slot->Base.Events.DispatchLoadObject(ctx, event);
-            return BML_OK;
-        });
-    }
-
-    static int BML_CDECL OnLoadScript(void *instance, BML_ModContextHandle contextHandle,
-                                      const BML_LoadScriptEvent *record) noexcept {
-        if (!instance || !record || record->StructSize < BML_LOAD_SCRIPT_EVENT_1_0_SIZE)
-            return BML_ERROR_INVALID_PARAMETER;
-        auto *slot = static_cast<ModSlot<T> *>(instance);
-        return Callback(contextHandle, [&] {
-            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
-            const LoadScriptEvent event{Text(record->Filename), record->Script};
-            (void)slot->Base.Events.DispatchLoadScript(ctx, event);
-            return BML_OK;
-        });
-    }
-
-    static int BML_CDECL OnCommandEvent(void *instance, BML_ModContextHandle contextHandle,
-                                        const BML_CommandEvent *record) noexcept {
-        if (!instance || !record || record->StructSize < BML_COMMAND_EVENT_1_0_SIZE)
-            return BML_ERROR_INVALID_PARAMETER;
-        auto *slot = static_cast<ModSlot<T> *>(instance);
-        return Callback(contextHandle, [&] {
-            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
-            const CommandEvent event{static_cast<CommandEventPhase>(record->Phase),
-                                     Text(record->Name),
-                                     Text(record->InvokedAs),
-                                     {record->Arguments, record->ArgumentCount},
-                                     record->Cheat != 0};
-            (void)slot->Base.Events.DispatchCommand(ctx, event);
-            return BML_OK;
-        });
-    }
-
-    static int BML_CDECL OnModifyConfig(void *instance, BML_ModContextHandle contextHandle,
-                                        const BML_ConfigEvent *record) noexcept {
-        if (!instance || !record || record->StructSize < BML_CONFIG_EVENT_1_0_SIZE)
-            return BML_ERROR_INVALID_PARAMETER;
-        auto *slot = static_cast<ModSlot<T> *>(instance);
-        return Callback(contextHandle, [&] {
-            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
-            const ConfigEvent event{record->Mod,       Text(record->ModId), Text(record->Category),
-                                    Text(record->Key), record->Type,        record->Property};
-            (void)slot->Base.Events.DispatchConfigChanged(ctx, event);
-            return BML_OK;
-        });
-    }
-
-    static int BML_CDECL OnPhysicalize(void *instance, BML_ModContextHandle contextHandle,
-                                       const BML_PhysicalizeEvent *record) noexcept {
-        if (!instance || !record || record->StructSize < BML_PHYSICALIZE_EVENT_1_0_SIZE)
-            return BML_ERROR_INVALID_PARAMETER;
-        auto *slot = static_cast<ModSlot<T> *>(instance);
-        return Callback(contextHandle, [&] {
-            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
-            const PhysicalizeEvent event{
-                record->Target,
-                record->Fixed != 0,
-                record->Friction,
-                record->Elasticity,
-                record->Mass,
-                record->CollisionGroup ? std::optional<std::string_view>(record->CollisionGroup)
-                                       : std::nullopt,
-                record->StartFrozen != 0,
-                record->EnableCollision != 0,
-                record->CalcMassCenter != 0,
-                record->LinearDamp,
-                record->RotDamp,
-                record->CollisionSurface ? std::optional<std::string_view>(record->CollisionSurface)
-                                         : std::nullopt,
-                record->MassCenter,
-                {record->ConvexMeshes, record->ConvexCount},
-                {record->SphereCenters, record->SphereCount},
-                {record->SphereRadii, record->SphereCount},
-                {record->ConcaveMeshes, record->ConcaveCount}};
-            (void)slot->Base.Events.DispatchPhysicalize(ctx, event);
-            return BML_OK;
-        });
-    }
-
-    static int BML_CDECL OnUnphysicalize(void *instance, BML_ModContextHandle contextHandle,
-                                         const BML_ObjectEvent *record) noexcept {
-        if (!instance || !record || record->StructSize < BML_OBJECT_EVENT_1_0_SIZE)
-            return BML_ERROR_INVALID_PARAMETER;
-        auto *slot = static_cast<ModSlot<T> *>(instance);
-        return Callback(contextHandle, [&] {
-            const Context ctx = ContextAccess::Make(contextHandle, slot->Base.Generation);
-            const ObjectEvent event{record->Object};
-            (void)slot->Base.Events.DispatchUnphysicalize(ctx, event);
             return BML_OK;
         });
     }
@@ -321,15 +185,7 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
             (!std::is_same_v<decltype(&T::OnProcess), decltype(&Instance::OnProcess)>) ? &OnProcess
                                                                                        : nullptr,
             (!std::is_same_v<decltype(&T::OnRender), decltype(&Instance::OnRender)>) ? &OnRender
-                                                                                     : nullptr,
-            &OnGameEvent,
-            &OnCheatEnabled,
-            &OnLoadObject,
-            &OnLoadScript,
-            &OnCommandEvent,
-            &OnModifyConfig,
-            &OnPhysicalize,
-            &OnUnphysicalize};
+                                                                                     : nullptr};
     }
 };
 

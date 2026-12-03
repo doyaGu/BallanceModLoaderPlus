@@ -58,6 +58,7 @@ private:
     static void OnCommandOutput(const char *message, void *userdata);
     void RegisterCommands(ModContext &bml);
 
+    ModContext *m_BML = nullptr;
     BML::CommandContext *m_Commands = nullptr;
     Logger *m_Logger = nullptr;
     bool m_OutputCallbackInstalled = false;
