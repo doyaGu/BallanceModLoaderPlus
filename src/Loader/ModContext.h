@@ -427,16 +427,23 @@ public:
     float GetSRScore();
     int GetHSScore();
     int GetHUD();
+    int GetConfiguredHUD() const;
+    int GetEffectiveHUD() const;
     void SetHUD(int mode);
-    void ShowTitle(bool show);
-    void ShowFPS(bool show);
-    void ShowSRTimer(bool show);
+    bool SetHUDElementOverride(std::string_view ownerId, int elementBit, bool visible);
+    bool ClearHUDElementOverride(std::string_view ownerId, int elementBit);
+    void ClearOwnerHUDOverrides(std::string_view ownerId);
     void StartSRTimer();
     void PauseSRTimer();
     void ResetSRTimer();
     float GetSRTime();
 
-    void SkipRenderForNextTick();
+    uint64_t GetHostTickSequence() const noexcept { return m_HostTickSequence; }
+    void AdvanceHostTickSequence() noexcept {
+        ++m_HostTickSequence;
+        if (m_HostTickSequence == 0)
+            m_HostTickSequence = 1;
+    }
 
     void RegisterBallType(const char *ballFile, const char *ballId, const char *ballName,
                           const char *objName, float friction, float elasticity, float mass,
@@ -456,6 +463,7 @@ public:
 
 
     void OnProcess();
+    void OnUiDraw();
     void OnRender(CKRenderContext *dev);
 
     void OnLoadGame();
@@ -653,6 +661,7 @@ private:
     std::unique_ptr<BML::Api::EventApi> m_EventApi;
     BML_ModContextHandle m_LoaderContextHandle = 0;
     std::atomic<bool> m_LoaderOwnerActive{false};
+    uint64_t m_HostTickSequence = 1;
     std::unique_ptr<BML::GameplayTypeRegistry> m_GameplayTypes;
     std::unique_ptr<BML::LoaderServices> m_Services;
 };

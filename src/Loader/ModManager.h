@@ -65,6 +65,7 @@ protected:
     ModContext *m_ModContext;
     CKRenderContext *m_RenderContext = nullptr;
     std::uint64_t m_ReportedUiFontGeneration = 0;
+    bool m_TickStartedInPreProcess = false;
 };
 
 #endif // BML_MODMANAGER_H

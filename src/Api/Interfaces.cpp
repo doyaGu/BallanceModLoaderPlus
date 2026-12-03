@@ -30,6 +30,7 @@
 #include "Api/BehaviorTestApi.h"
 #endif
 #include "Loader/ModContext.h"
+#include "UI/Overlay.h"
 
 #include "Platform/Module.h"
 #include <new>
@@ -113,11 +114,31 @@ int BML_CDECL SpeedrunReadTimerState(BML_SpeedrunTimerState *out) {
     });
 }
 
-int BML_CDECL SpeedrunSetTimerVisible(int visible) {
-    return ServeOnMainThread([visible](ModContext &context) {
-        context.ShowSRTimer(visible != 0);
-        return BML_OK;
+int BML_CDECL SpeedrunSetTimerVisible(BML_ModContextHandle ctx, uint32_t visible) {
+    if (visible > 1)
+        return BML_ERROR_INVALID_PARAMETER;
+    return BML::Api::WithModContext(ctx, [visible](ModContext &context, ModRecord &owner) {
+        if (!context.GetLoaderServices())
+            return BML_ERROR_UNAVAILABLE;
+        const std::string_view ownerId = owner.GetID() ? owner.GetID() : "";
+        return context.SetHUDElementOverride(ownerId, BML_UI_HUD_SR, visible != 0)
+                   ? BML_OK
+                   : BML_ERROR_UNAVAILABLE;
     });
+}
+
+int BML_CDECL SpeedrunClearTimerVisibleOverride(BML_ModContextHandle ctx) {
+    return BML::Api::WithModContext(
+        ctx,
+        [](ModContext &context, ModRecord &owner) {
+            if (!context.GetLoaderServices())
+                return BML_ERROR_UNAVAILABLE;
+            const std::string_view ownerId = owner.GetID() ? owner.GetID() : "";
+            return context.ClearHUDElementOverride(ownerId, BML_UI_HUD_SR)
+                       ? BML_OK
+                       : BML_ERROR_UNAVAILABLE;
+        },
+        true);
 }
 
 int BML_CDECL SpeedrunStartTimer() {
@@ -237,13 +258,22 @@ int BML_CDECL SceneFindObjectOfClass(const char *name, int classId, BML_ObjectRe
     });
 }
 
+bool IsSingleHUDElementBit(uint32_t element) noexcept {
+    return element == BML_UI_HUD_TITLE || element == BML_UI_HUD_FPS || element == BML_UI_HUD_SR;
+}
+
 int BML_CDECL UIReadHUDState(BML_UIHUDState *out) {
-    if (!out)
+    if (!out || out->StructSize < BML_UI_HUD_STATE_2_0_SIZE)
         return BML_ERROR_INVALID_PARAMETER;
-    return ServeOnMainThread([out](ModContext &context) {
-        out->Mode = context.GetHUD();
-        return BML_OK;
-    });
+    ModContextLease context;
+    if (!context)
+        return BML_ERROR_FROZEN;
+    if (!context->IsMainThread())
+        return BML_ERROR_WRONG_THREAD;
+    const BML_UIHUDState value{sizeof(*out), context->GetConfiguredHUD(),
+                               context->GetEffectiveHUD()};
+    BML::Api::WriteOutput(out, value, BML_UI_HUD_STATE_2_0_SIZE);
+    return BML_OK;
 }
 
 int BML_CDECL UIAddMessage(const char *message) {
@@ -262,53 +292,75 @@ int BML_CDECL UIClearMessages() {
     });
 }
 
-int BML_CDECL UIOpenModsMenu() {
-    return ServeOnMainThread([](ModContext &context) {
-        context.OpenModsMenu();
-        return BML_OK;
-    });
-}
-
-int BML_CDECL UICloseModsMenu() {
-    return ServeOnMainThread([](ModContext &context) {
-        context.CloseModsMenu();
-        return BML_OK;
-    });
-}
-
-int BML_CDECL UIOpenMapMenu() {
-    return ServeOnMainThread([](ModContext &context) {
-        context.OpenMapMenu();
-        return BML_OK;
-    });
-}
-
-int BML_CDECL UICloseMapMenu() {
-    return ServeOnMainThread([](ModContext &context) {
-        context.CloseMapMenu();
-        return BML_OK;
-    });
-}
-
-int BML_CDECL UISetHUDMode(int mode) {
-    return ServeOnMainThread([mode](ModContext &context) {
+int BML_CDECL UISetHUDMode(BML_ModContextHandle ctx, int mode) {
+    const int validMask = BML_UI_HUD_TITLE | BML_UI_HUD_FPS | BML_UI_HUD_SR;
+    if ((mode & ~validMask) != 0)
+        return BML_ERROR_INVALID_PARAMETER;
+    return BML::Api::WithModContext(ctx, [mode](ModContext &context, ModRecord &) {
+        if (!context.GetLoaderServices())
+            return BML_ERROR_UNAVAILABLE;
         context.SetHUD(mode);
         return BML_OK;
     });
 }
 
-int BML_CDECL UIShowTitle(int visible) {
-    return ServeOnMainThread([visible](ModContext &context) {
-        context.ShowTitle(visible != 0);
-        return BML_OK;
-    });
+int BML_CDECL UISetHUDElementOverride(BML_ModContextHandle ctx, uint32_t element,
+                                      uint32_t visible) {
+    if (!IsSingleHUDElementBit(element) || visible > 1)
+        return BML_ERROR_INVALID_PARAMETER;
+    return BML::Api::WithModContext(
+        ctx, [element, visible](ModContext &context, ModRecord &owner) {
+            if (!context.GetLoaderServices())
+                return BML_ERROR_UNAVAILABLE;
+            const std::string_view ownerId = owner.GetID() ? owner.GetID() : "";
+            return context.SetHUDElementOverride(ownerId, static_cast<int>(element), visible != 0)
+                       ? BML_OK
+                       : BML_ERROR_UNAVAILABLE;
+        });
 }
 
-int BML_CDECL UIShowFPS(int visible) {
-    return ServeOnMainThread([visible](ModContext &context) {
-        context.ShowFPS(visible != 0);
-        return BML_OK;
-    });
+int BML_CDECL UIClearHUDElementOverride(BML_ModContextHandle ctx, uint32_t element) {
+    if (!IsSingleHUDElementBit(element))
+        return BML_ERROR_INVALID_PARAMETER;
+    return BML::Api::WithModContext(
+        ctx,
+        [element](ModContext &context, ModRecord &owner) {
+            if (!context.GetLoaderServices())
+                return BML_ERROR_UNAVAILABLE;
+            const std::string_view ownerId = owner.GetID() ? owner.GetID() : "";
+            return context.ClearHUDElementOverride(ownerId, static_cast<int>(element))
+                       ? BML_OK
+                       : BML_ERROR_UNAVAILABLE;
+        },
+        true);
+}
+
+int BML_CDECL UIClearAllHUDOverrides(BML_ModContextHandle ctx) {
+    return BML::Api::WithModContext(
+        ctx,
+        [](ModContext &context, ModRecord &owner) {
+            if (!context.GetLoaderServices())
+                return BML_ERROR_UNAVAILABLE;
+            const std::string_view ownerId = owner.GetID() ? owner.GetID() : "";
+            context.ClearOwnerHUDOverrides(ownerId);
+            return BML_OK;
+        },
+        true);
+}
+
+int BML_CDECL UIReadInputCapture(BML_UIInputCapture *out) {
+    if (!out || out->StructSize < BML_UI_INPUT_CAPTURE_2_0_SIZE)
+        return BML_ERROR_INVALID_PARAMETER;
+    ModContextLease context;
+    if (!context)
+        return BML_ERROR_FROZEN;
+    if (!context->IsMainThread())
+        return BML_ERROR_WRONG_THREAD;
+    const Overlay::InputCaptureSnapshot snapshot = Overlay::GetPublishedCaptureSnapshot();
+    const BML_UIInputCapture value{sizeof(*out), snapshot.WantCaptureMouse ? 1u : 0u,
+                                   snapshot.WantCaptureKeyboard ? 1u : 0u};
+    BML::Api::WriteOutput(out, value, BML_UI_INPUT_CAPTURE_2_0_SIZE);
+    return BML_OK;
 }
 
 int BML_CDECL ModMenuRegisterPage(
@@ -344,7 +396,7 @@ int BML_CDECL ModMenuRegisterPage(
             !loader.OwnerOwnsAddress(lease, reinterpret_cast<const void *>(page->Release))) {
             return BML_ERROR_ACCESS_DENIED;
         }
-        return context->GetModMenuPages().Register(lease.OwnerId(), *page);
+        return context->GetModMenuPages().Register(lease.OwnerId(), *page, ctx);
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -376,6 +428,42 @@ int BML_CDECL ModMenuUnregisterPage(BML_ModContextHandle ctx, const char *pageId
     }
 }
 
+int BML_CDECL ModMenuOpenModsMenu(BML_ModContextHandle ctx) {
+    return BML::Api::WithModContext(ctx, [](ModContext &context, ModRecord &) {
+        if (!context.GetLoaderServices())
+            return BML_ERROR_UNAVAILABLE;
+        context.OpenModsMenu();
+        return BML_OK;
+    });
+}
+
+int BML_CDECL ModMenuCloseModsMenu(BML_ModContextHandle ctx) {
+    return BML::Api::WithModContext(ctx, [](ModContext &context, ModRecord &) {
+        if (!context.GetLoaderServices())
+            return BML_ERROR_UNAVAILABLE;
+        context.CloseModsMenu();
+        return BML_OK;
+    });
+}
+
+int BML_CDECL ModMenuOpenMapMenu(BML_ModContextHandle ctx) {
+    return BML::Api::WithModContext(ctx, [](ModContext &context, ModRecord &) {
+        if (!context.GetLoaderServices())
+            return BML_ERROR_UNAVAILABLE;
+        context.OpenMapMenu();
+        return BML_OK;
+    });
+}
+
+int BML_CDECL ModMenuCloseMapMenu(BML_ModContextHandle ctx) {
+    return BML::Api::WithModContext(ctx, [](ModContext &context, ModRecord &) {
+        if (!context.GetLoaderServices())
+            return BML_ERROR_UNAVAILABLE;
+        context.CloseMapMenu();
+        return BML_OK;
+    });
+}
+
 const BML_TimeInterface kTimeInterface = {
     BML_IFACE_HEADER(BML_TimeInterface, BML_TIME_INTERFACE_ID, BML_TIME_INTERFACE_MAJOR,
                      BML_TIME_INTERFACE_MINOR),
@@ -387,6 +475,7 @@ const BML_SpeedrunInterface kSpeedrunInterface = {
                      BML_SPEEDRUN_INTERFACE_MINOR),
     &SpeedrunReadTimerState,
     &SpeedrunSetTimerVisible,
+    &SpeedrunClearTimerVisibleOverride,
     &SpeedrunStartTimer,
     &SpeedrunPauseTimer,
     &SpeedrunResetTimer,
@@ -426,6 +515,8 @@ const BML_SceneInterface kSceneInterface = {
     &BML::Api::SetIC,
     &BML::Api::RestoreIC,
     &BML::Api::Show,
+    &BML::Api::SkipNextRender,
+    &BML::Api::SetWidescreenAdjustment,
 };
 
 const BML_UIInterface kUIInterface = {
@@ -434,15 +525,11 @@ const BML_UIInterface kUIInterface = {
     &UIReadHUDState,
     &UIAddMessage,
     &UIClearMessages,
-    &UIOpenModsMenu,
-    &UICloseModsMenu,
-    &UIOpenMapMenu,
-    &UICloseMapMenu,
     &UISetHUDMode,
-    &UIShowTitle,
-    &UIShowFPS,
-    &BML::Api::SkipNextRender,
-    &BML::Api::SetWidescreenAdjustment,
+    &UISetHUDElementOverride,
+    &UIClearHUDElementOverride,
+    &UIClearAllHUDOverrides,
+    &UIReadInputCapture,
 };
 
 const BML_ModMenuInterface ModMenuInterface = {
@@ -450,6 +537,10 @@ const BML_ModMenuInterface ModMenuInterface = {
                      BML_MOD_MENU_INTERFACE_MAJOR, BML_MOD_MENU_INTERFACE_MINOR),
     &ModMenuRegisterPage,
     &ModMenuUnregisterPage,
+    &ModMenuOpenModsMenu,
+    &ModMenuCloseModsMenu,
+    &ModMenuOpenMapMenu,
+    &ModMenuCloseMapMenu,
 };
 
 struct InterfaceEntry {

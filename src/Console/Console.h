@@ -25,7 +25,7 @@ public:
 
     void OnLoad(ModContext &bml, BML::CommandContext &commands, Logger &logger);
     void OnUnload();
-    void OnProcess();
+    void OnUiDraw();
     void CloseCommandBar();
 
     void AddMessage(const char *message);

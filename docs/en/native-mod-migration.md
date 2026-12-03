@@ -26,7 +26,7 @@ privately. This migration changes how a Mod reaches them.
 | GetCKContext/GetRenderContext | Optional `Engine::BorrowContext/BorrowRenderContext` |
 | Get*ByName + immediate engine operations | Scene ObjectRefs, or optional CKContext public lookup |
 | IsIngame/IsPaused/IsPlaying, cheat and scores | Gameplay state/cheat/energy/highscore interfaces |
-| ExitGame, registration and render options | Gameplay methods taking explicit Context (`ctx.HUD().SkipNextRender()` for render skipping) |
+| ExitGame, registration and render options | Gameplay methods taking explicit Context (`ctx.Scene().SkipNextRender()` and `ctx.Scene().SetWidescreenAdjustment(...)` for render controls) |
 | SetIC/RestoreIC/Show | Scene methods taking Context and ObjectRef |
 | Bui.h, BGui, and ModMenu::Page | `Bui.hpp` (`BML::Bui`) and `Menu.hpp` (`ctx.Menu()`) |
 | ExecuteBB | Behavior Session/Blocks/Call/Task/Instance; ScriptHelper is a local engine helper |

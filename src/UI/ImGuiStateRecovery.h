@@ -5,8 +5,15 @@ struct ImGuiContext;
 
 namespace Overlay {
 
+enum class ImGuiRecoveryStatus {
+    Clean,
+    Recovered,
+    Corrupted,
+};
+
 struct ImGuiStateSnapshot {
     ImGuiContext *Context = nullptr;
+    int FrameCount = 0;
     short WindowStackSize = 0;
     short IdStackSize = 0;
     short TreeStackSize = 0;
@@ -23,6 +30,7 @@ struct ImGuiStateSnapshot {
 
 ImGuiStateSnapshot CaptureImGuiState();
 bool RecoverImGuiState(const ImGuiStateSnapshot &snapshot);
+ImGuiRecoveryStatus RecoverAndVerifyImGuiState(const ImGuiStateSnapshot &snapshot);
 
 } // namespace Overlay
 

@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <string_view>
+#include <BML/Bui.hpp>
 #include <imgui.h>
 
 #include "PerLevelSegmentState.h"
@@ -13,7 +14,7 @@ class SegmentGui {
     SegmentGui(PerLevelSegmentState &state, const std::string_view level_name)
         : state_(state), current_level_name_(level_name) {}
 
-    void update();
+    void update(const BML::Bui::Frame &frame);
 
     void set_visible(bool visible) { visible_ = visible; }
     void set_cursor_visible(bool visible) { cursor_visible_ = visible; }

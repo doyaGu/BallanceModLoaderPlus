@@ -92,9 +92,9 @@ BML_C_ABI_ASSERT(BmlCommandInfoSize, sizeof(BML_CommandInfo) == 40u);
 BML_C_ABI_ASSERT(BmlCommandInterfaceSize,
                  sizeof(BML_CommandInterface) == 36u);
 BML_C_ABI_ASSERT(BmlModMenuPageFrameSize,
-                 sizeof(BML_ModMenuPageFrame) == 264u);
+                 sizeof(BML_ModMenuPageFrame) == 272u);
 BML_C_ABI_ASSERT(BmlModMenuPageSize, sizeof(BML_ModMenuPage) == 40u);
-BML_C_ABI_ASSERT(BmlModMenuInterfaceSize, sizeof(BML_ModMenuInterface) == 20u);
+BML_C_ABI_ASSERT(BmlModMenuInterfaceSize, sizeof(BML_ModMenuInterface) == 36u);
 BML_C_ABI_ASSERT(BmlBehaviorSelectorSize, sizeof(BML_BehaviorSelector) == 24u);
 BML_C_ABI_ASSERT(BmlBehaviorBindingSize, sizeof(BML_BehaviorBinding) == 108u);
 BML_C_ABI_ASSERT(BmlBehaviorParameterTypeSize,
@@ -139,9 +139,9 @@ BML_C_ABI_ASSERT(BmlBehaviorScriptEditSize,
                  sizeof(BML_BehaviorScriptEdit) == 104u);
 #else
 BML_C_ABI_ASSERT(BmlModMenuPageFrameSize,
-                 sizeof(BML_ModMenuPageFrame) == 272u);
+                 sizeof(BML_ModMenuPageFrame) == 280u);
 BML_C_ABI_ASSERT(BmlModMenuPageSize, sizeof(BML_ModMenuPage) == 80u);
-BML_C_ABI_ASSERT(BmlModMenuInterfaceSize, sizeof(BML_ModMenuInterface) == 40u);
+BML_C_ABI_ASSERT(BmlModMenuInterfaceSize, sizeof(BML_ModMenuInterface) == 72u);
 BML_C_ABI_ASSERT(BmlBehaviorSelectorSize, sizeof(BML_BehaviorSelector) == 32u);
 BML_C_ABI_ASSERT(BmlBehaviorBindingSize, sizeof(BML_BehaviorBinding) == 120u);
 BML_C_ABI_ASSERT(BmlBehaviorParameterTypeSize,
@@ -257,7 +257,7 @@ int BML_TestCAbiProviderInterface(BML_ModContextHandle context,
 // a Mod that is not written in C++ reaches this capability only through them.
 // This walks the whole sequence a C caller goes through: the lookup, the member
 // check, and the call.
-int BML_TestCAbiSpeedrunInterface(void) {
+int BML_TestCAbiSpeedrunInterface(BML_ModContextHandle context) {
     const void *found = NULL;
     const BML_SpeedrunInterface *speedrun = NULL;
     BML_SpeedrunTimerState state = {0};
@@ -265,9 +265,12 @@ int BML_TestCAbiSpeedrunInterface(void) {
     if (BML_GetInterface(BML_SPEEDRUN_INTERFACE_ID, BML_SPEEDRUN_INTERFACE_MAJOR, &found) != BML_OK)
         return 0;
     speedrun = (const BML_SpeedrunInterface *) found;
-    if (!BML_IFACE_HAS(speedrun, BML_SpeedrunInterface, ReadTimerState))
+    if (!BML_IFACE_HAS(speedrun, BML_SpeedrunInterface, ClearTimerVisibleOverride))
         return 0;
     if (speedrun->ReadTimerState(&state) != BML_OK)
+        return 0;
+    if (speedrun->SetTimerVisible(context, 1u) != BML_OK ||
+        speedrun->ClearTimerVisibleOverride(context) != BML_OK)
         return 0;
     return state.ElapsedTime >= 0.0f;
 }
@@ -404,7 +407,7 @@ int BML_TestCAbiGameplayInterface(void) {
 // The scene interface is the one that writes text back, so this also checks the
 // fixed-capacity Name buffer next to its NameLength from C: a name longer than the
 // buffer is still terminated, and NameLength says how long it really was.
-int BML_TestCAbiSceneInterface(const char *name) {
+int BML_TestCAbiSceneInterface(BML_ModContextHandle context, const char *name) {
     const void *found = NULL;
     const BML_SceneInterface *scene = NULL;
     BML_ObjectRef reference;
@@ -414,7 +417,7 @@ int BML_TestCAbiSceneInterface(const char *name) {
     if (BML_GetInterface(BML_SCENE_INTERFACE_ID, BML_SCENE_INTERFACE_MAJOR, &found) != BML_OK)
         return 0;
     scene = (const BML_SceneInterface *) found;
-    if (!BML_IFACE_HAS(scene, BML_SceneInterface, FindObjectOfClass))
+    if (!BML_IFACE_HAS(scene, BML_SceneInterface, SetWidescreenAdjustment))
         return 0;
 
     reference.Domain = 0u;
@@ -423,7 +426,8 @@ int BML_TestCAbiSceneInterface(const char *name) {
     if (scene->FindObject(name, &reference) != BML_OK)
         return 0;
     if (reference.Domain == 0u)
-        return 1;
+        return scene->SkipNextRender(context) == BML_OK &&
+               scene->SetWidescreenAdjustment(context, 0u) == BML_OK;
 
     if (scene->ReadObject(reference, &info) != BML_OK)
         return 0;
@@ -434,23 +438,28 @@ int BML_TestCAbiSceneInterface(const char *name) {
            scene->FindObjectOfClass(info.Name, info.ClassId, &reference) == BML_OK;
 }
 
-int BML_TestCAbiUIInterface(const char *message) {
+int BML_TestCAbiUIInterface(BML_ModContextHandle context, const char *message) {
     const void *found = NULL;
     const BML_UIInterface *ui = NULL;
-    BML_UIHUDState hud = {0};
+    BML_UIHUDState hud = BML_UI_HUD_STATE_INIT;
+    BML_UIInputCapture capture = BML_UI_INPUT_CAPTURE_INIT;
 
     if (BML_GetInterface(BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR, &found) != BML_OK)
         return 0;
     ui = (const BML_UIInterface *) found;
-    if (!BML_IFACE_HAS(ui, BML_UIInterface, ShowFPS))
+    if (!BML_IFACE_HAS(ui, BML_UIInterface, ReadInputCapture))
         return 0;
-    if (ui->ReadHUDState(&hud) != BML_OK)
+    if (ui->ReadHUDState(&hud) != BML_OK || ui->ReadInputCapture(&capture) != BML_OK)
         return 0;
     if (ui->AddMessage(message) != BML_OK || ui->ClearMessages() != BML_OK)
         return 0;
-    if (ui->SetHUDMode(hud.Mode | BML_UI_HUD_TITLE | BML_UI_HUD_FPS | BML_UI_HUD_SR) != BML_OK)
+    if (ui->SetHUDMode(context, hud.ConfiguredMode | BML_UI_HUD_TITLE | BML_UI_HUD_FPS |
+                                    BML_UI_HUD_SR) != BML_OK)
         return 0;
-    return ui->ShowTitle(0) == BML_OK && ui->ShowFPS(1) == BML_OK;
+    return ui->SetHUDElementOverride(context, BML_UI_HUD_TITLE, 0u) == BML_OK &&
+           ui->SetHUDElementOverride(context, BML_UI_HUD_FPS, 1u) == BML_OK &&
+           ui->ClearHUDElementOverride(context, BML_UI_HUD_TITLE) == BML_OK &&
+           ui->ClearAllHUDOverrides(context) == BML_OK;
 }
 
 static int BML_CDECL BML_TestCAbiDrawModMenuPage(
@@ -502,9 +511,13 @@ int BML_TestCAbiModMenuInterface(BML_ModContextHandle context, void *userData) {
     if (BML_GetInterface(BML_MOD_MENU_INTERFACE_ID, BML_MOD_MENU_INTERFACE_MAJOR, &found) != BML_OK)
         return 0;
     menu = (const BML_ModMenuInterface *) found;
-    if (!BML_IFACE_HAS(menu, BML_ModMenuInterface, UnregisterPage))
+    if (!BML_IFACE_HAS(menu, BML_ModMenuInterface, CloseMapMenu))
         return 0;
-    return menu->RegisterPage(context, &page) == BML_OK;
+    return menu->RegisterPage(context, &page) == BML_OK &&
+           menu->OpenModsMenu(context) == BML_OK &&
+           menu->CloseModsMenu(context) == BML_OK &&
+           menu->OpenMapMenu(context) == BML_OK &&
+           menu->CloseMapMenu(context) == BML_OK;
 }
 
 int BML_TestCAbiBehaviorInterface(BML_BehaviorRun run) {

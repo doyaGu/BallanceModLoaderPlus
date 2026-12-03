@@ -14,14 +14,14 @@
 直接读取该单元格。这样没有按名搜索开销，变球后也能立即取得新的活动球。
 
 **什么时候清空？** 退出关卡时清空表句柄和列号。活动球句柄只在当前
-`OnProcess` 调用中临时使用，不保存到成员变量。
+`HandleUiDraw` 调用中临时使用，不保存到成员变量。
 
-**怎么显示？** 每帧用 `OnProcess` 读取球的当前位置，用 ImGui 窗口画出来。
+**怎么显示？** 每帧在 `OnProcess` 处理按键，在 `ctx.Events().OnUiDraw` 回调中读取球的当前位置并用 ImGui 窗口画出来。
 
 **怎么切换？** 用按键（F10）控制窗口显示和隐藏。
 
-这四个问题分别对应前面学过的：`ctx.Events()` 关卡事件、稳定数据源缓存、
-`OnProcess` + ImGui、`ctx.Input().IsKeyPressed(...)` 输入检测。
+这四个问题分别对应前面学过的：`ctx.Events()` 关卡与绘制事件、稳定数据源缓存、
+`OnUiDraw` + ImGui、`ctx.Input().IsKeyPressed(...)` 输入检测。
 
 ---
 
@@ -70,6 +70,7 @@ class CoordMod {
         ctx.HUD().ShowMessage("CoordMod loaded. Enter a level to see coordinates.");
         ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
         ctx.Events().OnPreExitLevel(BML::EventCallback(this.HandlePreExitLevel));
+        ctx.Events().OnUiDraw(BML::UiDrawCallback(this.HandleUiDraw));
     }
 
     private void HandleStartLevel(const BML::Context &in ctx) {
@@ -98,7 +99,9 @@ class CoordMod {
 
     void OnProcess(const BML::Context &in ctx) {
         HandleInput(ctx);
+    }
 
+    private void HandleUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
         if (!showWindow) return;
 
         CK3dEntity@ ball = BorrowActiveBall();
@@ -182,12 +185,14 @@ Ballance 运行时会在 `CurrentLevel` 表的 `ActiveBall` 列记录当前玩�
 
 `GetElementObject(0, col)` 是 CKAS 暴露的 `CKDataArray` 方法。它直接读取表格单元格里的 CK 对象；`cast<CK3dEntity>` 把通用对象转成可以读取位置的 3D 实体。
 
-### 每帧读取位置
+### 每帧读取位置与绘制
 
 ```angelscript
 void OnProcess(const BML::Context &in ctx) {
     HandleInput(ctx);
+}
 
+private void HandleUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
     if (!showWindow) return;
 
     CK3dEntity@ ball = BorrowActiveBall();

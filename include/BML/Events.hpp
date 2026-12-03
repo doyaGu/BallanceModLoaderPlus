@@ -1,6 +1,7 @@
 #ifndef BML_EVENTS_HPP
 #define BML_EVENTS_HPP
 
+#include "BML/Bui.hpp"
 #include "BML/Context.hpp"
 #include "BML/Detail/ModRuntime.hpp"
 #include "BML/Events.h"
@@ -178,6 +179,25 @@ BML_DETAIL_MODULE_LOCAL inline int BML_CDECL InvokeUnphysicalize(
         return BML_ERROR_INVALID_PARAMETER;
     const Mod::ObjectEvent event{record->Object};
     return InvokeEventImpl(userData, contextHandle, &event);
+}
+
+BML_DETAIL_MODULE_LOCAL inline int BML_CDECL InvokeUiDraw(
+    void *userData, BML_ModContextHandle contextHandle, const BML_UiDrawEvent *record) noexcept {
+    if (!userData || !record || record->StructSize < BML_UI_DRAW_EVENT_1_0_SIZE)
+        return BML_ERROR_INVALID_PARAMETER;
+    auto control = static_cast<EventControl *>(userData)->weak_from_this().lock();
+    EventControl::CallbackScope scope(control);
+    if (!scope.Entered())
+        return BML_OK;
+    return Mod::Detail::GuardCallback(contextHandle, [&] {
+        const BML::Context ctx =
+            Mod::Detail::ContextAccess::Make(contextHandle, control->StateRef().SlotGeneration);
+        BML::Bui::Detail::FrameAccess::ScopedFrame scopedFrame(
+            ctx, record->Frame, record->FrameSequence, record->ViewportPos, record->ViewportSize,
+            record->WantCaptureMouse != 0, record->WantCaptureKeyboard != 0);
+        control->StateRef().Fn(ctx, &scopedFrame.Get());
+        return BML_OK;
+    });
 }
 
 BML_DETAIL_MODULE_LOCAL inline void BML_CDECL ReleaseEvent(void *userData) noexcept {
@@ -463,6 +483,26 @@ public:
         return Result<Handle>::Failure(BML_ERROR_FAIL);
     }
 
+    template <class Fn>
+    [[nodiscard]] Result<Handle> OnUiDraw(Fn &&fn) const try {
+        if (!IsNonNullCallable(fn))
+            return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
+        return SubscribeImpl(
+            WrapUiDrawCallback(std::forward<Fn>(fn)),
+            [](const BML_EventInterface *api, BML_ModContextHandle ctx, void *userData,
+               BML_EventReleaseCallback release, BML_EventHandle *outHandle) {
+                if (!BML_IFACE_HAS(api, BML_EventInterface, SubscribeUiDraw))
+                    return BML_ERROR_UNAVAILABLE;
+                const BML_UiDrawEventSubscription sub{sizeof(BML_UiDrawEventSubscription),
+                                                      &Detail::InvokeUiDraw, userData, release};
+                return api->SubscribeUiDraw(ctx, &sub, outHandle);
+            });
+    } catch (const std::bad_alloc &) {
+        return Result<Handle>::Failure(BML_ERROR_OUT_OF_MEMORY);
+    } catch (...) {
+        return Result<Handle>::Failure(BML_ERROR_FAIL);
+    }
+
 private:
     template <class Fn> static bool IsNonNullCallable(const Fn &fn) noexcept {
         if constexpr (requires { static_cast<bool>(fn); }) {
@@ -530,6 +570,26 @@ private:
             return [cb = std::forward<Fn>(fn)](const BML::Context &, const void *raw) mutable {
                 std::invoke(cb, *static_cast<const Event *>(raw));
             };
+        }
+    }
+
+    template <class Fn> static Detail::Callback WrapUiDrawCallback(Fn &&fn) {
+        using Decayed = std::decay_t<Fn>;
+        if constexpr (std::is_invocable_v<Decayed &, const BML::Context &, BML::Bui::Frame &>) {
+            return [cb = std::forward<Fn>(fn)](const BML::Context &ctx, const void *raw) mutable {
+                std::invoke(cb, ctx, *const_cast<BML::Bui::Frame *>(
+                                         static_cast<const BML::Bui::Frame *>(raw)));
+            };
+        } else if constexpr (std::is_invocable_v<Decayed &, BML::Bui::Frame &>) {
+            return [cb = std::forward<Fn>(fn)](const BML::Context &, const void *raw) mutable {
+                std::invoke(cb, *const_cast<BML::Bui::Frame *>(
+                                    static_cast<const BML::Bui::Frame *>(raw)));
+            };
+        } else {
+            static_assert(std::is_invocable_v<Decayed &, BML::Bui::Frame &>,
+                          "OnUiDraw callback must take (const BML::Context &, BML::Bui::Frame &) "
+                          "or (BML::Bui::Frame &)");
+            return {};
         }
     }
 

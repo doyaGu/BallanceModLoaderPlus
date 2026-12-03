@@ -12,13 +12,12 @@ namespace BML::Speedrun {
 namespace Detail {
 
 inline const BML_SpeedrunInterface *Api() noexcept {
-    constexpr size_t kMinSize = offsetof(BML_SpeedrunInterface, ResetTimer) +
-                                sizeof(((BML_SpeedrunInterface *)0)->ResetTimer);
     return BML::Detail::Bind<BML_SpeedrunInterface>(
-        BML_SPEEDRUN_INTERFACE_ID, BML_SPEEDRUN_INTERFACE_MAJOR, kMinSize,
+        BML_SPEEDRUN_INTERFACE_ID, BML_SPEEDRUN_INTERFACE_MAJOR, BML_SPEEDRUN_INTERFACE_2_0_SIZE,
         +[](const BML_SpeedrunInterface *table) {
             return BML_IFACE_HAS(table, BML_SpeedrunInterface, ReadTimerState) &&
                    BML_IFACE_HAS(table, BML_SpeedrunInterface, SetTimerVisible) &&
+                   BML_IFACE_HAS(table, BML_SpeedrunInterface, ClearTimerVisibleOverride) &&
                    BML_IFACE_HAS(table, BML_SpeedrunInterface, StartTimer) &&
                    BML_IFACE_HAS(table, BML_SpeedrunInterface, PauseTimer) &&
                    BML_IFACE_HAS(table, BML_SpeedrunInterface, ResetTimer);
@@ -44,10 +43,18 @@ public:
                               : Result<float>::Failure(code);
     }
 
+    // Owner-scoped temporary visibility override for the SR timer HUD element.
     [[nodiscard]] Result<void> SetVisible(bool visible) const noexcept {
         return BML::Detail::ToResult(
             (m_Api && BML_IFACE_HAS(m_Api, BML_SpeedrunInterface, SetTimerVisible))
-                ? m_Api->SetTimerVisible(visible ? 1 : 0)
+                ? m_Api->SetTimerVisible(m_Context.Handle(), visible ? 1u : 0u)
+                : BML_ERROR_UNAVAILABLE);
+    }
+
+    [[nodiscard]] Result<void> ClearVisibleOverride() const noexcept {
+        return BML::Detail::ToResult(
+            (m_Api && BML_IFACE_HAS(m_Api, BML_SpeedrunInterface, ClearTimerVisibleOverride))
+                ? m_Api->ClearTimerVisibleOverride(m_Context.Handle())
                 : BML_ERROR_UNAVAILABLE);
     }
 

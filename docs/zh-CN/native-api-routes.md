@@ -6,7 +6,7 @@ C11 作者直接使用同一份 .h 表。原生和脚本共享同一份 Loader �
 | 需要 | 使用 |
 | --- | --- |
 | 身份、生命周期与帧钩子 | `Mod.h/.hpp`、`Instance`（`OnLoad`/`OnUnload`/`OnProcess`/`OnRender`）、不可变 `Definition` |
-| 游戏、引擎、配置与命令事件 | `Events.hpp`（`ctx.Events().On*`，返回 `Events::Handle` / `BML::Scoped<Events::Handle>`） |
+| 游戏、引擎、配置、命令与 UI 绘制事件 | `Events.hpp`（`ctx.Events().On*` / `OnUiDraw`，返回 `Events::Handle` / `BML::Scoped<Events::Handle>`） |
 | 日志、目录、Mod 查询、资源 | BML::Context |
 | 配置值和菜单编辑元数据 | Config::View / Property |
 | 一次、循环、有限重复计时器 | `Timer::Handle` / `BML::Scoped<Timer::Handle>`，显式毫秒/tick |
@@ -16,11 +16,11 @@ C11 作者直接使用同一份 .h 表。原生和脚本共享同一份 Loader �
 | 游戏、作弊、分数、能量、关卡数据 | `Gameplay.h/.hpp`（`ctx.Gameplay()`） |
 | CK 时钟/tick、计速器 | `Time.h/.hpp`（`ctx.Time()`）、`Speedrun.h/.hpp`（`ctx.Speedrun()`） |
 | 装载阶段球/地面/机关类型注册 | 通过 `ctx.Gameplay()` 提交 Gameplay 定义 |
-| 下一次 Render 跳帧、宽屏 | `ctx.HUD().SkipNextRender()` / `SetWidescreenAdjustment(...)` |
+| 下一次 Render 跳帧、宽屏 | `ctx.Scene().SkipNextRender()` / `ctx.Scene().SetWidescreenAdjustment(...)` |
 | 初始条件、可见性 | `ctx.Scene().SetIC` / `RestoreIC` / `Show` |
-| 消息、HUD、Loader 菜单 | `HUD.hpp`（`ctx.HUD()`）或纯 C `UI.h` |
-| Mod 详情的自定义页面 | `Menu.hpp`（`ctx.Menu()`）或纯 C `ModMenu.h` |
-| Ballance 风格即时 UI | `Bui.hpp`（`BML::Bui`）、本地 Window/Page/Menu |
+| 消息、HUD、临时覆盖与输入捕获快照 | `HUD.hpp`（`ctx.HUD()`）或纯 C `UI.h` |
+| 内建菜单开闭与 Mod 详情自定义页面 | `Menu.hpp`（`ctx.Menu()`）或纯 C `ModMenu.h` |
+| Ballance 风格即时 UI（在 `OnUiDraw` / 菜单绘制中） | `Bui.hpp`（`BML::Bui`）、`BML::Bui::Frame&` 与本地 Window/Page/Menu |
 | 原型、Block、执行、图编辑 | Behavior.hpp、Behavior/Blocks |
 | 直接 CK 对象/管理器 | Engine.hpp + BML::Engine，然后复用现有 CK2 API |
 | 直接使用宿主 ImGui | ImGui.hpp + BML::ImGui |

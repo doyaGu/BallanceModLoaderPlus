@@ -244,7 +244,7 @@ void OnProcess(const BML::Context &in ctx) {
 
 OnLoad 正常但看不到窗口。
 
-- 确认 OnProcess 在跑（加一次性日志）
+- 确认已在 `OnLoad` 中订阅 `ctx.Events().OnUiDraw`，并且绘制代码位于 `OnUiDraw` 回调内（不要在 `OnProcess` 中调用 ImGui）
 - 确认 `showWindow` 变量为 `true`
 - `ImGui::End()` 必须在 `if (ImGui::Begin(...))` 的**外面**：
 

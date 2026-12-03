@@ -135,6 +135,9 @@ public:
     const ScriptModDefinition &GetDefinition() const { return m_Definition; }
     const ScriptModEntry &GetEntry() const { return m_Entry; }
     ModContext *GetModContext() const { return m_Context; }
+    BML_ModContextHandle OwnerContext() const noexcept {
+        return m_AuthorRuntime ? m_AuthorRuntime->Context : 0;
+    }
     Overlay::ScriptImGuiState &GetScriptImGuiState() { return m_ScriptImGuiState; }
     std::string GetRootDirectoryUtf8() const;
     std::string ResolveResourcePathUtf8(const std::string &relativePath) const;

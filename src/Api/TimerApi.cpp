@@ -1,5 +1,6 @@
 #include "Api/HandleSequence.h"
 #include "Api/TimerApi.h"
+#include "UI/Overlay.h"
 #include "Api/ModApi.h"
 #include <cmath>
 #include <limits>
@@ -21,6 +22,7 @@ int TimerApi::Register(ModContext &ctx, ModRecord &owner, BML_ModContextHandle h
     return m_Registry.Register(
         &owner, definition,
         [&ctx, &owner, handle, callback, data](const BML_TimerEvent &event, uint32_t &keep) {
+            Overlay::ScopedSuspendUiDraw suspendUiDraw;
             auto invocation = ctx.GetModLoader().EnterModCall();
             auto &loader = ctx.GetModLoader();
             if (!loader.CanDispatchOwner(&owner)) {
@@ -43,6 +45,7 @@ int TimerApi::Register(ModContext &ctx, ModRecord &owner, BML_ModContextHandle h
         [&ctx, &owner, data, release] {
             if (!release)
                 return;
+            Overlay::ScopedSuspendUiDraw suspendUiDraw;
             auto invocation = ctx.GetModLoader().EnterModCall();
             ctx.GetModLoader().InvokeAs(&owner, [&] { release(data); });
         },

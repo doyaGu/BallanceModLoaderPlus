@@ -835,15 +835,20 @@ static void BMLAS_HookBlockRefSetAutoActivateOutputs(BML::ScriptHookBlockRef *se
 
 
 bool BMLAS_UI_BeginRenderCall() {
-    if (BuiHost::GetImGuiContext() && Overlay::IsImGuiReady() && Overlay::IsImGuiFrameActive())
+    ModContext *ctx = GetActiveContext();
+    BML::ScriptMod *scriptMod = BML::ScriptModRuntime::GetCurrentScriptMod();
+    if (ctx && scriptMod && BuiHost::GetImGuiContext() &&
+        Overlay::ValidateActiveUiDrawForScript(
+            *ctx, &scriptMod->Registration(), scriptMod->OwnerContext())) {
         return true;
+    }
 
     static bool logged = false;
     if (!logged) {
         logged = true;
-        ModContext *ctx = GetActiveContext();
         if (ctx && ctx->GetLogger()) {
-            ctx->GetLogger()->Warn("BML::Bui drawing calls require an active BML ImGui frame.");
+            ctx->GetLogger()->Warn(
+                "BML::Bui drawing calls require an active UI draw callback (OnUiDraw or Mod Menu page Draw).");
         }
     }
     return false;
@@ -1207,6 +1212,13 @@ BML::ScriptMenuPageFrame *BMLAS_CreateInvalidMenuPageFrame() {
 
 void BMLAS_ReleaseMenuPageFrame(BML::ScriptMenuPageFrame *) {}
 
+BML::ScriptUiFrameView *BMLAS_CreateInvalidUiFrame() {
+    static BML::ScriptUiFrameView invalidFrame;
+    return &invalidFrame;
+}
+
+void BMLAS_ReleaseUiFrame(BML::ScriptUiFrameView *) {}
+
 bool ShouldLogAngelScriptUnavailable(CKAngelScriptAdapter::State state, const std::string &diagnostic) {
     return g_UnavailableLogLimiter.ShouldLog(state, diagnostic);
 }
@@ -1424,6 +1436,7 @@ static const ScriptObjectTypeRegistration kObjectTypeRegistrations[] = {
     {"MenuPageDefinition", "class MenuPageDefinition", sizeof(BMLAS_MenuPageDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_MenuPageDefinition>()},
     {"ConfigEvent", "class ConfigEvent", sizeof(BML::ScriptConfigEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptConfigEventView>()},
     {"CommandHandle", "class CommandHandle", 0, asOBJ_REF},
+    {"UiFrame", "class UiFrame", 0, asOBJ_REF | asOBJ_SCOPED},
     {"MenuPageFrame", "class MenuPageFrame", 0, asOBJ_REF | asOBJ_SCOPED},
     {"MenuPageHandle", "class MenuPageHandle", 0, asOBJ_REF},
     {"DataShareEvent", "class DataShareEvent", sizeof(BML::ScriptDataShareEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptDataShareEventView>()},
@@ -1454,6 +1467,7 @@ static const ScriptFuncdefRegistration kFuncdefRegistrations[] = {
     {"void ConfigEventCallback(const BML::Context &in, const BML::ConfigEvent &in)", "funcdef ConfigEventCallback"},
     {"void PhysicalizeEventCallback(const BML::Context &in, const BML::PhysicalizeEvent &in)", "funcdef PhysicalizeEventCallback"},
     {"void ObjectEventCallback(const BML::Context &in, const BML::ObjectEvent &in)", "funcdef ObjectEventCallback"},
+    {"void UiDrawCallback(const BML::Context &in, BML::UiFrame &inout)", "funcdef UiDrawCallback"},
     {"void MenuPageDraw(BML::MenuPageFrame &inout)", "funcdef MenuPageDraw"},
     {"void MenuPageEnter(BML::MenuPageEnterReason)", "funcdef MenuPageEnter"},
     {"void MenuPageLeave(BML::MenuPageLeaveReason)", "funcdef MenuPageLeave"},
@@ -1585,6 +1599,8 @@ static const ScriptObjectBehaviourRegistration kObjectBehaviourRegistrations[] =
     {"CommandHandle", asBEHAVE_RELEASE, "void f()", "void CommandHandle release", asMETHOD(BML::ScriptCommandRef, Release), asCALL_THISCALL},
     {"EventHandle", asBEHAVE_ADDREF, "void f()", "void EventHandle addref", asMETHOD(BML::ScriptEventHandle, AddRef), asCALL_THISCALL},
     {"EventHandle", asBEHAVE_RELEASE, "void f()", "void EventHandle release", asMETHOD(BML::ScriptEventHandle, Release), asCALL_THISCALL},
+    {"UiFrame", asBEHAVE_FACTORY, "UiFrame@ f()", "UiFrame@ factory", asFUNCTION(BMLAS_CreateInvalidUiFrame), asCALL_CDECL},
+    {"UiFrame", asBEHAVE_RELEASE, "void f()", "void UiFrame release", asFUNCTION(BMLAS_ReleaseUiFrame), asCALL_CDECL_OBJLAST},
     {"MenuPageFrame", asBEHAVE_FACTORY, "MenuPageFrame@ f()", "MenuPageFrame@ factory", asFUNCTION(BMLAS_CreateInvalidMenuPageFrame), asCALL_CDECL},
     {"MenuPageFrame", asBEHAVE_RELEASE, "void f()", "void MenuPageFrame release", asFUNCTION(BMLAS_ReleaseMenuPageFrame), asCALL_CDECL_OBJLAST},
     {"MenuPageHandle", asBEHAVE_ADDREF, "void f()", "void MenuPageHandle addref", asMETHOD(BML::ScriptMenuPageRef, AddRef), asCALL_THISCALL},
@@ -1758,6 +1774,13 @@ static const ScriptObjectMethodRegistration kObjectMethodRegistrations[] = {
     {"ConfigEvent", "string get_Key() const", "string ConfigEvent::get_Key() const", BML_AS_GENERIC_METHOD(&BML::ScriptConfigEventView::GetKey), asCALL_GENERIC},
     {"ConfigEvent", "ConfigPropertyType get_Type() const", "ConfigPropertyType ConfigEvent::get_Type() const", asMETHOD(BML::ScriptConfigEventView, GetType), asCALL_THISCALL},
     {"ConfigEvent", "bool get_HasProperty() const", "bool ConfigEvent::get_HasProperty() const", asMETHOD(BML::ScriptConfigEventView, HasProperty), asCALL_THISCALL},
+    {"UiFrame", "bool IsValid() const", "bool UiFrame::IsValid() const", asMETHOD(BML::ScriptUiFrameView, IsValid), asCALL_THISCALL},
+    {"UiFrame", "uint64 get_FrameSequence() const", "uint64 UiFrame::get_FrameSequence() const", asMETHOD(BML::ScriptUiFrameView, GetFrameSequence), asCALL_THISCALL},
+    {"UiFrame", "BML::Vec2 get_ViewportPos() const", "BML::Vec2 UiFrame::get_ViewportPos() const", BML_AS_GENERIC_METHOD(&BML::ScriptUiFrameView::GetViewportPos), asCALL_GENERIC},
+    {"UiFrame", "BML::Vec2 get_ViewportSize() const", "BML::Vec2 UiFrame::get_ViewportSize() const", BML_AS_GENERIC_METHOD(&BML::ScriptUiFrameView::GetViewportSize), asCALL_GENERIC},
+    {"UiFrame", "bool get_WantCaptureMouse() const", "bool UiFrame::get_WantCaptureMouse() const", asMETHOD(BML::ScriptUiFrameView, GetWantCaptureMouse), asCALL_THISCALL},
+    {"UiFrame", "bool get_WantCaptureKeyboard() const", "bool UiFrame::get_WantCaptureKeyboard() const", asMETHOD(BML::ScriptUiFrameView, GetWantCaptureKeyboard), asCALL_THISCALL},
+    {"MenuPageFrame", "bool IsValid() const", "bool MenuPageFrame::IsValid() const", asMETHOD(BML::ScriptMenuPageFrame, IsValid), asCALL_THISCALL},
     {"MenuPageFrame", "bool Push(const string &in id)", "bool MenuPageFrame::Push(const string &in id)", BML_AS_GENERIC_METHOD(&BML::ScriptMenuPageFrame::Push), asCALL_GENERIC},
     {"MenuPageFrame", "bool Replace(const string &in id)", "bool MenuPageFrame::Replace(const string &in id)", BML_AS_GENERIC_METHOD(&BML::ScriptMenuPageFrame::Replace), asCALL_GENERIC},
     {"MenuPageFrame", "void Back()", "void MenuPageFrame::Back()", asMETHOD(BML::ScriptMenuPageFrame, Back), asCALL_THISCALL},

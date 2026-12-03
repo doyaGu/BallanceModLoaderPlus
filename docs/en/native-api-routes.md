@@ -8,7 +8,7 @@ loader state and one set of host services shared with scripts.
 | Need | Use |
 | --- | --- |
 | Identity, lifecycle, frame hooks | `Mod.h/.hpp`, `Instance` (`OnLoad`/`OnUnload`/`OnProcess`/`OnRender`), immutable `Definition` |
-| Game, engine, config, and command events | `Events.hpp` (`ctx.Events().On*`, returning `Events::Handle` / `BML::Scoped<Events::Handle>`) |
+| Game, engine, config, command, and UI draw events | `Events.hpp` (`ctx.Events().On*` / `OnUiDraw`, returning `Events::Handle` / `BML::Scoped<Events::Handle>`) |
 | Log, directory, Mod query, packaged resource | BML::Context |
 | Typed configuration and menu editor metadata | Config::View / Property |
 | One-shot/loop/finite timer | `Timer::Handle` / `BML::Scoped<Timer::Handle>`; explicit ms/ticks |
@@ -18,11 +18,11 @@ loader state and one set of host services shared with scripts.
 | Game, cheat, highscore, energy, level data | Gameplay.h/.hpp (`ctx.Gameplay()`) |
 | CK clock/tick and speedrun timer | Time.h/.hpp (`ctx.Time()`) and Speedrun.h/.hpp (`ctx.Speedrun()`) |
 | Load-time ball/floor/module registration | Gameplay definitions via `ctx.Gameplay()` |
-| One pending Render skip / widescreen correction | `ctx.HUD().SkipNextRender()` / `SetWidescreenAdjustment(...)` |
+| One pending Render skip / widescreen correction | `ctx.Scene().SkipNextRender()` / `ctx.Scene().SetWidescreenAdjustment(...)` |
 | Initial conditions / object visibility | `ctx.Scene().SetIC` / `RestoreIC` / `Show` |
-| Messages, built-in HUD and menus | `HUD.hpp` (`ctx.HUD()`) or pure C `UI.h` |
-| Add an entry to your Mod details | `Menu.hpp` (`ctx.Menu()`) or pure C `ModMenu.h` |
-| Ballance-style immediate UI | `Bui.hpp` (`BML::Bui`); local Window/Page/Menu |
+| Messages, built-in HUD, overrides, and capture state | `HUD.hpp` (`ctx.HUD()`) or pure C `UI.h` |
+| Built-in menus and Mod details pages | `Menu.hpp` (`ctx.Menu()`) or pure C `ModMenu.h` |
+| Ballance-style immediate UI (inside `OnUiDraw` / menu draw) | `Bui.hpp` (`BML::Bui`); `BML::Bui::Frame&` + local Window/Page/Menu |
 | Prototypes, Blocks, execution and graph editing | Behavior.hpp and Behavior/Blocks |
 | Direct CK objects/managers | Engine.hpp + BML::Engine, then existing CK2 APIs |
 | Direct host ImGui | ImGui.hpp + BML::ImGui |

@@ -58,19 +58,24 @@ C 侧 `BML_ModCallbacks` 表也仅保留这 4 个入口；其余游戏、引擎�
 
 - `OnLoadObject`、`OnLoadScript`、`OnPhysicalize`、`OnUnphysicalize`；
 - `OnModifyConfig`、`OnCheatEnabled`、`OnPreCommandExecute`、`OnPostCommandExecute`；
+- `OnUiDraw`（即时模式 `BML::Bui` 与可选宿主 `BML::ImGui` 叠加绘制）；
 - 原有菜单、关卡、检查点、球、导航、计数器和生命事件，包括 `OnStartLevel`、`OnDead`、
   `OnPauseLevel`、`OnUnpauseLevel`。
 
 各事件处理函数接收 `const BML::Context &` 及对应的类型化事件记录（如 `LoadObjectEvent`、
-`ConfigEvent`、`CommandEvent` 或空游戏事件视图）；引擎对象用 `ObjectRef` 标识，字符串和数组用借用视图表示。
-纯 C11 Mod 可直接通过 `BML_EVENT_INTERFACE_ID` 注册多个监听并分别取消，无需模块内 C++ 事件总线
-（参见 `examples/native-c-mod/Mod.c`）。C++ 侧所有事件订阅都返回受 `ModSlot` 管理的 `Events::Handle`
-（配合 `BML::Scoped<Events::Handle>` 可实现 RAII 取消）。
+`ConfigEvent`、`CommandEvent`、`OnUiDraw` 接收的 `Bui::Frame &` 或空游戏事件视图）；引擎对象用
+`ObjectRef` 标识，字符串和数组用借用视图表示。纯 C11 Mod 可直接通过 `BML_EVENT_INTERFACE_ID`
+注册多个监听并分别取消，无需模块内 C++ 事件总线（参见 `examples/native-c-mod/Mod.c`）。C++
+侧所有事件订阅都返回受 `ModSlot` 管理的 `Events::Handle`（配合 `BML::Scoped<Events::Handle>`
+可实现 RAII 取消）。
 
-OnProcess 在有效 ImGui 帧内运行，位于引擎管理器 PostProcess 和 Behavior 安全点之后。
-Timer、IMC、脚本 pump 保持原顺序，随后完成延迟输入清理和快照更新。
-此时仍在 CKContext::Process 内，尚未返回。OnRender 不建立 ImGui 帧，也不推进计时器。
-Process 与 Render 可以分开调用；`ctx.HUD().SkipNextRender()` 在下一次 Render 消费请求，
+`OnProcess` 运行在任意 ImGui 帧之外，位于引擎管理器 PostProcess 和 Behavior 安全点之后，
+与 Timer、IMC、DataShare 观察和脚本 pump 同属普通 tick 逻辑；在此期间可通过
+`ctx.HUD().ReadInputCapture()` 读取上一已发布 UI 帧的输入捕获快照。普通 tick 处理完成后，
+BML 才开启一次 ImGui 帧、提交累积的平台输入、绘制内建 UI（HUD、Mod 菜单、Console、脚本工具
+与调试面板）并按拓扑 owner 顺序派发 `OnUiDraw`，最后发布绘制数据与输入捕获快照。
+此时仍在 `CKContext::Process` 内，尚未返回。`OnRender` 不建立 ImGui 帧，也不推进计时器。
+Process 与 Render 可以分开调用；`ctx.Scene().SkipNextRender()` 在下一次 Render 消费请求，
 不会按 Process 间隔代替跳帧。
 
 常用服务可直接通过 `ctx.Config()`、`ctx.Input()`、`ctx.Timers()`、`ctx.Commands()` 取得。
@@ -188,13 +193,23 @@ KeyboardState 中的 span 在所属 Mod/服务回调内借用。同回调重复�
 
 ## UI 与引擎互操作
 
-Bui、ImGui 在 OnProcess 绘制。`BML::Bui` 的 Window/Page/Menu 留在模块内部，构造时传入 Context。
-`BML::Bui::At` 恢复光标后在模块内重新抛出本地异常。Begin/End 必须配对，折叠时同样如此；
-其他 owner 或嵌套绘制作用域不能结束你的窗口。
+Bui 与 ImGui 绘制必须在 `ctx.Events().OnUiDraw(...)` 或 Mod 菜单页面绘制回调
+（`Menu::Definition::OnDraw`）中进行，使用宿主传入的回调作用域 `BML::Bui::Frame&`
+（不要在 `OnProcess` 或 `OnRender` 中绘制）。`BML::Bui` 的 Window/Page/Menu 留在模块内部，
+构造时传入 Context 或 Frame。`BML::Bui::At` 恢复光标后在模块内重新抛出本地异常。
+Begin/End 必须配对，折叠时同样如此；其他 owner 或嵌套绘制作用域不能结束你的窗口，
+且嵌套触发的普通回调会暂挂外层绘制权直至返回。
 
-`HUD.hpp`（`ctx.HUD()`）控制 Loader 自己的 HUD、消息和内建菜单（底层为纯 C `UI.h`），
-与 `BML::Bui` 分离。`ctx.Menu().Register(...)`（`Menu.hpp`，底层为纯 C `ModMenu.h`）
-在 Mod 详情增加可见或隐藏页面并支持 Push/Replace/Back/Close；保持返回的句柄存活直到不再需要。
+`HUD.hpp`（`ctx.HUD()`）控制 Loader 自己的 HUD、游戏内消息与输入捕获快照查询
+（`ReadInputCapture()`，底层为纯 C `UI.h`），与 `BML::Bui` 分离。`SetMode` 仅更新持久配置值，
+而 `ShowTitle`/`ShowFPS`/`ShowSRTimer`（及 `ctx.Speedrun().SetVisible(...)`）管理按 owner
+隔离的临时显示覆盖，叠加在配置值之上（通过 `HUDState::ConfiguredMode` 与 `EffectiveMode`
+分别读取），不写入配置，并在显式清除或 owner 卸载时自动恢复。
+
+`ctx.Menu()`（`Menu.hpp`，底层为纯 C `ModMenu.h`）负责内建菜单开闭
+（`OpenModsMenu`、`CloseModsMenu`、`OpenMapMenu`、`CloseMapMenu`）以及 Mod 详情页注册
+（`Register(...)` 支持可见/隐藏路由与 Push/Replace/Back/Close；保持返回的句柄存活直到不再需要）。
+下一次渲染跳帧（`SkipNextRender`）与宽屏校正（`SetWidescreenAdjustment`）归属 `ctx.Scene()`。
 
 直接操作 CK 对象时包含 Engine.hpp 并链接 BML::Engine。
 BorrowContext、BorrowRenderContext、BorrowObject 返回非拥有 CK 指针，ReferenceObject
@@ -202,10 +217,16 @@ BorrowContext、BorrowRenderContext、BorrowObject 返回非拥有 CK 指针，R
 管理器查询复用 CKContext 已有方法。Behavior/Blocks、ScriptHelper、Guids、TypeConvert
 属于引擎相关便利层；ScriptHelper 在 Mod 内执行。
 
-直接使用宿主 ImGui 需链接 BML::ImGui 并包含 ImGui.hpp，不得静态编译第二份 ImGui。
+直接使用宿主 ImGui 需链接 BML::ImGui 并包含 ImGui.hpp，通过
+`BML::ImGui::BorrowContext(ctx, frame)`（或 `BML::Bui::ImGuiContextScope(ctx, frame)`）
+在游戏线程的当前绘制回调内借用宿主上下文（帧外或嵌套普通回调返回 `BML_ERROR_FROZEN`，
+过期/跨监听令牌返回 `BML_ERROR_INVALID_HANDLE`，非游戏线程返回 `BML_ERROR_WRONG_THREAD`）；
+不得静态编译第二份 ImGui，也不得自行调用 `ImGui::NewFrame()`/`Render()`。
 `Bui/ImGui.hpp` 保留高级 ImGui flags/callback 重载。
 纹理复用 CKTexture/CKSprite 和已有对象引用，不暴露 rasterizer ABI，也不设计第二套纹理句柄。
-自有 draw callback、userdata 和纹理必须活到本帧后端提交或丢弃之后。
+自定义 draw-list 回调须通过 `BML::ImGui::AddDeferredDrawCommand(ctx, frame, drawList, ...)`
+登记，由宿主 trampoline 校验回调地址并在已发布帧完成最后一次渲染或丢弃时执行一次 `Release`；
+未登记的裸 `ImDrawList::AddCallback` 会导致整帧被拒收。
 
 ## ABI、错误与卸载
 

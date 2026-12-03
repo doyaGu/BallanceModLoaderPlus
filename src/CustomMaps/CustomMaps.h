@@ -43,7 +43,8 @@ public:
     void OnUnload();
     void OnLoadObject(const char *filename);
     void OnLoadScript(CKBehavior *script);
-    void OnProcess();
+    void OnTick();
+    void OnUiDraw();
     void OnPostStartMenu();
     void OnStartLevel();
     void OnExitGame();

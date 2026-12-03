@@ -372,3 +372,72 @@ set_target_properties(HostLifecycleTest PROPERTIES
 )
 add_dependencies(HostLifecycleTest BML_BuildVersionHeader)
 add_test(NAME HostLifecycleTest COMMAND $<TARGET_FILE:HostLifecycleTest>)
+
+add_executable(UiFrameProtocolTest
+    UiFrameProtocolTest.cpp
+    $<TARGET_OBJECTS:BML_Objects>
+)
+target_include_directories(UiFrameProtocolTest PRIVATE
+    "${BML_INCLUDE_DIR}"
+    "${BML_ABI_INCLUDE_DIR}"
+    "${BML_SOURCE_DIR}"
+    "${BML_SOURCE_DIR}/Utils"
+    "${IMGUI_SOURCE_DIR}"
+    "${BML_BUILD_VERSION_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+if (BML_WITH_ANGELSCRIPT)
+    target_include_directories(UiFrameProtocolTest PRIVATE
+        "${BML_SOURCE_DIR}/AngelScript"
+        "${CKANGELSCRIPT_INCLUDE_DIR}"
+        "${CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR}"
+    )
+    if (TARGET CKAngelScript)
+        add_dependencies(UiFrameProtocolTest CKAngelScript)
+        target_compile_definitions(UiFrameProtocolTest PRIVATE
+            "BML_TEST_ANGELSCRIPT_PLUGIN_PATH=\"$<TARGET_FILE:CKAngelScript>\""
+        )
+    elseif (DEFINED CKANGELSCRIPT_RUNTIME_DLL AND NOT "${CKANGELSCRIPT_RUNTIME_DLL}" STREQUAL "")
+        target_compile_definitions(UiFrameProtocolTest PRIVATE
+            "BML_TEST_ANGELSCRIPT_PLUGIN_PATH=\"${CKANGELSCRIPT_RUNTIME_DLL}\""
+        )
+    endif ()
+endif ()
+target_link_libraries(UiFrameProtocolTest PRIVATE
+    gtest_main
+    gmock
+    BML::CK2
+    BML::VxMath
+    BMLUtils
+    onig
+)
+if (BML_RUNTIME_SDL)
+    target_link_libraries(UiFrameProtocolTest PRIVATE SDL3::SDL3)
+else ()
+    target_link_libraries(UiFrameProtocolTest PRIVATE minhook)
+endif ()
+if (WIN32)
+    target_link_libraries(UiFrameProtocolTest PRIVATE imm32 comctl32 ole32 oleaut32 uuid)
+endif ()
+target_compile_definitions(UiFrameProtocolTest PRIVATE
+    BML_RUNTIME_SDL=${BML_RUNTIME_SDL}
+    IMGUI_USER_CONFIG="BMLImGuiConfig.h"
+    BML_BUILD_CONFIGURATION="$<CONFIG>"
+    BML_EXPORTS
+    IMGUI_EXPORT
+    BML_TEST
+    _WIN32_WINNT=0x0A00
+    WINVER=0x0A00
+    BML_ENABLE_ANGELSCRIPT=$<BOOL:${BML_WITH_ANGELSCRIPT}>
+    BML_ENABLE_BEHAVIOR_TEST_INTERFACE=$<BOOL:${BML_ENABLE_BEHAVIOR_TEST_INTERFACE}>
+    BML_ENABLE_UI_AUTOMATION=$<BOOL:${BML_BUILD_UI_AUTOMATION}>
+)
+target_compile_options(UiFrameProtocolTest PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/Zc:strictStrings->
+)
+set_target_properties(UiFrameProtocolTest PROPERTIES
+    FOLDER "Tests"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+add_dependencies(UiFrameProtocolTest BML_BuildVersionHeader)
+add_test(NAME UiFrameProtocolTest COMMAND $<TARGET_FILE:UiFrameProtocolTest>)

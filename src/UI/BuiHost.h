@@ -77,28 +77,28 @@ enum ButtonType {
 
 // Pixel coordinate version (for internal use)
 template <typename Func> auto AtPixel(const ImVec2 &pixelPos, Func &&func) -> decltype(func()) {
-    const ImVec2 savedPos = ImGui::GetCursorScreenPos();
-    ImGui::SetCursorScreenPos(pixelPos);
+    const ImVec2 savedPos = ::ImGui::GetCursorScreenPos();
+    ::ImGui::SetCursorScreenPos(pixelPos);
 
     if constexpr (std::is_void_v<decltype(func())>) {
         try {
             func();
         } catch (...) {
-            ImGui::SetCursorScreenPos(savedPos);
-            ImGui::Dummy(ImVec2(0.0f, 0.0f));
+            ::ImGui::SetCursorScreenPos(savedPos);
+            ::ImGui::Dummy(ImVec2(0.0f, 0.0f));
             throw;
         }
-        ImGui::SetCursorScreenPos(savedPos);
-        ImGui::Dummy(ImVec2(0.0f, 0.0f));
+        ::ImGui::SetCursorScreenPos(savedPos);
+        ::ImGui::Dummy(ImVec2(0.0f, 0.0f));
     } else {
         try {
             auto result = func();
-            ImGui::SetCursorScreenPos(savedPos);
-            ImGui::Dummy(ImVec2(0.0f, 0.0f));
+            ::ImGui::SetCursorScreenPos(savedPos);
+            ::ImGui::Dummy(ImVec2(0.0f, 0.0f));
             return result;
         } catch (...) {
-            ImGui::SetCursorScreenPos(savedPos);
-            ImGui::Dummy(ImVec2(0.0f, 0.0f));
+            ::ImGui::SetCursorScreenPos(savedPos);
+            ::ImGui::Dummy(ImVec2(0.0f, 0.0f));
             throw;
         }
     }
@@ -107,7 +107,7 @@ template <typename Func> auto AtPixel(const ImVec2 &pixelPos, Func &&func) -> de
 // Primary positioning function - void return type
 template <typename Func>
 std::enable_if_t<std::is_void_v<std::invoke_result_t<Func>>> At(float x, float y, Func &&func) {
-    const ImGuiViewport *viewport = ImGui::GetMainViewport();
+    const ImGuiViewport *viewport = ::ImGui::GetMainViewport();
     AtPixel(ImVec2(viewport->Pos.x + viewport->Size.x * x, viewport->Pos.y + viewport->Size.y * y),
             std::forward<Func>(func));
 }
@@ -116,7 +116,7 @@ std::enable_if_t<std::is_void_v<std::invoke_result_t<Func>>> At(float x, float y
 template <typename Func>
 std::enable_if_t<!std::is_void_v<std::invoke_result_t<Func>>, std::invoke_result_t<Func>>
 At(float x, float y, Func &&func) {
-    const ImGuiViewport *viewport = ImGui::GetMainViewport();
+    const ImGuiViewport *viewport = ::ImGui::GetMainViewport();
     return AtPixel(
         ImVec2(viewport->Pos.x + viewport->Size.x * x, viewport->Pos.y + viewport->Size.y * y),
         std::forward<Func>(func));
@@ -134,7 +134,7 @@ auto At(const ImVec2 &pos, Func &&func) -> decltype(At(pos.x, pos.y, std::forwar
 
 // Utility functions
 inline ImVec2 CoordToPixel(const ImVec2 &coord) {
-    const ImVec2 &vpSize = ImGui::GetMainViewport()->Size;
+    const ImVec2 &vpSize = ::ImGui::GetMainViewport()->Size;
     return {vpSize.x * coord.x, vpSize.y * coord.y};
 }
 
@@ -159,11 +159,11 @@ ImGuiContext *GetImGuiContext();
 class ImGuiContextScope {
   public:
     explicit ImGuiContextScope(ImGuiContext *newContext = nullptr)
-        : m_PreviousContext(ImGui::GetCurrentContext()) {
-        ImGui::SetCurrentContext(newContext ? newContext : GetImGuiContext());
+        : m_PreviousContext(::ImGui::GetCurrentContext()) {
+        ::ImGui::SetCurrentContext(newContext ? newContext : GetImGuiContext());
     }
 
-    ~ImGuiContextScope() { ImGui::SetCurrentContext(m_PreviousContext); }
+    ~ImGuiContextScope() { ::ImGui::SetCurrentContext(m_PreviousContext); }
 
     ImGuiContextScope(const ImGuiContextScope &) = delete;
     ImGuiContextScope &operator=(const ImGuiContextScope &) = delete;
@@ -498,14 +498,14 @@ class Window {
     bool Begin() {
         OnPreBegin();
         bool keepVisible = true;
-        const bool notCollapsed = ImGui::Begin(m_Name.c_str(), &keepVisible, GetFlags());
+        const bool notCollapsed = ::ImGui::Begin(m_Name.c_str(), &keepVisible, GetFlags());
         if (!keepVisible)
             m_ShouldHide = true;
         if (notCollapsed) {
             try {
                 OnPostBegin();
             } catch (...) {
-                ImGui::End();
+                ::ImGui::End();
                 throw;
             }
         }
@@ -516,10 +516,10 @@ class Window {
         try {
             OnPreEnd();
         } catch (...) {
-            ImGui::End();
+            ::ImGui::End();
             throw;
         }
-        ImGui::End();
+        ::ImGui::End();
         OnPostEnd();
     }
 
@@ -777,33 +777,33 @@ class Menu final {
 
         const std::string pageId = m_CurrentPage;
         Page *page = it->second.get();
-        const ImGuiViewport *viewport = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(viewport->Pos);
-        ImGui::SetNextWindowSize(viewport->Size);
+        const ImGuiViewport *viewport = ::ImGui::GetMainViewport();
+        ::ImGui::SetNextWindowPos(viewport->Pos);
+        ::ImGui::SetNextWindowSize(viewport->Size);
 
         constexpr ImGuiWindowFlags flags =
             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse |
             ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings;
 
-        const bool drawContents = ImGui::Begin(m_WindowId.c_str(), nullptr, flags);
+        const bool drawContents = ::ImGui::Begin(m_WindowId.c_str(), nullptr, flags);
         PageAction action;
         try {
             if (drawContents) {
                 ImGuiIdGuard idGuard(page);
                 DispatchGuard guard(m_Dispatching);
                 if (m_RequestInitialFocus) {
-                    ImGui::SetKeyboardFocusHere();
-                    ImGui::SetNavCursorVisible(true);
+                    ::ImGui::SetKeyboardFocusHere();
+                    ::ImGui::SetNavCursorVisible(true);
                     m_RequestInitialFocus = false;
                 }
                 action = page->OnFrame();
             }
         } catch (...) {
-            ImGui::End();
+            ::ImGui::End();
             throw;
         }
-        ImGui::End();
+        ::ImGui::End();
 
         return action.IsNone() || ApplyFrameAction(pageId, std::move(action));
     }
@@ -813,8 +813,8 @@ class Menu final {
 
   private:
     struct ImGuiIdGuard {
-        explicit ImGuiIdGuard(const void *id) { ImGui::PushID(id); }
-        ~ImGuiIdGuard() { ImGui::PopID(); }
+        explicit ImGuiIdGuard(const void *id) { ::ImGui::PushID(id); }
+        ~ImGuiIdGuard() { ::ImGui::PopID(); }
 
         ImGuiIdGuard(const ImGuiIdGuard &) = delete;
         ImGuiIdGuard &operator=(const ImGuiIdGuard &) = delete;

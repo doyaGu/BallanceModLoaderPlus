@@ -1,21 +1,11 @@
-// Pure C ABI for the loader's own UI: the ingame message list, the mods and
-// map menus, and the HUD. The type-safe C++ facade lives in HUD.hpp and
-// Menu.hpp; this header provides the binary contract only.
+// Pure C ABI for the loader's HUD state, ingame message list, and published UI
+// input capture snapshot. Menu open/close lives in ModMenu.h; render skip and
+// widescreen adjustment live in Scene.h. The type-safe C++ facade lives in
+// HUD.hpp; this header provides the binary contract only.
 //
 // Interface.h explains the header, the version rules, and BML_IFACE_HAS. Every
-// function here runs on the calling thread and touches UI state the loader draws
-// from the main thread, so every one of them, the read included, answers
-// BML_ERROR_WRONG_THREAD when called from any other thread. Nothing is queued for
-// the next frame: hand the work to the main thread yourself, from OnProcess
-// or another loader callback.
-//
-// Each function answers BML_ERROR_INVALID_PARAMETER for a null argument and
-// BML_ERROR_FAIL before the loader has loaded its mods. A read fills its out
-// parameter only when it answers BML_OK.
-//
-// None of this is ImGui. Unlike the Bui controls, which only work inside the
-// ImGui frame that the loader keeps open across OnProcess, these functions
-// hand work to loader-owned UI and can be called from any main-thread callback.
+// function here runs on the game thread and answers BML_ERROR_WRONG_THREAD when
+// called from any other thread.
 #ifndef BML_UI_H
 #define BML_UI_H
 
@@ -27,11 +17,11 @@ BML_BEGIN_CDECLS
 #pragma pack(push, 8)
 
 #define BML_UI_INTERFACE_ID "bml.ui"
-#define BML_UI_INTERFACE_MAJOR 1
-#define BML_UI_INTERFACE_MINOR 1
+#define BML_UI_INTERFACE_MAJOR 2
+#define BML_UI_INTERFACE_MINOR 0
 
-// Bits accepted by SetHUDMode and reported by ReadHUDState. These match the
-// HUD_TITLE, HUD_FPS, and HUD_SPEEDRUN values the script API exposes.
+// Bits accepted by SetHUDMode, SetHUDElementOverride, ClearHUDElementOverride,
+// and reported by ReadHUDState.
 typedef enum BML_UIHUDElement {
     BML_UI_HUD_TITLE = 1,
     BML_UI_HUD_FPS = 2,
@@ -39,16 +29,37 @@ typedef enum BML_UIHUDElement {
     BML_UI_HUD_ELEMENT_FORCE_32BIT = 0x7fffffff
 } BML_UIHUDElement;
 
-// Mode is a bitmask of the BML_UIHUDElement values above. This is a C struct and
-// has no default member initializers: zero it with BML_UIHUDState state = {0} in
-// C, or with HUDState state{} in C++.
+// ConfiguredMode reports the persistent ShowTitle / ShowFPS / ShowSRTimer
+// configuration bits. EffectiveMode reports the live visibility after applying
+// active per-owner temporary overrides (and level gating for SR timer).
 typedef struct BML_UIHUDState {
-    int Mode;
+    size_t StructSize;
+    int ConfiguredMode;
+    int EffectiveMode;
 } BML_UIHUDState;
+
+#define BML_UI_HUD_STATE_2_0_SIZE                                                                  \
+    (offsetof(BML_UIHUDState, EffectiveMode) + sizeof(((BML_UIHUDState *)0)->EffectiveMode))
+#define BML_UI_HUD_STATE_INIT {.StructSize = sizeof(BML_UIHUDState)}
+
+// Published overlay capture snapshot from the most recently rendered UI frame
+// (reset to 0 before the first draw frame and after reset/discard). Safe to
+// read from ordinary OnProcess callbacks outside an active ImGui frame.
+typedef struct BML_UIInputCapture {
+    size_t StructSize;
+    uint32_t WantCaptureMouse;
+    uint32_t WantCaptureKeyboard;
+} BML_UIInputCapture;
+
+#define BML_UI_INPUT_CAPTURE_2_0_SIZE                                                              \
+    (offsetof(BML_UIInputCapture, WantCaptureKeyboard) +                                           \
+     sizeof(((BML_UIInputCapture *)0)->WantCaptureKeyboard))
+#define BML_UI_INPUT_CAPTURE_INIT {.StructSize = sizeof(BML_UIInputCapture)}
 
 typedef struct BML_UIInterface {
     BML_InterfaceHeader Header;
 
+    // Reads both configured and effective HUD bitmasks.
     int (BML_CDECL *ReadHUDState)(BML_UIHUDState *out);
 
     // Appends one line to the loader's ingame message list, the same list
@@ -56,27 +67,27 @@ typedef struct BML_UIInterface {
     int (BML_CDECL *AddMessage)(const char *message);
     int (BML_CDECL *ClearMessages)(void);
 
-    int (BML_CDECL *OpenModsMenu)(void);
-    int (BML_CDECL *CloseModsMenu)(void);
-    int (BML_CDECL *OpenMapMenu)(void);
-    int (BML_CDECL *CloseMapMenu)(void);
+    // Replaces the persistent ShowTitle / ShowFPS / ShowSRTimer configuration
+    // bitmask only. Active per-owner temporary overrides remain in effect until
+    // explicitly cleared or their owner unloads.
+    int (BML_CDECL *SetHUDMode)(BML_ModContextHandle ctx, int mode);
 
-    // Replaces the whole HUD bitmask, so read it first and mask if you only mean
-    // to change one element. This writes the loader's own ShowTitle, ShowFPS, and
-    // ShowSR configuration entries, so the change persists across restarts.
-    int (BML_CDECL *SetHUDMode)(int mode);
+    // Sets an owner-scoped temporary visibility override for a single
+    // BML_UIHUDElement bit without writing configuration. The most recently set
+    // active override for a bit wins; clearing or unloading restores the
+    // previous active override or the configured value.
+    int (BML_CDECL *SetHUDElementOverride)(BML_ModContextHandle ctx, uint32_t element,
+                                           uint32_t visible);
+    int (BML_CDECL *ClearHUDElementOverride)(BML_ModContextHandle ctx, uint32_t element);
+    int (BML_CDECL *ClearAllHUDOverrides)(BML_ModContextHandle ctx);
 
-    // These two only toggle the visibility of the HUD element and do not write the
-    // configuration, so they are not the same as setting one bit through
-    // SetHUDMode. ReadHUDState keeps reporting the configured bit, and the loader
-    // restores that configured value whenever it rebuilds the HUD, which includes
-    // every level load. Use them for a temporary hide and SetHUDMode for a lasting
-    // change.
-    int (BML_CDECL *ShowTitle)(int visible);
-    int (BML_CDECL *ShowFPS)(int visible);
-    int (BML_CDECL *SkipNextRender)(BML_ModContextHandle);
-    int (BML_CDECL *SetWidescreenAdjustment)(BML_ModContextHandle, uint32_t enabled);
+    // Reads the latest published UI overlay input capture snapshot.
+    int (BML_CDECL *ReadInputCapture)(BML_UIInputCapture *out);
 } BML_UIInterface;
+
+#define BML_UI_INTERFACE_2_0_SIZE                                                                  \
+    (offsetof(BML_UIInterface, ReadInputCapture) +                                                 \
+     sizeof(((BML_UIInterface *)0)->ReadInputCapture))
 
 #pragma pack(pop)
 

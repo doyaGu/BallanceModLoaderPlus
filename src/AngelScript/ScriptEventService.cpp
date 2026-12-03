@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "AngelScriptImGuiBindings.h"
 #include "Api/EventApi.h"
 #include "Api/EventRegistry.h"
 #include "Api/ModApi.h"
@@ -290,9 +291,40 @@ int InvokeScriptBinding(void *userData, BML_ModContextHandle, const void *payloa
                 return code;
             });
     }
+    case Api::EventFamily::UiDraw: {
+        const auto &draw = *static_cast<const BML_UiDrawEvent *>(payload);
+        ScriptUiFrameView view(draw);
+        struct InvalidateGuard {
+            ScriptUiFrameView &View;
+            ~InvalidateGuard() { View.Invalidate(); }
+        } invalidateGuard{view};
+        ScriptCurrentModScope currentMod(owner);
+        BMLImGuiASCallbackRecoveryScope recovery;
+        recovery.Begin();
+        const int status = ExecuteScriptEventCallback(
+            owner, binding->Callback, "OnUiDraw listener failed",
+            [contextView, &view](asIScriptContext *ctx) -> int {
+                int code = ctx->SetArgObject(0, contextView);
+                if (code >= 0)
+                    code = ctx->SetArgObject(1, &view);
+                return code;
+            });
+        recovery.End(owner ? owner->GetID() : nullptr, "OnUiDraw");
+        return status;
+    }
     default:
         return BML_OK;
     }
+}
+
+bool HasUiDrawSignature(asIScriptFunction *callback) {
+    if (!callback)
+        return false;
+    const ScriptFunctionParam params[] = {
+        {"BML::Context", asTM_INREF | asTM_CONST},
+        {"BML::UiFrame", asTM_INOUTREF},
+    };
+    return ScriptFunctionHasSignature(callback, asTYPEID_VOID, params, 2);
 }
 
 bool HasContextAndEventSignature(asIScriptFunction *callback, const char *eventTypeDecl) {
@@ -746,6 +778,13 @@ int ScriptEventService::OnUnphysicalize(asIScriptFunction *callback,
                                 outHandle);
 }
 
+int ScriptEventService::OnUiDraw(asIScriptFunction *callback, ScriptEventHandle *&outHandle) {
+    outHandle = nullptr;
+    if (!HasUiDrawSignature(callback))
+        return BML_ERROR_INVALID_PARAMETER;
+    return SubscribeScriptEvent(m_State, Api::EventFamily::UiDraw, 0, false, callback, outHandle);
+}
+
 bool ScriptEventService::HasRegisteredDelegate(const asIScriptFunction *callback) const {
     if (!callback || !m_State)
         return false;
@@ -882,6 +921,120 @@ bool ScriptEventService::DispatchGameEvent(ScriptGameEvent event) {
         if (!resources.TryEnterDispatch(entry->Token, lease))
             continue;
         const int status = Api::EventRegistry::InvokeEntry(*entry, &payload);
+        lease.Release();
+        if (status != BML_OK) {
+            ok = false;
+            break;
+        }
+    }
+    (void)resources.PumpFinalReleases();
+    return ok;
+}
+
+int ScriptEventService::AddTestUiDrawListener(std::function<void()> callback,
+                                              ScriptEventHandle *&outHandle) {
+    outHandle = nullptr;
+    if (!m_State)
+        return BML_ERROR_INVALID_HANDLE;
+    if (!callback)
+        return BML_ERROR_INVALID_PARAMETER;
+
+    Api::EventRegistry *registry = nullptr;
+    ModRecord *ownerRecord = nullptr;
+    BML_ModContextHandle ownerContext = 0;
+    std::shared_ptr<ScriptRuntimeScope> authorScope;
+    {
+        std::lock_guard<std::mutex> guard(m_State->Mutex);
+        if (!m_State->Active || !m_State->Registry || !m_State->OwnerRecord ||
+            m_State->OwnerContext == 0) {
+            return BML_ERROR_INVALID_HANDLE;
+        }
+        if (!m_State->Accepting)
+            return BML_ERROR_FROZEN;
+        registry = m_State->Registry;
+        ownerRecord = m_State->OwnerRecord;
+        ownerContext = m_State->OwnerContext;
+        authorScope = m_State->ContextView ? m_State->ContextView->RuntimeScope().lock() : nullptr;
+    }
+
+    auto *binding = new (std::nothrow) ScriptEventBinding();
+    if (!binding)
+        return BML_ERROR_OUT_OF_MEMORY;
+    binding->State = m_State;
+    binding->Family = Api::EventFamily::UiDraw;
+    binding->TestCallback = std::move(callback);
+    binding->Ticket = std::make_shared<ScriptControlTicket>(authorScope);
+
+    Api::EventRegistry::RegisterRequest req;
+    req.Family = Api::EventFamily::UiDraw;
+    req.Owner = ownerRecord;
+    req.OwnerContext = ownerContext;
+    req.FilterCode = 0;
+    req.IsScript = true;
+    req.Script = &InvokeScriptBinding;
+    req.UserData = binding;
+    req.Release = &ReleaseScriptBinding;
+
+    BML_EventHandle hostHandle = BML_EVENT_INVALID_HANDLE;
+    const int regStatus = registry->Register(std::move(req), hostHandle);
+    if (regStatus != BML_OK) {
+        delete binding;
+        return regStatus;
+    }
+    binding->HostHandle = hostHandle;
+
+    auto *handle = new (std::nothrow) ScriptEventHandle(m_State, hostHandle);
+    if (!handle) {
+        (void)registry->Unsubscribe(ownerContext, hostHandle);
+        (void)registry->Resources().PumpFinalReleases();
+        return BML_ERROR_OUT_OF_MEMORY;
+    }
+    handle->Ticket = binding->Ticket;
+
+    int raceErr = BML_OK;
+    {
+        std::lock_guard<std::mutex> guard(m_State->Mutex);
+        if (!m_State->Active || !m_State->Accepting) {
+            raceErr = m_State->Active ? BML_ERROR_FROZEN : BML_ERROR_INVALID_HANDLE;
+        } else {
+            m_State->ActiveBindings.emplace(hostHandle, TrackedBinding{nullptr, binding->Ticket});
+        }
+    }
+    if (raceErr != BML_OK) {
+        delete handle;
+        (void)registry->Unsubscribe(ownerContext, hostHandle);
+        (void)registry->Resources().PumpFinalReleases();
+        return raceErr;
+    }
+
+    outHandle = handle;
+    return BML_OK;
+}
+
+bool ScriptEventService::DispatchUiDraw(const BML_UiDrawEvent &event) {
+    if (!m_State)
+        return true;
+
+    Api::EventRegistry *registry = nullptr;
+    ModRecord *ownerRecord = nullptr;
+    {
+        std::lock_guard<std::mutex> guard(m_State->Mutex);
+        if (!m_State->Active || !m_State->Registry || !m_State->OwnerRecord)
+            return true;
+        registry = m_State->Registry;
+        ownerRecord = m_State->OwnerRecord;
+    }
+
+    std::vector<std::shared_ptr<Api::EventRegistry::Entry>> candidates;
+    registry->SnapshotOwnerCandidates(Api::EventFamily::UiDraw, ownerRecord, candidates);
+
+    bool ok = true;
+    auto &resources = registry->Resources();
+    for (const auto &entry : candidates) {
+        ModResourceRegistry::DispatchLease lease;
+        if (!resources.TryEnterDispatch(entry->Token, lease))
+            continue;
+        const int status = Api::EventRegistry::InvokeEntry(*entry, &event);
         lease.Release();
         if (status != BML_OK) {
             ok = false;

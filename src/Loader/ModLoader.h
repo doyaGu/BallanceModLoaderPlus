@@ -22,6 +22,7 @@
 #include "Loader/NativeMod.h"
 #include "Loader/NativeNotification.h"
 #include "UI/ImGuiStateRecovery.h"
+#include "UI/Overlay.h"
 
 class ModContext;
 
@@ -140,6 +141,7 @@ public:
 #endif
 
     template <ModEvent Event, typename... Args> void BroadcastCallback(Args &&...args) {
+        Overlay::ScopedSuspendUiDraw suspendUiDraw;
         auto invocationLock = EnterModCall();
         std::shared_ptr<const std::vector<ModRecord *>> mods;
         {

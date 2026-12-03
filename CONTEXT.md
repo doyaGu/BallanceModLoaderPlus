@@ -53,10 +53,26 @@ it does not access Context-owned registries or locks directly.
 `bml.event` C interface (`include/BML/Events.h`), `BML::Events` C++ SDK
 (`include/BML/Events.hpp`), and AngelScript `ScriptEventService`. `BML_ModCallbacks`
 retains only lifecycle and frame entry points (`OnLoad`, `OnUnload`, `OnProcess`,
-`OnRender`); all game, cheat, object/script load, command, config, and physics
-notifications dispatch once from the host through `ModResourceRegistry`-backed
-tokens in topological owner order with per-owner sequence upper bounds,
-immediate logical cancellation, and out-of-lock safepoint `Release`.
+`OnRender`); all game, cheat, object/script load, command, config, physics, and
+UI draw (`OnUiDraw`) notifications dispatch once from the host through
+`ModResourceRegistry`-backed tokens in topological owner order with per-owner
+sequence upper bounds, immediate logical cancellation, and out-of-lock safepoint
+`Release`.
+
+**UI Frame Protocol** — Explicit per-listener drawing capability shared across
+`OnUiDraw` and the active Mod Menu page (`Menu::Definition::OnDraw`). Ordinary
+`OnProcess` ticks run outside any ImGui frame and read the last published UI
+input-capture snapshot via `ctx.HUD().ReadInputCapture()`. After normal tick
+processing finishes, Overlay opens a single ImGui frame, draws built-in UI
+(HUD, Mod Menu, Console, script tools, debug overlays), and dispatches
+`OnUiDraw` with a listener-scoped frame token (`BML_UiFrame` / `BML::Bui::Frame&`
+/ `BML::UiFrame`). Nested ordinary callbacks suspend any enclosing draw
+capability until they return. Optional `BML::ImGui::BorrowContext` validates
+thread, active frame, owner, and listener token; deferred draw callbacks register
+through the host trampoline and pin owner leases until the published frame is
+replaced or discarded after in-flight rendering completes. Unbalanced ImGui
+stacks are recovered per listener, and unrecoverable corruption discards the
+entire frame and resets published input-capture flags.
 
 **In-tree Native Mods** — Optional Mod Projects under `mods/`. They build against
 the BML target in the SDL workspace but remain separate runtime modules;
@@ -181,7 +197,13 @@ stored scrollback with it open. Messages remain recorded and logged even when
 one or both presentations are disabled.
 
 **Built-in HUD** — HUD tree, title, FPS, speedrun timer, cheat indicator,
-commands, and configuration.
+commands, and configuration. `ctx.HUD().SetMode(...)` updates the persisted
+configuration mode, while per-(owner, bit) temporary display overrides
+(`ShowTitle`, `ShowFPS`, `ShowSRTimer`, `Speedrun::SetVisible`, and their clear
+methods) layer over the configured mode with last-active-override precedence
+without writing configuration and automatically clear when the owning Mod
+unloads. Menu opening/closing lives on `ctx.Menu()`, and render skip /
+widescreen controls live on `ctx.Scene()`.
 
 **Built-in Custom Maps** — Map discovery, selection, preparation, and load
 orchestration. Menu selection stays separate from loading, file staging, and

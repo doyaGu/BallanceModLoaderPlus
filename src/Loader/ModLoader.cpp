@@ -372,6 +372,8 @@ void ModLoader::ProcessFailedNativeMods() {
         m_Context.StopModWork(&native.Registration());
         if (native.Context())
             m_Resources.FreezeOwner(native.Context());
+        if (!Overlay::ImGuiDiscardDrawDataForOwner(native.GetID()))
+            continue;
         (void)m_Resources.PumpFinalReleases();
         if (m_Resources.HasActiveLeasesById(native.GetID()))
             continue;
@@ -1931,6 +1933,8 @@ bool ModLoader::UnregisterMod(ModRecord *mod) {
         }
         if (HasLiveDependents(mod))
             return false;
+        if (!Overlay::ImGuiDiscardDrawDataForOwner(modIdCopy))
+            return false;
 #if BML_ENABLE_ANGELSCRIPT
         if (auto *scriptMod = mod->Script) {
             if (scriptMod->IsPartiallyReleased())
@@ -1941,6 +1945,8 @@ bool ModLoader::UnregisterMod(ModRecord *mod) {
 #endif
         m_Context.StopModWork(mod);
         m_Resources.FreezeOwnerById(modIdCopy);
+        if (!Overlay::ImGuiDiscardDrawDataForOwner(modIdCopy))
+            return false;
         (void)m_Resources.PumpFinalReleases();
         if (m_Resources.HasActiveLeasesById(modIdCopy))
             return false;

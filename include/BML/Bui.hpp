@@ -33,6 +33,8 @@ enum ButtonType {
 };
 
 namespace Detail {
+struct FrameAccess;
+
 inline const BML_BuiInterface *Api() noexcept {
     return BML::Detail::Bind<BML_BuiInterface>(
         BML_BUI_INTERFACE_ID, 1, BML_BUI_INTERFACE_1_0_SIZE, +[](const BML_BuiInterface *table) {
@@ -183,6 +185,88 @@ auto At(const BML::Context &ctx, BML_Vec2 p, bool pixels, F &&f) -> std::invoke_
         throw std::runtime_error("Bui::At failed (" + std::to_string(code) + ")");
     return state.Take();
 }
+} // namespace Detail
+
+// Non-copyable UI draw capability exposed to OnUiDraw and Menu::Definition::OnDraw.
+// Bound to the active host ImGui frame, owner, generation, and listener/page;
+// invalidated immediately when the callback returns. Does not expose Menu page
+// navigation (only Menu::PageContext owns route actions).
+class BML_DETAIL_MODULE_LOCAL Frame final {
+public:
+    Frame(const Frame &) = delete;
+    Frame &operator=(const Frame &) = delete;
+    Frame(Frame &&) = delete;
+    Frame &operator=(Frame &&) = delete;
+
+    [[nodiscard]] const BML::Context &Context() const noexcept { return m_Context; }
+    [[nodiscard]] BML_UiFrame NativeHandle() const noexcept { return m_Token; }
+    [[nodiscard]] bool IsValid() const noexcept { return m_Active && m_Token.Token != 0; }
+    [[nodiscard]] uint64_t FrameSequence() const noexcept { return m_FrameSequence; }
+    [[nodiscard]] BML_Vec2 ViewportPos() const noexcept { return m_ViewportPos; }
+    [[nodiscard]] BML_Vec2 ViewportSize() const noexcept { return m_ViewportSize; }
+    [[nodiscard]] bool WantCaptureMouse() const noexcept { return m_WantCaptureMouse; }
+    [[nodiscard]] bool WantCaptureKeyboard() const noexcept { return m_WantCaptureKeyboard; }
+
+    [[nodiscard]] Result<void> Verify() const noexcept {
+        const auto *api = Detail::Api();
+        if (!api || !BML_IFACE_HAS(api, BML_BuiInterface, VerifyFrame))
+            return BML::Detail::ToResult(BML_ERROR_UNAVAILABLE);
+        return BML::Detail::ToResult(api->VerifyFrame(m_Context.Handle(), m_Token));
+    }
+
+private:
+    friend struct Detail::FrameAccess;
+
+    Frame(const BML::Context &context, BML_UiFrame token, uint64_t frameSequence,
+          BML_Vec2 viewportPos, BML_Vec2 viewportSize,
+          bool wantCaptureMouse, bool wantCaptureKeyboard) noexcept
+        : m_Context(context),
+          m_Token(token),
+          m_FrameSequence(frameSequence),
+          m_ViewportPos(viewportPos),
+          m_ViewportSize(viewportSize),
+          m_WantCaptureMouse(wantCaptureMouse),
+          m_WantCaptureKeyboard(wantCaptureKeyboard),
+          m_Active(token.Token != 0) {}
+
+    void Invalidate() noexcept {
+        m_Active = false;
+        m_Token = BML_UI_FRAME_INVALID;
+    }
+
+    BML::Context m_Context;
+    BML_UiFrame m_Token = BML_UI_FRAME_INVALID;
+    uint64_t m_FrameSequence = 0;
+    BML_Vec2 m_ViewportPos{};
+    BML_Vec2 m_ViewportSize{};
+    bool m_WantCaptureMouse = false;
+    bool m_WantCaptureKeyboard = false;
+    bool m_Active = false;
+};
+
+namespace Detail {
+struct FrameAccess {
+    static void Invalidate(Frame &frame) noexcept { frame.Invalidate(); }
+
+    class BML_DETAIL_MODULE_LOCAL ScopedFrame final {
+    public:
+        ScopedFrame(const BML::Context &context, BML_UiFrame token, uint64_t frameSequence,
+                    BML_Vec2 viewportPos, BML_Vec2 viewportSize,
+                    bool wantCaptureMouse, bool wantCaptureKeyboard) noexcept
+            : m_Frame(context, token, frameSequence, viewportPos, viewportSize,
+                      wantCaptureMouse, wantCaptureKeyboard) {}
+
+        ~ScopedFrame() { m_Frame.Invalidate(); }
+
+        ScopedFrame(const ScopedFrame &) = delete;
+        ScopedFrame &operator=(const ScopedFrame &) = delete;
+
+        Frame &Get() noexcept { return m_Frame; }
+
+    private:
+        Frame m_Frame;
+    };
+};
 } // namespace Detail
 
 inline BML_Vec2 GetMenuPos(const BML::Context &ctx) {

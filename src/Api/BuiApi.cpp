@@ -20,8 +20,11 @@ ImGuiInputTextFlags InputFlags(uint32_t flags) {
            ((flags & BML_BUI_INPUT_ENTER_RETURNS_TRUE) ? ImGuiInputTextFlags_EnterReturnsTrue : 0);
 }
 
-template <class F> int WithUi(BML_ModContextHandle h, F &&body) {
+template <class F> int WithUiDraw(BML_ModContextHandle h, F &&body) {
     return WithModContext(h, [&](ModContext &ctx, ModRecord &owner) {
+        const int guard = Overlay::ValidateUiDrawBorrow(ctx, h, &owner, nullptr, true);
+        if (guard != BML_OK)
+            return guard;
         auto *imgui = Overlay::GetImGuiContext();
         if (!imgui || !imgui->WithinFrameScope)
             return BML_ERROR_FROZEN;
@@ -33,7 +36,7 @@ template <class F> int WithUi(BML_ModContextHandle h, F &&body) {
 int BML_CDECL MenuStyle(BML_ModContextHandle h, BML_Vec2 *p, BML_Vec2 *s, BML_Color *c) {
     if (!p || !s || !c)
         return BML_ERROR_INVALID_PARAMETER;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         auto pos = BuiHost::GetMenuPos();
         auto size = BuiHost::GetMenuSize();
         auto color = BuiHost::GetMenuColor();
@@ -47,7 +50,7 @@ int BML_CDECL MenuStyle(BML_ModContextHandle h, BML_Vec2 *p, BML_Vec2 *s, BML_Co
 int BML_CDECL ButtonStyle(BML_ModContextHandle h, uint32_t kind, BML_Vec2 *s, float *indent) {
     if (!s || !indent || kind >= BuiHost::BUTTON_COUNT)
         return BML_ERROR_INVALID_PARAMETER;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         auto type = static_cast<BuiHost::ButtonType>(kind);
         auto size = BuiHost::GetButtonSize(type);
         *s = {size.x, size.y};
@@ -61,13 +64,13 @@ int BML_CDECL Begin(BML_ModContextHandle h, const char *id, const char *title, u
     if (!id || !*id || !title || !draw || (open && *open > 1) || (flags & ~511u))
         return BML_ERROR_INVALID_PARAMETER;
     *draw = 0;
-    return WithUi(h, [&](ModContext &ctx, ModRecord &owner) {
+    return WithUiDraw(h, [&](ModContext &ctx, ModRecord &owner) {
         return ctx.GetBuiApi().Begin(ctx, owner, id, title, open, flags, draw);
     });
 }
 
 int BML_CDECL End(BML_ModContextHandle h) {
-    return WithUi(
+    return WithUiDraw(
         h, [&](ModContext &ctx, ModRecord &owner) { return ctx.GetBuiApi().End(ctx, owner); });
 }
 
@@ -75,14 +78,14 @@ int BML_CDECL At(BML_ModContextHandle h, BML_Vec2 pos, uint32_t pixels, BML_BuiD
                  void *data) {
     if (!cb || pixels > 1 || !Finite(pos))
         return BML_ERROR_INVALID_PARAMETER;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
-        auto *g = ImGui::GetCurrentContext();
-        auto *window = ImGui::GetCurrentWindow();
-        const auto saved = ImGui::GetCursorScreenPos();
-        const auto *vp = ImGui::GetMainViewport();
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
+        auto *g = ::ImGui::GetCurrentContext();
+        auto *window = ::ImGui::GetCurrentWindow();
+        const auto saved = ::ImGui::GetCursorScreenPos();
+        const auto *vp = ::ImGui::GetMainViewport();
         const int depth = g->CurrentWindowStack.Size;
         const auto before = Overlay::CaptureImGuiState();
-        ImGui::SetCursorScreenPos(
+        ::ImGui::SetCursorScreenPos(
             pixels ? ImVec2(pos.x, pos.y)
                    : ImVec2(vp->Pos.x + vp->Size.x * pos.x, vp->Pos.y + vp->Size.y * pos.y));
         int code = BML_ERROR_FAIL;
@@ -93,16 +96,16 @@ int BML_CDECL At(BML_ModContextHandle h, BML_Vec2 pos, uint32_t pixels, BML_BuiD
         }
         // The callback may use nested, paired windows. Never write a cursor into
         // an unrelated window after a malformed C callback.
-        if (g->CurrentWindowStack.Size != depth || ImGui::GetCurrentWindow() != window) {
+        if (g->CurrentWindowStack.Size != depth || ::ImGui::GetCurrentWindow() != window) {
             Overlay::RecoverImGuiState(before);
-            if (g->CurrentWindowStack.Size == depth && ImGui::GetCurrentWindow() == window) {
-                ImGui::SetCursorScreenPos(saved);
-                ImGui::Dummy({0, 0});
+            if (g->CurrentWindowStack.Size == depth && ::ImGui::GetCurrentWindow() == window) {
+                ::ImGui::SetCursorScreenPos(saved);
+                ::ImGui::Dummy({0, 0});
             }
             return BML_ERROR_FAIL;
         }
-        ImGui::SetCursorScreenPos(saved);
-        ImGui::Dummy({0, 0});
+        ::ImGui::SetCursorScreenPos(saved);
+        ::ImGui::Dummy({0, 0});
         return code;
     });
 }
@@ -113,14 +116,14 @@ int BML_CDECL Button(BML_ModContextHandle h, uint32_t kind, const char *label, u
         (flags & 3u) == 3u || (selected && *selected > 1))
         return BML_ERROR_INVALID_PARAMETER;
     *clicked = 0;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         ImGuiButtonFlags f = ((flags & 1u) ? ImGuiButtonFlags_PressedOnClick : 0) |
                              ((flags & 2u) ? ImGuiButtonFlags_PressedOnRelease : 0);
         bool choice = selected && *selected;
-        ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, (flags & 4u) != 0);
+        ::ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, (flags & 4u) != 0);
         const bool result = BuiHost::DrawButton(static_cast<BuiHost::ButtonType>(kind), label,
                                                 selected ? &choice : nullptr, f);
-        ImGui::PopItemFlag();
+        ::ImGui::PopItemFlag();
         if (selected)
             *selected = choice;
         *clicked = result;
@@ -133,7 +136,7 @@ int BML_CDECL Navigate(BML_ModContextHandle h, uint32_t kind, BML_Vec2 p, uint32
         (kind != BML_BUI_LEFT && kind != BML_BUI_RIGHT && kind != BML_BUI_BACK))
         return BML_ERROR_INVALID_PARAMETER;
     *clicked = 0;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         *clicked = kind == BML_BUI_LEFT    ? BuiHost::NavLeft(p.x, p.y)
                    : kind == BML_BUI_RIGHT ? BuiHost::NavRight(p.x, p.y)
                                            : BuiHost::NavBack(p.x, p.y);
@@ -147,7 +150,7 @@ int BML_CDECL Key(BML_ModContextHandle h, const char *label, uint32_t *listening
         (key->Modifiers & ~15u))
         return BML_ERROR_INVALID_PARAMETER;
     *changed = 0;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         bool active = *listening != 0;
         ImGuiKeyChord chord = BuiHost::CKKeyToImGuiKey(static_cast<CKKEYBOARD>(key->Key));
         if (key->Modifiers & 1)
@@ -172,7 +175,7 @@ int BML_CDECL YesNo(BML_ModContextHandle h, const char *label, uint32_t *v, uint
     if (!label || !v || *v > 1 || !changed)
         return BML_ERROR_INVALID_PARAMETER;
     *changed = 0;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         bool value = *v != 0;
         *changed = BuiHost::YesNoButton(label, &value);
         *v = value;
@@ -185,7 +188,7 @@ int BML_CDECL Radio(BML_ModContextHandle h, const char *label, int32_t *v, const
     if (!label || !v || !changed || (!items && count) || count > INT_MAX)
         return BML_ERROR_INVALID_PARAMETER;
     *changed = 0;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         *changed = BuiHost::RadioButton(label, v, items, static_cast<int>(count));
         return BML_OK;
     });
@@ -196,7 +199,7 @@ int BML_CDECL Text(BML_ModContextHandle h, const char *label, char *b, size_t n,
     if (!label || !b || !n || !changed || (flags & ~7u) || !std::memchr(b, 0, n))
         return BML_ERROR_INVALID_PARAMETER;
     *changed = 0;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         *changed = BuiHost::InputTextButton(label, b, n, InputFlags(flags));
         return BML_OK;
     });
@@ -208,7 +211,7 @@ int BML_CDECL Float(BML_ModContextHandle h, const char *label, float *v, float s
         !std::isfinite(step) || !std::isfinite(fast))
         return BML_ERROR_INVALID_PARAMETER;
     *changed = 0;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         *changed = BuiHost::InputFloatButton(label, v, step, fast, format, InputFlags(flags));
         return BML_OK;
     });
@@ -219,7 +222,7 @@ int BML_CDECL Int(BML_ModContextHandle h, const char *label, int32_t *v, int32_t
     if (!label || !v || !changed || (flags & ~5u))
         return BML_ERROR_INVALID_PARAMETER;
     *changed = 0;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         *changed = BuiHost::InputIntButton(label, v, step, fast, InputFlags(flags));
         return BML_OK;
     });
@@ -231,7 +234,7 @@ int BML_CDECL Color(BML_ModContextHandle h, const char *label, BML_Color *v, uin
         !std::isfinite(v->b) || !std::isfinite(v->a))
         return BML_ERROR_INVALID_PARAMETER;
     *changed = 0;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         ImVec4 color(v->r, v->g, v->b, v->a);
         const int f = ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_Uint8 |
                       ImGuiColorEditFlags_PickerHueBar | ImGuiColorEditFlags_AlphaBar |
@@ -247,7 +250,7 @@ int BML_CDECL Wrapped(BML_ModContextHandle h, const char *text, float width, flo
                       float scale) {
     if (!text || !std::isfinite(width) || !std::isfinite(base) || !std::isfinite(scale))
         return BML_ERROR_INVALID_PARAMETER;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         BuiHost::WrappedText(text, width, base, scale);
         return BML_OK;
     });
@@ -257,7 +260,7 @@ int BML_CDECL Title(BML_ModContextHandle h, const char *text, float y, float sca
                     uint32_t color) {
     if (!text || !std::isfinite(y) || !std::isfinite(scale))
         return BML_ERROR_INVALID_PARAMETER;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         BuiHost::Title(text, y, scale, color);
         return BML_OK;
     });
@@ -268,14 +271,14 @@ int BML_CDECL Search(BML_ModContextHandle h, char *b, size_t n, BML_Vec2 p, floa
     if (!b || !n || !changed || !std::memchr(b, 0, n) || !Finite(p) || !std::isfinite(width))
         return BML_ERROR_INVALID_PARAMETER;
     *changed = 0;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithUiDraw(h, [&](ModContext &, ModRecord &) {
         *changed = BuiHost::SearchBar(b, n, p.x, p.y, width);
         return BML_OK;
     });
 }
 
 int BML_CDECL Sound(BML_ModContextHandle h) {
-    return WithUi(h, [](ModContext &, ModRecord &) {
+    return WithModContext(h, [](ModContext &, ModRecord &) {
         BuiHost::PlayMenuClickSound();
         return BML_OK;
     });
@@ -284,14 +287,14 @@ int BML_CDECL Sound(BML_ModContextHandle h) {
 int BML_CDECL Activate(BML_ModContextHandle h, const char *name) {
     if (!name || !*name)
         return BML_ERROR_INVALID_PARAMETER;
-    return WithUi(h, [&](ModContext &, ModRecord &) {
+    return WithModContext(h, [&](ModContext &, ModRecord &) {
         BuiHost::ActivateScript(name);
         return BML_OK;
     });
 }
 
 int BML_CDECL Block(BML_ModContextHandle h) {
-    return WithUi(h, [](ModContext &ctx, ModRecord &owner) {
+    return WithModContext(h, [](ModContext &ctx, ModRecord &owner) {
         if (!AcceptsModWork(ctx, owner))
             return BML_ERROR_FROZEN;
         return ctx.GetBuiApi().Block(owner);
@@ -299,42 +302,54 @@ int BML_CDECL Block(BML_ModContextHandle h) {
 }
 
 int BML_CDECL Unblock(BML_ModContextHandle h) {
-    return WithUi(h,
-                  [](ModContext &ctx, ModRecord &owner) { return ctx.GetBuiApi().Unblock(owner); });
+    return WithModContext(
+        h, [](ModContext &ctx, ModRecord &owner) { return ctx.GetBuiApi().Unblock(owner); }, true);
 }
 
 int BML_CDECL Transition(BML_ModContextHandle h, const char *name) {
     if (!name || !*name)
         return BML_ERROR_INVALID_PARAMETER;
-    return WithUi(h, [&](ModContext &ctx, ModRecord &owner) {
-        BuiHost::ActivateScript(name);
-        return ctx.GetBuiApi().Unblock(owner);
+    return WithModContext(
+        h,
+        [&](ModContext &ctx, ModRecord &owner) {
+            BuiHost::ActivateScript(name);
+            return ctx.GetBuiApi().Unblock(owner);
+        },
+        true);
+}
+
+int BML_CDECL VerifyFrame(BML_ModContextHandle h, BML_UiFrame frame) {
+    return WithModContext(h, [&](ModContext &ctx, ModRecord &owner) {
+        return Overlay::ValidateUiDrawBorrow(ctx, h, &owner, &frame, true);
     });
 }
 
-const BML_BuiInterface table{BML_IFACE_HEADER(BML_BuiInterface, BML_BUI_INTERFACE_ID, 1, 0),
-                             MenuStyle,
-                             ButtonStyle,
-                             Begin,
-                             End,
-                             At,
-                             Button,
-                             Navigate,
-                             Key,
-                             YesNo,
-                             Radio,
-                             Text,
-                             Float,
-                             Int,
-                             Color,
-                             Wrapped,
-                             Title,
-                             Search,
-                             Sound,
-                             Activate,
-                             Block,
-                             Unblock,
-                             Transition};
+const BML_BuiInterface table{
+    BML_IFACE_HEADER(BML_BuiInterface, BML_BUI_INTERFACE_ID, BML_BUI_INTERFACE_MAJOR,
+                     BML_BUI_INTERFACE_MINOR),
+    MenuStyle,
+    ButtonStyle,
+    Begin,
+    End,
+    At,
+    Button,
+    Navigate,
+    Key,
+    YesNo,
+    Radio,
+    Text,
+    Float,
+    Int,
+    Color,
+    Wrapped,
+    Title,
+    Search,
+    Sound,
+    Activate,
+    Block,
+    Unblock,
+    Transition,
+    VerifyFrame};
 } // namespace
 
 const BML_BuiInterface &BuiInterface() {
@@ -342,7 +357,7 @@ const BML_BuiInterface &BuiInterface() {
 }
 
 void BuiApi::Trim() {
-    auto &g = *ImGui::GetCurrentContext();
+    auto &g = *::ImGui::GetCurrentContext();
     while (m_WindowCount) {
         const auto &w = m_Windows[m_WindowCount - 1];
         if (w.Frame == g.FrameCount && w.Depth <= g.CurrentWindowStack.Size &&
@@ -372,25 +387,25 @@ int BuiApi::Begin(ModContext &ctx, ModRecord &owner, const char *id, const char 
                          ((flags & 64) ? ImGuiWindowFlags_NoCollapse : 0) |
                          ((flags & 128) ? ImGuiWindowFlags_NoSavedSettings : 0);
     if (flags & BML_BUI_WINDOW_MENU_BOUNDS) {
-        auto *vp = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(vp->Pos);
-        ImGui::SetNextWindowSize(vp->Size);
+        auto *vp = ::ImGui::GetMainViewport();
+        ::ImGui::SetNextWindowPos(vp->Pos);
+        ::ImGui::SetNextWindowSize(vp->Size);
         f |= ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus;
     }
     bool visible = !open || *open;
     w.Before = Overlay::CaptureImGuiState();
     w.CallDepth = ctx.GetModLoader().CallFrame().CallDepth();
-    *draw = ImGui::Begin(w.Name.c_str(), open ? &visible : nullptr, f);
+    *draw = ::ImGui::Begin(w.Name.c_str(), open ? &visible : nullptr, f);
     if (open)
         *open = visible;
     w.Owner = &owner;
-    w.Native = ImGui::GetCurrentWindow();
-    w.Depth = ImGui::GetCurrentContext()->CurrentWindowStack.Size;
-    w.Frame = ImGui::GetFrameCount();
+    w.Native = ::ImGui::GetCurrentWindow();
+    w.Depth = ::ImGui::GetCurrentContext()->CurrentWindowStack.Size;
+    w.Frame = ::ImGui::GetFrameCount();
     ++m_WindowCount;
-    if ((flags & BML_BUI_WINDOW_MENU_BOUNDS) && *draw && ImGui::IsWindowAppearing()) {
-        ImGui::SetKeyboardFocusHere();
-        ImGui::SetNavCursorVisible(true);
+    if ((flags & BML_BUI_WINDOW_MENU_BOUNDS) && *draw && ::ImGui::IsWindowAppearing()) {
+        ::ImGui::SetKeyboardFocusHere();
+        ::ImGui::SetNavCursorVisible(true);
     }
     return BML_OK;
 }
@@ -400,7 +415,7 @@ int BuiApi::End(ModContext &ctx, ModRecord &owner) {
     if (!m_WindowCount)
         return BML_ERROR_INVALID_PARAMETER;
     auto &w = m_Windows[m_WindowCount - 1];
-    auto &g = *ImGui::GetCurrentContext();
+    auto &g = *::ImGui::GetCurrentContext();
     if (w.Owner != &owner || w.CallDepth != ctx.GetModLoader().CallFrame().CallDepth())
         return BML_ERROR_INVALID_PARAMETER;
     if (w.Depth != g.CurrentWindowStack.Size || w.Native != g.CurrentWindow) {
@@ -408,7 +423,7 @@ int BuiApi::End(ModContext &ctx, ModRecord &owner) {
         --m_WindowCount;
         return BML_ERROR_FAIL;
     }
-    ImGui::End();
+    ::ImGui::End();
     --m_WindowCount;
     return BML_OK;
 }

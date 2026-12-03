@@ -59,6 +59,18 @@ class BMLStateReloadSmokeMod {
     InstallServices(ctx);
     InstallMenuPage(ctx);
     InstallHook(ctx);
+    ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw));
+  }
+
+  private void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+    ImGui::SetNextWindowPos(ImVec2(64.0f, 64.0f), ImGuiCond_Once);
+    ImGui::SetNextWindowSize(ImVec2(320.0f, 0.0f), ImGuiCond_Once);
+    if (ImGui::Begin("State Reload Smoke")) {
+      ImGui::TextUnformatted("runtime v2");
+      ImGui::TextUnformatted("migrated=" + (migrated ? "true" : "false"));
+      ImGui::TextUnformatted("counter=" + counter);
+    }
+    ImGui::End();
   }
 
   void OnProcess(const BML::Context &in ctx) {
@@ -79,14 +91,6 @@ class BMLStateReloadSmokeMod {
       ctx.Log().Info("BML state reload datashare publish: v2=" +
                   (published ? "valid" : "invalid"));
     }
-    ImGui::SetNextWindowPos(ImVec2(64.0f, 64.0f), ImGuiCond_Once);
-    ImGui::SetNextWindowSize(ImVec2(320.0f, 0.0f), ImGuiCond_Once);
-    if (ImGui::Begin("State Reload Smoke")) {
-      ImGui::TextUnformatted("runtime v2");
-      ImGui::TextUnformatted("migrated=" + (migrated ? "true" : "false"));
-      ImGui::TextUnformatted("counter=" + counter);
-    }
-    ImGui::End();
     if (frames >= 30 && !requestedExit) {
       requestedExit = true;
       { int status; ctx.Commands().Execute("exit", status); }

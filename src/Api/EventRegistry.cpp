@@ -16,6 +16,7 @@ const char *EventFamilyName(EventFamily family) noexcept {
     case EventFamily::Config: return "OnModifyConfig";
     case EventFamily::Physicalize: return "OnPhysicalize";
     case EventFamily::Unphysicalize: return "OnUnphysicalize";
+    case EventFamily::UiDraw: return "OnUiDraw";
     default: return "OnEvent";
     }
 }
@@ -315,6 +316,9 @@ int EventRegistry::InvokeEntry(const Entry &entry, const void *payload) noexcept
     case EventFamily::Unphysicalize:
         return entry.Native.Object(entry.UserData, entry.OwnerContext,
                                    static_cast<const BML_ObjectEvent *>(payload));
+    case EventFamily::UiDraw:
+        return entry.Native.UiDraw(entry.UserData, entry.OwnerContext,
+                                   static_cast<const BML_UiDrawEvent *>(payload));
     default:
         return BML_ERROR_INVALID_PARAMETER;
     }

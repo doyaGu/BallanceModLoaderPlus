@@ -14,10 +14,13 @@ namespace BML {
 // Unlike ModInvocationGate, this does not hold any cross-thread blocking lock.
 class ModCallFrame {
 public:
+    using OrdinaryCallbackEnterHook = bool (*)() noexcept;
+    using OrdinaryCallbackLeaveHook = void (*)() noexcept;
+
     class CallScope {
     public:
         CallScope() noexcept = default;
-        explicit CallScope(ModCallFrame &frame) noexcept;
+        explicit CallScope(ModCallFrame &frame, bool ordinaryCallback = false) noexcept;
 
         CallScope(const CallScope &) = delete;
         CallScope &operator=(const CallScope &) = delete;
@@ -42,12 +45,15 @@ public:
         void MoveFrom(CallScope &other) noexcept {
             m_Frame = other.m_Frame;
             m_IsOutermost = other.m_IsOutermost;
+            m_LeaveHook = other.m_LeaveHook;
             other.m_Frame = nullptr;
             other.m_IsOutermost = false;
+            other.m_LeaveHook = nullptr;
         }
 
         ModCallFrame *m_Frame = nullptr;
         bool m_IsOutermost = false;
+        OrdinaryCallbackLeaveHook m_LeaveHook = nullptr;
     };
 
     ModCallFrame() noexcept = default;
@@ -56,7 +62,14 @@ public:
     ModCallFrame(const ModCallFrame &) = delete;
     ModCallFrame &operator=(const ModCallFrame &) = delete;
 
-    CallScope EnterCall() noexcept { return CallScope(*this); }
+    void SetOrdinaryCallbackHooks(OrdinaryCallbackEnterHook enter,
+                                  OrdinaryCallbackLeaveHook leave) noexcept {
+        m_OrdinaryEnterHook.store(enter, std::memory_order_release);
+        m_OrdinaryLeaveHook.store(leave, std::memory_order_release);
+    }
+
+    CallScope EnterCall() noexcept { return CallScope(*this, false); }
+    CallScope EnterOrdinaryCallback() noexcept { return CallScope(*this, true); }
 
     bool IsCallActiveOnCurrentThread() const noexcept;
     size_t CallDepth() const noexcept;
@@ -78,6 +91,8 @@ private:
 
     static thread_local std::vector<CallEntry> s_CallEntries;
     std::atomic<uint32_t> m_ActiveCalls{0};
+    std::atomic<OrdinaryCallbackEnterHook> m_OrdinaryEnterHook{nullptr};
+    std::atomic<OrdinaryCallbackLeaveHook> m_OrdinaryLeaveHook{nullptr};
 };
 
 } // namespace BML

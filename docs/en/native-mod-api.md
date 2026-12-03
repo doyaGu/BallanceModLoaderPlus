@@ -70,25 +70,30 @@ dynamically through the versioned `bml.event` C table (`Events.h`) or `ctx.Event
 
 - `OnLoadObject`, `OnLoadScript`, `OnPhysicalize`, and `OnUnphysicalize`;
 - `OnModifyConfig`, `OnCheatEnabled`, `OnPreCommandExecute`, and `OnPostCommandExecute`;
+- `OnUiDraw` for immediate-mode `BML::Bui` and optional `BML::ImGui` overlay drawing;
 - the existing menu, level, checkpoint, ball, navigation, counter, and life
   events, including `OnStartLevel`, `OnDead`, `OnPauseLevel`, and `OnUnpauseLevel`.
 
 Each handler receives `const BML::Context &` and its typed event record (for
-example `LoadObjectEvent`, `ConfigEvent`, `CommandEvent`, or an empty game-event
-view). Engine notifications use checked ObjectRefs and borrowed spans/string_views,
-and pure-C11 Mods can subscribe to multiple listeners and independently unsubscribe
-them via `BML_EVENT_INTERFACE_ID` without any C++ module-local event bus (see
-`examples/native-c-mod/Mod.c`). In C++, all subscriptions are tracked as
-`ModSlot`-managed `Events::Handle` values (pair with `BML::Scoped<Events::Handle>`
-for RAII cancellation).
+example `LoadObjectEvent`, `ConfigEvent`, `CommandEvent`, `Bui::Frame &` for
+`OnUiDraw`, or an empty game-event view). Engine notifications use checked
+ObjectRefs and borrowed spans/string_views, and pure-C11 Mods can subscribe to
+multiple listeners and independently unsubscribe them via `BML_EVENT_INTERFACE_ID`
+without any C++ module-local event bus (see `examples/native-c-mod/Mod.c`). In
+C++, all subscriptions are tracked as `ModSlot`-managed `Events::Handle` values
+(pair with `BML::Scoped<Events::Handle>` for RAII cancellation).
 
-OnProcess runs inside the active ImGui frame, after the engine managers'
-PostProcess and the Behavior safe point. Timer/IMC/script pumps retain their
-existing order. BML then finishes deferred input cleanup and updates snapshots.
-This occurs inside CKContext::Process, before it returns. OnRender does not
-create an ImGui frame or advance timers. Render and Process may run separately;
-`ctx.HUD().SkipNextRender()` consumes its request at the next Render, not at
-the next Process.
+`OnProcess` runs outside any ImGui frame, after the engine managers'
+PostProcess and the Behavior safe point, alongside timers, IMC, DataShare
+watches, and script pumps. During ordinary tick logic, inspect the last
+published UI capture flags with `ctx.HUD().ReadInputCapture()`. After normal
+tick work completes, BML opens one ImGui frame, processes queued platform input,
+draws built-in UI (HUD, Mod Menu, Console, script tools, and debug panels),
+dispatches `OnUiDraw` listeners in topological owner order, and publishes the
+frame's draw data and capture snapshot. This occurs inside `CKContext::Process`,
+before it returns. `OnRender` does not create an ImGui frame or advance timers.
+Render and Process may run separately; `ctx.Scene().SkipNextRender()` consumes
+its request at the next Render, not at the next Process.
 
 Context binds the common services as `ctx.Config()`, `ctx.Input()`,
 `ctx.Timers()` and `ctx.Commands()`. These are cheap non-owning views over the
@@ -237,18 +242,30 @@ lifetime. Store an owning copy only when work must outlive the callback.
 
 ## UI and engine access
 
-Draw Bui and ImGui in OnProcess. `BML::Bui::Window`, Page and Menu remain
-module-local; construct them with Context. `BML::Bui::At` restores its cursor
-and propagates local C++ exceptions after returning from the C seam. Begin/End
-must pair even for a collapsed window. Another owner or nested drawing scope
-cannot end your window.
+Draw Bui and ImGui inside `ctx.Events().OnUiDraw(...)` or a Mod Menu page draw
+callback (`Menu::Definition::OnDraw`), using the callback-scoped `BML::Bui::Frame&`
+passed by the host (never in `OnProcess` or `OnRender`). `BML::Bui::Window`,
+Page and Menu remain module-local; construct them with Context or Frame.
+`BML::Bui::At` restores its cursor and propagates local C++ exceptions after
+returning from the C seam. Begin/End must pair even for a collapsed window.
+Another owner or nested drawing scope cannot end your window; nested ordinary
+callbacks suspend any enclosing draw capability until they return.
 
-`HUD.hpp` (`ctx.HUD()`) controls the loader's HUD, ingame messages, and built-in
-menus, backed by the pure C `UI.h` table; it is separate from `BML::Bui`.
-`ctx.Menu().Register(...)` (`Menu.hpp`, backed by pure C `ModMenu.h`) adds
-owner-scoped pages under your Mod's details with visible/hidden routes and
-Push/Replace/Back/Close navigation; keep the returned handle alive as long as
-the page should stay registered.
+`HUD.hpp` (`ctx.HUD()`) controls the loader's HUD, ingame messages, and
+published input-capture queries (`ReadInputCapture()`), backed by the pure C
+`UI.h` table; it is separate from `BML::Bui`. `SetMode` updates the persisted
+configured HUD mode, while `ShowTitle`/`ShowFPS`/`ShowSRTimer` (and
+`ctx.Speedrun().SetVisible(...)`) manage per-owner temporary display overrides
+that layer over the configured mode (`HUDState::ConfiguredMode` vs
+`HUDState::EffectiveMode`), never write configuration, and clear automatically
+on explicit clear or owner unload.
+
+`ctx.Menu()` (`Menu.hpp`, backed by pure C `ModMenu.h`) owns built-in menu
+navigation (`OpenModsMenu`, `CloseModsMenu`, `OpenMapMenu`, `CloseMapMenu`) and
+owner-scoped Mod details pages (`Register(...)` with visible/hidden routes and
+Push/Replace/Back/Close navigation); keep the returned handle alive as long as
+the page should stay registered. Render skip (`SkipNextRender`) and widescreen
+correction (`SetWidescreenAdjustment`) live on `ctx.Scene()`.
 
 For direct engine access, include `Engine.hpp` and link `BML::Engine`.
 `Engine::BorrowContext`, BorrowRenderContext and BorrowObject return checked,
@@ -258,11 +275,19 @@ come from CKContext's existing methods. `Behavior/Blocks`, ScriptHelper, Guids
 and TypeConvert are engine-dependent conveniences; ScriptHelper executes locally.
 
 Direct ImGui additionally requires `BML::ImGui` and `ImGui.hpp`. Use the host
-context; never compile a second ImGui instance. `Bui/ImGui.hpp` retains advanced
-ImGui flags/callback overloads.
+context via `BML::ImGui::BorrowContext(ctx, frame)` (or
+`BML::Bui::ImGuiContextScope(ctx, frame)`), which succeeds only on the game
+thread during your active UI draw callback (returning `BML_ERROR_FROZEN`
+outside a frame or inside nested ordinary callbacks, `BML_ERROR_INVALID_HANDLE`
+for expired/foreign tokens, and `BML_ERROR_WRONG_THREAD` off the game thread);
+never compile a second ImGui instance or call `ImGui::NewFrame()`/`Render()`.
+`Bui/ImGui.hpp` retains advanced ImGui flags/callback overloads.
 Textures reuse CKTexture/CKSprite and existing object references. No rasterizer
-ABI or second texture-handle family is exposed. Own draw callbacks, userdata and
-textures must remain alive until that frame's backend submission or discard.
+ABI or second texture-handle family is exposed. Register custom draw-list
+callbacks through `BML::ImGui::AddDeferredDrawCommand(ctx, frame, drawList, ...)`
+so the host trampoline validates callback addresses and keeps owner leases and
+userdata alive until the final backend render or discard runs `Release` once;
+unregistered raw `ImDrawList::AddCallback` entries cause frame rejection.
 
 ## ABI, errors and teardown
 

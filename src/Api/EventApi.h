@@ -65,6 +65,8 @@ public:
                              VxVector massCenter, int convexCount, CKMesh **convex, int sphereCount,
                              VxVector *centers, float *radii, int concaveCount, CKMesh **concave);
     void DispatchUnphysicalize(CK3dEntity *object);
+    void DispatchUiDraw(BML_Vec2 viewportPos, BML_Vec2 viewportSize,
+                        bool wantCaptureMouse, bool wantCaptureKeyboard);
 
 private:
     void DispatchToOwners(EventFamily family,

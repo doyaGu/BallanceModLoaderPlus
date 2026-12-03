@@ -652,11 +652,14 @@ const BML_InputInterface g_InputApi{
 };
 
 const BML_UIInterface g_UiApi{
-    BML_IFACE_HEADER(BML_UIInterface, BML_UI_INTERFACE_ID, 1, 0),
+    BML_IFACE_HEADER(BML_UIInterface, BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR,
+                     BML_UI_INTERFACE_MINOR),
     BML::Detail::Cdecl<[](BML_UIHUDState *out) -> int {
-        if (!out)
+        if (!out || out->StructSize < BML_UI_HUD_STATE_2_0_SIZE)
             return BML_ERROR_INVALID_PARAMETER;
-        out->Mode = g_Host.HudMode;
+        out->StructSize = BML_UI_HUD_STATE_2_0_SIZE;
+        out->ConfiguredMode = g_Host.HudMode;
+        out->EffectiveMode = g_Host.HudMode;
         return BML_OK;
     }>::Call,
     BML::Detail::Cdecl<[](const char *msg) -> int {
@@ -667,18 +670,21 @@ const BML_UIInterface g_UiApi{
         g_Host.HudMessages.clear();
         return BML_OK;
     }>::Call,
-    BML::Detail::Cdecl<[]() -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[]() -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[]() -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[]() -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[](int mode) -> int {
+    BML::Detail::Cdecl<[](BML_ModContextHandle, int mode) -> int {
         g_Host.HudMode = mode;
         return BML_OK;
     }>::Call,
-    BML::Detail::Cdecl<[](int) -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[](int) -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[](BML_ModContextHandle) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle, uint32_t, uint32_t) -> int { return BML_OK; }>::Call,
     BML::Detail::Cdecl<[](BML_ModContextHandle, uint32_t) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_UIInputCapture *out) -> int {
+        if (!out || out->StructSize < BML_UI_INPUT_CAPTURE_2_0_SIZE)
+            return BML_ERROR_INVALID_PARAMETER;
+        out->StructSize = BML_UI_INPUT_CAPTURE_2_0_SIZE;
+        out->WantCaptureMouse = 0;
+        out->WantCaptureKeyboard = 0;
+        return BML_OK;
+    }>::Call,
 };
 
 const BML_GameplayInterface g_GameplayApi{
@@ -762,7 +768,8 @@ const BML_GameplayInterface g_GameplayApi{
 };
 
 const BML_SceneInterface g_SceneApi{
-    BML_IFACE_HEADER(BML_SceneInterface, BML_SCENE_INTERFACE_ID, 1, 0),
+    BML_IFACE_HEADER(BML_SceneInterface, BML_SCENE_INTERFACE_ID, BML_SCENE_INTERFACE_MAJOR,
+                     BML_SCENE_INTERFACE_MINOR),
     BML::Detail::Cdecl<[](BML_ObjectRef, BML_SceneObjectInfo *) -> int {
         return BML_ERROR_OBJECT_INVALID;
     }>::Call,
@@ -789,17 +796,21 @@ const BML_SceneInterface g_SceneApi{
     BML::Detail::Cdecl<[](BML_ModContextHandle, BML_ObjectRef, uint32_t, uint32_t) -> int {
         return BML_OK;
     }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle, uint32_t) -> int { return BML_OK; }>::Call,
 };
 
 const BML_SpeedrunInterface g_SpeedrunApi{
-    BML_IFACE_HEADER(BML_SpeedrunInterface, BML_SPEEDRUN_INTERFACE_ID, 1, 0),
+    BML_IFACE_HEADER(BML_SpeedrunInterface, BML_SPEEDRUN_INTERFACE_ID,
+                     BML_SPEEDRUN_INTERFACE_MAJOR, BML_SPEEDRUN_INTERFACE_MINOR),
     BML::Detail::Cdecl<[](BML_SpeedrunTimerState *out) -> int {
         if (!out)
             return BML_ERROR_INVALID_PARAMETER;
         out->ElapsedTime = g_Host.SpeedrunElapsed;
         return BML_OK;
     }>::Call,
-    BML::Detail::Cdecl<[](int) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle, uint32_t) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle) -> int { return BML_OK; }>::Call,
     BML::Detail::Cdecl<[]() -> int {
         g_Host.SpeedrunRunning = true;
         return BML_OK;
@@ -926,6 +937,10 @@ const BML_ModMenuInterface g_MenuApi{
         }
         return BML_ERROR_NOT_FOUND;
     }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle) -> int { return BML_OK; }>::Call,
 };
 
 struct MockDataShare {
@@ -1037,15 +1052,17 @@ int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out)
         table = &g_ConfigApi;
     else if (std::strcmp(id, BML_INPUT_INTERFACE_ID) == 0)
         table = &g_InputApi;
-    else if (std::strcmp(id, BML_UI_INTERFACE_ID) == 0)
+    else if (std::strcmp(id, BML_UI_INTERFACE_ID) == 0) {
         table = &g_UiApi;
-    else if (std::strcmp(id, BML_GAMEPLAY_INTERFACE_ID) == 0)
+        expectedMajor = BML_UI_INTERFACE_MAJOR;
+    } else if (std::strcmp(id, BML_GAMEPLAY_INTERFACE_ID) == 0)
         table = &g_GameplayApi;
     else if (std::strcmp(id, BML_SCENE_INTERFACE_ID) == 0)
         table = &g_SceneApi;
-    else if (std::strcmp(id, BML_SPEEDRUN_INTERFACE_ID) == 0)
+    else if (std::strcmp(id, BML_SPEEDRUN_INTERFACE_ID) == 0) {
         table = &g_SpeedrunApi;
-    else if (std::strcmp(id, BML_TIME_INTERFACE_ID) == 0)
+        expectedMajor = BML_SPEEDRUN_INTERFACE_MAJOR;
+    } else if (std::strcmp(id, BML_TIME_INTERFACE_ID) == 0)
         table = &g_TimeApi;
     else if (std::strcmp(id, BML_TIMER_INTERFACE_ID) == 0)
         table = &g_TimerApi;
@@ -1657,23 +1674,36 @@ TEST_F(Phase2ServicesTest, RemainingServicesAndImcOwnerGuard) {
     // Menu, HUD, Gameplay, Scene, Speedrun, Time views
     ASSERT_TRUE(Ctx().Menu().Register(
         {.Id = "p2.page", .Title = "Page", .OnDraw = [](BML::Menu::PageContext &) {}}));
+    EXPECT_TRUE(Ctx().Menu().OpenModsMenu());
+    EXPECT_TRUE(Ctx().Menu().CloseModsMenu());
+    EXPECT_TRUE(Ctx().Menu().OpenMapMenu());
+    EXPECT_TRUE(Ctx().Menu().CloseMapMenu());
     Ctx().HUD().ShowMessage("hello");
     EXPECT_EQ(g_Host.HudMessages.size(), 1u);
     auto hudState = Ctx().HUD().ReadState();
     auto hudMode = Ctx().HUD().Mode();
-    ASSERT_TRUE(hudState && hudMode);
-    EXPECT_EQ(hudState.Value().Mode, hudMode.Value());
-    EXPECT_EQ(hudState.Value().Mode,
+    auto hudEffective = Ctx().HUD().EffectiveMode();
+    auto capture = Ctx().HUD().ReadInputCapture();
+    ASSERT_TRUE(hudState && hudMode && hudEffective && capture);
+    EXPECT_EQ(hudState.Value().ConfiguredMode, hudMode.Value());
+    EXPECT_EQ(hudState.Value().EffectiveMode, hudEffective.Value());
+    EXPECT_EQ(hudState.Value().ConfiguredMode,
               BML::HudFlags::Title | BML::HudFlags::FPS | BML::HudFlags::Speedrun);
+    EXPECT_FALSE(capture.Value().WantCaptureMouse);
+    EXPECT_FALSE(capture.Value().WantCaptureKeyboard);
     EXPECT_TRUE(Ctx().Gameplay().IsIngame());
     EXPECT_TRUE(Ctx().Gameplay().IsInLevel());
     EXPECT_TRUE(Ctx().Gameplay().IsPlaying());
     EXPECT_FALSE(Ctx().Gameplay().IsPaused());
     EXPECT_EQ(Ctx().Speedrun().Elapsed().Value(), 123.5f);
+    EXPECT_TRUE(Ctx().Speedrun().SetVisible(true));
+    EXPECT_TRUE(Ctx().Speedrun().ClearVisibleOverride());
     EXPECT_EQ(Ctx().Time().Clock().Value().MainTickCount, 88u);
     auto ref = Ctx().Scene().FindObject("Obj");
     ASSERT_TRUE(ref);
     EXPECT_TRUE(Ctx().Scene().SetIC(ref.Value()));
+    EXPECT_TRUE(Ctx().Scene().SkipNextRender());
+    EXPECT_TRUE(Ctx().Scene().SetWidescreenAdjustment(true));
     EXPECT_EQ(g_Host.SetICCalls, 1);
 
     // IMC ClientBase & LazyClient cross-owner rejection

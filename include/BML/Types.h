@@ -27,6 +27,14 @@ BML_BEGIN_CDECLS
 typedef uint64_t BML_ModHandle;
 typedef uint64_t BML_ModContextHandle;
 
+/* Opaque host-issued UI draw frame token. Valid only while the active UI draw
+ * callback is running on the game thread; never cache or pass across listeners. */
+typedef struct BML_UiFrame {
+    uint64_t Token;
+} BML_UiFrame;
+
+#define BML_UI_FRAME_INVALID {0u}
+
 #define BML_OBJECT_DOMAIN_VIRTOOLS 1u
 
 /* An interface-issued object reference. A zero Domain denotes null. Slot and

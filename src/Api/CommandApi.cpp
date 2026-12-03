@@ -1,4 +1,5 @@
 #include "Api/CommandApi.h"
+#include "UI/Overlay.h"
 #include "Api/ModApi.h"
 
 #include <cstring>
@@ -352,6 +353,7 @@ BML_CommandCompletionRequest BuildCompletionRequest(
 
 void CallbackCommand::Execute(ModContext *bml, const std::vector<std::string> &args) {
     if (!m_Context.GetModLoader().CanDispatchOwner(m_Owner)) { Shell::SetStatus(Shell::Status::Failure);return; }
+    Overlay::ScopedSuspendUiDraw suspendUiDraw;
     auto ownerCall = m_Context.GetModLoader().EnterModCall();
     ActiveCall active(*this);
     int status = Shell::Status::Failure;
@@ -376,6 +378,7 @@ const std::vector<std::string>
 CallbackCommand::GetTabCompletion(ModContext *, const std::vector<std::string> &args) {
     if (!m_Complete || !m_Context.GetModLoader().CanDispatchOwner(m_Owner))
         return {};
+    Overlay::ScopedSuspendUiDraw suspendUiDraw;
     auto ownerCall = m_Context.GetModLoader().EnterModCall();
 
     ActiveCall active(*this);

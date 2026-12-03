@@ -1278,6 +1278,7 @@ public:
     BML_AS_EVENT_FORWARD(OnConfigChanged, OnConfigChanged)
     BML_AS_EVENT_FORWARD(OnPhysicalize, OnPhysicalize)
     BML_AS_EVENT_FORWARD(OnUnphysicalize, OnUnphysicalize)
+    BML_AS_EVENT_FORWARD(OnUiDraw, OnUiDraw)
 #undef BML_AS_EVENT_FORWARD
 
     template <ScriptGameEvent Event>
@@ -1303,11 +1304,11 @@ public:
         return access.Code() == BML_OK ? Native(access).HUD().ClearMessages().Code()
                                        : access.Code();
     }
-    int Mode(int &out) const try {
+    int ConfiguredMode(int &out) const try {
         ScriptRuntimeAccess access(Ticket);
         if (access.Code() != BML_OK)
             return access.Code();
-        auto mode = Native(access).HUD().Mode();
+        auto mode = Native(access).HUD().ConfiguredMode();
         if (!mode)
             return mode.Code();
         out = static_cast<int>(mode.Value());
@@ -1317,8 +1318,36 @@ public:
     } catch (...) {
         return BML_ERROR_FAIL;
     }
-    int ReadState(BML_UIHUDState &out) const {
-        return Mode(out.Mode);
+    int EffectiveMode(int &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        auto mode = Native(access).HUD().EffectiveMode();
+        if (!mode)
+            return mode.Code();
+        out = static_cast<int>(mode.Value());
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int Mode(int &out) const { return ConfiguredMode(out); }
+    int ReadState(BML_UIHUDState &out) const try {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        auto state = Native(access).HUD().ReadState();
+        if (!state)
+            return state.Code();
+        out.StructSize = sizeof(out);
+        out.ConfiguredMode = static_cast<int>(state.Value().ConfiguredMode);
+        out.EffectiveMode = static_cast<int>(state.Value().EffectiveMode);
+        return BML_OK;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
     }
     int SetMode(int mode) const {
         ScriptRuntimeAccess access(Ticket);
@@ -1336,36 +1365,39 @@ public:
         return access.Code() == BML_OK ? Native(access).HUD().ShowFPS(visible).Code()
                                        : access.Code();
     }
-    int OpenModsMenu() const {
+    int ShowSRTimer(bool visible) const {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK ? Native(access).HUD().OpenModsMenu().Code()
+        return access.Code() == BML_OK ? Native(access).HUD().ShowSRTimer(visible).Code()
                                        : access.Code();
     }
-    int CloseModsMenu() const {
+    int ClearTitleOverride() const {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK ? Native(access).HUD().CloseModsMenu().Code()
+        return access.Code() == BML_OK ? Native(access).HUD().ClearTitleOverride().Code()
                                        : access.Code();
     }
-    int OpenMapMenu() const {
+    int ClearFPSOverride() const {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK ? Native(access).HUD().OpenMapMenu().Code()
+        return access.Code() == BML_OK ? Native(access).HUD().ClearFPSOverride().Code()
                                        : access.Code();
     }
-    int CloseMapMenu() const {
+    int ClearSRTimerOverride() const {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK ? Native(access).HUD().CloseMapMenu().Code()
+        return access.Code() == BML_OK ? Native(access).HUD().ClearSRTimerOverride().Code()
                                        : access.Code();
     }
-    int SkipNextRender() const {
+    int ClearOverrides() const {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK ? Native(access).HUD().SkipNextRender().Code()
+        return access.Code() == BML_OK ? Native(access).HUD().ClearOverrides().Code()
                                        : access.Code();
     }
-    int SetWidescreenAdjustment(bool enabled) const {
+    int ReadInputCapture(HUD::InputCapture &out) const try {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK
-                   ? Native(access).HUD().SetWidescreenAdjustment(enabled).Code()
-                   : access.Code();
+        return access.Code() == BML_OK ? Publish(Native(access).HUD().ReadInputCapture(), out)
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
     }
 };
 
@@ -1397,6 +1429,26 @@ public:
         if (out)
             out->Release();
         return code;
+    }
+    int OpenModsMenu() const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).Menu().OpenModsMenu().Code()
+                                       : access.Code();
+    }
+    int CloseModsMenu() const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).Menu().CloseModsMenu().Code()
+                                       : access.Code();
+    }
+    int OpenMapMenu() const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).Menu().OpenMapMenu().Code()
+                                       : access.Code();
+    }
+    int CloseMapMenu() const {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).Menu().CloseMapMenu().Code()
+                                       : access.Code();
     }
 };
 
@@ -1637,6 +1689,25 @@ public:
     } catch (...) {
         return BML_ERROR_FAIL;
     }
+    int SkipNextRender() const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).Scene().SkipNextRender().Code()
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int SetWidescreenAdjustment(bool enabled) const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK
+                   ? Native(access).Scene().SetWidescreenAdjustment(enabled).Code()
+                   : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
 };
 
 class ScriptSpeedrunView final : public ScriptView {
@@ -1668,6 +1739,15 @@ public:
     int SetVisible(bool visible) const try {
         ScriptRuntimeAccess access(Ticket);
         return access.Code() == BML_OK ? Native(access).Speedrun().SetVisible(visible).Code()
+                                       : access.Code();
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+    int ClearVisibleOverride() const try {
+        ScriptRuntimeAccess access(Ticket);
+        return access.Code() == BML_OK ? Native(access).Speedrun().ClearVisibleOverride().Code()
                                        : access.Code();
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
@@ -2463,6 +2543,8 @@ int RegisterScriptAuthorTypes(asIScriptEngine *engine, const CKAngelScriptAdapte
         return asERROR;
     REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     if (ValueType<BML_UIHUDState>(engine, "HUDState", errorMessage) < 0)
+        return asERROR;
+    if (ValueType<HUD::InputCapture>(engine, "UIInputCapture", errorMessage) < 0)
         return asERROR;
     REQUIRE(engine->RegisterEnum("InputReadFlags"), "InputReadFlags");
     REQUIRE(engine->RegisterEnumValue("InputReadFlags", "INPUT_RAW", BML_INPUT_RAW), "INPUT_RAW");
@@ -3265,6 +3347,7 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
     BML_AS_REGISTER_EVENT_PAIR("OnConfigChanged", "ConfigEventCallback", OnConfigChanged);
     BML_AS_REGISTER_EVENT_PAIR("OnPhysicalize", "PhysicalizeEventCallback", OnPhysicalize);
     BML_AS_REGISTER_EVENT_PAIR("OnUnphysicalize", "ObjectEventCallback", OnUnphysicalize);
+    BML_AS_REGISTER_EVENT_PAIR("OnUiDraw", "UiDrawCallback", OnUiDraw);
 #undef BML_AS_REGISTER_EVENT_PAIR
 #define BML_AS_REGISTER_GAME_EVENT_SHORTCUT(EventSuffix)                                           \
     REQUIRE(engine->RegisterObjectMethod(                                                          \
@@ -4076,6 +4159,14 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                                          BML_AS_GENERIC_METHOD(&ScriptHudView::ReadState),
                                          asCALL_GENERIC),
             "HUD::int ReadState");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int ConfiguredMode(int &out mode) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::ConfiguredMode),
+                                         asCALL_GENERIC),
+            "HUD::int ConfiguredMode");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int EffectiveMode(int &out mode) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::EffectiveMode),
+                                         asCALL_GENERIC),
+            "HUD::int EffectiveMode");
     REQUIRE(engine->RegisterObjectMethod("HUD", "int Mode(int &out mode) const",
                                          BML_AS_GENERIC_METHOD(&ScriptHudView::Mode),
                                          asCALL_GENERIC),
@@ -4092,30 +4183,30 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                                          BML_AS_GENERIC_METHOD(&ScriptHudView::ShowFPS),
                                          asCALL_GENERIC),
             "HUD::int ShowFPS");
-    REQUIRE(engine->RegisterObjectMethod("HUD", "int OpenModsMenu() const",
-                                         BML_AS_GENERIC_METHOD(&ScriptHudView::OpenModsMenu),
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int ShowSRTimer(bool visible) const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::ShowSRTimer),
                                          asCALL_GENERIC),
-            "HUD::int OpenModsMenu");
-    REQUIRE(engine->RegisterObjectMethod("HUD", "int CloseModsMenu() const",
-                                         BML_AS_GENERIC_METHOD(&ScriptHudView::CloseModsMenu),
+            "HUD::int ShowSRTimer");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int ClearTitleOverride() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::ClearTitleOverride),
                                          asCALL_GENERIC),
-            "HUD::int CloseModsMenu");
-    REQUIRE(engine->RegisterObjectMethod("HUD", "int OpenMapMenu() const",
-                                         BML_AS_GENERIC_METHOD(&ScriptHudView::OpenMapMenu),
+            "HUD::int ClearTitleOverride");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int ClearFPSOverride() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::ClearFPSOverride),
                                          asCALL_GENERIC),
-            "HUD::int OpenMapMenu");
-    REQUIRE(engine->RegisterObjectMethod("HUD", "int CloseMapMenu() const",
-                                         BML_AS_GENERIC_METHOD(&ScriptHudView::CloseMapMenu),
+            "HUD::int ClearFPSOverride");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int ClearSRTimerOverride() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::ClearSRTimerOverride),
                                          asCALL_GENERIC),
-            "HUD::int CloseMapMenu");
-    REQUIRE(engine->RegisterObjectMethod("HUD", "int SkipNextRender() const",
-                                         BML_AS_GENERIC_METHOD(&ScriptHudView::SkipNextRender),
+            "HUD::int ClearSRTimerOverride");
+    REQUIRE(engine->RegisterObjectMethod("HUD", "int ClearOverrides() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptHudView::ClearOverrides),
                                          asCALL_GENERIC),
-            "HUD::int SkipNextRender");
+            "HUD::int ClearOverrides");
     REQUIRE(engine->RegisterObjectMethod(
-                "HUD", "int SetWidescreenAdjustment(bool enabled) const",
-                BML_AS_GENERIC_METHOD(&ScriptHudView::SetWidescreenAdjustment), asCALL_GENERIC),
-            "HUD::int SetWidescreenAdjustment");
+                "HUD", "int ReadInputCapture(UIInputCapture &out capture) const",
+                BML_AS_GENERIC_METHOD(&ScriptHudView::ReadInputCapture), asCALL_GENERIC),
+            "HUD::int ReadInputCapture");
     REQUIRE(engine->RegisterObjectMethod("Menu", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptMenuView::IsValid),
                                          asCALL_GENERIC),
@@ -4133,6 +4224,22 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                 "null) const",
                 BML_AS_GENERIC_METHOD(&ScriptMenuView::RegisterPageWithHandle), asCALL_GENERIC),
             "Menu::int RegisterPage(handle)");
+    REQUIRE(engine->RegisterObjectMethod("Menu", "int OpenModsMenu() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptMenuView::OpenModsMenu),
+                                         asCALL_GENERIC),
+            "Menu::int OpenModsMenu");
+    REQUIRE(engine->RegisterObjectMethod("Menu", "int CloseModsMenu() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptMenuView::CloseModsMenu),
+                                         asCALL_GENERIC),
+            "Menu::int CloseModsMenu");
+    REQUIRE(engine->RegisterObjectMethod("Menu", "int OpenMapMenu() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptMenuView::OpenMapMenu),
+                                         asCALL_GENERIC),
+            "Menu::int OpenMapMenu");
+    REQUIRE(engine->RegisterObjectMethod("Menu", "int CloseMapMenu() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptMenuView::CloseMapMenu),
+                                         asCALL_GENERIC),
+            "Menu::int CloseMapMenu");
     REQUIRE(engine->SetDefaultNamespace("BML::Gameplay"), "BML::Gameplay");
     REQUIRE(engine->RegisterObjectMethod("View", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptGameplayView::IsValid),
@@ -4232,6 +4339,14 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                 "int Show(const BML::ObjectRef &in object, BML::ShowOption option, bool hierarchy = false) const",
                 BML_AS_GENERIC_METHOD(&ScriptSceneView::Show), asCALL_GENERIC),
             "Scene::View::int Show");
+    REQUIRE(engine->RegisterObjectMethod("View", "int SkipNextRender() const",
+                                         BML_AS_GENERIC_METHOD(&ScriptSceneView::SkipNextRender),
+                                         asCALL_GENERIC),
+            "Scene::View::int SkipNextRender");
+    REQUIRE(engine->RegisterObjectMethod(
+                "View", "int SetWidescreenAdjustment(bool enabled) const",
+                BML_AS_GENERIC_METHOD(&ScriptSceneView::SetWidescreenAdjustment), asCALL_GENERIC),
+            "Scene::View::int SetWidescreenAdjustment");
     REQUIRE(engine->SetDefaultNamespace("BML::Speedrun"), "BML::Speedrun");
     REQUIRE(engine->RegisterObjectMethod("View", "bool IsValid() const",
                                          BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::IsValid),
@@ -4250,6 +4365,10 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
                                          BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::SetVisible),
                                          asCALL_GENERIC),
             "Speedrun::View::int SetVisible");
+    REQUIRE(engine->RegisterObjectMethod(
+                "View", "int ClearVisibleOverride() const",
+                BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::ClearVisibleOverride), asCALL_GENERIC),
+            "Speedrun::View::int ClearVisibleOverride");
     REQUIRE(engine->RegisterObjectMethod("View", "int Start() const",
                                          BML_AS_GENERIC_METHOD(&ScriptSpeedrunView::Start),
                                          asCALL_GENERIC),
@@ -4628,6 +4747,8 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
     REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
     if (ValueMethods<BML_UIHUDState>(engine, "HUDState", errorMessage) < 0)
         return asERROR;
+    if (ValueMethods<HUD::InputCapture>(engine, "UIInputCapture", errorMessage) < 0)
+        return asERROR;
     REQUIRE(engine->RegisterObjectMethod(
                 "ObjectRef", "uint get_Domain() const",
                 ScriptStringInterop::GenericObjectFirstFunctionPtr<
@@ -4761,11 +4882,36 @@ int RegisterScriptAuthorMethods(asIScriptEngine *engine, const char **errorMessa
             asCALL_GENERIC),
         "TimerState::ElapsedTime");
     REQUIRE(engine->SetDefaultNamespace("BML"), "BML");
-    REQUIRE(engine->RegisterObjectMethod("HUDState", "int get_Mode() const",
-                                         ScriptStringInterop::GenericObjectFirstFunctionPtr<
-                                             &GetField<BML_UIHUDState, int, &BML_UIHUDState::Mode>>(),
-                                         asCALL_GENERIC),
+    REQUIRE(engine->RegisterObjectMethod(
+                "HUDState", "int get_ConfiguredMode() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &GetField<BML_UIHUDState, int, &BML_UIHUDState::ConfiguredMode>>(),
+                asCALL_GENERIC),
+            "HUDState::ConfiguredMode");
+    REQUIRE(engine->RegisterObjectMethod(
+                "HUDState", "int get_EffectiveMode() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &GetField<BML_UIHUDState, int, &BML_UIHUDState::EffectiveMode>>(),
+                asCALL_GENERIC),
+            "HUDState::EffectiveMode");
+    REQUIRE(engine->RegisterObjectMethod(
+                "HUDState", "int get_Mode() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &GetField<BML_UIHUDState, int, &BML_UIHUDState::ConfiguredMode>>(),
+                asCALL_GENERIC),
             "HUDState::Mode");
+    REQUIRE(engine->RegisterObjectMethod(
+                "UIInputCapture", "bool get_WantCaptureMouse() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &GetField<HUD::InputCapture, bool, &HUD::InputCapture::WantCaptureMouse>>(),
+                asCALL_GENERIC),
+            "UIInputCapture::WantCaptureMouse");
+    REQUIRE(engine->RegisterObjectMethod(
+                "UIInputCapture", "bool get_WantCaptureKeyboard() const",
+                ScriptStringInterop::GenericObjectFirstFunctionPtr<
+                    &GetField<HUD::InputCapture, bool, &HUD::InputCapture::WantCaptureKeyboard>>(),
+                asCALL_GENERIC),
+            "UIInputCapture::WantCaptureKeyboard");
     REQUIRE(engine->RegisterObjectMethod("ObjectRef", "bool get_IsNull() const",
                                          BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&ObjectIsNull),
                                          asCALL_GENERIC),

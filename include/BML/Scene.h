@@ -34,7 +34,7 @@ BML_BEGIN_CDECLS
 #define BML_OBJECT_HIERARCHICAL_HIDE 2u
 #define BML_SCENE_INTERFACE_ID "bml.scene"
 #define BML_SCENE_INTERFACE_MAJOR 1
-#define BML_SCENE_INTERFACE_MINOR 1
+#define BML_SCENE_INTERFACE_MINOR 2
 
 // Capacity of the Name buffer below, terminator included.
 #define BML_SCENE_NAME_CAPACITY 128u
@@ -86,6 +86,9 @@ typedef struct BML_SceneInterface {
     int (BML_CDECL *RestoreIC)(BML_ModContextHandle, BML_ObjectRef, uint32_t hierarchy);
     int (BML_CDECL *Show)(BML_ModContextHandle, BML_ObjectRef,
         uint32_t option, uint32_t hierarchy);
+    /* Added in 1.2: scene render operations. */
+    int (BML_CDECL *SkipNextRender)(BML_ModContextHandle);
+    int (BML_CDECL *SetWidescreenAdjustment)(BML_ModContextHandle, uint32_t enabled);
 } BML_SceneInterface;
 
 #pragma pack(pop)

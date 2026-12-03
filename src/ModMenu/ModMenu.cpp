@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "Loader/ModContext.h"
 #include "UI/BuiHost.h"
 
 #include "UI/BuiInternal.h"
@@ -172,7 +173,8 @@ struct ModMenu::State {
     };
 
     explicit State(ModContext &context)
-        : model(context),
+        : modContext(context),
+          model(context),
           routes(
               [this]() {
                   navigation = {};
@@ -196,10 +198,9 @@ struct ModMenu::State {
 
         BuiHost::BlockKeyboardInput(this);
         openPending = true;
-        // Virtools menu callbacks run after ImGui::NewFrame(). Open on the
-        // next frame, after the opening key's ImGui ownership has taken effect.
-        openRequestFrame = ImGui::GetCurrentContext()
-            ? ImGui::GetFrameCount() : -1;
+        // Record the host tick of the open request so the opening key is locked
+        // during this draw tick and only drives menu navigation on the next tick.
+        openRequestTick = modContext.GetHostTickSequence();
         return true;
     }
 
@@ -210,12 +211,11 @@ struct ModMenu::State {
     void CommitOpen() {
         if (!openPending)
             return;
-        if (ImGui::GetCurrentContext() &&
-            ImGui::GetFrameCount() == openRequestFrame)
+        if (modContext.GetHostTickSequence() <= openRequestTick)
             return;
 
         openPending = false;
-        openRequestFrame = -1;
+        openRequestTick = 0;
         if (!routes.Open(ModListRoute))
             ReleaseInput(CloseDestination::Options);
     }
@@ -369,7 +369,7 @@ struct ModMenu::State {
 
         if (openPending) {
             openPending = false;
-            openRequestFrame = -1;
+            openRequestTick = 0;
             ReleaseInput(destination);
             return true;
         }
@@ -414,12 +414,13 @@ struct ModMenu::State {
             BuiHost::UnblockKeyboardAfterRelease(this);
     }
 
+    ModContext &modContext;
     ModMenuModel model;
     ModMenuPresentation presentation;
     PageNavigationState navigation;
     CloseDestination closeDestination = CloseDestination::Options;
     bool openPending = false;
-    int openRequestFrame = -1;
+    std::uint64_t openRequestTick = 0;
     BuiHost::Menu routes;
     std::vector<PageRouteEntry> pageRoutes;
     std::optional<ModMenuOwner> observedRouteOwner;
@@ -448,7 +449,11 @@ bool ModMenu::IsOpen() const {
     return m_State && m_State->IsOpen();
 }
 
-void ModMenu::OnProcess() {
+bool ModMenu::IsPendingOpen() const {
+    return m_State && m_State->openPending;
+}
+
+void ModMenu::OnUiDraw() {
     if (!m_State)
         return;
 

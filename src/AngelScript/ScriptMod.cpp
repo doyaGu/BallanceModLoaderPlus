@@ -1407,6 +1407,13 @@ bool ScriptMod::ReleaseScriptServices(bool *outRetryable, std::string *outDiagno
         recordFailure(msg, commandRetryable);
     }
 
+    if (!Overlay::ImGuiDiscardDrawDataForOwner(GetID())) {
+        const std::string msg =
+            "Published ImGui draw data for this script mod is currently rendering.";
+        Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload, msg));
+        recordFailure(msg, true);
+    }
+
     bool authorRetryable = false;
     std::string authorDiag;
     if (!RetireScriptRuntime(m_AuthorRuntime, &authorRetryable, &authorDiag)) {

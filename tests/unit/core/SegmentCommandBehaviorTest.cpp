@@ -21,7 +21,7 @@ struct SegmentTestAccess {
 };
 
 // Stub out ImGui rendering while keeping real SegmentGui visibility state.
-void SegmentGui::update() {}
+void SegmentGui::update(const BML::Bui::Frame &) {}
 
 namespace {
 

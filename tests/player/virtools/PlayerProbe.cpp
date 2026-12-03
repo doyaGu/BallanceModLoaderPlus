@@ -210,7 +210,7 @@ private:
             m_LastRenderCount = m_Renders;
         }
         if (m_RenderFrame < frames && m_RenderFrame % 2 == 0)
-            Require(ctx.HUD().SkipNextRender().Code() == BML_OK, "cannot request Win32 render skip");
+            Require(ctx.Scene().SkipNextRender().Code() == BML_OK, "cannot request Win32 render skip");
         if (m_RenderFrame == frames) {
             Require(m_Renders - m_LastRenderCount == frames / 2,
                     "render callbacks included skipped frames or missed rendered frames");

@@ -25,6 +25,11 @@ struct ScriptMenuPageDefinition {
 
 class ScriptMenuPageFrame {
 public:
+    explicit ScriptMenuPageFrame(bool active = false) noexcept : m_Active(active) {}
+
+    bool IsValid() const noexcept { return m_Active; }
+    void Invalidate() noexcept { m_Active = false; }
+
     bool Push(const std::string &id);
     bool Replace(const std::string &id);
     void Back();
@@ -35,6 +40,7 @@ public:
     const std::string &GetTargetPageId() const { return m_TargetPageId; }
 
 private:
+    bool m_Active = false;
     BML_ModMenuPageAction m_Action = BML_MOD_MENU_PAGE_NONE;
     std::string m_TargetPageId;
 };

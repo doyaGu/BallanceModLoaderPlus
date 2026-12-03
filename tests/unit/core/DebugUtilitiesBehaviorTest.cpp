@@ -299,9 +299,12 @@ const BML_InputInterface g_InputApi{
 };
 
 const BML_UIInterface g_UiApi{
-    BML_IFACE_HEADER(BML_UIInterface, BML_UI_INTERFACE_ID, 1, 0),
+    BML_IFACE_HEADER(BML_UIInterface, BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR,
+                     BML_UI_INTERFACE_MINOR),
     BML::Detail::Cdecl<[](BML_UIHUDState *out) -> int {
-        out->Mode = 0;
+        out->StructSize = BML_UI_HUD_STATE_2_0_SIZE;
+        out->ConfiguredMode = 0;
+        out->EffectiveMode = 0;
         return BML_OK;
     }>::Call,
     BML::Detail::Cdecl<[](const char *msg) -> int {
@@ -309,13 +312,16 @@ const BML_UIInterface g_UiApi{
         return BML_OK;
     }>::Call,
     BML::Detail::Cdecl<[]() -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[]() -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[]() -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[]() -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[]() -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[](int) -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[](int) -> int { return BML_OK; }>::Call,
-    BML::Detail::Cdecl<[](int) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle, int) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle, uint32_t, uint32_t) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle, uint32_t) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_ModContextHandle) -> int { return BML_OK; }>::Call,
+    BML::Detail::Cdecl<[](BML_UIInputCapture *out) -> int {
+        out->StructSize = BML_UI_INPUT_CAPTURE_2_0_SIZE;
+        out->WantCaptureMouse = 0;
+        out->WantCaptureKeyboard = 0;
+        return BML_OK;
+    }>::Call,
 };
 
 const BML_GameplayInterface g_GameplayApi{
@@ -623,9 +629,10 @@ int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out)
         table = &g_ConfigApi;
     else if (std::strcmp(id, BML_INPUT_INTERFACE_ID) == 0)
         table = &g_InputApi;
-    else if (std::strcmp(id, BML_UI_INTERFACE_ID) == 0)
+    else if (std::strcmp(id, BML_UI_INTERFACE_ID) == 0) {
         table = &g_UiApi;
-    else if (std::strcmp(id, BML_GAMEPLAY_INTERFACE_ID) == 0)
+        expectedMajor = BML_UI_INTERFACE_MAJOR;
+    } else if (std::strcmp(id, BML_GAMEPLAY_INTERFACE_ID) == 0)
         table = &g_GameplayApi;
     else if (std::strcmp(id, BML_ENGINE_INTERFACE_ID) == 0)
         table = &g_EngineApi;

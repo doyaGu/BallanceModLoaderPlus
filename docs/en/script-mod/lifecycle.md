@@ -61,7 +61,8 @@ ctx.Events().OnAnyGameEvent(BML::AnyGameEventCallback(this.HandleAnyGameEvent));
 | --- | --- |
 | `OnLoad` | Create config, commands, timers, DataShare requests, event subscriptions, hooks, and registered content. A failure fails the script mod load. |
 | `OnUnload` | Undo script-authored world changes and clear local state. BML+ also removes script-owned registrations. |
-| `OnProcess` | Per-tick logic, input handling, and BML/ImGui drawing. |
+| `OnProcess` | Per-tick logic, input handling, and state updates (outside any ImGui frame). |
+| `ctx.Events().OnUiDraw` | Immediate-mode `BML::Bui` and `ImGui` drawing with a callback-scoped `BML::UiFrame`. |
 | `OnRender` | Observe the engine post-render callback. Do not draw BML/ImGui UI here. |
 | `ctx.Events().On*` / `OnAnyGameEvent` | Handle level, reset, pause, finish, ball, and navigation events. |
 | `ctx.Events().OnCheatEnabled` | Observe cheat-state changes. |
@@ -77,19 +78,21 @@ near the operation.
 
 ## Process and Render timing
 
-BML starts its ImGui frame in the manager’s `PreProcess`. In late `PostProcess`,
-after the engine’s normal manager/physics work, it reaches the Behavior safe
-point, runs Mod/service processing (including `OnProcess`), finalizes ImGui draw data, and
-finishes the input snapshot. All of this is **inside** `CKContext::Process`;
-`OnProcess` does not run after that function returns. Physics uses the engine’s
-default schedule.
+In late `PostProcess`, after the engine’s normal manager/physics work, BML
+reaches the Behavior safe point, runs normal Mod/service processing (including
+`OnProcess`, timers, IMC, and DataShare watches) outside any ImGui frame, then
+opens one ImGui frame, processes queued platform input, draws built-in UI,
+dispatches `OnUiDraw` listeners, finalizes ImGui draw data, and publishes the
+input-capture snapshot. All of this is **inside** `CKContext::Process`;
+`OnProcess` and `OnUiDraw` do not run after that function returns. Physics uses
+the engine’s default schedule.
 
 Render is scheduled separately. `OnRender` follows the engine’s post-render
 notification and is not an ImGui drawing scope. Multiple Process calls without
-Render still produce multiple `OnProcess` calls. A pending one-shot skip is
-consumed by the next Render using `CK_RENDER_SKIPALL`, irrespective of how many
-Process calls intervene. Do not infer that every Process has a corresponding
-drawn frame.
+Render still produce multiple `OnProcess` calls. A pending one-shot skip
+(`ctx.Scene().SkipNextRender()`) is consumed by the next Render using
+`CK_RENDER_SKIPALL`, irrespective of how many Process calls intervene. Do not
+infer that every Process has a corresponding drawn frame.
 
 ## Hot reload
 

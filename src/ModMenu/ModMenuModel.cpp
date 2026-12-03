@@ -13,6 +13,9 @@
 #include "Config/Config.h"
 #include "Loader/LoaderServices.h"
 #include "Loader/ModContext.h"
+#include "Logging/Logger.h"
+#include "UI/ImGuiStateRecovery.h"
+#include "UI/Overlay.h"
 
 #if BML_ENABLE_ANGELSCRIPT
 #include "AngelScript/ScriptMod.h"
@@ -167,6 +170,7 @@ int ModMenuModel::EnterPage(const ModMenuOwner &owner, const ModMenuPageKey &key
     try {
         if (!HasPage(owner, key))
             return BML_ERROR_NOT_FOUND;
+        Overlay::ScopedSuspendUiDraw suspendUiDraw;
         auto invocation = m_Context.GetModLoader().EnterModCall();
         return m_Context.GetModMenuPages().Enter(key, reason);
     } catch (const std::bad_alloc &) {
@@ -181,8 +185,60 @@ int ModMenuModel::DrawPage(const ModMenuOwner &owner, const ModMenuPageKey &key,
     try {
         if (!HasPage(owner, key))
             return BML_ERROR_NOT_FOUND;
-        auto invocation = m_Context.GetModLoader().EnterModCall();
-        return m_Context.GetModMenuPages().Draw(key, navigation);
+        if (!Overlay::IsImGuiFrameActive() || Overlay::IsCurrentFrameCorrupted())
+            return BML_ERROR_FROZEN;
+
+        auto &loader = m_Context.GetModLoader();
+        auto invocation = loader.EnterModCall();
+        ModRecord *ownerMod = loader.FindMod(owner.id.c_str());
+        const BML_ModContextHandle ownerContext = m_Context.GetModMenuPages().OwnerContext(key);
+        const uint64_t ownerGen = ownerMod ? loader.GetModGeneration(ownerMod) : 0;
+
+        Overlay::ImGuiContextScope imguiScope;
+        const Overlay::ImGuiStateSnapshot imguiState = Overlay::CaptureImGuiState();
+        int status = BML_ERROR_FAIL;
+        {
+            Overlay::UiDrawCapabilityDesc capDesc;
+            capDesc.Owner = ownerMod;
+            capDesc.OwnerContext = ownerContext;
+            capDesc.OwnerGeneration = ownerGen;
+            capDesc.ListenerId = key.generation;
+            capDesc.CanNavigatePage = true;
+
+            Overlay::UiDrawCapabilityScope capScope(capDesc);
+            if (!capScope.IsActive())
+                return BML_ERROR_FROZEN;
+
+            if (ownerMod) {
+                status = loader.InvokeAs(ownerMod, [&] {
+                    return m_Context.GetModMenuPages().Draw(key, navigation, capScope.Token());
+                });
+            } else {
+                status = m_Context.GetModMenuPages().Draw(key, navigation, capScope.Token());
+            }
+        }
+
+        const Overlay::ImGuiRecoveryStatus recovery =
+            Overlay::RecoverAndVerifyImGuiState(imguiState);
+        if (recovery == Overlay::ImGuiRecoveryStatus::Recovered) {
+            if (m_Context.GetLogger()) {
+                m_Context.GetLogger()->Warn(
+                    "Recovered unbalanced ImGui state after mod %s menu page '%s' draw",
+                    owner.id.c_str(), key.id.c_str());
+            }
+        } else if (recovery == Overlay::ImGuiRecoveryStatus::Corrupted) {
+            Overlay::MarkCurrentFrameCorrupted(
+                owner.id, "unrecoverable ImGui state corruption in Mod Menu page");
+            if (m_Context.GetLogger()) {
+                m_Context.GetLogger()->Error(
+                    "Unrecoverable ImGui frame corruption after mod %s menu page '%s' draw; "
+                    "discarding frame",
+                    owner.id.c_str(), key.id.c_str());
+            }
+            return BML_ERROR_FAIL;
+        }
+
+        return status;
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -195,6 +251,7 @@ int ModMenuModel::LeavePage(const ModMenuOwner &owner, const ModMenuPageKey &key
     try {
         if (!HasPage(owner, key))
             return BML_ERROR_NOT_FOUND;
+        Overlay::ScopedSuspendUiDraw suspendUiDraw;
         auto invocation = m_Context.GetModLoader().EnterModCall();
         return m_Context.GetModMenuPages().Leave(key, reason);
     } catch (const std::bad_alloc &) {

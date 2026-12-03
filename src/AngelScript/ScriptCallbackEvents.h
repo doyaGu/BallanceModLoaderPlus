@@ -295,6 +295,33 @@ private:
     std::string m_TargetName;
 };
 
+class ScriptUiFrameView {
+public:
+    ScriptUiFrameView() = default;
+    explicit ScriptUiFrameView(const BML_UiDrawEvent &event) noexcept;
+
+    bool IsValid() const noexcept { return m_Active; }
+    void Invalidate() noexcept { m_Active = false; }
+
+    uint64_t GetFrameSequence() const noexcept { return m_Active ? m_FrameSequence : 0; }
+    BML_Vec2 GetViewportPos() const noexcept {
+        return m_Active ? m_ViewportPos : BML_Vec2{0.0f, 0.0f};
+    }
+    BML_Vec2 GetViewportSize() const noexcept {
+        return m_Active ? m_ViewportSize : BML_Vec2{0.0f, 0.0f};
+    }
+    bool GetWantCaptureMouse() const noexcept { return m_Active && m_WantCaptureMouse; }
+    bool GetWantCaptureKeyboard() const noexcept { return m_Active && m_WantCaptureKeyboard; }
+
+private:
+    bool m_Active = false;
+    uint64_t m_FrameSequence = 0;
+    BML_Vec2 m_ViewportPos{0.0f, 0.0f};
+    BML_Vec2 m_ViewportSize{0.0f, 0.0f};
+    bool m_WantCaptureMouse = false;
+    bool m_WantCaptureKeyboard = false;
+};
+
 } // namespace BML
 
 #endif

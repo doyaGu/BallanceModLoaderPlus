@@ -21,6 +21,7 @@
 #include "Console/Shell/ShellTypes.h"
 #include "Loader/ModContext.h"
 #include "StringUtils.h"
+#include "UI/Overlay.h"
 
 namespace {
     constexpr float PaddingX = 8.0f;
@@ -840,19 +841,35 @@ void CommandBar::OnHide() {
     m_VisiblePrev = true;
 }
 
+void CommandBar::FlushPendingFocusClear() {
+    if (!m_PendingClearFocus || !Overlay::IsImGuiFrameActive())
+        return;
+    m_PendingClearFocus = false;
+    if (ImGuiContext *context = BuiHost::GetImGuiContext()) {
+        BuiHost::ImGuiContextScope scope(context);
+        ::ImGui::SetWindowFocus(nullptr);
+    }
+}
+
 void CommandBar::ToggleCommandBar(bool on) {
     if (on) {
         if (IsVisible())
             return;
+        m_PendingClearFocus = false;
         Show();
         BuiHost::BlockKeyboardInput(this);
     } else {
         if (!IsVisible())
             return;
         Hide();
-        if (ImGuiContext *context = BuiHost::GetImGuiContext()) {
-            BuiHost::ImGuiContextScope scope(context);
-            ImGui::SetWindowFocus(nullptr);
+        if (Overlay::IsImGuiFrameActive()) {
+            m_PendingClearFocus = false;
+            if (ImGuiContext *context = BuiHost::GetImGuiContext()) {
+                BuiHost::ImGuiContextScope scope(context);
+                ::ImGui::SetWindowFocus(nullptr);
+            }
+        } else {
+            m_PendingClearFocus = true;
         }
         BuiHost::UnblockKeyboardAfterRelease(this);
     }

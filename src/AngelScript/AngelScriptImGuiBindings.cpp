@@ -22,11 +22,18 @@ bool BMLImGuiASActivateContext(ImGuiContext *&previous, bool &changed, bool repo
     ModContext *context = BML_GetModContext();
     if (!context || !context->IsInited())
         return false;
-    if (!Overlay::IsImGuiReady() || !Overlay::IsImGuiFrameActive()) {
+
+    BML::ScriptMod *scriptMod = BML::ScriptModRuntime::GetCurrentScriptMod();
+    ModRecord *owner = scriptMod ? &scriptMod->Registration() : nullptr;
+    const BML_ModContextHandle ownerContext = scriptMod ? scriptMod->OwnerContext() : 0;
+    const int status = Overlay::ValidateUiDrawBorrow(*context, ownerContext, owner, nullptr,
+                                                     reportOutsideFrame);
+    if (status != BML_OK) {
         static bool loggedOutsideFrame = false;
         if (reportOutsideFrame && !loggedOutsideFrame) {
             loggedOutsideFrame = true;
-            BMLImGuiASReportRuntimeWarning("ImGui calls require an active BML ImGui frame.");
+            BMLImGuiASReportRuntimeWarning(
+                "ImGui calls require an active UI draw callback (OnUiDraw or Mod Menu page Draw).");
         }
         return false;
     }
@@ -108,7 +115,7 @@ void BMLImGuiASCallbackRecoveryScope::End(const char *modId, const char *phase) 
     if (!Active)
         return;
 
-    const bool needsRecovery = Overlay::RecoverImGuiState(State);
+    const Overlay::ImGuiRecoveryStatus recoveryStatus = Overlay::RecoverAndVerifyImGuiState(State);
 
     if (Changed)
         ImGui::SetCurrentContext(Previous);
@@ -118,7 +125,18 @@ void BMLImGuiASCallbackRecoveryScope::End(const char *modId, const char *phase) 
     Active = false;
     Changed = false;
 
-    if (needsRecovery) {
+    if (recoveryStatus == Overlay::ImGuiRecoveryStatus::Corrupted) {
+        Overlay::MarkCurrentFrameCorrupted(
+            modId ? modId : "", "unrecoverable ImGui stack corruption after script callback");
+        char buffer[512];
+        std::snprintf(buffer,
+                      sizeof(buffer),
+                      "Detected unrecoverable ImGui frame corruption after script callback. mod=%s phase=%s",
+                      modId && modId[0] ? modId : "<unknown>",
+                      phase && phase[0] ? phase : "<unknown>");
+        buffer[sizeof(buffer) - 1] = '\0';
+        BMLImGuiASReportRuntimeWarning(buffer);
+    } else if (recoveryStatus == Overlay::ImGuiRecoveryStatus::Recovered) {
         char buffer[512];
         std::snprintf(buffer,
                       sizeof(buffer),

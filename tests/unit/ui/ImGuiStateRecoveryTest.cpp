@@ -321,3 +321,43 @@ TEST(ImGuiStateRecoveryTest, ScriptWindowScopeHandlesExplicitImGuiIds) {
 
     EXPECT_NE(firstWindow, secondWindow);
 }
+
+TEST(ImGuiStateRecoveryTest, VerifyReportsCleanRecoveredAndUnrecoverableCorruption) {
+    ScopedImGuiContext context;
+
+    // Balanced callback -> Clean
+    ImGui::NewFrame();
+    {
+        const Overlay::ImGuiStateSnapshot state = Overlay::CaptureImGuiState();
+        ASSERT_TRUE(state.Active);
+        EXPECT_EQ(Overlay::RecoverAndVerifyImGuiState(state),
+                  Overlay::ImGuiRecoveryStatus::Clean);
+    }
+    ImGui::Render();
+
+    // Leaked window + style color + ID -> Recovered and stacks restored
+    ImGui::NewFrame();
+    {
+        const Overlay::ImGuiStateSnapshot state = Overlay::CaptureImGuiState();
+        ASSERT_TRUE(state.Active);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.0f, 0.0f, 1.0f));
+        ImGui::Begin("LeakedVerifyWindow", nullptr, ImGuiWindowFlags_NoSavedSettings);
+        ImGui::PushID("leaked-id");
+        EXPECT_EQ(Overlay::RecoverAndVerifyImGuiState(state),
+                  Overlay::ImGuiRecoveryStatus::Recovered);
+        ImGuiContext &imgui = *ImGui::GetCurrentContext();
+        EXPECT_EQ(imgui.CurrentWindowStack.Size, state.WindowStackSize);
+        EXPECT_EQ(imgui.ColorStack.Size, state.ColorStackSize);
+    }
+    ImGui::Render();
+
+    // Ending the ImGui frame inside a callback -> Corrupted
+    ImGui::NewFrame();
+    {
+        const Overlay::ImGuiStateSnapshot state = Overlay::CaptureImGuiState();
+        ASSERT_TRUE(state.Active);
+        ImGui::EndFrame();
+        EXPECT_EQ(Overlay::RecoverAndVerifyImGuiState(state),
+                  Overlay::ImGuiRecoveryStatus::Corrupted);
+    }
+}

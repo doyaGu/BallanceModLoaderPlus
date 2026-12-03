@@ -91,7 +91,7 @@ namespace BML {
     public:
         InvocationScope() {
             if (ModCallFrame *frame = s_CallFrame.load(std::memory_order_acquire))
-                m_Lock.emplace(frame->EnterCall());
+                m_Lock.emplace(frame->EnterOrdinaryCallback());
         }
 
     private:

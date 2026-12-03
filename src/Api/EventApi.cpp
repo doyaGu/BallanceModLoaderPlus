@@ -12,6 +12,7 @@
 #include "Logging/Logger.h"
 #include "StringUtils.h"
 #include "UI/ImGuiStateRecovery.h"
+#include "UI/Overlay.h"
 
 namespace BML::Api {
 
@@ -264,6 +265,22 @@ int BML_CDECL SubscribeUnphysicalize(BML_ModContextHandle context,
                                sub->Release, outHandle);
 }
 
+int BML_CDECL SubscribeUiDraw(BML_ModContextHandle context,
+                              const BML_UiDrawEventSubscription *sub,
+                              BML_EventHandle *outHandle) {
+    if (outHandle)
+        *outHandle = BML_EVENT_INVALID_HANDLE;
+    if (!sub || !outHandle || sub->StructSize < BML_UI_DRAW_EVENT_SUBSCRIPTION_1_0_SIZE ||
+        !sub->Callback) {
+        return BML_ERROR_INVALID_PARAMETER;
+    }
+    EventRegistry::NativeCallback fn{};
+    fn.UiDraw = sub->Callback;
+    return SubscribeNativeImpl(context, EventFamily::UiDraw, 0, nullptr, nullptr, fn,
+                               reinterpret_cast<const void *>(sub->Callback), sub->UserData,
+                               sub->Release, outHandle);
+}
+
 int BML_CDECL UnsubscribeEvent(BML_ModContextHandle contextHandle, BML_EventHandle handle) {
     try {
         ModContextLease context;
@@ -287,6 +304,7 @@ const BML_EventInterface kEventInterface{
     &SubscribePhysicalize,
     &SubscribeUnphysicalize,
     &UnsubscribeEvent,
+    &SubscribeUiDraw,
 };
 
 } // namespace
@@ -374,6 +392,9 @@ void EventApi::DispatchToOwners(EventFamily family,
                                 const void *payload) {
     if (owners.empty() || !payload)
         return;
+
+    // Ordinary event callbacks never inherit an enclosing UI draw capability.
+    Overlay::ScopedSuspendUiDraw suspendUiDraw;
 
     auto &loader = m_Context.GetModLoader();
     auto &resources = loader.Resources();
@@ -644,6 +665,143 @@ void EventApi::DispatchUnphysicalize(CK3dEntity *object) {
     ScopedPayloadFrame scoped;
     scoped.Frame.Object = {sizeof(BML_ObjectEvent), m_Context.ObjectRefs().Issue(object)};
     DispatchBroadcast(EventFamily::Unphysicalize, &scoped.Frame.Object);
+}
+
+void EventApi::DispatchUiDraw(BML_Vec2 viewportPos, BML_Vec2 viewportSize,
+                              bool wantCaptureMouse, bool wantCaptureKeyboard) {
+    if (!m_Registry.HasActive(EventFamily::UiDraw) || !Overlay::IsImGuiFrameActive() ||
+        Overlay::IsCurrentFrameCorrupted()) {
+        return;
+    }
+
+    auto &loader = m_Context.GetModLoader();
+    auto &resources = loader.Resources();
+    auto callScope = loader.EnterModCall();
+    const auto owners = loader.SnapshotDispatchableOwners();
+    if (!owners || owners->empty())
+        return;
+
+    std::vector<std::shared_ptr<EventRegistry::Entry>> candidates;
+    for (ModRecord *owner : *owners) {
+        if (Overlay::IsCurrentFrameCorrupted())
+            break;
+        if (!owner || !loader.CanDispatchOwner(owner))
+            continue;
+
+        m_Registry.SnapshotOwnerCandidates(EventFamily::UiDraw, owner, candidates);
+        if (candidates.empty())
+            continue;
+
+        const uint64_t ownerGeneration = loader.GetModGeneration(owner);
+        try {
+            loader.InvokeAs(owner, [&] {
+                for (const auto &entry : candidates) {
+                    if (Overlay::IsCurrentFrameCorrupted() || !loader.CanDispatchOwner(owner))
+                        break;
+
+                    ModResourceRegistry::DispatchLease lease;
+                    if (!resources.TryEnterDispatch(entry->Token, lease))
+                        continue;
+
+                    Overlay::ImGuiContextScope imguiScope;
+                    const Overlay::ImGuiStateSnapshot imguiState = Overlay::CaptureImGuiState();
+                    int code = BML_OK;
+                    {
+                        Overlay::UiDrawCapabilityDesc capDesc;
+                        capDesc.Owner = owner;
+                        capDesc.OwnerContext = entry->OwnerContext;
+                        capDesc.OwnerGeneration = ownerGeneration;
+                        capDesc.ListenerId = entry->Handle;
+                        capDesc.CanNavigatePage = false;
+
+                        Overlay::UiDrawCapabilityScope capScope(capDesc);
+                        if (!capScope.IsActive()) {
+                            lease.Release();
+                            break;
+                        }
+
+                        const BML_UiDrawEvent event{
+                            sizeof(BML_UiDrawEvent),
+                            capScope.Token(),
+                            capScope.FrameSequence(),
+                            viewportPos,
+                            viewportSize,
+                            wantCaptureMouse ? 1u : 0u,
+                            wantCaptureKeyboard ? 1u : 0u,
+                        };
+
+                        try {
+                            code = EventRegistry::InvokeEntry(*entry, &event);
+                        } catch (const std::exception &e) {
+                            code = BML_ERROR_FAIL;
+                            if (m_Context.GetLogger()) {
+                                m_Context.GetLogger()->Error(
+                                    "Exception in mod %s OnUiDraw callback: %s", owner->GetID(),
+                                    e.what());
+                            }
+                        } catch (...) {
+                            code = BML_ERROR_FAIL;
+                            if (m_Context.GetLogger()) {
+                                m_Context.GetLogger()->Error(
+                                    "Unknown exception in mod %s OnUiDraw callback",
+                                    owner->GetID());
+                            }
+                        }
+                    }
+                    lease.Release();
+
+                    const Overlay::ImGuiRecoveryStatus recovery =
+                        Overlay::RecoverAndVerifyImGuiState(imguiState);
+                    if (recovery == Overlay::ImGuiRecoveryStatus::Recovered) {
+                        if (m_Context.GetLogger()) {
+                            m_Context.GetLogger()->Warn(
+                                "Recovered unbalanced ImGui state after mod %s OnUiDraw callback",
+                                owner->GetID());
+                        }
+                    } else if (recovery == Overlay::ImGuiRecoveryStatus::Corrupted) {
+                        Overlay::MarkCurrentFrameCorrupted(
+                            owner->GetID(), "unrecoverable ImGui state corruption in OnUiDraw");
+                        if (m_Context.GetLogger()) {
+                            m_Context.GetLogger()->Error(
+                                "Unrecoverable ImGui frame corruption after mod %s OnUiDraw "
+                                "callback; discarding frame",
+                                owner->GetID());
+                        }
+                        if (!entry->IsScript)
+                            loader.FailOwner(owner, BML_ERROR_FAIL, "OnUiDraw");
+                        break;
+                    }
+
+                    if (code != BML_OK) {
+                        if (!entry->IsScript) {
+                            loader.FailOwner(owner, code, "OnUiDraw");
+                            if (const auto *native = loader.FindNativeMod(owner)) {
+                                if (m_Context.GetLogger()) {
+                                    m_Context.GetLogger()->Error("Mod %s failed in OnUiDraw: %s",
+                                                                 owner->GetID(),
+                                                                 native->Diagnostic().c_str());
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+            });
+        } catch (const std::exception &e) {
+            if (m_Context.GetLogger()) {
+                m_Context.GetLogger()->Error("Exception dispatching OnUiDraw to mod %s: %s",
+                                             owner->GetID(), e.what());
+            }
+        } catch (...) {
+            if (m_Context.GetLogger()) {
+                m_Context.GetLogger()->Error("Unknown exception dispatching OnUiDraw to mod %s",
+                                             owner->GetID());
+            }
+        }
+    }
+
+    if (m_Context.IsMainThread())
+        (void)resources.PumpFinalReleases();
 }
 
 } // namespace BML::Api

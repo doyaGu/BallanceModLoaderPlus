@@ -65,6 +65,7 @@ public:
     int OnConfigChanged(asIScriptFunction *callback, ScriptEventHandle *&outHandle);
     int OnPhysicalize(asIScriptFunction *callback, ScriptEventHandle *&outHandle);
     int OnUnphysicalize(asIScriptFunction *callback, ScriptEventHandle *&outHandle);
+    int OnUiDraw(asIScriptFunction *callback, ScriptEventHandle *&outHandle);
 
     bool HasRegisteredDelegate(const asIScriptFunction *callback) const;
     size_t GetListenerCount() const;
@@ -75,6 +76,8 @@ public:
                                  std::function<void()> callback,
                                  ScriptEventHandle *&outHandle);
     bool DispatchGameEvent(ScriptGameEvent event);
+    int AddTestUiDrawListener(std::function<void()> callback, ScriptEventHandle *&outHandle);
+    bool DispatchUiDraw(const BML_UiDrawEvent &event);
 #endif
 
 private:

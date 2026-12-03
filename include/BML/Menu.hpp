@@ -4,6 +4,7 @@
 #ifndef BML_MENU_HPP
 #define BML_MENU_HPP
 
+#include "BML/Bui.hpp"
 #include "BML/Context.hpp"
 #include "BML/Detail/ModRuntime.hpp"
 #include "BML/ModMenu.h"
@@ -38,6 +39,9 @@ class View;
 class BML_DETAIL_MODULE_LOCAL PageContext final {
 public:
     [[nodiscard]] const BML::Context &Context() const noexcept { return m_Context; }
+    [[nodiscard]] BML::Bui::Frame &Frame() noexcept { return m_UiFrame; }
+    [[nodiscard]] const BML::Bui::Frame &Frame() const noexcept { return m_UiFrame; }
+    [[nodiscard]] BML_UiFrame NativeUiFrame() const noexcept { return m_UiFrame.NativeHandle(); }
 
     void Push(std::string_view targetPageId) noexcept {
         SetTargetAction(BML_MOD_MENU_PAGE_PUSH, targetPageId);
@@ -72,8 +76,9 @@ public:
 private:
     friend class View;
 
-    PageContext(const BML::Context &context, BML_ModMenuPageFrame *frame) noexcept
-        : m_Context(context), m_Frame(frame) {}
+    PageContext(const BML::Context &context, BML_ModMenuPageFrame *frame,
+                BML::Bui::Frame &uiFrame) noexcept
+        : m_Context(context), m_Frame(frame), m_UiFrame(uiFrame) {}
 
     void SetTargetAction(BML_ModMenuPageAction action, std::string_view targetPageId) noexcept {
         if (!m_Frame || targetPageId.empty() || !BML::Detail::IsText(targetPageId) ||
@@ -89,6 +94,7 @@ private:
 
     BML::Context m_Context;
     BML_ModMenuPageFrame *m_Frame = nullptr;
+    BML::Bui::Frame &m_UiFrame;
     int m_Status = BML_OK;
 };
 
@@ -247,6 +253,38 @@ public:
         return Result<Handle>::Failure(BML_ERROR_FAIL);
     }
 
+    [[nodiscard]] Result<void> OpenModsMenu() const noexcept {
+        const BML_ModMenuInterface *api = Detail::Api();
+        return BML::Detail::ToResult(
+            (api && BML_IFACE_HAS(api, BML_ModMenuInterface, OpenModsMenu))
+                ? api->OpenModsMenu(m_Context.Handle())
+                : BML_ERROR_UNAVAILABLE);
+    }
+
+    [[nodiscard]] Result<void> CloseModsMenu() const noexcept {
+        const BML_ModMenuInterface *api = Detail::Api();
+        return BML::Detail::ToResult(
+            (api && BML_IFACE_HAS(api, BML_ModMenuInterface, CloseModsMenu))
+                ? api->CloseModsMenu(m_Context.Handle())
+                : BML_ERROR_UNAVAILABLE);
+    }
+
+    [[nodiscard]] Result<void> OpenMapMenu() const noexcept {
+        const BML_ModMenuInterface *api = Detail::Api();
+        return BML::Detail::ToResult(
+            (api && BML_IFACE_HAS(api, BML_ModMenuInterface, OpenMapMenu))
+                ? api->OpenMapMenu(m_Context.Handle())
+                : BML_ERROR_UNAVAILABLE);
+    }
+
+    [[nodiscard]] Result<void> CloseMapMenu() const noexcept {
+        const BML_ModMenuInterface *api = Detail::Api();
+        return BML::Detail::ToResult(
+            (api && BML_IFACE_HAS(api, BML_ModMenuInterface, CloseMapMenu))
+                ? api->CloseMapMenu(m_Context.Handle())
+                : BML_ERROR_UNAVAILABLE);
+    }
+
 private:
     static int BML_CDECL DrawPage(void *userData, BML_ModMenuPageFrame *frame) noexcept {
         if (!userData || !frame || frame->StructSize < BML_MOD_MENU_PAGE_FRAME_1_0_SIZE)
@@ -259,7 +297,11 @@ private:
         return Mod::Detail::GuardCallback(state.ContextHandle, [&] {
             const BML::Context ctx =
                 Mod::Detail::ContextAccess::Make(state.ContextHandle, state.SlotGeneration);
-            PageContext pageContext(ctx, frame);
+            const BML_UiFrame token = frame->StructSize >= BML_MOD_MENU_PAGE_FRAME_2_1_SIZE
+                                          ? frame->UiFrame
+                                          : BML_UiFrame BML_UI_FRAME_INVALID;
+            BML::Bui::Detail::FrameAccess::ScopedFrame uiFrame(ctx, token, 0, {}, {}, false, false);
+            PageContext pageContext(ctx, frame, uiFrame.Get());
             if (!state.OnDraw)
                 return BML_ERROR_NOT_FOUND;
             state.OnDraw(pageContext);

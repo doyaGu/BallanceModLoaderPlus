@@ -1,6 +1,14 @@
 #include "AngelScript/AngelScriptImGuiBindings.h"
 #include "AngelScript/ScriptDiagnostic.h"
 #include "AngelScript/ScriptMod.h"
+#include "UI/Overlay.h"
+
+namespace Overlay {
+
+ScopedSuspendUiDraw::ScopedSuspendUiDraw() noexcept = default;
+ScopedSuspendUiDraw::~ScopedSuspendUiDraw() = default;
+
+} // namespace Overlay
 
 
 

@@ -6,6 +6,7 @@
 #include "Hooks/HookLifecycle.h"
 #include "Hooks/InputCursor.h"
 #include "Hooks/RenderHook.h"
+#include "UI/BuiInternal.h"
 #include "UI/Overlay.h"
 #include "UI/FontRuntime.h"
 #if BML_RUNTIME_SDL
@@ -16,9 +17,9 @@
 #endif
 
 namespace {
-class ImGuiFrameCompletion {
+class TickCompletionGuard {
 public:
-    explicit ImGuiFrameCompletion(ModContext &context) : m_Context(&context) {}
+    explicit TickCompletionGuard(ModContext &context) noexcept : m_Context(&context) {}
 
     void FinishInput() {
         ModContext *context = m_Context;
@@ -28,16 +29,27 @@ public:
                 input->Process();
         }
     }
-    ~ImGuiFrameCompletion() {
+
+    void MarkFrameCompleted() noexcept { m_FrameCompleted = true; }
+
+    ~TickCompletionGuard() {
+        if (!m_FrameCompleted) {
+            if (!Overlay::IsImGuiRenderingInFlight())
+                (void)Overlay::ImGuiDiscardDrawData();
+            Overlay::ResetPublishedCaptureSnapshot();
+            SetOverlayCursorVisible(false);
+        }
         FinishInput();
-        Overlay::ImGuiEndFrame();
     }
+
 private:
     ModContext *m_Context;
+    bool m_FrameCompleted = false;
 };
 } // namespace
 
-ModManager::ModManager(CKContext *context) : CKBaseManager(context, MOD_MANAGER_GUID, (CKSTRING) "Mod Manager") {
+ModManager::ModManager(CKContext *context)
+    : CKBaseManager(context, MOD_MANAGER_GUID, (CKSTRING) "Mod Manager") {
     m_ModContext = new ModContext(m_Context);
     context->RegisterNewManager(this);
 }
@@ -90,11 +102,11 @@ CKERROR ModManager::PreProcess() {
     if (!m_ModContext || !m_ModContext->IsInited() || !m_RenderContext)
         return CK_OK;
 
-    Overlay::ImGuiContextScope scope;
-
-    SynchronizeUiFonts();
-    Overlay::ImGuiNewFrame();
-
+    // Advance the host tick sequence before Virtools behaviors run so menu open
+    // requests triggered during this tick defer navigation to the next draw tick.
+    // ImGui stays closed throughout Virtools processing and ordinary OnProcess.
+    m_ModContext->AdvanceHostTickSequence();
+    m_TickStartedInPreProcess = true;
     return CK_OK;
 }
 
@@ -164,8 +176,10 @@ bool ModManager::StartRuntime() {
     }
 
     m_RenderContext = renderContext;
+    m_TickStartedInPreProcess = false;
+    Overlay::ResetPublishedCaptureSnapshot();
     Overlay::SetFrameProductionBlocked(false);
-    Overlay::ImGuiContextScope scope;
+
     if (!m_ModContext->StartRuntime()) {
         const bool fullyRolledBack =
             !m_ModContext->AreModsLoaded() &&
@@ -184,8 +198,6 @@ bool ModManager::StartRuntime() {
     if (auto *input = m_ModContext->GetInputManager())
         DeferInputPostProcess(*input, true);
 
-    SynchronizeUiFonts();
-    Overlay::ImGuiNewFrame();
     return true;
 }
 
@@ -193,6 +205,7 @@ bool ModManager::StopRuntime() {
     if (!m_ModContext)
         return true;
 
+    m_TickStartedInPreProcess = false;
     Overlay::SetFrameProductionBlocked(true);
     if (Overlay::IsImGuiRenderingInFlight()) {
         if (m_ModContext->GetLogger())
@@ -216,6 +229,7 @@ bool ModManager::StopRuntime() {
                     "Retaining ImGui renderer and hooks because renderer shutdown is busy.");
             return false;
         }
+        Overlay::ResetPublishedCaptureSnapshot();
         SetOverlayCursorVisible(false);
         m_RenderContext = nullptr;
     }
@@ -233,35 +247,61 @@ CKERROR ModManager::PostProcess() {
     if (!m_ModContext || !m_ModContext->IsInited() || !m_RenderContext)
         return CK_OK;
 
-    // The scope covers the whole frame so that whatever a mod draws goes to the loader's
-    // context, but the physics, mod, and input work below is not drawing and still has to
-    // run on a frame that has no context to draw into.
-    Overlay::ImGuiContextScope scope;
-    ImGuiFrameCompletion frameCompletion(*m_ModContext);
+    if (!m_TickStartedInPreProcess)
+        m_ModContext->AdvanceHostTickSequence();
+    m_TickStartedInPreProcess = false;
 
+    TickCompletionGuard tickCompletion(*m_ModContext);
 
+    // Stage 1: Ordinary game tick runs strictly outside any ImGui frame.
 #if !BML_RUNTIME_SDL
     m_ModContext->RunPhysicsPostProcess();
 #endif
     m_ModContext->ProcessVirtoolsFrame();
-
     m_ModContext->OnProcess();
 
+    // Stage 2: Dedicated UI draw frame (sync fonts -> platform input -> NewFrame
+    // -> built-in UI -> OnUiDraw -> IME presentation -> Render & publish).
     auto *inputHook = m_ModContext->GetInputManager();
-    if (!inputHook)
-        return CK_OK;
-
-    if (scope.IsActive()) {
-        SetOverlayCursorVisible(ImGui::GetIO().WantCaptureMouse);
-        Overlay::ImGuiRender();
-    } else {
+    const bool canProduceUiFrame = inputHook != nullptr && Overlay::IsImGuiReady() &&
+                                   !Overlay::IsFrameProductionBlocked() &&
+                                   !Overlay::IsImGuiRenderingInFlight();
+    if (!canProduceUiFrame) {
+        if (!Overlay::IsImGuiRenderingInFlight())
+            (void)Overlay::ImGuiDiscardDrawData();
+        Overlay::ResetPublishedCaptureSnapshot();
         SetOverlayCursorVisible(false);
+        tickCompletion.MarkFrameCompleted();
+        tickCompletion.FinishInput();
+        return CK_OK;
     }
 
-    frameCompletion.FinishInput();
+    {
+        Overlay::ImGuiContextScope scope;
+        if (scope.IsActive()) {
+            SynchronizeUiFonts();
+            Overlay::ImGuiNewFrame();
+            if (Overlay::IsImGuiFrameActive()) {
+                BuiHost::SyncImGuiNavigationKeyLocks(m_ModContext->GetHostTickSequence());
+                m_ModContext->OnUiDraw();
+                const bool published = Overlay::ImGuiRender();
+                SetOverlayCursorVisible(published &&
+                                        Overlay::GetPublishedCaptureSnapshot().WantCaptureMouse);
+            } else {
+                Overlay::ResetPublishedCaptureSnapshot();
+                SetOverlayCursorVisible(false);
+            }
+        } else {
+            Overlay::ResetPublishedCaptureSnapshot();
+            SetOverlayCursorVisible(false);
+        }
+        tickCompletion.MarkFrameCompleted();
+    }
+
+    // Stage 3: Complete deferred CK Input PostProcess once, then advance UI
+    // automation only after the final per-frame pointer use.
+    tickCompletion.FinishInput();
 #if BML_ENABLE_UI_AUTOMATION
-    // Test actions can reset or exit Virtools. Run them only after Render and
-    // after the final per-frame pointer use, never from inside ImGuiRender().
     UiAutomation::AdvanceFrame();
 #endif
     return CK_OK;

@@ -8,7 +8,7 @@ BML_BEGIN_CDECLS
 #pragma pack(push, 8)
 #define BML_BUI_INTERFACE_ID "bml.bui"
 #define BML_BUI_INTERFACE_MAJOR 1u
-#define BML_BUI_INTERFACE_MINOR 0u
+#define BML_BUI_INTERFACE_MINOR 1u
 #define BML_BUI_WINDOW_NO_TITLE 1u
 #define BML_BUI_WINDOW_NO_MOVE 2u
 #define BML_BUI_WINDOW_NO_RESIZE 4u
@@ -42,6 +42,8 @@ BML_BEGIN_CDECLS
 #define BML_BUI_INTERFACE_1_0_SIZE                                                                 \
     (offsetof(BML_BuiInterface, TransitionToScriptAndUnblock) +                                    \
      sizeof(((BML_BuiInterface *)0)->TransitionToScriptAndUnblock))
+#define BML_BUI_INTERFACE_1_1_SIZE                                                                 \
+    (offsetof(BML_BuiInterface, VerifyFrame) + sizeof(((BML_BuiInterface *)0)->VerifyFrame))
 
 typedef struct BML_KeyChord {
     uint32_t Key;
@@ -93,6 +95,8 @@ typedef struct BML_BuiInterface {
     int(BML_CDECL *UnblockKeyboardAfterRelease)(BML_ModContextHandle context);
     int(BML_CDECL *TransitionToScriptAndUnblock)(BML_ModContextHandle context,
                                                  const char *scriptName);
+    /* Added in 1.1 */
+    int(BML_CDECL *VerifyFrame)(BML_ModContextHandle context, BML_UiFrame frame);
 } BML_BuiInterface;
 
 #pragma pack(pop)

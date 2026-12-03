@@ -261,9 +261,12 @@ void CustomMaps::OnLoadScript(CKBehavior *script) {
     }
 }
 
-void CustomMaps::OnProcess() {
+void CustomMaps::OnTick() {
     RefreshLevelLoader();
     PollLoadResult();
+}
+
+void CustomMaps::OnUiDraw() {
     m_Menu.Render();
 
     if (!m_Menu.IsOpen() && IsRuntimeReady() && m_LevelButton->IsVisible()) {

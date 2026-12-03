@@ -26,7 +26,8 @@ enum class EventFamily : uint8_t {
     Config = 5,
     Physicalize = 6,
     Unphysicalize = 7,
-    Count = 8,
+    UiDraw = 8,
+    Count = 9,
 };
 
 constexpr size_t kEventFamilyCount = static_cast<size_t>(EventFamily::Count);
@@ -47,6 +48,7 @@ public:
         BML_ConfigEventCallback Config;
         BML_PhysicalizeEventCallback Physicalize;
         BML_ObjectEventCallback Object;
+        BML_UiDrawEventCallback UiDraw;
     };
 
     struct Entry {

@@ -14,17 +14,25 @@ ctx.HUD().ClearMessages();
 ```angelscript
 BML::HUDState state;
 if (ctx.HUD().ReadState(state) == BML::ERROR_OK)
-    ctx.HUD().SetMode(state.Mode);
+    ctx.HUD().SetMode(state.ConfiguredMode);
 ctx.HUD().ShowTitle(true);
 ctx.HUD().ShowFPS(true);
+ctx.HUD().ShowSRTimer(true);
+ctx.HUD().ClearOverrides();
+
+BML::UIInputCapture capture;
+if (ctx.HUD().ReadInputCapture(capture) == BML::ERROR_OK) {
+    bool uiWantsMouse = capture.WantCaptureMouse;
+}
 ```
 
-如果 Mod 会修改 HUD 模式，应在加载时检查 `ctx.HUD().ReadState(state)` 并保存 `state.Mode`，并在卸载时恢复。
+`SetMode` 仅更新持久配置值（`state.ConfiguredMode`）；`ShowTitle`、`ShowFPS`、`ShowSRTimer` 为当前 Mod 的临时覆盖，叠加在配置值之上形成 `state.EffectiveMode`，不写入配置文件，调用 `ClearTitleOverride()` / `ClearFPSOverride()` / `ClearSRTimerOverride()` / `ClearOverrides()` 或卸载 Mod 时自动恢复。
 
 ## Speedrun 计时
 
 ```angelscript
 ctx.Speedrun().SetVisible(true);
+ctx.Speedrun().ClearVisibleOverride();
 ctx.Speedrun().Reset();
 ctx.Speedrun().Start();
 ctx.Speedrun().Pause();
@@ -33,15 +41,18 @@ if (ctx.Speedrun().ReadTimerState(state) != BML::ERROR_OK) return;
 float elapsed = state.ElapsedTime;
 ```
 
-Speedrun 计时是 Loader 的共享功能。只有确实需要控制计时流程的 Mod 才应调用修改函数。
+Speedrun 计时是 Loader 的共享功能。`SetVisible` 写入当前 Mod 的临时显示覆盖，不改写配置；只有确实需要控制计时流程的 Mod 才应调用修改函数。
 
-## 菜单
+## 菜单与渲染控制
 
 ```angelscript
-ctx.HUD().OpenModsMenu();
-ctx.HUD().CloseModsMenu();
-ctx.HUD().OpenMapMenu();
-ctx.HUD().CloseMapMenu();
+ctx.Menu().OpenModsMenu();
+ctx.Menu().CloseModsMenu();
+ctx.Menu().OpenMapMenu();
+ctx.Menu().CloseMapMenu();
+
+ctx.Scene().SkipNextRender();
+ctx.Scene().SetWidescreenAdjustment(true);
 ```
 
 不要在 `OnLoad` 中自动打开菜单。

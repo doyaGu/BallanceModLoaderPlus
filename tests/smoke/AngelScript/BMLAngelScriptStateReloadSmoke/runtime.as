@@ -36,6 +36,11 @@ class BMLStateReloadSmokeMod {
     InstallServices(ctx);
     InstallMenuPage(ctx);
     InstallHook(ctx);
+    ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw));
+  }
+
+  private void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+    DrawWindow("v1");
   }
 
   void OnUnload(const BML::Context &in ctx) {
@@ -54,7 +59,6 @@ class BMLStateReloadSmokeMod {
     if (reloadHook is null) {
       InstallHook(ctx);
     }
-    DrawWindow("v1");
     ++frames;
     if (!requestedCommand) {
       requestedCommand = true;

@@ -43,6 +43,48 @@ bool NeedsRecovery(const ImGuiErrorRecoveryState &state) {
            imgui.DisabledStackSize > state.SizeOfDisabledStack;
 }
 
+bool MatchesSnapshot(const ImGuiContext &imgui, const ImGuiErrorRecoveryState &state,
+                     int expectedFrameCount) {
+    if (!imgui.WithinFrameScope || imgui.FrameCount != expectedFrameCount)
+        return false;
+    if (imgui.CurrentWindowStack.Size != state.SizeOfWindowStack)
+        return false;
+    if (imgui.ColorStack.Size != state.SizeOfColorStack ||
+        imgui.StyleVarStack.Size != state.SizeOfStyleVarStack ||
+        imgui.FontStack.Size != state.SizeOfFontStack ||
+        imgui.FocusScopeStack.Size != state.SizeOfFocusScopeStack ||
+        imgui.GroupStack.Size != state.SizeOfGroupStack ||
+        imgui.ItemFlagsStack.Size != state.SizeOfItemFlagsStack ||
+        imgui.BeginPopupStack.Size != state.SizeOfBeginPopupStack ||
+        imgui.DisabledStackSize != state.SizeOfDisabledStack) {
+        return false;
+    }
+    if (!imgui.CurrentWindow)
+        return state.SizeOfWindowStack == 0;
+    return imgui.CurrentWindow->IDStack.Size == state.SizeOfIDStack &&
+           imgui.CurrentWindow->DC.TreeDepth == state.SizeOfTreeStack;
+}
+
+bool HasUnderflow(const ImGuiContext &imgui, const ImGuiErrorRecoveryState &state) {
+    if (imgui.CurrentWindowStack.Size < state.SizeOfWindowStack ||
+        imgui.ColorStack.Size < state.SizeOfColorStack ||
+        imgui.StyleVarStack.Size < state.SizeOfStyleVarStack ||
+        imgui.FontStack.Size < state.SizeOfFontStack ||
+        imgui.FocusScopeStack.Size < state.SizeOfFocusScopeStack ||
+        imgui.GroupStack.Size < state.SizeOfGroupStack ||
+        imgui.ItemFlagsStack.Size < state.SizeOfItemFlagsStack ||
+        imgui.BeginPopupStack.Size < state.SizeOfBeginPopupStack ||
+        imgui.DisabledStackSize < state.SizeOfDisabledStack) {
+        return true;
+    }
+    if (imgui.CurrentWindow &&
+        (imgui.CurrentWindow->IDStack.Size < state.SizeOfIDStack ||
+         imgui.CurrentWindow->DC.TreeDepth < state.SizeOfTreeStack)) {
+        return true;
+    }
+    return false;
+}
+
 } // namespace
 
 Overlay::ImGuiStateSnapshot Overlay::CaptureImGuiState() {
@@ -54,6 +96,7 @@ Overlay::ImGuiStateSnapshot Overlay::CaptureImGuiState() {
     ImGuiErrorRecoveryState state;
     ImGui::ErrorRecoveryStoreState(&state);
     snapshot.Context = context;
+    snapshot.FrameCount = context->FrameCount;
     snapshot.WindowStackSize = state.SizeOfWindowStack;
     snapshot.IdStackSize = state.SizeOfIDStack;
     snapshot.TreeStackSize = state.SizeOfTreeStack;
@@ -69,14 +112,22 @@ Overlay::ImGuiStateSnapshot Overlay::CaptureImGuiState() {
     return snapshot;
 }
 
-bool Overlay::RecoverImGuiState(const ImGuiStateSnapshot &snapshot) {
+Overlay::ImGuiRecoveryStatus Overlay::RecoverAndVerifyImGuiState(
+    const ImGuiStateSnapshot &snapshot) {
     if (!snapshot.Active || !snapshot.Context)
-        return false;
+        return ImGuiRecoveryStatus::Clean;
 
     if (ImGui::GetCurrentContext() != snapshot.Context)
         ImGui::SetCurrentContext(snapshot.Context);
 
+    ImGuiContext &imgui = *snapshot.Context;
+    if (!imgui.WithinFrameScope || imgui.FrameCount != snapshot.FrameCount)
+        return ImGuiRecoveryStatus::Corrupted;
+
     const ImGuiErrorRecoveryState state = MakeRecoveryState(snapshot);
+    if (HasUnderflow(imgui, state))
+        return ImGuiRecoveryStatus::Corrupted;
+
     const bool needsRecovery = NeedsRecovery(state);
     if (needsRecovery) {
         ImGuiIO &io = ImGui::GetIO();
@@ -92,5 +143,12 @@ bool Overlay::RecoverImGuiState(const ImGuiStateSnapshot &snapshot) {
         io.ConfigErrorRecoveryEnableTooltip = enableTooltip;
     }
 
-    return needsRecovery;
+    if (!MatchesSnapshot(imgui, state, snapshot.FrameCount))
+        return ImGuiRecoveryStatus::Corrupted;
+
+    return needsRecovery ? ImGuiRecoveryStatus::Recovered : ImGuiRecoveryStatus::Clean;
+}
+
+bool Overlay::RecoverImGuiState(const ImGuiStateSnapshot &snapshot) {
+    return RecoverAndVerifyImGuiState(snapshot) != ImGuiRecoveryStatus::Clean;
 }

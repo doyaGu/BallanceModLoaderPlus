@@ -1,3 +1,4 @@
+#include "AngelScript/AngelScriptImGuiBindings.h"
 #include "AngelScript/CKAngelScriptAdapter.h"
 #include "AngelScript/ScriptCallbackEvents.h"
 #include "AngelScript/ScriptMod.h"
@@ -6,6 +7,10 @@
 #include "Loader/ModContext.h"
 
 void ModContext::SendIngameMessage(const char *) {}
+
+BMLImGuiASCallbackRecoveryScope::~BMLImGuiASCallbackRecoveryScope() = default;
+bool BMLImGuiASCallbackRecoveryScope::Begin() { return false; }
+void BMLImGuiASCallbackRecoveryScope::End(const char *, const char *) {}
 
 BML::CommandRecord *ModContext::FindCommand(const char *) const {
     return nullptr;

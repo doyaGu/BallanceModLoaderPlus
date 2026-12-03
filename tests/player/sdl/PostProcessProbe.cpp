@@ -1,5 +1,6 @@
 #include <BML/BMLAll.h>
 #include <BML/Behavior.hpp>
+#include <BML/Bui/ImGui.hpp>
 #include <BML/Engine.hpp>
 #include <BML/Guids/TT_Toolbox_RT.h>
 #include <BML/ImGui.hpp>
@@ -68,6 +69,56 @@ public:
             } else if (event.Key == "Text") {
                 Require(event.Type == BML_CONFIG_TYPE_STRING, "text notification type");
                 ++m_TextNotifications;
+            }
+        });
+        (void)context.Events().OnUiDraw([this](const BML::Context &, BML::Bui::Frame &frame) {
+            if (m_Finished)
+                return;
+            try {
+                Require(frame.IsValid() && frame.FrameSequence() > 0, "invalid UI draw frame");
+                BML::Bui::ImGuiContextScope scope(frame);
+                Require(scope.IsActive(), "cannot borrow ImGui context in OnUiDraw");
+                if (!m_CheckedUiContract) {
+                    struct Window : BML::Bui::Window {
+                        using BML::Bui::Window::Window;
+                        void OnDraw() override {}
+                    };
+                    Window window(m_Context, "Native API contract");
+                    window.Show();
+                    if (window.Begin()) {
+                        Require(BML::Bui::At(m_Context, {.1f, .1f}, [] { return 73; }) == 73,
+                                "Bui value callback");
+                        bool recovered = false;
+                        try {
+                            BML::Bui::At(m_Context, {.1f, .1f},
+                                         [] { throw std::runtime_error("local"); });
+                        } catch (const std::runtime_error &) {
+                            recovered = true;
+                        }
+                        Require(recovered, "Bui local exception propagation");
+                    }
+                    window.End();
+                    m_CheckedUiContract = true;
+                }
+                if (m_PendingHudCheck) {
+                    const PendingHudCheck check = *m_PendingHudCheck;
+                    m_PendingHudCheck.reset();
+                    Require(HudShowsTime(check.ExpectedElapsed), check.FailureMessage);
+                    if (check.HideAfter) {
+                        Require(m_Context.Speedrun().SetVisible(false).Code() == BML_OK,
+                                "cannot hide speedrun timer");
+                    }
+                    if (check.RestoreAfter) {
+                        Require(m_Context.Speedrun().Reset().Code() == BML_OK &&
+                                    m_Context.Speedrun().ClearVisibleOverride().Code() == BML_OK,
+                                "cannot restore speedrun timer");
+                        m_Context.Log().Info(
+                            "SRTimer PASS Play tick, API/HUD agreement, and hidden HUD refresh");
+                        m_SpeedrunHudVerified = true;
+                    }
+                }
+            } catch (const std::exception &error) {
+                Finish(false, std::string("ui-draw: ") + error.what());
             }
         });
     }
@@ -203,7 +254,7 @@ public:
                                     m_RepeatCalls == 3 && !m_Self.IsValid() &&
                                     !m_Repeat.IsValid() && m_SelfLease.expired() &&
                                     m_CountNotifications == 1 && m_TextNotifications == 1;
-                const bool speedrun = m_SpeedrunPhase == 6;
+                const bool speedrun = m_SpeedrunPhase == 7 && m_CheckedUiContract;
                 Finish(m_PhysicsFrames > 0 && timers && speedrun,
                        !timers ? "timer-lifecycle" : !speedrun ? "speedrun-incomplete" :
                        m_PhysicsFrames ? "passed" : "physics-not-observed-before-mod");
@@ -263,7 +314,7 @@ private:
     void CheckSpeedrunTimer(CKContext &engine) {
         auto speedrun = m_Context.Speedrun();
         auto time = m_Context.Time();
-        if (m_SpeedrunPhase == 6)
+        if (m_SpeedrunPhase == 7)
             return;
         auto clock = time.Clock();
         auto timer = speedrun.Elapsed();
@@ -285,13 +336,17 @@ private:
                 return;
             Require(clock.Value().MainTickCount == *m_SpeedrunPlayTick && timer.Value() == 0.0f,
                     "Play tick was counted");
-            Require(HudShowsTime(timer.Value()), "HUD did not draw zero on the Play tick");
+            m_PendingHudCheck =
+                PendingHudCheck{timer.Value(), "HUD did not draw zero on the Play tick", false,
+                                false};
             break;
         case 2:
             m_SpeedrunExpected = clock.Value().DeltaMs;
-            Require(timer.Value() == m_SpeedrunExpected && HudShowsTime(timer.Value()),
-                    "first counted tick differs from the clock or HUD");
-            Require(speedrun.SetVisible(false).Code() == BML_OK, "cannot hide speedrun timer");
+            Require(timer.Value() == m_SpeedrunExpected,
+                    "first counted tick differs from the clock");
+            m_PendingHudCheck =
+                PendingHudCheck{timer.Value(), "first counted tick differs from the clock or HUD",
+                                true, false};
             break;
         case 3:
             m_SpeedrunExpected += clock.Value().DeltaMs;
@@ -300,17 +355,25 @@ private:
                     "cannot pause and show speedrun timer");
             break;
         case 4:
-            Require(timer.Value() == m_SpeedrunExpected && HudShowsTime(timer.Value()),
-                    "shown HUD kept stale time after being paused while hidden");
+            Require(timer.Value() == m_SpeedrunExpected,
+                    "paused speedrun timer changed while hidden");
+            m_PendingHudCheck = PendingHudCheck{
+                timer.Value(), "shown HUD kept stale time after being paused while hidden", false,
+                false};
             Require(speedrun.Start().Code() == BML_OK, "cannot resume speedrun timer after HUD update");
             break;
         case 5:
             m_SpeedrunExpected += clock.Value().DeltaMs;
-            Require(timer.Value() == m_SpeedrunExpected && HudShowsTime(timer.Value()),
-                    "resume after HUD update skipped the next tick or drew the wrong time");
-            Require(speedrun.Reset().Code() == BML_OK && speedrun.SetVisible(false).Code() == BML_OK,
-                    "cannot restore speedrun timer");
-            m_Context.Log().Info("SRTimer PASS Play tick, API/HUD agreement, and hidden HUD refresh");
+            Require(timer.Value() == m_SpeedrunExpected,
+                    "resume after HUD update skipped the next tick");
+            m_PendingHudCheck = PendingHudCheck{
+                timer.Value(),
+                "resume after HUD update skipped the next tick or drew the wrong time", false,
+                true};
+            break;
+        case 6:
+            if (!m_SpeedrunHudVerified)
+                return;
             CheckNativeGameplayTimer(m_Context, engine);
             break;
         }
@@ -730,17 +793,10 @@ private:
 
         Require(BML_GetInterface("bml.gui", 1, &raw) == BML_ERROR_NOT_FOUND,
                 "Removed bml.gui interface must not be registered");
-        struct Window : BML::Bui::Window { using BML::Bui::Window::Window; void OnDraw() override {} };
-        Window window(m_Context, "Native API contract");
-        window.Show();
-        if (window.Begin()) {
-            Require(BML::Bui::At(m_Context, {.1f, .1f}, [] { return 73; }) == 73, "Bui value callback");
-            bool recovered = false;
-            try { BML::Bui::At(m_Context, {.1f, .1f}, [] { throw std::runtime_error("local"); }); }
-            catch (const std::runtime_error &) { recovered = true; }
-            Require(recovered, "Bui local exception propagation");
-        }
-        window.End();
+        Require(BML::ImGui::BorrowContext(m_Context).Code() == BML_ERROR_FROZEN,
+                "ImGui borrow must be rejected outside OnUiDraw");
+        Require(bool(m_Context.HUD().ReadInputCapture()),
+                "HUD input capture snapshot must be readable in OnProcess");
     }
     static bool Write(const std::string &path, const std::string &text) {
         SDL_IOStream *file = SDL_IOFromFile(path.c_str(), "w");
@@ -796,6 +852,15 @@ private:
     BML::Input::BlockHandle m_Block;
     BML::Timer::Handle m_Self, m_Repeat, m_NoArgs, m_VoidLoop;
     BML::Timer::Handle m_SpeedrunStart;
+    struct PendingHudCheck {
+        float ExpectedElapsed = 0.0f;
+        const char *FailureMessage = "";
+        bool HideAfter = false;
+        bool RestoreAfter = false;
+    };
+    std::optional<PendingHudCheck> m_PendingHudCheck;
+    bool m_CheckedUiContract = false;
+    bool m_SpeedrunHudVerified = false;
     std::optional<uint32_t> m_SpeedrunPlayTick;
     float m_SpeedrunExpected = 0.0f;
     int m_SpeedrunPhase = 0;

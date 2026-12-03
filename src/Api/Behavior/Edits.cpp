@@ -13,6 +13,7 @@
 
 #include "Behavior/Blocks/HookBlock.h"
 #include "Loader/ModContext.h"
+#include "UI/Overlay.h"
 
 namespace BML::Api::Behavior {
 namespace {
@@ -68,6 +69,7 @@ int InvokeHook(const CKBehaviorContext *native, void *argument) {
 
     int result;
     {
+        Overlay::ScopedSuspendUiDraw suspendUiDraw;
         auto invocation = context->GetModLoader().EnterModCall();
         result = thunk->Function.Invoke(thunk->Function.State, &wire);
     }

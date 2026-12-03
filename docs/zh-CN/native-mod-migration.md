@@ -23,7 +23,7 @@ Mod 必须重新编译；独立原 Windows 分支的 ABI 不在本次迁移范�
 | GetCKContext/GetRenderContext | 可选 Engine::BorrowContext/BorrowRenderContext |
 | Get*ByName 后直接操作对象 | Scene ObjectRef，或显式 Engine 下 CKContext 的原有查询 |
 | IsIngame/IsPaused/IsPlaying、作弊、分数 | Gameplay 的状态、作弊、energy/highscore 接口 |
-| ExitGame、类型注册、渲染选项 | 显式接收 Context 的 Gameplay 方法（跳过下一帧渲染改用 `ctx.HUD().SkipNextRender()`） |
+| ExitGame、类型注册、渲染选项 | 显式接收 Context 的 Gameplay 方法（跳过下一帧渲染与宽屏改用 `ctx.Scene().SkipNextRender()` / `SetWidescreenAdjustment(...)`） |
 | SetIC/RestoreIC/Show | Context + ObjectRef 的 Scene 方法 |
 | Bui.h、BGui、ModMenu::Page | `Bui.hpp`（`BML::Bui`）与 `Menu.hpp`（`ctx.Menu()`） |
 | ExecuteBB | Behavior Session/Blocks/Call/Task/Instance；ScriptHelper 是本地引擎 helper |

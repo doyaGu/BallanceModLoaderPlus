@@ -34,7 +34,7 @@
 ```text
 OnLoad                     -> 注册 panel 命令与事件回调，打印加载消息
 ctx.Events().OnStartLevel  -> 获取 CurrentLevel 句柄
-OnProcess                  -> 计算 FPS，读取数据，绘制 ImGui 面板
+OnUiDraw                   -> 计算 FPS，读取数据，绘制 ImGui 面板
 ctx.Events().OnPreExitLevel-> 清空句柄
 ```
 
@@ -67,6 +67,7 @@ class PanelMod {
         RegisterCommand(ctx);
         ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
         ctx.Events().OnPreExitLevel(BML::EventCallback(this.HandlePreExitLevel));
+        ctx.Events().OnUiDraw(BML::UiDrawCallback(this.HandleUiDraw));
         ctx.Log().Info("PanelMod loaded");
         ctx.HUD().ShowMessage("PanelMod loaded. Command: panel show/hide");
     }
@@ -84,7 +85,7 @@ class PanelMod {
         @currentLevel = null;
     }
 
-    void OnProcess(const BML::Context &in ctx) {
+    private void HandleUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
         UpdateFps();
         if (showPanel) {
             DrawPanel(ctx);

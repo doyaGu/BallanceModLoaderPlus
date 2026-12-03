@@ -163,9 +163,20 @@ int BML_CDECL SetWidescreenAdjustment(BML_ModContextHandle h, uint32_t enabled) 
     if (enabled > 1)
         return BML_ERROR_INVALID_PARAMETER;
     return WithModContext(h, [&](ModContext &, ModRecord &) {
-        if (!RenderHook::IsWidescreenFixAvailable())
+        if (!RenderHook::IsSkipRenderAvailable())
             return BML_ERROR_UNAVAILABLE;
-        RenderHook::EnableWidescreenFix(enabled != 0);
+        if (enabled != 0) {
+            const bool wasEnabled =
+                RenderHook::GetWidescreenStatus() != RenderHook::WidescreenStatus::Disabled;
+            RenderHook::EnableWidescreenFix(true);
+            if (!RenderHook::IsWidescreenFixAvailable()) {
+                if (!wasEnabled)
+                    RenderHook::EnableWidescreenFix(false);
+                return BML_ERROR_UNAVAILABLE;
+            }
+        } else {
+            RenderHook::EnableWidescreenFix(false);
+        }
         return BML_OK;
     });
 }

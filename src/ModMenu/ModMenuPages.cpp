@@ -25,7 +25,8 @@ ModMenuPages::Callbacks::~Callbacks() noexcept {
     }
 }
 
-int ModMenuPages::Register(std::string owner, const BML_ModMenuPage &page) {
+int ModMenuPages::Register(std::string owner, const BML_ModMenuPage &page,
+                           BML_ModContextHandle ownerContext) {
     if (page.StructSize < BML_MOD_MENU_PAGE_1_0_SIZE)
         return BML_ERROR_VERSION_MISMATCH;
     if (owner.empty() || !ValidPageId(page.Id) ||
@@ -42,6 +43,7 @@ int ModMenuPages::Register(std::string owner, const BML_ModMenuPage &page) {
     }
 
     Page registeredPage;
+    registeredPage.ownerContext = ownerContext;
     registeredPage.callbacks = std::make_shared<Callbacks>();
     registeredPage.info.key.owner = owner;
     registeredPage.info.key.id = page.Id;
@@ -131,6 +133,11 @@ bool ModMenuPages::Contains(const ModMenuPageKey &key) const noexcept {
     return Find(key) != nullptr;
 }
 
+BML_ModContextHandle ModMenuPages::OwnerContext(const ModMenuPageKey &key) const noexcept {
+    const Page *page = Find(key);
+    return page ? page->ownerContext : 0;
+}
+
 bool ModMenuPages::Contains(std::string_view owner, std::string_view pageId) const noexcept {
     const OwnerState *ownerState = FindOwner(owner);
     if (!ownerState)
@@ -161,7 +168,8 @@ int ModMenuPages::Enter(const ModMenuPageKey &key,
 }
 
 int ModMenuPages::Draw(const ModMenuPageKey &key,
-                       ModMenuPageNavigation &navigation) const noexcept {
+                       ModMenuPageNavigation &navigation,
+                       BML_UiFrame uiFrame) const noexcept {
     const Page *page = Find(key);
     if (!page)
         return BML_ERROR_NOT_FOUND;
@@ -171,6 +179,7 @@ int ModMenuPages::Draw(const ModMenuPageKey &key,
     void *const userData = callbacks->userData;
     BML_ModMenuPageFrame frame = {};
     frame.StructSize = sizeof(frame);
+    frame.UiFrame = uiFrame;
     try {
         const int status = draw(userData, &frame);
         if (status != BML_OK)

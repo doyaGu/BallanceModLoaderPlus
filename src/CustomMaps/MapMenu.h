@@ -62,7 +62,7 @@ private:
     bool m_Active = false;
     bool m_ShuttingDown = false;
     std::string m_PendingRoute;
-    int m_OpenRequestFrame = -1;
+    std::uint64_t m_OpenRequestTick = 0;
     BuiHost::Menu m_Routes;
 };
 

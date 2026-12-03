@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 #include "BML/Behavior.hpp"
@@ -38,6 +39,7 @@ public:
     void OnLoadObject(const char *filename);
     void OnLoadScript(CKBehavior *script);
     void OnProcess();
+    void OnUiDraw();
     void OnPlayerRender();
     void OnModifyConfig(const char *category, const char *key, Property *prop);
 
@@ -67,11 +69,13 @@ public:
     void AdjustFrameRate(bool sync = false, float limit = 60.0f);
 
     int GetHUD();
+    int GetConfiguredHUD() const;
+    int GetEffectiveHUD() const;
     void SetHUD(int mode);
 
-    void ShowTitle(bool show);
-    void ShowFPS(bool show);
-    void ShowSRTimer(bool show);
+    bool SetHUDElementOverride(std::string_view ownerId, int elementBit, bool visible);
+    bool ClearHUDElementOverride(std::string_view ownerId, int elementBit);
+    void ClearOwnerHUDOverrides(std::string_view ownerId);
 
     void StartSRTimer();
     void PauseSRTimer();
@@ -115,7 +119,7 @@ private:
     void OnEditScript_Menu_MenuInit(CKBehavior *script);
     void AcquireGameFonts();
 
-    void OnProcess_Menu();
+    void OnUiDraw_Menu();
 
     void BindGameplayTimer(CKBehavior *script);
     void UnbindGameplayTimer();

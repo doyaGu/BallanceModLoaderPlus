@@ -4,41 +4,67 @@ namespace BML {
 
 thread_local std::vector<ModCallFrame::CallEntry> ModCallFrame::s_CallEntries;
 
-ModCallFrame::CallScope::CallScope(ModCallFrame &frame) noexcept : m_Frame(&frame) {
+ModCallFrame::CallScope::CallScope(ModCallFrame &frame, bool ordinaryCallback) noexcept
+    : m_Frame(&frame) {
+    bool entered = false;
     try {
         for (auto &entry : s_CallEntries) {
             if (entry.Frame == &frame && entry.Depth != 0) {
                 ++entry.Depth;
-                return;
+                entered = true;
+                break;
             }
         }
-        for (auto &entry : s_CallEntries) {
-            if (entry.Frame == &frame && entry.Depth == 0) {
-                entry.Depth = 1;
-                m_IsOutermost = true;
-                frame.m_ActiveCalls.fetch_add(1, std::memory_order_acq_rel);
-                return;
+        if (!entered) {
+            for (auto &entry : s_CallEntries) {
+                if (entry.Frame == &frame && entry.Depth == 0) {
+                    entry.Depth = 1;
+                    m_IsOutermost = true;
+                    frame.m_ActiveCalls.fetch_add(1, std::memory_order_acq_rel);
+                    entered = true;
+                    break;
+                }
             }
         }
-        for (auto &entry : s_CallEntries) {
-            if (entry.Depth == 0) {
-                entry.Frame = &frame;
-                entry.Depth = 1;
-                m_IsOutermost = true;
-                frame.m_ActiveCalls.fetch_add(1, std::memory_order_acq_rel);
-                return;
+        if (!entered) {
+            for (auto &entry : s_CallEntries) {
+                if (entry.Depth == 0) {
+                    entry.Frame = &frame;
+                    entry.Depth = 1;
+                    m_IsOutermost = true;
+                    frame.m_ActiveCalls.fetch_add(1, std::memory_order_acq_rel);
+                    entered = true;
+                    break;
+                }
             }
         }
-        s_CallEntries.push_back({&frame, 1, {}});
-        m_IsOutermost = true;
-        frame.m_ActiveCalls.fetch_add(1, std::memory_order_acq_rel);
+        if (!entered) {
+            s_CallEntries.push_back({&frame, 1, {}});
+            m_IsOutermost = true;
+            frame.m_ActiveCalls.fetch_add(1, std::memory_order_acq_rel);
+            entered = true;
+        }
     } catch (...) {
         m_Frame = nullptr;
         m_IsOutermost = false;
+        return;
+    }
+
+    if (ordinaryCallback) {
+        const auto enterHook = frame.m_OrdinaryEnterHook.load(std::memory_order_acquire);
+        const auto leaveHook = frame.m_OrdinaryLeaveHook.load(std::memory_order_acquire);
+        if (enterHook && leaveHook && enterHook())
+            m_LeaveHook = leaveHook;
     }
 }
 
 void ModCallFrame::CallScope::unlock() noexcept {
+    if (m_LeaveHook) {
+        const auto leaveHook = m_LeaveHook;
+        m_LeaveHook = nullptr;
+        leaveHook();
+    }
+
     if (!m_Frame)
         return;
 

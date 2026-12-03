@@ -26,7 +26,7 @@ BML_BEGIN_CDECLS
 
 #define BML_MOD_MENU_INTERFACE_ID "bml.mod-menu"
 #define BML_MOD_MENU_INTERFACE_MAJOR 2
-#define BML_MOD_MENU_INTERFACE_MINOR 0
+#define BML_MOD_MENU_INTERFACE_MINOR 1
 #define BML_MOD_MENU_PAGE_ID_CAPACITY 256
 
 typedef enum BML_ModMenuPageFlags {
@@ -67,11 +67,16 @@ typedef struct BML_ModMenuPageFrame {
     size_t StructSize;
     BML_ModMenuPageAction Action;
     char TargetPageId[BML_MOD_MENU_PAGE_ID_CAPACITY];
+    /* Added in 2.1: host-issued UI draw frame token bound to this page draw. */
+    BML_UiFrame UiFrame;
 } BML_ModMenuPageFrame;
 
 #define BML_MOD_MENU_PAGE_FRAME_1_0_SIZE                                    \
     (offsetof(BML_ModMenuPageFrame, TargetPageId) +                         \
      sizeof(((BML_ModMenuPageFrame *) 0)->TargetPageId))
+#define BML_MOD_MENU_PAGE_FRAME_2_1_SIZE                                    \
+    (offsetof(BML_ModMenuPageFrame, UiFrame) +                              \
+     sizeof(((BML_ModMenuPageFrame *) 0)->UiFrame))
 
 typedef int (BML_CDECL *BML_ModMenuPageDraw)(
     void *userData, BML_ModMenuPageFrame *frame);
@@ -106,6 +111,12 @@ typedef struct BML_ModMenuInterface {
     // operations; registering the same owner/id twice is rejected.
     int (BML_CDECL *RegisterPage)(BML_ModContextHandle ctx, const BML_ModMenuPage *page);
     int (BML_CDECL *UnregisterPage)(BML_ModContextHandle ctx, const char *pageId);
+
+    // Added in 2.1: built-in Mods and Custom Maps menu controls.
+    int (BML_CDECL *OpenModsMenu)(BML_ModContextHandle ctx);
+    int (BML_CDECL *CloseModsMenu)(BML_ModContextHandle ctx);
+    int (BML_CDECL *OpenMapMenu)(BML_ModContextHandle ctx);
+    int (BML_CDECL *CloseMapMenu)(BML_ModContextHandle ctx);
 } BML_ModMenuInterface;
 
 #pragma pack(pop)

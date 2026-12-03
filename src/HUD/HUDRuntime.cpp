@@ -7,17 +7,26 @@
 #include "Config/Config.h"
 #include "BML/Version.h"
 
+int HUDRuntime::BitIndexForElement(int elementBit) noexcept {
+    switch (elementBit) {
+    case HUD_TITLE: return 0;
+    case HUD_FPS: return 1;
+    case HUD_SR: return 2;
+    default: return -1;
+    }
+}
+
 const HUDRuntime::Setting *HUDRuntime::GetSettings(size_t &count) {
     static const Setting settings[] = {
         {"ShowTitle", &HUDRuntime::m_ShowTitle,
-         [](HUDRuntime &hud, Property *property) { hud.ShowTitle(property->GetBoolean()); },
+         [](HUDRuntime &hud, Property *) { hud.RefreshEffectiveVisibility(); },
          OnChange, false},
         {"ShowFPS", &HUDRuntime::m_ShowFPS,
-         [](HUDRuntime &hud, Property *property) { hud.ShowFPS(property->GetBoolean()); }, OnChange,
-         false},
+         [](HUDRuntime &hud, Property *) { hud.RefreshEffectiveVisibility(); },
+         OnChange, false},
         {"ShowSRTimer", &HUDRuntime::m_ShowSRTimer,
-         [](HUDRuntime &hud, Property *property) { hud.ShowSRTimer(property->GetBoolean()); },
-         OnChange | OnLevelInit, true},
+         [](HUDRuntime &hud, Property *) { hud.RefreshEffectiveVisibility(); },
+         OnChange | OnLevelInit, false},
         {"FPSUpdateFrequency", &HUDRuntime::m_FPSUpdateFrequency,
          [](HUDRuntime &hud, Property *property) {
              hud.SetFPSUpdateFrequency(static_cast<uint32_t>(std::max(1, property->GetInteger())));
@@ -56,6 +65,7 @@ void HUDRuntime::InitConfig(Config &config) {
 
 void HUDRuntime::ApplyConfig() {
     ApplySettings(Startup);
+    RefreshEffectiveVisibility();
 }
 
 bool HUDRuntime::OnModifyConfig(const char *category, const char *key, Property *property) {
@@ -105,15 +115,15 @@ void HUDRuntime::ApplySetting(const Setting &setting, Property *property, bool l
 void HUDRuntime::OnLoad(ModContext &bml) {
     m_BML = &bml;
     m_LastCheatState = false;
+    m_InLevel = bml.IsIngame();
+    ClearAllOverrides();
 
     auto title = m_Window.AddText("title", "BML Plus " BML_VERSION, AnchorPoint::TopCenter);
     title->SetScale(1.2f);
-    title->SetVisible(m_ShowTitle->GetBoolean());
     m_TitleElement = title;
 
     m_FPSCounter.Reset();
     m_FPSElement = m_Window.AddText("fps", m_FPSCounter.GetFormattedFps(), AnchorPoint::TopLeft);
-    m_FPSElement->SetVisible(m_ShowFPS->GetBoolean());
 
     auto sr = m_Window.AddVStack("sr", AnchorPoint::BottomLeft);
     sr->SetOffsetNormalized(0.03f, -0.155f);
@@ -127,10 +137,13 @@ void HUDRuntime::OnLoad(ModContext &bml) {
     m_CheatElement->SetOffsetNormalized(0.0f, -0.12f);
     m_CheatElement->SetVisible(false);
 
+    RefreshEffectiveVisibility();
     UpdateTimerDisplay();
 }
 
 void HUDRuntime::OnUnload() {
+    ClearAllOverrides();
+    m_InLevel = false;
     m_TitleElement = nullptr;
     m_FPSElement = nullptr;
     m_SRElement = nullptr;
@@ -138,15 +151,17 @@ void HUDRuntime::OnUnload() {
     m_BML = nullptr;
 }
 
-void HUDRuntime::OnProcess(uint32_t gameTick, float gameDeltaMilliseconds,
-                           bool hasGameplayTimer) {
+void HUDRuntime::OnTick(uint32_t gameTick, float gameDeltaMilliseconds,
+                        bool hasGameplayTimer) {
     if (!hasGameplayTimer || m_SRTimer.UsesManualClock())
         m_SRTimer.Update(gameTick, gameDeltaMilliseconds);
 
     UpdateCheatState(m_BML && m_BML->IsCheatEnabled());
     UpdateFPSDisplay();
     UpdateTimerDisplay();
+}
 
+void HUDRuntime::OnUiDraw() {
     m_Window.OnProcess();
     m_Window.Render();
 }
@@ -156,19 +171,21 @@ void HUDRuntime::OnRenderFrame() {
 }
 
 void HUDRuntime::OnMenuStart() {
-    ShowTitle(m_ShowTitle->GetBoolean());
-    ShowFPS(m_ShowFPS->GetBoolean());
+    RefreshEffectiveVisibility();
 }
 
 void HUDRuntime::OnLevelStart() {
+    m_InLevel = true;
     ApplySettings(OnLevelInit);
+    RefreshEffectiveVisibility();
 }
 
 void HUDRuntime::OnLevelExit() {
-    ShowSRTimer(false);
+    m_InLevel = false;
+    RefreshEffectiveVisibility();
 }
 
-int HUDRuntime::GetMode() const {
+int HUDRuntime::GetConfiguredMode() const {
     int mode = 0;
     if (m_ShowTitle && m_ShowTitle->GetBoolean()) mode |= HUD_TITLE;
     if (m_ShowFPS && m_ShowFPS->GetBoolean()) mode |= HUD_FPS;
@@ -176,39 +193,120 @@ int HUDRuntime::GetMode() const {
     return mode;
 }
 
+bool HUDRuntime::ResolveEffectiveBit(int elementBit) const noexcept {
+    const int idx = BitIndexForElement(elementBit);
+    if (idx >= 0 && !m_Overrides[static_cast<size_t>(idx)].empty())
+        return m_Overrides[static_cast<size_t>(idx)].back().Visible;
+
+    switch (elementBit) {
+    case HUD_TITLE:
+        return m_ShowTitle && m_ShowTitle->GetBoolean();
+    case HUD_FPS:
+        return m_ShowFPS && m_ShowFPS->GetBoolean();
+    case HUD_SR:
+        return m_InLevel && m_ShowSRTimer && m_ShowSRTimer->GetBoolean();
+    default:
+        return false;
+    }
+}
+
+int HUDRuntime::GetEffectiveMode() const {
+    int mode = 0;
+    if (ResolveEffectiveBit(HUD_TITLE)) mode |= HUD_TITLE;
+    if (ResolveEffectiveBit(HUD_FPS)) mode |= HUD_FPS;
+    if (ResolveEffectiveBit(HUD_SR)) mode |= HUD_SR;
+    return mode;
+}
+
 void HUDRuntime::SetMode(int mode) {
-    if (m_ShowTitle) {
+    if (m_ShowTitle)
         m_ShowTitle->SetBoolean((mode & HUD_TITLE) != 0);
-        ShowTitle(m_ShowTitle->GetBoolean());
-    }
-    if (m_ShowFPS) {
+    if (m_ShowFPS)
         m_ShowFPS->SetBoolean((mode & HUD_FPS) != 0);
-        ShowFPS(m_ShowFPS->GetBoolean());
-    }
-    if (m_ShowSRTimer) {
+    if (m_ShowSRTimer)
         m_ShowSRTimer->SetBoolean((mode & HUD_SR) != 0);
-        ShowSRTimer(m_ShowSRTimer->GetBoolean());
-    }
+    RefreshEffectiveVisibility();
 }
 
-void HUDRuntime::ShowTitle(bool show) {
-    if (m_TitleElement) {
-        m_TitleElement->SetVisible(show);
-    }
+bool HUDRuntime::SetElementOverride(std::string_view ownerId, int elementBit, bool visible) {
+    const int idx = BitIndexForElement(elementBit);
+    if (idx < 0 || ownerId.empty())
+        return false;
+
+    auto &stack = m_Overrides[static_cast<size_t>(idx)];
+    stack.erase(std::remove_if(stack.begin(), stack.end(),
+                               [&](const VisibilityOverride &entry) {
+                                   return entry.OwnerId == ownerId;
+                               }),
+                stack.end());
+    stack.push_back(VisibilityOverride{std::string(ownerId), visible, ++m_NextOverrideSeq});
+    RefreshEffectiveVisibility();
+    return true;
 }
 
-void HUDRuntime::ShowFPS(bool show) {
+bool HUDRuntime::ClearElementOverride(std::string_view ownerId, int elementBit) {
+    const int idx = BitIndexForElement(elementBit);
+    if (idx < 0 || ownerId.empty())
+        return false;
+
+    auto &stack = m_Overrides[static_cast<size_t>(idx)];
+    const auto prevSize = stack.size();
+    stack.erase(std::remove_if(stack.begin(), stack.end(),
+                               [&](const VisibilityOverride &entry) {
+                                   return entry.OwnerId == ownerId;
+                               }),
+                stack.end());
+    if (stack.size() != prevSize)
+        RefreshEffectiveVisibility();
+    return true;
+}
+
+void HUDRuntime::ClearOwnerOverrides(std::string_view ownerId) {
+    if (ownerId.empty())
+        return;
+
+    bool changed = false;
+    for (auto &stack : m_Overrides) {
+        const auto prevSize = stack.size();
+        stack.erase(std::remove_if(stack.begin(), stack.end(),
+                                   [&](const VisibilityOverride &entry) {
+                                       return entry.OwnerId == ownerId;
+                                   }),
+                    stack.end());
+        if (stack.size() != prevSize)
+            changed = true;
+    }
+    if (changed)
+        RefreshEffectiveVisibility();
+}
+
+void HUDRuntime::ClearAllOverrides() {
+    bool hadOverrides = false;
+    for (auto &stack : m_Overrides) {
+        if (!stack.empty()) {
+            stack.clear();
+            hadOverrides = true;
+        }
+    }
+    if (hadOverrides)
+        RefreshEffectiveVisibility();
+}
+
+void HUDRuntime::RefreshEffectiveVisibility() {
+    const bool showTitle = ResolveEffectiveBit(HUD_TITLE);
+    const bool showFps = ResolveEffectiveBit(HUD_FPS);
+    const bool showSr = ResolveEffectiveBit(HUD_SR);
+
+    if (m_TitleElement)
+        m_TitleElement->SetVisible(showTitle);
     if (m_FPSElement) {
-        m_FPSElement->SetVisible(show);
-        if (show)
+        m_FPSElement->SetVisible(showFps);
+        if (showFps)
             UpdateFPSDisplay();
     }
-}
-
-void HUDRuntime::ShowSRTimer(bool show) {
     if (m_SRElement) {
-        m_SRElement->SetVisible(show);
-        if (show)
+        m_SRElement->SetVisible(showSr);
+        if (showSr)
             UpdateSRTimerDisplay();
     }
 }

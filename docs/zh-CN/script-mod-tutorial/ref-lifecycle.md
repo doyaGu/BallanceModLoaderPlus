@@ -35,7 +35,8 @@ void RestoreState(BML::StateBag@ state)
 | --- | --- | --- |
 | `OnLoad` | Mod 加载完成 | 初始化配置、注册命令/事件、启动计时器 |
 | `OnUnload` | Mod 即将卸载 | 清理资源 |
-| `OnProcess` | 每帧调用 | ImGui 绘制、输入处理、状态刷新 |
+| `OnProcess` | 每帧调用（ImGui 帧外） | 输入处理、游戏逻辑与状态刷新 |
+| `ctx.Events().OnUiDraw` | 每帧 UI 绘制阶段 | `ImGui` 与 `BML::Bui` 即时界面绘制 |
 | `OnRender` | 渲染阶段 | 观察渲染状态 |
 | `ctx.Events().On*` / `OnAnyGameEvent` | 游戏事件发生 | 关卡开始时查找对象、退出时清理 |
 | `ctx.Events().OnCommand` / `OnPreCommand` / `OnPostCommand` | 命令执行前后 | 观察命令执行流程 |
@@ -102,14 +103,14 @@ PRE_LOAD_LEVEL -> POST_LOAD_LEVEL -> START_LEVEL
 
 ## Process 与 Render
 
-SDL 后端在管理器 `PreProcess` 开始 ImGui 帧，在靠后的 `PostProcess` 中，
-依次到达 Behavior 安全点、处理 Mod/服务（含 `OnProcess`）、完成 ImGui 绘制数据、结束输入快照。
-此时引擎已按默认调度处理管理器与物理，但仍在 `CKContext::Process` 内部，
-并非等它返回后才调用 Mod。
+SDL 后端在靠后的 `PostProcess` 中，先依次到达 Behavior 安全点、处理普通 Mod/服务（含 `OnProcess`、
+Timer、IMC 与 DataShare 观察），然后开启一次 ImGui 帧、处理累积平台输入、绘制内建 UI 并派发
+`OnUiDraw`、完成 ImGui 绘制数据并发布输入捕获快照。此时引擎已按默认调度处理管理器与物理，
+但仍在 `CKContext::Process` 内部，并非等它返回后才调用 Mod。
 
 Render 独立调度，`OnRender` 来自引擎的 post-render 通知，不用于画 ImGui。
 连续 Process 不保证发生同等次数的 Render。
-`ctx.SkipRenderForNextTick()` 保留原脚本名称，实际请求用 `CK_RENDER_SKIPALL`
+`ctx.Scene().SkipNextRender()` 请求用 `CK_RENDER_SKIPALL`
 跳过下一次 Render；请求会合并，期间经过多少次 Process 都不消耗它。
 
 ## 热重载

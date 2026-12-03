@@ -1,9 +1,14 @@
 #include "SegmentGui.h"
+#include <BML/Bui/ImGui.hpp>
 #include <cmath>
 #include <cstddef>
 
-void SegmentGui::update() {
+void SegmentGui::update(const BML::Bui::Frame &frame) {
     if (!visible_)
+        return;
+
+    BML::Bui::ImGuiContextScope scope(frame);
+    if (!scope.IsActive())
         return;
 
     ImGui::PushStyleColor(ImGuiCol_WindowBg, bg_color);

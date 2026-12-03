@@ -58,7 +58,8 @@ int WriteReasonArg(asIScriptContext *context, void *data) {
 }
 
 bool CallPage(const ScriptMenuPageEntry &entry, asIScriptFunction *callback,
-              ScriptFunctionArgWriter writeArgs, void *args, const char *phase) {
+              ScriptFunctionArgWriter writeArgs, void *args, const char *phase,
+              bool isDraw) {
     if (!callback)
         return true;
 
@@ -72,11 +73,14 @@ bool CallPage(const ScriptMenuPageEntry &entry, asIScriptFunction *callback,
     call.WriteArgs = writeArgs;
     call.UserData = args;
 
+    ScriptCurrentModScope currentMod(entry.Owner);
     BMLImGuiASCallbackRecoveryScope recovery;
-    recovery.Begin();
+    if (isDraw)
+        recovery.Begin();
     ScriptDiagnostic diagnostic;
     const bool success = ExecuteScriptFunction(call, diagnostic);
-    recovery.End(entry.Owner ? entry.Owner->GetID() : nullptr, phase);
+    if (isDraw)
+        recovery.End(entry.Owner ? entry.Owner->GetID() : nullptr, phase);
     if (!success && entry.Owner)
         entry.Owner->RecordScriptDiagnostic(diagnostic);
     return success;
@@ -89,8 +93,12 @@ int BML_CDECL DrawPage(void *userData, BML_ModMenuPageFrame *frame) {
         return BML_ERROR_NOT_FOUND;
 
     const std::shared_ptr<ScriptMenuPageEntry> entry = *retained;
-    ScriptMenuPageFrame scriptFrame;
-    if (!CallPage(*entry, entry->Draw, WriteFrameArg, &scriptFrame, "Mod Menu page Draw failed"))
+    ScriptMenuPageFrame scriptFrame(true);
+    const bool ok =
+        CallPage(*entry, entry->Draw, WriteFrameArg, &scriptFrame, "Mod Menu page Draw failed",
+                 true);
+    scriptFrame.Invalidate();
+    if (!ok)
         return BML_ERROR_FAIL;
 
     const std::string &target = scriptFrame.GetTargetPageId();
@@ -108,7 +116,7 @@ int BML_CDECL EnterPage(void *userData, BML_ModMenuPageEnterReason reason) {
     const std::shared_ptr<ScriptMenuPageEntry> entry = *retained;
     asDWORD scriptReason = static_cast<asDWORD>(reason);
     return CallPage(*entry, entry->Enter, WriteReasonArg, &scriptReason,
-                    "Mod Menu page Enter failed")
+                    "Mod Menu page Enter failed", false)
                ? BML_OK
                : BML_ERROR_FAIL;
 }
@@ -120,7 +128,7 @@ int BML_CDECL LeavePage(void *userData, BML_ModMenuPageLeaveReason reason) {
     const std::shared_ptr<ScriptMenuPageEntry> entry = *retained;
     asDWORD scriptReason = static_cast<asDWORD>(reason);
     return CallPage(*entry, entry->Leave, WriteReasonArg, &scriptReason,
-                    "Mod Menu page Leave failed")
+                    "Mod Menu page Leave failed", false)
                ? BML_OK
                : BML_ERROR_FAIL;
 }
@@ -142,7 +150,7 @@ public:
 };
 
 bool ScriptMenuPageFrame::Push(const std::string &id) {
-    if (!ValidPageId(id))
+    if (!m_Active || !ValidPageId(id))
         return false;
     m_TargetPageId = id;
     m_Action = BML_MOD_MENU_PAGE_PUSH;
@@ -150,7 +158,7 @@ bool ScriptMenuPageFrame::Push(const std::string &id) {
 }
 
 bool ScriptMenuPageFrame::Replace(const std::string &id) {
-    if (!ValidPageId(id))
+    if (!m_Active || !ValidPageId(id))
         return false;
     m_TargetPageId = id;
     m_Action = BML_MOD_MENU_PAGE_REPLACE;
@@ -158,11 +166,15 @@ bool ScriptMenuPageFrame::Replace(const std::string &id) {
 }
 
 void ScriptMenuPageFrame::Back() {
+    if (!m_Active)
+        return;
     m_TargetPageId.clear();
     m_Action = BML_MOD_MENU_PAGE_BACK;
 }
 
 void ScriptMenuPageFrame::Close() {
+    if (!m_Active)
+        return;
     m_TargetPageId.clear();
     m_Action = BML_MOD_MENU_PAGE_CLOSE;
 }
@@ -329,7 +341,8 @@ int ScriptMenuPageService::Register(const ScriptMenuPageDefinition &definition,
             }
         } pending{*m_State, definition.Id};
 
-        const int status = m_State->Context->GetModMenuPages().Register(ownerId, page);
+        const int status = m_State->Context->GetModMenuPages().Register(
+            ownerId, page, m_State->Owner->OwnerContext());
         if (status != BML_OK) {
             Report(m_State->Owner,
                    "Mod Menu page registration failed with status " + std::to_string(status) + ".");

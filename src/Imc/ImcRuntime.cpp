@@ -652,7 +652,7 @@ struct ImcRuntime::State {
 
             std::optional<ModCallFrame::CallScope> callScope;
             if (CallFrame)
-                callScope.emplace(CallFrame->EnterCall());
+                callScope.emplace(CallFrame->EnterOrdinaryCallback());
 
             try {
                 status = entry.Handler(rpcId, &request, &response, entry.Userdata);
@@ -1340,7 +1340,7 @@ int ImcRuntime::Publish(BML_ImcClient client, BML_ImcTopicId topicId,
                     m_State->Allows(subscription->Owner->Owner)) {
                     std::optional<ModCallFrame::CallScope> callScope;
                     if (m_State->CallFrame)
-                        callScope.emplace(m_State->CallFrame->EnterCall());
+                        callScope.emplace(m_State->CallFrame->EnterOrdinaryCallback());
                     subscription->Handler(topicId, &view, subscription->Userdata);
                     ++delivered;
                 }
@@ -1453,7 +1453,7 @@ void ImcRuntime::Pump(size_t rpcBudget, size_t messageBudgetPerSubscription,
                         m_State->Allows(subscription->Owner->Owner)) {
                         std::optional<ModCallFrame::CallScope> callScope;
                         if (m_State->CallFrame)
-                            callScope.emplace(m_State->CallFrame->EnterCall());
+                            callScope.emplace(m_State->CallFrame->EnterOrdinaryCallback());
                         subscription->Handler(subscription->Topic, &view,
                                               subscription->Userdata);
                     }
@@ -1474,7 +1474,7 @@ void ImcRuntime::Pump(size_t rpcBudget, size_t messageBudgetPerSubscription,
             if (hotScope.Active && m_State->Allows(completion->Owner->Owner)) {
                 std::optional<ModCallFrame::CallScope> callScope;
                 if (m_State->CallFrame)
-                    callScope.emplace(m_State->CallFrame->EnterCall());
+                    callScope.emplace(m_State->CallFrame->EnterOrdinaryCallback());
                 completion->Callback(completion->Future->Handle, completion->Userdata);
             }
         } catch (...) {

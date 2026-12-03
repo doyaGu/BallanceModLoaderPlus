@@ -6,6 +6,7 @@
 #include <wrl/client.h>
 
 #include <BML/Mod.hpp>
+#include <BML/Bui/ImGui.hpp>
 #include <BML/Engine.hpp>
 #include <BML/ImGui.hpp>
 
@@ -24,16 +25,23 @@ public:
             stage = 1;
             when = Clock::now();
         });
+        (void)ctx.Events().OnUiDraw([this](const BML::Context &, BML::Bui::Frame &frame) {
+            if (stage == 0)
+                return;
+            BML::Bui::ImGuiContextScope scope(frame);
+            if (!scope.IsActive())
+                return;
+            ImGui::Begin("Virtools Unicode input acceptance");
+            if (stage == 1)
+                ImGui::SetKeyboardFocusHere();
+            ImGui::InputText("Input", buffer, sizeof buffer);
+            ImGui::End();
+        });
     }
 
     void OnProcess(const BML::Context &ctx) override {
         if (stage == 0)
             return;
-        ImGui::Begin("Virtools Unicode input acceptance");
-        if (stage == 1)
-            ImGui::SetKeyboardFocusHere();
-        ImGui::InputText("Input", buffer, sizeof buffer);
-        ImGui::End();
         auto now = Clock::now();
         if (now - when < std::chrono::milliseconds(350))
             return;

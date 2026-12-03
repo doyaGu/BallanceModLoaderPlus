@@ -44,6 +44,7 @@ public:
     void OnHide() override;
 
     void ToggleCommandBar(bool on = true);
+    void FlushPendingFocusClear();
     static float MeasureRowHeight();
 
     // Rows the bar occupies right now: the input row plus continuation rows.
@@ -203,6 +204,7 @@ private:
     bool m_SearchRequested = false;
     bool m_SearchAcceptRequested = false;
     bool m_SearchCancelRequested = false;
+    bool m_PendingClearFocus = false;
 
     std::string m_HighlightSource;
     std::vector<BML::Shell::HighlightSpan> m_HighlightSpans;

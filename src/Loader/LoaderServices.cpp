@@ -396,11 +396,18 @@ int LoaderServices::ExecuteGameplayTimer(const CKBehaviorContext &context) {
 void LoaderServices::OnProcess() {
     m_ModsMenuEntry.OnProcess();
     if (m_TimeManager) {
-        m_HUD.OnProcess(m_TimeManager->GetMainTickCount(),
-                        m_TimeManager->GetLastDeltaTime(), GetGameplayTimer() != nullptr);
+        m_HUD.OnTick(m_TimeManager->GetMainTickCount(),
+                     m_TimeManager->GetLastDeltaTime(), GetGameplayTimer() != nullptr);
     }
-    OnProcess_Menu();
-    m_Console.OnProcess();
+    m_CustomMaps.OnTick();
+}
+
+void LoaderServices::OnUiDraw() {
+    m_HUD.OnUiDraw();
+    OnUiDraw_Menu();
+    if (Overlay::IsCurrentFrameCorrupted())
+        return;
+    m_Console.OnUiDraw();
 #if BML_ENABLE_ANGELSCRIPT
     if (auto *tools = m_Context.GetModLoader().GetScriptDevTools())
         tools->RenderPanel();
@@ -575,11 +582,31 @@ void LoaderServices::AdjustFrameRate(bool sync, float limit) {
 }
 
 int LoaderServices::GetHUD() {
-    return m_HUD.GetMode();
+    return m_HUD.GetConfiguredMode();
+}
+
+int LoaderServices::GetConfiguredHUD() const {
+    return m_HUD.GetConfiguredMode();
+}
+
+int LoaderServices::GetEffectiveHUD() const {
+    return m_HUD.GetEffectiveMode();
 }
 
 void LoaderServices::SetHUD(int mode) {
     m_HUD.SetMode(mode);
+}
+
+bool LoaderServices::SetHUDElementOverride(std::string_view ownerId, int elementBit, bool visible) {
+    return m_HUD.SetElementOverride(ownerId, elementBit, visible);
+}
+
+bool LoaderServices::ClearHUDElementOverride(std::string_view ownerId, int elementBit) {
+    return m_HUD.ClearElementOverride(ownerId, elementBit);
+}
+
+void LoaderServices::ClearOwnerHUDOverrides(std::string_view ownerId) {
+    m_HUD.ClearOwnerOverrides(ownerId);
 }
 
 void LoaderServices::InitConfigs() {
@@ -752,21 +779,9 @@ void LoaderServices::AcquireGameFonts() {
     }
 }
 
-void LoaderServices::OnProcess_Menu() {
-    m_Menu.OnProcess();
-    m_CustomMaps.OnProcess();
-}
-
-void LoaderServices::ShowTitle(bool show) {
-    m_HUD.ShowTitle(show);
-}
-
-void LoaderServices::ShowFPS(bool show) {
-    m_HUD.ShowFPS(show);
-}
-
-void LoaderServices::ShowSRTimer(bool show) {
-    m_HUD.ShowSRTimer(show);
+void LoaderServices::OnUiDraw_Menu() {
+    m_Menu.OnUiDraw();
+    m_CustomMaps.OnUiDraw();
 }
 
 void LoaderServices::StartSRTimer() {

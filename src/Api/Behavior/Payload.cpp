@@ -12,6 +12,7 @@
 #include "Behavior/Pattern.h"
 #include "Engine/Text.h"
 #include "Loader/ModContext.h"
+#include "UI/Overlay.h"
 
 namespace BML::Api::Behavior {
 namespace {
@@ -736,6 +737,7 @@ BML::Behavior::Internal::WatchBinding::Function WatchThunk(
         if (!WriteWatchValue(event.PreviousValue, wire.PreviousValue, previous) ||
             !WriteWatchValue(event.CurrentValue, wire.CurrentValue, current))
             return failed("A Behavior Watch value could not be represented.");
+        Overlay::ScopedSuspendUiDraw suspendUiDraw;
         auto invocation = owner->GetModLoader().EnterModCall();
         int result = BML_BEHAVIOR_WATCH_ERROR;
         try {

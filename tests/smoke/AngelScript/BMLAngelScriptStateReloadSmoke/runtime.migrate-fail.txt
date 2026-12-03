@@ -14,7 +14,7 @@ class BMLStateReloadSmokeMod {
     if (!BML::BorrowCurrentContext(current)) {
       throw("migrate-fail could not borrow current context");
     }
-    current.HUD().SkipNextRender();
+    current.Scene().SkipNextRender();
     throw("intentional state reload migrate failure smoke");
   }
 

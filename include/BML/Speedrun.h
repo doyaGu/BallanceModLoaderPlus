@@ -16,13 +16,14 @@
 #define BML_SPEEDRUN_H
 
 #include "BML/Interface.h"
+#include "BML/Mod.h"
 
 BML_BEGIN_CDECLS
 
 #pragma pack(push, 8)
 
 #define BML_SPEEDRUN_INTERFACE_ID "bml.speedrun"
-#define BML_SPEEDRUN_INTERFACE_MAJOR 1
+#define BML_SPEEDRUN_INTERFACE_MAJOR 2
 #define BML_SPEEDRUN_INTERFACE_MINOR 0
 
 // ElapsedTime is in milliseconds.
@@ -38,11 +39,13 @@ typedef struct BML_SpeedrunInterface {
     // before the loader has initialized. Nothing else fails.
     int (BML_CDECL *ReadTimerState)(BML_SpeedrunTimerState *out);
 
-    // Toggles only the visibility of the HUD timer element, without writing the
-    // loader's ShowSR configuration entry. The loader restores the configured
-    // value on the next level start, and hides the element on level exit. Use
-    // BML::HUD::View::SetMode for a lasting change.
-    int (BML_CDECL *SetTimerVisible)(int visible);
+    // Sets an owner-scoped temporary visibility override for the HUD SR timer
+    // element without writing configuration. Restored when cleared or when the
+    // owner unloads.
+    int (BML_CDECL *SetTimerVisible)(BML_ModContextHandle ctx, uint32_t visible);
+
+    // Clears this owner's temporary visibility override for the HUD SR timer.
+    int (BML_CDECL *ClearTimerVisibleOverride)(BML_ModContextHandle ctx);
 
     // Resumes counting from the current elapsed time rather than from zero. Call
     // ResetTimer first for a fresh run. Counting resumes on the next CK tick.
@@ -54,6 +57,9 @@ typedef struct BML_SpeedrunInterface {
     // Zeroes the elapsed time and leaves the timer stopped.
     int (BML_CDECL *ResetTimer)(void);
 } BML_SpeedrunInterface;
+
+#define BML_SPEEDRUN_INTERFACE_2_0_SIZE                                                            \
+    (offsetof(BML_SpeedrunInterface, ResetTimer) + sizeof(((BML_SpeedrunInterface *)0)->ResetTimer))
 
 #pragma pack(pop)
 

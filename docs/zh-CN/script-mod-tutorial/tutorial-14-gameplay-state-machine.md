@@ -166,6 +166,7 @@ class GameplayMonitor {
     void OnLoad(const BML::Context &in ctx) {
         ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
         ctx.Events().OnPreExitLevel(BML::EventCallback(this.HandlePreExitLevel));
+        ctx.Events().OnUiDraw(BML::UiDrawCallback(this.HandleUiDraw));
         ctx.Log().Info("GameplayMonitor loaded");
     }
 
@@ -193,7 +194,7 @@ class GameplayMonitor {
         @currentLevel = null;
     }
 
-    void OnProcess(const BML::Context &in ctx) {
+    private void HandleUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
         if (!showWindow) return;
         if (ingameParam is null && currentLevel is null) return;
 
@@ -297,7 +298,7 @@ class GameplayMonitor {
 这个脚本的结构和第 11、12 章的模式一致：
 
 1. `OnStartLevel` 回调触发时获取两张表的句柄
-2. `OnProcess` 每帧读取并绘制 ImGui
+2. `OnUiDraw` 每帧读取并绘制 ImGui
 3. `OnPreExitLevel` 回调触发时清空句柄
 
 新内容在于同时读两张表，把 Gameplay 的控制状态（IngameParameter）和游戏状态（CurrentLevel）放在一起观察。当你看到 `Activate Sector` 和 `Activation Phase?` 同时变化时，就是 SectorManager 正在工作。

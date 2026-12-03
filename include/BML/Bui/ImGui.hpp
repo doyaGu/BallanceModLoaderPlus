@@ -1316,7 +1316,17 @@ public:
     explicit ImGuiContextScope(const BML::Context &c, ImGuiContext *context = nullptr)
         : m_Previous(::ImGui::GetCurrentContext()) {
         auto r = BML::ImGui::BorrowContext(c);
-        ::ImGui::SetCurrentContext(context ? context : r ? r.Value() : nullptr);
+        ImGuiContext *target = context ? context : (r ? r.Value() : nullptr);
+        m_Active = target != nullptr;
+        ::ImGui::SetCurrentContext(target);
+    }
+
+    explicit ImGuiContextScope(const BML::Bui::Frame &frame)
+        : m_Previous(::ImGui::GetCurrentContext()) {
+        auto r = BML::ImGui::BorrowContext(frame);
+        ImGuiContext *target = r ? r.Value() : nullptr;
+        m_Active = target != nullptr;
+        ::ImGui::SetCurrentContext(target);
     }
 
     ~ImGuiContextScope() { ::ImGui::SetCurrentContext(m_Previous); }
@@ -1324,8 +1334,11 @@ public:
     ImGuiContextScope(const ImGuiContextScope &) = delete;
     ImGuiContextScope &operator=(const ImGuiContextScope &) = delete;
 
+    [[nodiscard]] bool IsActive() const noexcept { return m_Active; }
+
 private:
     ImGuiContext *m_Previous;
+    bool m_Active = false;
 };
 
 inline CKTexture *LoadTexture(CKContext *context, const char *id, const char *filename,

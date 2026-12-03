@@ -10,6 +10,8 @@
 #include "BML/ImGui.h"
 #include "BML/Gameplay.h"
 #include "BML/Scene.h"
+#include "BML/Speedrun.h"
+#include "BML/ModMenu.h"
 #include "BML/UI.h"
 struct CallerPacking {
     char Byte;
@@ -39,8 +41,11 @@ BML_RECORD(BML_LoadScriptEventSubscription, 16, 32);
 BML_RECORD(BML_CommandEventSubscription, 20, 40);
 BML_RECORD(BML_ConfigEventSubscription, 24, 48);
 BML_RECORD(BML_PhysicalizeEventSubscription, 16, 32);
+BML_RECORD(BML_UiFrame, 8, 8);
+BML_RECORD(BML_UiDrawEvent, 48, 48);
+BML_RECORD(BML_UiDrawEventSubscription, 16, 32);
 BML_RECORD(BML_ObjectEventSubscription, 16, 32);
-BML_RECORD(BML_EventInterface, 48, 96);
+BML_RECORD(BML_EventInterface, 52, 104);
 BML_RECORD(BML_ConfigValue, 12, 24);
 BML_RECORD(BML_ConfigInterface, 56, 112);
 BML_RECORD(BML_TimerDefinition, 48, 56);
@@ -50,7 +55,16 @@ BML_RECORD(BML_InputKeyboardState, 28, 48);
 BML_RECORD(BML_InputMouseState, 56, 64);
 BML_RECORD(BML_InputJoystickState, 48, 56);
 BML_RECORD(BML_InputInterface, 64, 128);
-BML_RECORD(BML_BuiInterface, 100, 200);
+BML_RECORD(BML_BuiInterface, 104, 208);
+BML_RECORD(BML_ImGuiDeferredDrawCommand, 16, 32);
+BML_RECORD(BML_ImGuiInterface, 32, 64);
+BML_RECORD(BML_UIHUDState, 12, 16);
+BML_RECORD(BML_UIInputCapture, 12, 16);
+BML_RECORD(BML_UIInterface, 44, 88);
+BML_RECORD(BML_SpeedrunInterface, 36, 72);
+BML_RECORD(BML_SceneInterface, 48, 96);
+BML_RECORD(BML_ModMenuPageFrame, 272, 280);
+BML_RECORD(BML_ModMenuInterface, 36, 72);
 _Static_assert(BML_TIMER_EVENT_1_0_SIZE == BML_ABI_SIZE(52, 60), "timer prefix excludes padding");
 static int BML_CDECL Notify(void *data, BML_ModContextHandle context) {
     (void)data;

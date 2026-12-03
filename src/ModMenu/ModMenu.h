@@ -17,7 +17,8 @@ public:
     bool Close();
     bool CloseForShutdown() noexcept;
     bool IsOpen() const;
-    void OnProcess();
+    bool IsPendingOpen() const;
+    void OnUiDraw();
 
 private:
     struct State;

@@ -254,6 +254,9 @@ ModContext::ModContext(CKContext *context)
     m_EventApi = std::make_unique<BML::Api::EventApi>(*this);
     m_ImcRuntime.SetResourceRegistry(&m_Loader.Resources());
     m_ImcRuntime.SetCallFrame(&m_Loader.CallFrame());
+    m_Loader.CallFrame().SetOrdinaryCallbackHooks(
+        &Overlay::EnterOrdinaryCallbackSuspension,
+        &Overlay::LeaveOrdinaryCallbackSuspension);
     m_ImcRuntime.SetOwnerAdmission(
         [](void *data, const std::string &id, bool callback) noexcept {
             try {
@@ -320,6 +323,7 @@ ModContext::~ModContext() {
         std::terminate();
     m_ImcRuntime.SetCallFrame(nullptr);
     m_ImcRuntime.SetResourceRegistry(nullptr);
+    m_Loader.CallFrame().SetOrdinaryCallbackHooks(nullptr, nullptr);
     DataShareStore::ClearHostRuntime(&m_Loader.Resources());
     if (m_DataShare) m_DataShare->Release();
     DataShareStore::SetAddressValidator(nullptr);
@@ -770,6 +774,7 @@ void ModContext::Abandon() noexcept {
 
 void ModContext::ResetVirtoolsWorld() {
     RenderHook::ResetPendingSkip(m_CKContext);
+    Overlay::ResetPublishedCaptureSnapshot();
     // Author Releases dropped by the teardown below run once it is done.
     BML::Behavior::Internal::ReleaseScope releases;
     m_GamePhase = GamePhase::FrontEnd;
@@ -1003,6 +1008,7 @@ std::vector<std::string> ModContext::CompleteCommand(
     if (!IsMainThread() || !name || name[0] == '\0')
         return {};
 
+    Overlay::ScopedSuspendUiDraw suspendUiDraw;
     auto invocationLock = m_CommandCallFrame.EnterCall();
     BML::CommandContext::CommandCall call;
     {
@@ -1047,6 +1053,7 @@ int ModContext::InvokeCommandArgs(const std::vector<std::string> &args, const st
         return BML::Shell::Status::Failure;
     }
 
+    Overlay::ScopedSuspendUiDraw suspendUiDraw;
     auto invocationLock = m_CommandCallFrame.EnterCall();
     BML::CommandContext::CommandCall call;
     {
@@ -1527,24 +1534,30 @@ int ModContext::GetHUD() {
     return m_Services ? m_Services->GetHUD() : 0;
 }
 
+int ModContext::GetConfiguredHUD() const {
+    return m_Services ? m_Services->GetConfiguredHUD() : 0;
+}
+
+int ModContext::GetEffectiveHUD() const {
+    return m_Services ? m_Services->GetEffectiveHUD() : 0;
+}
+
 void ModContext::SetHUD(int mode) {
     if (m_Services)
         m_Services->SetHUD(mode);
 }
 
-void ModContext::ShowTitle(bool show) {
-    if (m_Services)
-        m_Services->ShowTitle(show);
+bool ModContext::SetHUDElementOverride(std::string_view ownerId, int elementBit, bool visible) {
+    return m_Services && m_Services->SetHUDElementOverride(ownerId, elementBit, visible);
 }
 
-void ModContext::ShowFPS(bool show) {
-    if (m_Services)
-        m_Services->ShowFPS(show);
+bool ModContext::ClearHUDElementOverride(std::string_view ownerId, int elementBit) {
+    return m_Services && m_Services->ClearHUDElementOverride(ownerId, elementBit);
 }
 
-void ModContext::ShowSRTimer(bool show) {
+void ModContext::ClearOwnerHUDOverrides(std::string_view ownerId) {
     if (m_Services)
-        m_Services->ShowSRTimer(show);
+        m_Services->ClearOwnerHUDOverrides(ownerId);
 }
 
 void ModContext::StartSRTimer() {
@@ -1564,10 +1577,6 @@ void ModContext::ResetSRTimer() {
 
 float ModContext::GetSRTime() {
     return m_Services ? m_Services->GetSRTime() : 0.0f;
-}
-
-void ModContext::SkipRenderForNextTick() {
-    RenderHook::SkipNextRender();
 }
 
 void ModContext::RegisterBallType(const char *ballFile, const char *ballId, const char *ballName, const char *objName,
@@ -1640,6 +1649,26 @@ void ModContext::OnProcess() {
         m_GameplayTypes->OnProcess();
     m_Loader.BroadcastCallback<ModEvent::OnProcess>();
     FlushConfigChanges();
+}
+
+void ModContext::OnUiDraw() {
+    if (!IsInited() || !Overlay::IsImGuiFrameActive() || Overlay::IsCurrentFrameCorrupted())
+        return;
+
+    const ImGuiIO &io = ::ImGui::GetIO();
+    const ImGuiViewport *viewport = ::ImGui::GetMainViewport();
+    const BML_Vec2 viewportPos = viewport ? BML_Vec2{viewport->Pos.x, viewport->Pos.y} : BML_Vec2{};
+    const BML_Vec2 viewportSize = viewport ? BML_Vec2{viewport->Size.x, viewport->Size.y}
+                                           : BML_Vec2{io.DisplaySize.x, io.DisplaySize.y};
+    const bool wantCaptureMouse = io.WantCaptureMouse;
+    const bool wantCaptureKeyboard = io.WantCaptureKeyboard;
+
+    if (m_Services)
+        m_Services->OnUiDraw();
+    if (m_EventApi && !Overlay::IsCurrentFrameCorrupted()) {
+        m_EventApi->DispatchUiDraw(viewportPos, viewportSize, wantCaptureMouse,
+                                   wantCaptureKeyboard);
+    }
 }
 
 void ModContext::OnRender(CKRenderContext *dev) {
@@ -2204,6 +2233,12 @@ bool ModContext::CleanupModRegistrations(const std::string &ownerId) noexcept {
             m_Logger->Error("Failed to clean Mod Menu state for Mod %s.",
                             ownerId.c_str());
         }
+        cleaned = false;
+    }
+
+    try {
+        ClearOwnerHUDOverrides(ownerId);
+    } catch (...) {
         cleaned = false;
     }
 

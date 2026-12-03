@@ -139,6 +139,20 @@ public:
                 : BML_ERROR_UNAVAILABLE);
     }
 
+    [[nodiscard]] Result<void> SkipNextRender() const noexcept {
+        return BML::Detail::ToResult(
+            (m_Api && BML_IFACE_HAS(m_Api, BML_SceneInterface, SkipNextRender))
+                ? m_Api->SkipNextRender(m_Context.Handle())
+                : BML_ERROR_UNAVAILABLE);
+    }
+
+    [[nodiscard]] Result<void> SetWidescreenAdjustment(bool enabled) const noexcept {
+        return BML::Detail::ToResult(
+            (m_Api && BML_IFACE_HAS(m_Api, BML_SceneInterface, SetWidescreenAdjustment))
+                ? m_Api->SetWidescreenAdjustment(m_Context.Handle(), enabled ? 1u : 0u)
+                : BML_ERROR_UNAVAILABLE);
+    }
+
 private:
     BML::Context m_Context;
     const BML_SceneInterface *m_Api = nullptr;

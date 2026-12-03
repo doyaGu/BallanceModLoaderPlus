@@ -65,7 +65,7 @@ class MenuExampleMod {
 `Push` 保留返回历史，`Replace` 替换当前页，`Back` 返回，`Close` 关闭 Mods 菜单。
 页面 id 最多 255 字节，只能路由到当前 Mod 注册的页面。卸载或成功热重载时自动注销；
 旧 `MenuPageHandle` 随移除失效。绘制回调运行在 Mods 菜单的内容区域，直接提交控件，
-不要再次创建顶层 ImGui 窗口。普通 ImGui 绘制在 `OnProcess`，菜单回调使用其自己的
+不要再次创建顶层 ImGui 窗口。普通 ImGui 绘制通过 `ctx.Events().OnUiDraw` 订阅，菜单回调使用其自己的
 有效绘制作用域。
 
 ## ImGui 属性

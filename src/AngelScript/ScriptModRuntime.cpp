@@ -4,6 +4,7 @@
 
 #include "AngelScriptImGuiBindings.h"
 #include "ScriptMod.h"
+#include "UI/Overlay.h"
 
 namespace BML {
 
@@ -576,11 +577,8 @@ bool ScriptModRuntime::CallMethod(CKContext *context,
         return false;
     }
     ScriptCurrentModScope callScope(m_Owner);
-    BMLImGuiASCallbackRecoveryScope imguiRecovery;
-    imguiRecovery.Begin();
+    Overlay::ScopedSuspendUiDraw suspendUiDraw;
     const CKAS_STATUS status = m_Api->CallObjectMethod(m_AngelScript, &options, &result);
-    imguiRecovery.End(m_Owner ? m_Owner->GetID() : nullptr,
-                      failurePrefix ? failurePrefix : "script method");
     if (status == CKAS_OK)
         return true;
 

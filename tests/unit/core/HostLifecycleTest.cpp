@@ -19,6 +19,7 @@
 #include "Loader/NativeMod.h"
 #include "Platform/Module.h"
 #include "UI/Overlay.h"
+#include "imgui.h"
 
 #if BML_ENABLE_ANGELSCRIPT
 #include "AngelScript/AngelScriptBindings.h"

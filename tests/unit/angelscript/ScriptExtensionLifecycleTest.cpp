@@ -283,12 +283,35 @@ class VNextCoverageMod {
         ctx.HUD().ShowMessage("ok");
         BML::HUDState hudState;
         ctx.HUD().ReadState(hudState);
+        int hudConfigured = hudState.ConfiguredMode;
+        int hudEffective = hudState.EffectiveMode;
         int hudMode = 0;
         ctx.HUD().Mode(hudMode);
+        ctx.HUD().ConfiguredMode(hudConfigured);
+        ctx.HUD().EffectiveMode(hudEffective);
+        ctx.HUD().ShowTitle(true);
+        ctx.HUD().ShowFPS(true);
+        ctx.HUD().ShowSRTimer(true);
+        ctx.HUD().ClearTitleOverride();
+        ctx.HUD().ClearFPSOverride();
+        ctx.HUD().ClearSRTimerOverride();
+        ctx.HUD().ClearOverrides();
+        BML::UIInputCapture capture;
+        ctx.HUD().ReadInputCapture(capture);
+        bool capM = capture.WantCaptureMouse;
+        bool capK = capture.WantCaptureKeyboard;
         int hudFlags = BML::HUD_NONE | BML::HUD_TITLE | BML::HUD_FPS | BML::HUD_SPEEDRUN | BML::HUD_ALL;
         BML::Bui::ButtonType bt = BML::Bui::BUTTON_MAIN;
         if (bt == BML::Bui::BUTTON_MAIN && BML::Bui::MainButton("ok")) {}
         ctx.Menu().IsValid();
+        ctx.Menu().OpenModsMenu();
+        ctx.Menu().CloseModsMenu();
+        ctx.Menu().OpenMapMenu();
+        ctx.Menu().CloseMapMenu();
+        BML::EventHandle@ uiDrawHandle;
+        ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw));
+        ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw), uiDrawHandle);
+        if (uiDrawHandle !is null) uiDrawHandle.IsValid();
         BML::Gameplay::View@ gameplay = ctx.Gameplay();
         gameplay.IsValid();
         bool inLevel = gameplay.IsInLevel();
@@ -346,8 +369,12 @@ class VNextCoverageMod {
         gameplay.RegisterModul(mDef);
         BML::Scene::View@ scene = ctx.Scene();
         scene.IsValid();
+        scene.SkipNextRender();
+        scene.SetWidescreenAdjustment(false);
         BML::Speedrun::View@ speedrun = ctx.Speedrun();
         speedrun.IsValid();
+        speedrun.SetVisible(true);
+        speedrun.ClearVisibleOverride();
         BML::Time::View@ timeView = ctx.Time();
         timeView.IsValid();
         ctx.Resources().IsValid();
@@ -367,6 +394,15 @@ class VNextCoverageMod {
     }
 
     void OnEvent(const BML::Context &in ctx) {}
+    void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+        if (frame.IsValid() && frame.FrameSequence > 0) {
+            BML::Vec2 vp = frame.ViewportPos;
+            BML::Vec2 vs = frame.ViewportSize;
+            bool m = frame.WantCaptureMouse;
+            bool k = frame.WantCaptureKeyboard;
+            if (vp.x >= 0.0f && vs.x >= 0.0f && !m && !k) {}
+        }
+    }
     void OnTimerAction(const BML::Context &in ctx) {}
     void OnTimerCallback(const BML::Context &in ctx, const BML::TimerEvent &in ev) {}
     bool OnTimerLoopAction(const BML::Context &in ctx) { return true; }
@@ -412,6 +448,9 @@ class VNextCoverageMod {
         ExpectNegativeScriptFails(ckContext1, "legacy_module_definition", "void f(const BML::ModuleDefinition &in d) {}");
         ExpectNegativeScriptFails(ckContext1, "unscoped_ball_type_def", "void f(const BML::BallTypeDefinition &in d) {}");
         ExpectNegativeScriptFails(ckContext1, "unscoped_modul_def", "void f(const BML::ModulDefinition &in d) {}");
+        ExpectNegativeScriptFails(ckContext1, "hud_open_mods_menu_removed", "void f(const BML::Context &in ctx) { ctx.HUD().OpenModsMenu(); }");
+        ExpectNegativeScriptFails(ckContext1, "hud_skip_next_render_removed", "void f(const BML::Context &in ctx) { ctx.HUD().SkipNextRender(); }");
+        ExpectNegativeScriptFails(ckContext1, "uiframe_has_no_page_push", "void f(BML::UiFrame &inout frame) { frame.Push(\"x\"); }");
 
         // Verify DiagnoseLegacyEventMethods distinguishes exact legacy signature from overloaded methods.
         {

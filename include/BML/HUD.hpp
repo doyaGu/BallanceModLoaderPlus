@@ -14,33 +14,35 @@
 namespace BML::HUD {
 
 struct State {
-    BML::HudFlags Mode = BML::HudFlags::None;
+    BML::HudFlags ConfiguredMode = BML::HudFlags::None;
+    BML::HudFlags EffectiveMode = BML::HudFlags::None;
+};
+
+struct InputCapture {
+    bool WantCaptureMouse = false;
+    bool WantCaptureKeyboard = false;
 };
 
 namespace Detail {
 
 inline const BML_UIInterface *Api() noexcept {
-    constexpr size_t kMinSize =
-        offsetof(BML_UIInterface, ShowFPS) + sizeof(((BML_UIInterface *)0)->ShowFPS);
     return BML::Detail::Bind<BML_UIInterface>(
-        BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR, kMinSize,
+        BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR, BML_UI_INTERFACE_2_0_SIZE,
         +[](const BML_UIInterface *table) {
             return BML_IFACE_HAS(table, BML_UIInterface, ReadHUDState) &&
                    BML_IFACE_HAS(table, BML_UIInterface, AddMessage) &&
                    BML_IFACE_HAS(table, BML_UIInterface, ClearMessages) &&
-                   BML_IFACE_HAS(table, BML_UIInterface, OpenModsMenu) &&
-                   BML_IFACE_HAS(table, BML_UIInterface, CloseModsMenu) &&
-                   BML_IFACE_HAS(table, BML_UIInterface, OpenMapMenu) &&
-                   BML_IFACE_HAS(table, BML_UIInterface, CloseMapMenu) &&
                    BML_IFACE_HAS(table, BML_UIInterface, SetHUDMode) &&
-                   BML_IFACE_HAS(table, BML_UIInterface, ShowTitle) &&
-                   BML_IFACE_HAS(table, BML_UIInterface, ShowFPS);
+                   BML_IFACE_HAS(table, BML_UIInterface, SetHUDElementOverride) &&
+                   BML_IFACE_HAS(table, BML_UIInterface, ClearHUDElementOverride) &&
+                   BML_IFACE_HAS(table, BML_UIInterface, ClearAllHUDOverrides) &&
+                   BML_IFACE_HAS(table, BML_UIInterface, ReadInputCapture);
         });
 }
 
 } // namespace Detail
 
-// Game-thread loader HUD and overlay view.
+// Game-thread loader HUD, message list, and published capture snapshot view.
 class BML_DETAIL_MODULE_LOCAL View final {
 public:
     explicit View(const BML::Context &context) noexcept
@@ -81,84 +83,97 @@ public:
         if (!m_Api || !BML_IFACE_HAS(m_Api, BML_UIInterface, ReadHUDState))
             return Result<State>::Failure(BML_ERROR_UNAVAILABLE);
         BML_UIHUDState state{};
+        state.StructSize = sizeof(state);
         const int code = m_Api->ReadHUDState(&state);
         return code == BML_OK
-                   ? Result<State>::Success(State{static_cast<BML::HudFlags>(state.Mode)})
+                   ? Result<State>::Success(
+                         State{static_cast<BML::HudFlags>(state.ConfiguredMode),
+                               static_cast<BML::HudFlags>(state.EffectiveMode)})
                    : Result<State>::Failure(code);
     }
 
-    [[nodiscard]] Result<BML::HudFlags> Mode() const noexcept {
+    [[nodiscard]] Result<BML::HudFlags> ConfiguredMode() const noexcept {
         auto state = ReadState();
-        return state ? Result<BML::HudFlags>::Success(state.Value().Mode)
+        return state ? Result<BML::HudFlags>::Success(state.Value().ConfiguredMode)
                      : Result<BML::HudFlags>::Failure(state.Code());
     }
 
-    // Persistent HUD visibility bitmask (writes ShowTitle/ShowFPS/ShowSR config).
+    [[nodiscard]] Result<BML::HudFlags> EffectiveMode() const noexcept {
+        auto state = ReadState();
+        return state ? Result<BML::HudFlags>::Success(state.Value().EffectiveMode)
+                     : Result<BML::HudFlags>::Failure(state.Code());
+    }
+
+    [[nodiscard]] Result<BML::HudFlags> Mode() const noexcept { return ConfiguredMode(); }
+
+    // Persistent HUD visibility bitmask (writes ShowTitle/ShowFPS/ShowSRTimer config only).
     [[nodiscard]] Result<void> SetMode(BML::HudFlags flags) const noexcept {
         return BML::Detail::ToResult(
             (m_Api && BML_IFACE_HAS(m_Api, BML_UIInterface, SetHUDMode))
-                ? m_Api->SetHUDMode(static_cast<int>(flags))
+                ? m_Api->SetHUDMode(m_Context.Handle(), static_cast<int>(flags))
                 : BML_ERROR_UNAVAILABLE);
     }
 
-    // Temporary visibility overrides that do not modify persistent configuration.
+    // Owner-scoped temporary visibility overrides (do not write config; restored on clear/unload).
     [[nodiscard]] Result<void> ShowTitle(bool visible) const noexcept {
-        return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_UIInterface, ShowTitle))
-                ? m_Api->ShowTitle(visible ? 1 : 0)
-                : BML_ERROR_UNAVAILABLE);
+        return SetElementOverride(BML_UI_HUD_TITLE, visible);
     }
 
     [[nodiscard]] Result<void> ShowFPS(bool visible) const noexcept {
+        return SetElementOverride(BML_UI_HUD_FPS, visible);
+    }
+
+    [[nodiscard]] Result<void> ShowSRTimer(bool visible) const noexcept {
+        return SetElementOverride(BML_UI_HUD_SR, visible);
+    }
+
+    [[nodiscard]] Result<void> ClearTitleOverride() const noexcept {
+        return ClearElementOverride(BML_UI_HUD_TITLE);
+    }
+
+    [[nodiscard]] Result<void> ClearFPSOverride() const noexcept {
+        return ClearElementOverride(BML_UI_HUD_FPS);
+    }
+
+    [[nodiscard]] Result<void> ClearSRTimerOverride() const noexcept {
+        return ClearElementOverride(BML_UI_HUD_SR);
+    }
+
+    [[nodiscard]] Result<void> ClearOverrides() const noexcept {
         return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_UIInterface, ShowFPS))
-                ? m_Api->ShowFPS(visible ? 1 : 0)
+            (m_Api && BML_IFACE_HAS(m_Api, BML_UIInterface, ClearAllHUDOverrides))
+                ? m_Api->ClearAllHUDOverrides(m_Context.Handle())
                 : BML_ERROR_UNAVAILABLE);
     }
 
-    [[nodiscard]] Result<void> OpenModsMenu() const noexcept {
-        return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_UIInterface, OpenModsMenu))
-                ? m_Api->OpenModsMenu()
-                : BML_ERROR_UNAVAILABLE);
-    }
-
-    [[nodiscard]] Result<void> CloseModsMenu() const noexcept {
-        return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_UIInterface, CloseModsMenu))
-                ? m_Api->CloseModsMenu()
-                : BML_ERROR_UNAVAILABLE);
-    }
-
-    [[nodiscard]] Result<void> OpenMapMenu() const noexcept {
-        return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_UIInterface, OpenMapMenu))
-                ? m_Api->OpenMapMenu()
-                : BML_ERROR_UNAVAILABLE);
-    }
-
-    [[nodiscard]] Result<void> CloseMapMenu() const noexcept {
-        return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_UIInterface, CloseMapMenu))
-                ? m_Api->CloseMapMenu()
-                : BML_ERROR_UNAVAILABLE);
-    }
-
-    [[nodiscard]] Result<void> SkipNextRender() const noexcept {
-        return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_UIInterface, SkipNextRender))
-                ? m_Api->SkipNextRender(m_Context.Handle())
-                : BML_ERROR_UNAVAILABLE);
-    }
-
-    [[nodiscard]] Result<void> SetWidescreenAdjustment(bool enabled) const noexcept {
-        return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_UIInterface, SetWidescreenAdjustment))
-                ? m_Api->SetWidescreenAdjustment(m_Context.Handle(), enabled ? 1u : 0u)
-                : BML_ERROR_UNAVAILABLE);
+    [[nodiscard]] Result<InputCapture> ReadInputCapture() const noexcept {
+        if (!m_Api || !BML_IFACE_HAS(m_Api, BML_UIInterface, ReadInputCapture))
+            return Result<InputCapture>::Failure(BML_ERROR_UNAVAILABLE);
+        BML_UIInputCapture capture{};
+        capture.StructSize = sizeof(capture);
+        const int code = m_Api->ReadInputCapture(&capture);
+        return code == BML_OK
+                   ? Result<InputCapture>::Success(
+                         InputCapture{capture.WantCaptureMouse != 0,
+                                      capture.WantCaptureKeyboard != 0})
+                   : Result<InputCapture>::Failure(code);
     }
 
 private:
+    [[nodiscard]] Result<void> SetElementOverride(uint32_t element, bool visible) const noexcept {
+        return BML::Detail::ToResult(
+            (m_Api && BML_IFACE_HAS(m_Api, BML_UIInterface, SetHUDElementOverride))
+                ? m_Api->SetHUDElementOverride(m_Context.Handle(), element, visible ? 1u : 0u)
+                : BML_ERROR_UNAVAILABLE);
+    }
+
+    [[nodiscard]] Result<void> ClearElementOverride(uint32_t element) const noexcept {
+        return BML::Detail::ToResult(
+            (m_Api && BML_IFACE_HAS(m_Api, BML_UIInterface, ClearHUDElementOverride))
+                ? m_Api->ClearHUDElementOverride(m_Context.Handle(), element)
+                : BML_ERROR_UNAVAILABLE);
+    }
+
     BML::Context m_Context;
     const BML_UIInterface *m_Api = nullptr;
 };

@@ -15,6 +15,7 @@ namespace BuiHost {
 
     bool BlockKeyboardInput(const void *owner);
     void LockNavigationKeyUntilRelease(ImGuiKey key);
+    void SyncImGuiNavigationKeyLocks(std::uint64_t hostTickSequence);
     void UnblockKeyboardAfterRelease(const void *owner);
     void TransitionToScriptAndUnblock(const char *scriptName, const void *owner);
 

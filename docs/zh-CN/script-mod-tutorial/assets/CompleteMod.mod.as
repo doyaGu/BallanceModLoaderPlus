@@ -27,6 +27,7 @@ class CompleteMod {
         ctx.Events().OnPreLoadLevel(BML::EventCallback(this.HandleLevelCleanup));
         ctx.Events().OnExitGame(BML::EventCallback(this.HandleLevelCleanup));
         ctx.Events().OnStartLevel(BML::EventCallback(this.HandleStartLevel));
+        ctx.Events().OnUiDraw(BML::UiDrawCallback(this.HandleUiDraw));
         ctx.Log().Info("CompleteMod loaded");
     }
 
@@ -48,12 +49,15 @@ class CompleteMod {
         }
     }
 
-    void OnProcess(const BML::Context &in ctx) {
-        HandleInput(ctx);
-        TickForce(ctx);
+    private void HandleUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
         if (showWindow) {
             DrawWindow(ctx);
         }
+    }
+
+    void OnProcess(const BML::Context &in ctx) {
+        HandleInput(ctx);
+        TickForce(ctx);
     }
 
     // ==== 配置 ====

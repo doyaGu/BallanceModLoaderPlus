@@ -7,6 +7,7 @@
 #include "Loader/ModContext.h"
 #include "ScriptDevToolsService.h"
 #include "ScriptStateMigration.h"
+#include "UI/Overlay.h"
 #include "Utils/PathUtils.h"
 #include "Utils/StringUtils.h"
 
@@ -126,6 +127,15 @@ bool ScriptModReloadTransaction::PromoteFailedPlaceholder(Failure &failure) {
 }
 
 bool ScriptModReloadTransaction::DeactivateCurrentRuntime(Failure &failure) {
+    if (!Overlay::ImGuiDiscardDrawDataForOwner(m_Mod.GetID())) {
+        failure = Failure();
+        failure.Diagnostic = MakeScriptDiagnostic(
+            ScriptDiagnosticPhase::Runtime,
+            "Cannot hot-reload script mod while overlay rendering is in flight.");
+        failure.PublishDiagnostic = true;
+        return false;
+    }
+
     ScriptDiagnostic unloadDiagnostic;
     if (m_Mod.m_State.IsLoaded()) {
         ScriptModReloadPhaseScope unloadPhase(m_Mod, ScriptModReloadPhase::Unload);

@@ -129,6 +129,11 @@ void Segment::OnLoad(const BML::Context &ctx) {
                 c.HUD().ShowMessage("Cheat mode disabled. Segment will now start recording.");
             }
         });
+    (void)events.OnUiDraw([this](const BML::Context &c, BML::Bui::Frame &frame) {
+        if (!c.Gameplay().IsIngame() || !session_)
+            return;
+        session_->gui.update(frame);
+    });
 }
 
 void Segment::OnProcess(const BML::Context &ctx) {
@@ -140,7 +145,6 @@ void Segment::OnProcess(const BML::Context &ctx) {
         return;
     const float delta = engine.Value()->GetTimeManager()->GetLastDeltaTime();
     session_->state.update(delta / 1000.0f);
-    session_->gui.update();
 }
 
 picojson::value Segment::serialize_sessions_to_pico(serialize_from_t serialize_from) const {

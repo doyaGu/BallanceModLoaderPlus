@@ -57,8 +57,8 @@ BML 靠函数名匹配。函数名、返回值、参数类型全部对上，BML 
   └─ OnUnload <- 执行一次
 ```
 
-BML 在 PreProcess 开始 ImGui 帧，在 late PostProcess 执行 Mod 处理、提交
-ImGui 并结束输入快照。`OnProcess` 仍在 `CKContext::Process` 内部。完整的跳帧
+BML 在 late PostProcess 中先执行普通 Mod 处理（含 `OnProcess`）再开启 ImGui 帧、
+派发 `OnUiDraw` 并发布输入捕获快照。`OnProcess` 仍在 `CKContext::Process` 内部。完整的跳帧
 与回调顺序见[生命周期参考](ref-lifecycle.md#process-render)。
 
 ---
@@ -104,31 +104,29 @@ void OnProcess(const BML::Context &in ctx)
 
 **适合做的事**：
 
-- 检查输入
-- 更新数据
-- 提交 ImGui 窗口
+- 检查输入（如需知道 UI 是否捕获键鼠，读取 `ctx.HUD().ReadInputCapture(...)`）
+- 更新游戏状态与数据
 
 ```angelscript
 void OnProcess(const BML::Context &in ctx) {
     HandleWindowToggle(ctx);
-    UpdateFps();
-    DrawWindow();
 }
 ```
 
 **不要做的事**：
 
+- 在 `OnProcess` 中调用 ImGui / `BML::Bui`（请在 `OnLoad` 中订阅 `ctx.Events().OnUiDraw` 绘制界面）
 - 每帧写日志（日志文件会迅速膨胀到几百 MB）
 - 在里面注册命令或读配置（那是一次性动作，放 `OnLoad`）
 - 做耗时运算（搜索文件、解析大数据）。每帧有 16ms 预算（60fps），超了就会卡顿
 
-### 为什么 OnProcess 和 ImGui 的关系如此紧密
+### OnProcess 与 OnUiDraw 的分工
 
-第 04 章提到：ImGui 是即时模式 UI，每帧提交才能持续显示。而 `OnProcess` 恰好就是每帧调用的函数。所以你在 `OnProcess` 里调用 `ImGui::Begin`/`End`，窗口就每帧都在；这一帧不调用，窗口就消失。
+第 04 章提到：ImGui 是即时模式 UI，每帧提交才能持续显示。BML 把普通逻辑和 UI 绘制明确拆开：`OnProcess` 在 ImGui 帧之外处理输入与游戏逻辑，而通过 `ctx.Events().OnUiDraw(...)` 订阅的回调在每帧活动的 ImGui 帧内提交 `ImGui::Begin`/`End` 和 `BML::Bui` 控件。
 
 ### 成员变量在帧之间活着
 
-`OnProcess` 结束后，脚本类的成员变量不会销毁。下一帧进来时，`showWindow`、`fps` 这些值和上一帧结束时一样。这就是成员变量能充当「状态」的原因，在第 04 章里 `showWindow` 记住窗口开关，`fps` 记住帧率。
+`OnProcess` 和 `OnUiDraw` 结束后，脚本类的成员变量不会销毁。下一帧进来时，`showWindow`、`fps` 这些值和上一帧结束时一样。这就是成员变量能充当「状态」的原因，在第 04 章里 `showWindow` 记住窗口开关，`fps` 记住帧率。
 
 ---
 
@@ -206,9 +204,9 @@ void OnRender(const BML::Context &in ctx, const BML::RenderEvent &in event)
 
 **触发时机**：每帧的 Virtools 渲染阶段，在 `OnProcess` 之后。
 
-**和 OnProcess 的区别**：`OnProcess` 位于 BML+ 的活动 ImGui 帧中，前面教程里的
-ImGui 窗口和 `BML::Bui` 控件都应在这里提交。`OnRender` 用于接收 Virtools 渲染
-回调及其 `RenderEvent.Flags`，不用于提交 BML/ImGui 绘制命令。
+**和 OnProcess / OnUiDraw 的区别**：`OnProcess` 处理普通逻辑，ImGui 窗口和 `BML::Bui`
+控件在 `ctx.Events().OnUiDraw` 回调中提交；`OnRender` 用于接收 Virtools 渲染回调及其
+`RenderEvent.Flags`，不用于提交 BML/ImGui 绘制命令。
 
 **不要做的事**：
 

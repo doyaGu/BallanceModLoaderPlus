@@ -10,9 +10,18 @@
 #include <oniguruma.h>
 
 #include "Hooks/InputHook.h"
+#include "Loader/ModContext.h"
 #include "Logging/Logger.h"
 
 #include "StringUtils.h"
+
+namespace {
+std::uint64_t CurrentHostTick() {
+    if (ModContext *context = BML_GetModContext())
+        return context->GetHostTickSequence();
+    return ::ImGui::GetCurrentContext() ? static_cast<std::uint64_t>(::ImGui::GetFrameCount()) : 0;
+}
+} // namespace
 
 MapMenu::MapMenu(MapMenuState::MapLoader loader)
     : m_State(std::move(loader)),
@@ -45,17 +54,16 @@ bool MapMenu::Open(const std::string &id) {
 
     BuiHost::BlockKeyboardInput(this);
     m_PendingRoute = id;
-    // Virtools menu callbacks run after ImGui::NewFrame(). Open on the next
-    // frame, after the opening key's ImGui ownership has taken effect.
-    m_OpenRequestFrame = ImGui::GetCurrentContext()
-        ? ImGui::GetFrameCount() : -1;
+    // Record the host tick of the open request so the opening key is locked
+    // during this draw tick and only drives menu navigation on the next tick.
+    m_OpenRequestTick = CurrentHostTick();
     return true;
 }
 
 bool MapMenu::Close() {
     if (!m_PendingRoute.empty()) {
         m_PendingRoute.clear();
-        m_OpenRequestFrame = -1;
+        m_OpenRequestTick = 0;
         ReleaseInput();
         return true;
     }
@@ -78,12 +86,10 @@ void MapMenu::SetMaxDepth(int depth) {
 }
 
 bool MapMenu::Render() {
-    if (!m_PendingRoute.empty() &&
-        (!ImGui::GetCurrentContext() ||
-         ImGui::GetFrameCount() != m_OpenRequestFrame)) {
+    if (!m_PendingRoute.empty() && CurrentHostTick() > m_OpenRequestTick) {
         std::string route = std::move(m_PendingRoute);
         m_PendingRoute.clear();
-        m_OpenRequestFrame = -1;
+        m_OpenRequestTick = 0;
         m_State.RefreshMaps();
         if (!m_Routes.Open(route)) {
             ReleaseInput();

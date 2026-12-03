@@ -378,6 +378,8 @@ funcdef void PhysicalizeEventCallback(const Context&in, const PhysicalizeEvent&i
 
 funcdef void ObjectEventCallback(const Context&in, const ObjectEvent&in);
 
+funcdef void UiDrawCallback(const Context&in, UiFrame&inout);
+
 funcdef void MenuPageDraw(MenuPageFrame&inout);
 
 funcdef void MenuPageEnter(MenuPageEnterReason);
@@ -653,8 +655,19 @@ class CommandHandle {
     int Cancel();
 }
 
+class UiFrame {
+    UiFrame();
+    bool IsValid() const;
+    uint64 get_FrameSequence() const;
+    BML::Vec2 get_ViewportPos() const;
+    BML::Vec2 get_ViewportSize() const;
+    bool get_WantCaptureMouse() const;
+    bool get_WantCaptureKeyboard() const;
+}
+
 class MenuPageFrame {
     MenuPageFrame();
+    bool IsValid() const;
     bool Push(const string&in id);
     bool Replace(const string&in id);
     void Back();
@@ -1203,6 +1216,8 @@ class Events {
     int OnPhysicalize(BML::PhysicalizeEventCallback@+ callback, BML::EventHandle@&out handle) const;
     int OnUnphysicalize(BML::ObjectEventCallback@+ callback) const;
     int OnUnphysicalize(BML::ObjectEventCallback@+ callback, BML::EventHandle@&out handle) const;
+    int OnUiDraw(BML::UiDrawCallback@+ callback) const;
+    int OnUiDraw(BML::UiDrawCallback@+ callback, BML::EventHandle@&out handle) const;
     int OnPreStartMenu(BML::EventCallback@+ callback) const;
     int OnPreStartMenu(BML::EventCallback@+ callback, BML::EventHandle@&out handle) const;
     int OnPostStartMenu(BML::EventCallback@+ callback) const;
@@ -1319,22 +1334,28 @@ class HUD {
     void ShowMessage(const string&in message) const;
     int ClearMessages() const;
     int ReadState(BML::HUDState&out state) const;
+    int ConfiguredMode(int&out mode) const;
+    int EffectiveMode(int&out mode) const;
     int Mode(int&out mode) const;
     int SetMode(int mode) const;
     int ShowTitle(bool visible) const;
     int ShowFPS(bool visible) const;
-    int OpenModsMenu() const;
-    int CloseModsMenu() const;
-    int OpenMapMenu() const;
-    int CloseMapMenu() const;
-    int SkipNextRender() const;
-    int SetWidescreenAdjustment(bool enabled) const;
+    int ShowSRTimer(bool visible) const;
+    int ClearTitleOverride() const;
+    int ClearFPSOverride() const;
+    int ClearSRTimerOverride() const;
+    int ClearOverrides() const;
+    int ReadInputCapture(BML::UIInputCapture&out capture) const;
 }
 
 class Menu {
     bool IsValid() const;
     int RegisterPage(const BML::MenuPageDefinition&in definition, BML::MenuPageDraw@+ draw, BML::MenuPageEnter@+ enter = null, BML::MenuPageLeave@+ leave = null) const;
     int RegisterPage(const BML::MenuPageDefinition&in definition, BML::MenuPageDraw@+ draw, BML::MenuPageHandle@&out page, BML::MenuPageEnter@+ enter = null, BML::MenuPageLeave@+ leave = null) const;
+    int OpenModsMenu() const;
+    int CloseModsMenu() const;
+    int OpenMapMenu() const;
+    int CloseMapMenu() const;
 }
 
 class Mods {
@@ -1421,7 +1442,17 @@ class HUDState {
     HUDState();
     HUDState(const BML::HUDState&in);
     BML::HUDState& opAssign(const BML::HUDState&in);
+    int get_ConfiguredMode() const;
+    int get_EffectiveMode() const;
     int get_Mode() const;
+}
+
+class UIInputCapture {
+    UIInputCapture();
+    UIInputCapture(const BML::UIInputCapture&in);
+    BML::UIInputCapture& opAssign(const BML::UIInputCapture&in);
+    bool get_WantCaptureMouse() const;
+    bool get_WantCaptureKeyboard() const;
 }
 
 string GetVersion();
@@ -3014,6 +3045,8 @@ class View {
     int SetIC(const BML::ObjectRef&in object, bool hierarchy = false) const;
     int RestoreIC(const BML::ObjectRef&in object, bool hierarchy = false) const;
     int Show(const BML::ObjectRef&in object, BML::ShowOption option, bool hierarchy = false) const;
+    int SkipNextRender() const;
+    int SetWidescreenAdjustment(bool enabled) const;
 }
 
 class ObjectInfo {
@@ -3048,6 +3081,7 @@ class View {
     int ReadTimerState(BML::Speedrun::TimerState&out state) const;
     int Elapsed(float&out elapsedMs) const;
     int SetVisible(bool visible) const;
+    int ClearVisibleOverride() const;
     int Start() const;
     int Pause() const;
     int Reset() const;

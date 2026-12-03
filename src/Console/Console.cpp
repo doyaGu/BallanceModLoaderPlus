@@ -210,7 +210,9 @@ void Console::CloseCommandBar() {
     m_CommandBar.ToggleCommandBar(false);
 }
 
-void Console::OnProcess() {
+void Console::OnUiDraw() {
+    m_CommandBar.FlushPendingFocusClear();
+
     if (!m_CommandBar.IsVisible() && ImGui::IsKeyPressed(ImGuiKey_Slash, false)) {
         if (m_Logger) {
             m_Logger->Info("Toggle Command Bar");

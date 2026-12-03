@@ -117,12 +117,13 @@ class BMLBindingsSmokeMod {
                 " child=" +
                 (menuChild !is null && menuChild.IsValid() ? "true" : "false"));
     ctx.Events().OnExitGame(BML::EventCallback(this.OnExitGame));
+    ctx.Events().OnUiDraw(BML::UiDrawCallback(this.OnUiDraw));
   }
 
-  void OnProcess(const BML::Context &in ctx) {
+  void OnUiDraw(const BML::Context &in ctx, BML::UiFrame &inout frame) {
     if (!loggedImGuiDraw) {
       ImDrawList@ drawList = ImGui::GetForegroundDrawList();
-      if (drawList !is null) {
+      if (drawList !is null && frame.IsValid() && frame.FrameSequence > 0) {
         const ImVec2 topLeft(16.0f, 96.0f);
         const ImVec2 topRight(56.0f, 96.0f);
         const ImVec2 bottomRight(56.0f, 120.0f);
@@ -138,7 +139,9 @@ class BMLBindingsSmokeMod {
         loggedImGuiDraw = true;
       }
     }
+  }
 
+  void OnProcess(const BML::Context &in ctx) {
     if (!loggedGameplay) {
       BML::Gameplay::CatalogList@ catalog;
       int status = ctx.Gameplay().Catalog(catalog);

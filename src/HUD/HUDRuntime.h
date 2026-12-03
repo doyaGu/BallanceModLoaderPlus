@@ -1,9 +1,13 @@
 #ifndef BML_HUDRUNTIME_H
 #define BML_HUDRUNTIME_H
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "HUD/FpsCounter.h"
 #include "HUD/HUD.h"
@@ -28,19 +32,27 @@ public:
 
     void OnLoad(ModContext &bml);
     void OnUnload();
-    void OnProcess(uint32_t gameTick, float gameDeltaMilliseconds, bool hasGameplayTimer);
+    void OnTick(uint32_t gameTick, float gameDeltaMilliseconds, bool hasGameplayTimer);
+    void OnUiDraw();
     void OnRenderFrame();
 
     void OnMenuStart();
     void OnLevelStart();
     void OnLevelExit();
 
-    int GetMode() const;
+    // Persistent configured HUD bitmask (writes ShowTitle/ShowFPS/ShowSRTimer config only).
+    int GetConfiguredMode() const;
+    int GetEffectiveMode() const;
+    int GetMode() const { return GetConfiguredMode(); }
     void SetMode(int mode);
 
-    void ShowTitle(bool show);
-    void ShowFPS(bool show);
-    void ShowSRTimer(bool show);
+    // Owner-scoped temporary visibility overrides. Never write persistent config.
+    // The last active override set on a given element bit wins; clearing or owner
+    // unload restores the previous active override or the configured value.
+    bool SetElementOverride(std::string_view ownerId, int elementBit, bool visible);
+    bool ClearElementOverride(std::string_view ownerId, int elementBit);
+    void ClearOwnerOverrides(std::string_view ownerId);
+    void ClearAllOverrides();
 
     void StartSRTimer(uint32_t gameTick);
     void PauseSRTimer();
@@ -50,6 +62,16 @@ public:
 
 private:
     friend class HUDCommand;
+
+    struct VisibilityOverride {
+        std::string OwnerId;
+        bool Visible = false;
+        uint64_t Seq = 0;
+    };
+
+    static int BitIndexForElement(int elementBit) noexcept;
+    bool ResolveEffectiveBit(int elementBit) const noexcept;
+    void RefreshEffectiveVisibility();
 
     HUD &GetWindow() { return m_Window; }
     void SetFPSUpdateFrequency(uint32_t frames);
@@ -83,6 +105,9 @@ private:
     FpsCounter m_FPSCounter;
     SRTimer m_SRTimer;
     bool m_LastCheatState = false;
+    bool m_InLevel = false;
+    uint64_t m_NextOverrideSeq = 0;
+    std::array<std::vector<VisibilityOverride>, 3> m_Overrides;
 
     std::shared_ptr<HUDElement> m_TitleElement;
     std::shared_ptr<HUDElement> m_FPSElement;
