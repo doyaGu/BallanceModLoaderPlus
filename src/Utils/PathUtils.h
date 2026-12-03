@@ -246,11 +246,19 @@ namespace utils {
     std::vector<std::string> ListFilesA(const std::string &dir, const std::string &pattern = "*");
     std::vector<std::wstring> ListFilesW(const std::wstring &dir, const std::wstring &pattern = L"*");
     std::vector<std::string> ListFilesUtf8(const std::string &dir, const std::string &pattern = "*");
+    bool ListFilesW(const std::wstring &dir, std::vector<std::wstring> &out, std::uint32_t &error,
+                    const std::wstring &pattern = L"*");
+    bool ListFilesUtf8(const std::string &dir, std::vector<std::string> &out, std::uint32_t &error,
+                       const std::string &pattern = "*");
     bool ListFilePathsRecursiveW(const std::wstring &dir, std::vector<std::wstring> &files);
 
     std::vector<std::string> ListDirectoriesA(const std::string &dir, const std::string &pattern = "*");
     std::vector<std::wstring> ListDirectoriesW(const std::wstring &dir, const std::wstring &pattern = L"*");
     std::vector<std::string> ListDirectoriesUtf8(const std::string &dir, const std::string &pattern = "*");
+    bool ListDirectoriesW(const std::wstring &dir, std::vector<std::wstring> &out, std::uint32_t &error,
+                          const std::wstring &pattern = L"*");
+    bool ListDirectoriesUtf8(const std::string &dir, std::vector<std::string> &out, std::uint32_t &error,
+                             const std::string &pattern = "*");
 }
 
 #endif // BML_PATHUTILS_H

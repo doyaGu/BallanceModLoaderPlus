@@ -190,6 +190,18 @@ void BML_TestCAbiMemoryOwnership(char **strings, wchar_t **wideStrings, size_t c
     BML_FreeWStringArray(wideStrings, count);
 }
 
+int BML_TestCAbiDirectoryListing(const char *dir, char ***outItems, size_t *outCount) {
+    int (BML_CDECL *listFiles)(const char *, const char *, char ***, size_t *) =
+        &BML_ListFilesUtf8Ex;
+    int (BML_CDECL *listDirs)(const char *, const char *, char ***, size_t *) =
+        &BML_ListDirectoriesUtf8Ex;
+    if (!dir || !outItems || !outCount)
+        return BML_ERROR_INVALID_PARAMETER;
+    return listFiles != NULL && listDirs != NULL
+        ? listFiles(dir, "*", outItems, outCount)
+        : BML_ERROR_FAIL;
+}
+
 // Runtime directories use the explicit Context and caller-owned UTF-8 buffer.
 int BML_TestCAbiContextDirectory(BML_ModContextHandle context, char *buffer,
                                 size_t capacity, size_t *required) {

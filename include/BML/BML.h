@@ -240,18 +240,24 @@ BML_EXPORT char *BML_CDECL BML_CreateTempFileUtf8(const char *prefix);
 
 // Directory listing. The names are returned as an array to be released with
 // BML_FreeStringArray, and count is always written, including on failure. A null
-// return with count 0 is what an empty or unreadable directory gives, so these two
-// cases are not told apart. A null pattern means every entry, and the pattern is a
-// Windows wildcard matched by the file system, not a regular expression. The entries
-// are bare names rather than paths, so combine each with dir before opening it, and
-// the listing does not recurse.
+// return with count 0 from BML_ListFiles*/BML_ListDirectories* is what an empty or
+// unreadable directory gives; BML_ListFilesUtf8Ex and BML_ListDirectoriesUtf8Ex
+// return BML_OK (with *outItems = NULL and *outCount = 0 when empty) or a
+// negative BML_ERROR_* code on failure. A null pattern means every entry, and the
+// pattern is matched as a literal wildcard (* and ?) on bare entry names without path
+// separators. The entries are bare names rather than paths, so combine each with
+// dir before opening it, and the listing does not recurse.
 BML_EXPORT char **BML_CDECL BML_ListFilesA(const char *dir, const char *pattern, size_t *count);
 BML_EXPORT wchar_t **BML_CDECL BML_ListFilesW(const wchar_t *dir, const wchar_t *pattern, size_t *count);
 BML_EXPORT char **BML_CDECL BML_ListFilesUtf8(const char *dir, const char *pattern, size_t *count);
+BML_EXPORT int BML_CDECL BML_ListFilesUtf8Ex(const char *dir, const char *pattern,
+                                             char ***outItems, size_t *outCount);
 
 BML_EXPORT char **BML_CDECL BML_ListDirectoriesA(const char *dir, const char *pattern, size_t *count);
 BML_EXPORT wchar_t **BML_CDECL BML_ListDirectoriesW(const wchar_t *dir, const wchar_t *pattern, size_t *count);
 BML_EXPORT char **BML_CDECL BML_ListDirectoriesUtf8(const char *dir, const char *pattern, size_t *count);
+BML_EXPORT int BML_CDECL BML_ListDirectoriesUtf8Ex(const char *dir, const char *pattern,
+                                                   char ***outItems, size_t *outCount);
 
 BML_END_CDECLS
 

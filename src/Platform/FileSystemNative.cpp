@@ -1,12 +1,16 @@
 #include "FileSystemNative.h"
 #include "FileError.h"
+#include "PathLexical.h"
 #include "StringUtils.h"
 #if BML_RUNTIME_SDL
 #include <SDL3/SDL_properties.h>
 #endif
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <cwchar>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -15,6 +19,8 @@
 #include <Windows.h>
 #else
 #include <cerrno>
+#include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #ifdef __APPLE__
@@ -31,19 +37,68 @@ std::uint64_t ProcessId() {
     return static_cast<std::uint64_t>(getpid());
 #endif
 }
+#ifndef _WIN32
+namespace {
+
+std::uint32_t MapPosixFileError(int err) noexcept {
+    switch (err) {
+    case 0: return FileError::ReadFault;
+    case ENOENT: return FileError::NotFound;
+    case ENOTDIR: return FileError::PathNotFound;
+    case EACCES:
+    case EPERM: return FileError::AccessDenied;
+    case EEXIST: return FileError::FileExists;
+    case ENOMEM: return FileError::OutOfMemory;
+    case EINVAL:
+    case ENAMETOOLONG: return FileError::InvalidName;
+    default: return FileError::ReadFault;
+    }
+}
+
+bool MatchWildcard(std::wstring_view text, std::wstring_view pattern) noexcept {
+    size_t ti = 0;
+    size_t pi = 0;
+    size_t starPi = std::wstring_view::npos;
+    size_t starTi = 0;
+    while (ti < text.size()) {
+        if (pi < pattern.size() && (pattern[pi] == L'?' || pattern[pi] == text[ti])) {
+            ++ti;
+            ++pi;
+        } else if (pi < pattern.size() && pattern[pi] == L'*') {
+            starPi = pi++;
+            starTi = ti;
+        } else if (starPi != std::wstring_view::npos) {
+            pi = starPi + 1;
+            ti = ++starTi;
+        } else {
+            return false;
+        }
+    }
+    while (pi < pattern.size() && pattern[pi] == L'*')
+        ++pi;
+    return pi == pattern.size();
+}
+
+} // namespace
+#else
+namespace {
+
+std::uint32_t NormalizeWin32ListError(DWORD err) noexcept {
+    if (err == ERROR_SUCCESS)
+        return FileError::ReadFault;
+    if (err == ERROR_BAD_PATHNAME || err == ERROR_FILENAME_EXCED_RANGE)
+        return FileError::InvalidName;
+    return err;
+}
+
+} // namespace
+#endif
+
 std::uint32_t LastFileError() {
 #ifdef _WIN32
     return GetLastError();
 #else
-    switch (errno) {
-    case 0: return FileError::ReadFault;
-    case ENOENT: return FileError::NotFound;
-    case ENOTDIR: return FileError::PathNotFound;
-    case EACCES: case EPERM: return FileError::AccessDenied;
-    case EEXIST: return FileError::FileExists;
-    case EINVAL: case ENAMETOOLONG: return FileError::InvalidName;
-    default: return FileError::ReadFault;
-    }
+    return MapPosixFileError(errno);
 #endif
 }
 std::string CanonicalPath(const std::string &path) {
@@ -250,5 +305,164 @@ std::string ExecutablePath() {
         path.resize(path.size() * 2);
     }
 #endif
+}
+
+bool ListDirectoryEntries(const std::wstring &directory, const std::wstring &pattern,
+                          bool directories, std::vector<std::wstring> &out,
+                          std::uint32_t &error) {
+    out.clear();
+    if (directory.empty() || directory.find(L'\0') != std::wstring::npos ||
+        pattern.find(L'\0') != std::wstring::npos ||
+        pattern.find_first_of(L"/\\") != std::wstring::npos) {
+        error = FileError::InvalidName;
+        return false;
+    }
+
+    const std::wstring effectivePattern = pattern.empty() ? std::wstring(L"*") : pattern;
+
+#ifdef _WIN32
+    std::wstring searchPath = directory;
+    const wchar_t back = searchPath.back();
+    if (back != L'\\' && back != L'/' && back != L':')
+        searchPath.push_back(L'\\');
+    searchPath.append(effectivePattern);
+
+    WIN32_FIND_DATAW findData{};
+    HANDLE hFind = ::FindFirstFileW(searchPath.c_str(), &findData);
+    if (hFind == INVALID_HANDLE_VALUE) {
+        const DWORD findErr = ::GetLastError();
+        if (findErr == ERROR_FILE_NOT_FOUND || findErr == ERROR_NO_MORE_FILES) {
+            const DWORD attrs = ::GetFileAttributesW(directory.c_str());
+            if (attrs == INVALID_FILE_ATTRIBUTES) {
+                error = NormalizeWin32ListError(::GetLastError());
+                return false;
+            }
+            if ((attrs & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+                error = FileError::Directory;
+                return false;
+            }
+            error = FileError::Success;
+            return true;
+        }
+        error = NormalizeWin32ListError(findErr);
+        return false;
+    }
+
+    struct FindCloser {
+        HANDLE Handle;
+        ~FindCloser() {
+            if (Handle != INVALID_HANDLE_VALUE)
+                ::FindClose(Handle);
+        }
+    } closeGuard{hFind};
+
+    do {
+        const bool isDir = (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (isDir != directories)
+            continue;
+        if (directories &&
+            (std::wcscmp(findData.cFileName, L".") == 0 ||
+             std::wcscmp(findData.cFileName, L"..") == 0)) {
+            continue;
+        }
+        out.emplace_back(findData.cFileName);
+    } while (::FindNextFileW(hFind, &findData));
+
+    const DWORD nextErr = ::GetLastError();
+    if (nextErr != ERROR_NO_MORE_FILES) {
+        out.clear();
+        error = NormalizeWin32ListError(nextErr);
+        return false;
+    }
+
+    std::sort(out.begin(), out.end());
+    error = FileError::Success;
+    return true;
+#else
+    if (utils::Utf8ToUtf16(utils::Utf16ToUtf8(directory)) != directory ||
+        utils::Utf8ToUtf16(utils::Utf16ToUtf8(effectivePattern)) != effectivePattern) {
+        error = FileError::InvalidName;
+        return false;
+    }
+
+    const std::string dirPath = utils::path::Path(directory);
+    DIR *rawDir = ::opendir(dirPath.c_str());
+    if (!rawDir) {
+        error = MapPosixFileError(errno);
+        return false;
+    }
+    const std::unique_ptr<DIR, int (*)(DIR *)> dirGuard(rawDir, &::closedir);
+
+    const int dirFd = ::dirfd(rawDir);
+    if (dirFd < 0) {
+        error = MapPosixFileError(errno);
+        return false;
+    }
+
+    for (;;) {
+        errno = 0;
+        dirent *entry = ::readdir(rawDir);
+        if (!entry) {
+            const int readErr = errno;
+            if (readErr != 0) {
+                out.clear();
+                error = MapPosixFileError(readErr);
+                return false;
+            }
+            break;
+        }
+
+        const char *name = entry->d_name;
+        if (!name || std::strcmp(name, ".") == 0 || std::strcmp(name, "..") == 0)
+            continue;
+
+        std::wstring wideName;
+        if (!utils::TryUtf8ToUtf16(name, wideName)) {
+            out.clear();
+            error = FileError::InvalidData;
+            return false;
+        }
+        if (!MatchWildcard(wideName, effectivePattern))
+            continue;
+
+        struct stat info {};
+        if (::fstatat(dirFd, name, &info, 0) != 0) {
+            const int statErr = errno;
+            if (statErr == ENOENT || statErr == ENOTDIR || statErr == ELOOP)
+                continue;
+            out.clear();
+            error = MapPosixFileError(statErr);
+            return false;
+        }
+
+        const bool include = directories ? S_ISDIR(info.st_mode) : S_ISREG(info.st_mode);
+        if (include)
+            out.push_back(std::move(wideName));
+    }
+
+    std::sort(out.begin(), out.end());
+    error = FileError::Success;
+    return true;
+#endif
+}
+
+bool ListDirectoryEntriesUtf8(const std::string &directory, const std::string &pattern,
+                              bool directories, std::vector<std::string> &out,
+                              std::uint32_t &error) {
+    out.clear();
+    std::wstring wideDirectory;
+    std::wstring widePattern;
+    if (directory.empty() || !utils::TryUtf8ToUtf16(directory, wideDirectory) ||
+        !utils::TryUtf8ToUtf16(pattern, widePattern)) {
+        error = FileError::InvalidName;
+        return false;
+    }
+    std::vector<std::wstring> wideEntries;
+    if (!ListDirectoryEntries(wideDirectory, widePattern, directories, wideEntries, error))
+        return false;
+    out.reserve(wideEntries.size());
+    for (const auto &entry : wideEntries)
+        out.push_back(utils::Utf16ToUtf8(entry));
+    return true;
 }
 }

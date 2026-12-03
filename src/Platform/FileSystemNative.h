@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace BML::Platform {
 // SDL owns ordinary filesystem operations. Use native calls for operations
@@ -28,4 +29,10 @@ bool SetWorkingDirectory(const std::string &path);
 std::string ExecutablePath();
 std::uint32_t LastFileError();
 std::uint64_t ProcessId();
+bool ListDirectoryEntries(const std::wstring &directory, const std::wstring &pattern,
+                          bool directories, std::vector<std::wstring> &out,
+                          std::uint32_t &error);
+bool ListDirectoryEntriesUtf8(const std::string &directory, const std::string &pattern,
+                              bool directories, std::vector<std::string> &out,
+                              std::uint32_t &error);
 }

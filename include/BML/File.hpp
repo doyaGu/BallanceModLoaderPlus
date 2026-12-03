@@ -88,16 +88,23 @@ inline Result<void> RunUtf8PairAction(std::string_view source, std::string_view 
 
 inline Result<std::vector<std::string>> RunUtf8List(
     std::string_view dir, std::string_view pattern,
-    char **(BML_CDECL *fn)(const char *, const char *, size_t *)) {
+    int(BML_CDECL *fn)(const char *, const char *, char ***, size_t *)) {
     try {
         if (!fn || !IsText(dir) || dir.empty() || !IsText(pattern))
             return Result<std::vector<std::string>>::Failure(BML_ERROR_INVALID_PARAMETER);
         const std::string dirStr(dir);
-        if (!BML_DirectoryExistsUtf8(dirStr.c_str()))
-            return Result<std::vector<std::string>>::Failure(BML_ERROR_NOT_FOUND);
         const std::string patternStr(pattern);
+        char **items = nullptr;
         size_t count = 0;
-        char **items = fn(dirStr.c_str(), patternStr.empty() ? nullptr : patternStr.c_str(), &count);
+        const int code = fn(
+            dirStr.c_str(), patternStr.empty() ? nullptr : patternStr.c_str(), &items, &count);
+        if (code != BML_OK) {
+            if (items)
+                BML_FreeStringArray(items, count);
+            return Result<std::vector<std::string>>::Failure(code);
+        }
+        if (!items && count != 0)
+            return Result<std::vector<std::string>>::Failure(BML_ERROR_FAIL);
         return Result<std::vector<std::string>>::Success(TakeOwnedUtf8StringArray(items, count));
     } catch (const std::bad_alloc &) {
         return Result<std::vector<std::string>>::Failure(BML_ERROR_OUT_OF_MEMORY);
@@ -292,12 +299,12 @@ namespace BML::File {
 
 [[nodiscard]] inline Result<std::vector<std::string>> ListFiles(std::string_view dir,
                                                                 std::string_view pattern = {}) {
-    return BML::Detail::RunUtf8List(dir, pattern, &BML_ListFilesUtf8);
+    return BML::Detail::RunUtf8List(dir, pattern, &BML_ListFilesUtf8Ex);
 }
 
 [[nodiscard]] inline Result<std::vector<std::string>> ListDirectories(
     std::string_view dir, std::string_view pattern = {}) {
-    return BML::Detail::RunUtf8List(dir, pattern, &BML_ListDirectoriesUtf8);
+    return BML::Detail::RunUtf8List(dir, pattern, &BML_ListDirectoriesUtf8Ex);
 }
 
 } // namespace BML::File

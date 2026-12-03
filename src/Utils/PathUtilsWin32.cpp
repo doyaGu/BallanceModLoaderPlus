@@ -1,6 +1,7 @@
 #include "PathUtils.h"
 #include "PathLexical.h"
 #include "PathUtilsDetail.h"
+#include "Platform/FileError.h"
 #include "Platform/FileSystemNative.h"
 #include "StringUtils.h"
 
@@ -1329,36 +1330,31 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
         return files;
     }
 
+    bool ListFilesW(const std::wstring &dir,
+                    std::vector<std::wstring> &out,
+                    std::uint32_t &error,
+                    const std::wstring &pattern) {
+        return BML::Platform::ListDirectoryEntries(dir, pattern, false, out, error);
+    }
+
     std::vector<std::wstring> ListFilesW(const std::wstring &dir, const std::wstring &pattern) {
         std::vector<std::wstring> files;
-
-        if (!DirectoryExistsW(dir))
-            return files;
-
-        std::wstring searchPath = CombinePathW(dir, pattern);
-        WIN32_FIND_DATAW findData;
-        HANDLE hFind = FindFirstFileW(searchPath.c_str(), &findData);
-
-        if (hFind == INVALID_HANDLE_VALUE)
-            return files;
-
-        do {
-            if ((findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
-                files.push_back(findData.cFileName);
-            }
-        } while (FindNextFileW(hFind, &findData));
-
-        FindClose(hFind);
+        std::uint32_t error = BML::Platform::FileError::Success;
+        (void)ListFilesW(dir, files, error, pattern);
         return files;
     }
 
+    bool ListFilesUtf8(const std::string &dir,
+                       std::vector<std::string> &out,
+                       std::uint32_t &error,
+                       const std::string &pattern) {
+        return BML::Platform::ListDirectoryEntriesUtf8(dir, pattern, false, out, error);
+    }
+
     std::vector<std::string> ListFilesUtf8(const std::string &dir, const std::string &pattern) {
-        std::vector<std::wstring> wideFiles = ListFilesW(Utf8ToUtf16(dir), Utf8ToUtf16(pattern));
         std::vector<std::string> files;
-        files.reserve(wideFiles.size());
-        for (const auto &wideFile : wideFiles) {
-            files.push_back(Utf16ToUtf8(wideFile));
-        }
+        std::uint32_t error = BML::Platform::FileError::Success;
+        (void)ListFilesUtf8(dir, files, error, pattern);
         return files;
     }
 
@@ -1392,38 +1388,31 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
         return directories;
     }
 
+    bool ListDirectoriesW(const std::wstring &dir,
+                          std::vector<std::wstring> &out,
+                          std::uint32_t &error,
+                          const std::wstring &pattern) {
+        return BML::Platform::ListDirectoryEntries(dir, pattern, true, out, error);
+    }
+
     std::vector<std::wstring> ListDirectoriesW(const std::wstring &dir, const std::wstring &pattern) {
         std::vector<std::wstring> directories;
-
-        if (!DirectoryExistsW(dir))
-            return directories;
-
-        std::wstring searchPath = CombinePathW(dir, pattern);
-        WIN32_FIND_DATAW findData;
-        HANDLE hFind = FindFirstFileW(searchPath.c_str(), &findData);
-
-        if (hFind == INVALID_HANDLE_VALUE)
-            return directories;
-
-        do {
-            if ((findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
-                wcscmp(findData.cFileName, L".") != 0 &&
-                wcscmp(findData.cFileName, L"..") != 0) {
-                directories.push_back(findData.cFileName);
-            }
-        } while (FindNextFileW(hFind, &findData));
-
-        FindClose(hFind);
+        std::uint32_t error = BML::Platform::FileError::Success;
+        (void)ListDirectoriesW(dir, directories, error, pattern);
         return directories;
     }
 
+    bool ListDirectoriesUtf8(const std::string &dir,
+                             std::vector<std::string> &out,
+                             std::uint32_t &error,
+                             const std::string &pattern) {
+        return BML::Platform::ListDirectoryEntriesUtf8(dir, pattern, true, out, error);
+    }
+
     std::vector<std::string> ListDirectoriesUtf8(const std::string &dir, const std::string &pattern) {
-        std::vector<std::wstring> wideDirs = ListDirectoriesW(Utf8ToUtf16(dir), Utf8ToUtf16(pattern));
         std::vector<std::string> directories;
-        directories.reserve(wideDirs.size());
-        for (const auto &wideDir : wideDirs) {
-            directories.push_back(Utf16ToUtf8(wideDir));
-        }
+        std::uint32_t error = BML::Platform::FileError::Success;
+        (void)ListDirectoriesUtf8(dir, directories, error, pattern);
         return directories;
     }
 }

@@ -7,9 +7,11 @@
 #endif
 
 #include <limits>
+#include <new>
 
 #include "BML/BML.h"
 #include "PathUtils.h"
+#include "Platform/FileError.h"
 #include "StringUtils.h"
 
 namespace {
@@ -111,6 +113,82 @@ T **AllocatePointerArray(size_t count) {
     if (!MultiplySizeChecked(count, sizeof(T *), &bytes))
         return nullptr;
     return static_cast<T **>(malloc(bytes));
+}
+
+int MapFileErrorToBml(std::uint32_t error) noexcept {
+    namespace E = BML::Platform::FileError;
+    switch (error) {
+    case E::Success: return BML_OK;
+    case E::NotFound:
+    case E::PathNotFound:
+    case E::Directory: return BML_ERROR_NOT_FOUND;
+    case E::AccessDenied: return BML_ERROR_ACCESS_DENIED;
+    case E::InvalidName: return BML_ERROR_INVALID_PARAMETER;
+    case E::NotEnoughMemory:
+    case E::OutOfMemory: return BML_ERROR_OUT_OF_MEMORY;
+    default: return BML_ERROR_FAIL;
+    }
+}
+
+int CopyUtf8StringList(const std::vector<std::string> &items,
+                       char ***outItems,
+                       size_t *outCount) noexcept {
+    *outItems = nullptr;
+    *outCount = 0;
+    if (items.empty())
+        return BML_OK;
+
+    char **arr = AllocatePointerArray<char>(items.size());
+    if (!arr)
+        return BML_ERROR_OUT_OF_MEMORY;
+
+    for (size_t i = 0; i < items.size(); ++i) {
+        arr[i] = BML_Strdup(items[i].c_str());
+        if (!arr[i]) {
+            for (size_t j = 0; j < i; ++j) {
+                free(arr[j]);
+            }
+            free(arr);
+            return BML_ERROR_OUT_OF_MEMORY;
+        }
+    }
+
+    *outItems = arr;
+    *outCount = items.size();
+    return BML_OK;
+}
+
+template <typename ListFn>
+int ListDirectoryEntriesUtf8Ex(const char *dir,
+                               const char *pattern,
+                               char ***outItems,
+                               size_t *outCount,
+                               ListFn &&listFn) noexcept {
+    if (outItems)
+        *outItems = nullptr;
+    if (outCount)
+        *outCount = 0;
+    if (!dir || !*dir || !outItems || !outCount)
+        return BML_ERROR_INVALID_PARAMETER;
+
+    try {
+        std::vector<std::string> result;
+        std::uint32_t fileError = BML::Platform::FileError::Success;
+        const std::string patternStr = (pattern && *pattern) ? pattern : "*";
+        if (!listFn(dir, result, fileError, patternStr)) {
+            const int mapped = MapFileErrorToBml(fileError);
+            return mapped < BML_OK ? mapped : BML_ERROR_FAIL;
+        }
+        return CopyUtf8StringList(result, outItems, outCount);
+    } catch (const std::bad_alloc &) {
+        *outItems = nullptr;
+        *outCount = 0;
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        *outItems = nullptr;
+        *outCount = 0;
+        return BML_ERROR_FAIL;
+    }
 }
 }
 
@@ -1336,37 +1414,26 @@ wchar_t **BML_CDECL BML_ListFilesW(const wchar_t *dir, const wchar_t *pattern, s
     return arr;
 }
 
+int BML_CDECL BML_ListFilesUtf8Ex(const char *dir, const char *pattern,
+                                    char ***outItems, size_t *outCount) {
+    return ListDirectoryEntriesUtf8Ex(
+        dir, pattern, outItems, outCount,
+        [](const std::string &d, std::vector<std::string> &out, std::uint32_t &err,
+           const std::string &pat) { return utils::ListFilesUtf8(d, out, err, pat); });
+}
+
 char **BML_CDECL BML_ListFilesUtf8(const char *dir, const char *pattern, size_t *count) {
     if (!dir || !count) {
         if (count) *count = 0;
         return nullptr;
     }
 
-    std::string patternStr = pattern ? pattern : "*";
-    std::vector<std::string> result = utils::ListFilesUtf8(dir, patternStr);
-    *count = result.size();
-
-    if (result.empty()) return nullptr;
-
-    char **arr = AllocatePointerArray<char>(result.size());
-    if (!arr) {
+    char **items = nullptr;
+    if (BML_ListFilesUtf8Ex(dir, pattern, &items, count) != BML_OK) {
         *count = 0;
         return nullptr;
     }
-
-    for (size_t i = 0; i < result.size(); ++i) {
-        arr[i] = BML_Strdup(result[i].c_str());
-        if (!arr[i]) {
-            for (size_t j = 0; j < i; ++j) {
-                free(arr[j]);
-            }
-            free(arr);
-            *count = 0;
-            return nullptr;
-        }
-    }
-
-    return arr;
+    return items;
 }
 
 char **BML_CDECL BML_ListDirectoriesA(const char *dir, const char *pattern, size_t *count) {
@@ -1435,35 +1502,24 @@ wchar_t **BML_CDECL BML_ListDirectoriesW(const wchar_t *dir, const wchar_t *patt
     return arr;
 }
 
+int BML_CDECL BML_ListDirectoriesUtf8Ex(const char *dir, const char *pattern,
+                                          char ***outItems, size_t *outCount) {
+    return ListDirectoryEntriesUtf8Ex(
+        dir, pattern, outItems, outCount,
+        [](const std::string &d, std::vector<std::string> &out, std::uint32_t &err,
+           const std::string &pat) { return utils::ListDirectoriesUtf8(d, out, err, pat); });
+}
+
 char **BML_CDECL BML_ListDirectoriesUtf8(const char *dir, const char *pattern, size_t *count) {
     if (!dir || !count) {
         if (count) *count = 0;
         return nullptr;
     }
 
-    std::string patternStr = pattern ? pattern : "*";
-    std::vector<std::string> result = utils::ListDirectoriesUtf8(dir, patternStr);
-    *count = result.size();
-
-    if (result.empty()) return nullptr;
-
-    char **arr = AllocatePointerArray<char>(result.size());
-    if (!arr) {
+    char **items = nullptr;
+    if (BML_ListDirectoriesUtf8Ex(dir, pattern, &items, count) != BML_OK) {
         *count = 0;
         return nullptr;
     }
-
-    for (size_t i = 0; i < result.size(); ++i) {
-        arr[i] = BML_Strdup(result[i].c_str());
-        if (!arr[i]) {
-            for (size_t j = 0; j < i; ++j) {
-                free(arr[j]);
-            }
-            free(arr);
-            *count = 0;
-            return nullptr;
-        }
-    }
-
-    return arr;
+    return items;
 }

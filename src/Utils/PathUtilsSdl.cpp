@@ -51,28 +51,6 @@ bool RemoveTree(const std::string &path) {
     if (info.type == SDL_PATHTYPE_DIRECTORY && !Enumerate(path, RemoveTree)) return false;
     return SDL_RemovePath(path.c_str());
 }
-std::vector<std::wstring> List(const std::wstring &directory, const std::wstring &pattern, bool directories) {
-    std::vector<std::wstring> result;
-    int count = 0;
-    auto path = Path(directory), filter = Path(pattern);
-#ifdef _WIN32
-    constexpr SDL_GlobFlags flags = SDL_GLOB_CASEINSENSITIVE;
-#else
-    constexpr SDL_GlobFlags flags = 0;
-#endif
-    char **entries = SDL_GlobDirectory(path.c_str(), filter.c_str(), flags, &count);
-    if (!entries) return result;
-    std::unique_ptr<void, decltype(&SDL_free)> owned(entries, SDL_free);
-    for (int i = 0; i < count; ++i) {
-        // The public list APIs describe the immediate directory only.
-        if (SDL_strchr(entries[i], '/')) continue;
-        SDL_PathInfo info{};
-        if (SDL_GetPathInfo(Join(path, entries[i]).c_str(), &info) &&
-            (info.type == SDL_PATHTYPE_DIRECTORY) == directories) result.push_back(Utf8ToUtf16(entries[i]));
-    }
-    std::sort(result.begin(), result.end());
-    return result;
-}
 }
 
 bool FileExistsW(const std::wstring &p) { SDL_PathInfo i{}; return SDL_GetPathInfo(Path(p).c_str(), &i) && i.type == SDL_PATHTYPE_FILE; }
@@ -236,8 +214,24 @@ std::wstring CreateTempFileW(const std::wstring &prefix) {
     }
     return {};
 }
-std::vector<std::wstring> ListFilesW(const std::wstring &p, const std::wstring &pattern) { return List(p, pattern, false); }
-std::vector<std::wstring> ListDirectoriesW(const std::wstring &p, const std::wstring &pattern) { return List(p, pattern, true); }
+bool ListFilesW(const std::wstring &p, std::vector<std::wstring> &out, std::uint32_t &error, const std::wstring &pattern) {
+    return Native::ListDirectoryEntries(p, pattern, false, out, error);
+}
+bool ListDirectoriesW(const std::wstring &p, std::vector<std::wstring> &out, std::uint32_t &error, const std::wstring &pattern) {
+    return Native::ListDirectoryEntries(p, pattern, true, out, error);
+}
+std::vector<std::wstring> ListFilesW(const std::wstring &p, const std::wstring &pattern) {
+    std::vector<std::wstring> out;
+    std::uint32_t error = E::Success;
+    (void)ListFilesW(p, out, error, pattern);
+    return out;
+}
+std::vector<std::wstring> ListDirectoriesW(const std::wstring &p, const std::wstring &pattern) {
+    std::vector<std::wstring> out;
+    std::uint32_t error = E::Success;
+    (void)ListDirectoriesW(p, out, error, pattern);
+    return out;
+}
 bool ListFilePathsRecursiveW(const std::wstring &p, std::vector<std::wstring> &files) {
     files.clear();
     std::function<bool(const std::string &)> visit = [&](const std::string &path) {
@@ -381,26 +375,30 @@ std::pair<std::string, std::string> GetDriveAndDirectoryA(const std::string &p) 
 bool WriteBinaryFileA(const std::string &p, const std::vector<uint8_t> &data) { return WriteBinaryFileW(Utf8ToUtf16(p), data); }
 bool WriteTextFileA(const std::string &p, const std::string &data) { std::uint32_t e; return WriteFileBytesAtomicW(Utf8ToUtf16(p), data, e); }
 std::vector<std::string> ListFilesA(const std::string &p, const std::string &pattern) {
-    std::vector<std::string> result;
-    for (const auto &name : ListFilesW(Utf8ToUtf16(p), Utf8ToUtf16(pattern))) result.push_back(Utf16ToUtf8(name));
-    return result;
+    return ListFilesUtf8(p, pattern);
 }
 std::vector<std::string> ListDirectoriesA(const std::string &p, const std::string &pattern) {
-    std::vector<std::string> result;
-    for (const auto &name : ListDirectoriesW(Utf8ToUtf16(p), Utf8ToUtf16(pattern))) result.push_back(Utf16ToUtf8(name));
-    return result;
+    return ListDirectoriesUtf8(p, pattern);
 }
 std::pair<std::string, std::string> GetDriveAndDirectoryUtf8(const std::string &p) { return {GetDriveUtf8(p), GetDirectoryUtf8(p)}; }
 bool WriteBinaryFileUtf8(const std::string &p, const std::vector<uint8_t> &data) { return WriteBinaryFileW(Utf8ToUtf16(p), data); }
 bool WriteTextFileUtf8(const std::string &p, const std::string &data) { std::uint32_t e; return WriteFileBytesAtomicW(Utf8ToUtf16(p), data, e); }
+bool ListFilesUtf8(const std::string &p, std::vector<std::string> &out, std::uint32_t &error, const std::string &pattern) {
+    return Native::ListDirectoryEntriesUtf8(p, pattern, false, out, error);
+}
+bool ListDirectoriesUtf8(const std::string &p, std::vector<std::string> &out, std::uint32_t &error, const std::string &pattern) {
+    return Native::ListDirectoryEntriesUtf8(p, pattern, true, out, error);
+}
 std::vector<std::string> ListFilesUtf8(const std::string &p, const std::string &pattern) {
-    std::vector<std::string> result;
-    for (const auto &name : ListFilesW(Utf8ToUtf16(p), Utf8ToUtf16(pattern))) result.push_back(Utf16ToUtf8(name));
-    return result;
+    std::vector<std::string> out;
+    std::uint32_t error = E::Success;
+    (void)ListFilesUtf8(p, out, error, pattern);
+    return out;
 }
 std::vector<std::string> ListDirectoriesUtf8(const std::string &p, const std::string &pattern) {
-    std::vector<std::string> result;
-    for (const auto &name : ListDirectoriesW(Utf8ToUtf16(p), Utf8ToUtf16(pattern))) result.push_back(Utf16ToUtf8(name));
-    return result;
+    std::vector<std::string> out;
+    std::uint32_t error = E::Success;
+    (void)ListDirectoriesUtf8(p, out, error, pattern);
+    return out;
 }
 }

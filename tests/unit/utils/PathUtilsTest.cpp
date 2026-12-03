@@ -659,6 +659,39 @@ TEST_F(PathUtilsTest, FileReadReportsMissingAndSharingErrorsSeparately) {
     EXPECT_EQ(read, "original");
 }
 
+TEST_F(PathUtilsTest, ListDirectoryReportsMissingFilePathAndPatternSeparatorErrors) {
+    const std::wstring filePath = CreateTestFileW(L"single.txt");
+    std::vector<std::wstring> out = {L"stale"};
+    std::uint32_t error = ERROR_SUCCESS;
+
+    EXPECT_FALSE(utils::ListFilesW(utils::CombinePathW(testDirW, L"missing"), out, error));
+    EXPECT_TRUE(out.empty());
+    EXPECT_NE(error, ERROR_SUCCESS);
+
+    out = {L"stale"};
+    error = ERROR_SUCCESS;
+    EXPECT_FALSE(utils::ListFilesW(filePath, out, error));
+    EXPECT_TRUE(out.empty());
+    EXPECT_TRUE(error == ERROR_DIRECTORY || error == ERROR_PATH_NOT_FOUND);
+
+    out = {L"stale"};
+    error = ERROR_SUCCESS;
+    EXPECT_FALSE(utils::ListDirectoriesW(filePath, out, error));
+    EXPECT_TRUE(out.empty());
+    EXPECT_TRUE(error == ERROR_DIRECTORY || error == ERROR_PATH_NOT_FOUND);
+
+    out = {L"stale"};
+    error = ERROR_SUCCESS;
+    EXPECT_FALSE(utils::ListFilesW(testDirW, out, error, L"sub\\*"));
+    EXPECT_TRUE(out.empty());
+    EXPECT_EQ(error, ERROR_INVALID_NAME);
+
+    error = ERROR_INVALID_DATA;
+    EXPECT_TRUE(utils::ListFilesW(testDirW, out, error, L"*.missing"));
+    EXPECT_EQ(error, ERROR_SUCCESS);
+    EXPECT_TRUE(out.empty());
+}
+
 // Main function that runs all the tests
 int main(int argc, char **argv) {
     ::testing::InitGoogleTest(&argc, argv);

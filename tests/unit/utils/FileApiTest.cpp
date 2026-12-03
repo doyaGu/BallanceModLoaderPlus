@@ -2,11 +2,20 @@
 
 #include <BML/File.hpp>
 
+#include "PathUtils.h"
+#include "Platform/FileError.h"
+#include "StringUtils.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -142,5 +151,221 @@ TEST(FileApiTest, CopyMoveListAndDeleteOperations) {
     ASSERT_TRUE(BML::File::DeleteDirectory(dirA));
     EXPECT_FALSE(BML::File::Exists(dirA));
 }
+
+TEST(FileApiTest, ListOperationsDistinguishEmptyAndUnmatchedFromErrors) {
+    ScopedTempDir root("bml-file-api-list-test");
+    const std::string emptyDir = BML::Path::Combine(root.Utf8(), "empty");
+    const std::string subDir = BML::Path::Combine(root.Utf8(), "sub");
+    const std::string nestedDir = BML::Path::Combine(subDir, "child");
+    ASSERT_TRUE(BML::File::CreateDirectories(emptyDir));
+    ASSERT_TRUE(BML::File::CreateDirectories(nestedDir));
+
+    const std::string txtFile = BML::Path::Combine(subDir, "中文.txt");
+    const std::string tagFile = BML::Path::Combine(subDir, "[tag]note.txt");
+    const std::string otherFile = BML::Path::Combine(subDir, "data.bin");
+    ASSERT_TRUE(BML::File::WriteText(txtFile, "a"));
+    ASSERT_TRUE(BML::File::WriteText(tagFile, "b"));
+    ASSERT_TRUE(BML::File::WriteText(otherFile, "c"));
+
+    auto emptyFiles = BML::File::ListFiles(emptyDir);
+    ASSERT_TRUE(emptyFiles);
+    EXPECT_TRUE(emptyFiles.Value().empty());
+
+    auto emptyDirs = BML::File::ListDirectories(emptyDir);
+    ASSERT_TRUE(emptyDirs);
+    EXPECT_TRUE(emptyDirs.Value().empty());
+
+    auto unmatchedFiles = BML::File::ListFiles(subDir, "*.nomatch");
+    ASSERT_TRUE(unmatchedFiles);
+    EXPECT_TRUE(unmatchedFiles.Value().empty());
+
+    auto unmatchedDirs = BML::File::ListDirectories(subDir, "nomatch*");
+    ASSERT_TRUE(unmatchedDirs);
+    EXPECT_TRUE(unmatchedDirs.Value().empty());
+
+    auto txtFiles = BML::File::ListFiles(subDir, "*.txt");
+    ASSERT_TRUE(txtFiles);
+    EXPECT_EQ(txtFiles.Value(), (std::vector<std::string>{"[tag]note.txt", "中文.txt"}));
+
+    auto twoCharTxt = BML::File::ListFiles(subDir, "??.txt");
+    ASSERT_TRUE(twoCharTxt);
+    EXPECT_EQ(twoCharTxt.Value(), (std::vector<std::string>{"中文.txt"}));
+
+    auto bracketFiles = BML::File::ListFiles(subDir, "[tag]*.txt");
+    ASSERT_TRUE(bracketFiles);
+    EXPECT_EQ(bracketFiles.Value(), (std::vector<std::string>{"[tag]note.txt"}));
+
+    const std::string missingDir = BML::Path::Combine(root.Utf8(), "missing");
+    for (const auto &badDir : {missingDir, txtFile}) {
+        auto filesRes = BML::File::ListFiles(badDir);
+        EXPECT_FALSE(filesRes);
+        EXPECT_EQ(filesRes.Code(), BML_ERROR_NOT_FOUND);
+
+        auto dirsRes = BML::File::ListDirectories(badDir);
+        EXPECT_FALSE(dirsRes);
+        EXPECT_EQ(dirsRes.Code(), BML_ERROR_NOT_FOUND);
+    }
+
+    const std::string withNul("bad\0path", 8);
+    const std::string invalidUtf8("\xFF\xFE");
+    for (const auto &badDir : {std::string(), withNul, invalidUtf8}) {
+        auto filesRes = BML::File::ListFiles(badDir);
+        EXPECT_FALSE(filesRes);
+        EXPECT_EQ(filesRes.Code(), BML_ERROR_INVALID_PARAMETER);
+
+        auto dirsRes = BML::File::ListDirectories(badDir);
+        EXPECT_FALSE(dirsRes);
+        EXPECT_EQ(dirsRes.Code(), BML_ERROR_INVALID_PARAMETER);
+    }
+
+    for (const auto &badPattern :
+         {withNul, invalidUtf8, std::string("sub/*"), std::string("../*"), std::string("a\\b")}) {
+        auto filesRes = BML::File::ListFiles(subDir, badPattern);
+        EXPECT_FALSE(filesRes);
+        EXPECT_EQ(filesRes.Code(), BML_ERROR_INVALID_PARAMETER);
+
+        auto dirsRes = BML::File::ListDirectories(subDir, badPattern);
+        EXPECT_FALSE(dirsRes);
+        EXPECT_EQ(dirsRes.Code(), BML_ERROR_INVALID_PARAMETER);
+    }
+
+    char **items = reinterpret_cast<char **>(0x1);
+    size_t count = 99;
+    EXPECT_EQ(BML_ListFilesUtf8Ex(nullptr, "*", &items, &count), BML_ERROR_INVALID_PARAMETER);
+    EXPECT_EQ(items, nullptr);
+    EXPECT_EQ(count, 0u);
+
+    items = reinterpret_cast<char **>(0x1);
+    count = 99;
+    EXPECT_EQ(BML_ListDirectoriesUtf8Ex("", "*", &items, &count), BML_ERROR_INVALID_PARAMETER);
+    EXPECT_EQ(items, nullptr);
+    EXPECT_EQ(count, 0u);
+
+    EXPECT_EQ(BML_ListFilesUtf8Ex(subDir.c_str(), "*", nullptr, &count), BML_ERROR_INVALID_PARAMETER);
+    EXPECT_EQ(BML_ListDirectoriesUtf8Ex(subDir.c_str(), "*", &items, nullptr),
+              BML_ERROR_INVALID_PARAMETER);
+
+    items = reinterpret_cast<char **>(0x1);
+    count = 99;
+    EXPECT_EQ(BML_ListFilesUtf8Ex(emptyDir.c_str(), nullptr, &items, &count), BML_OK);
+    EXPECT_EQ(items, nullptr);
+    EXPECT_EQ(count, 0u);
+}
+
+#ifndef _WIN32
+TEST(FileApiTest, ListOperationsPropagatePermissionAndStatErrors) {
+    if (::geteuid() == 0)
+        GTEST_SKIP() << "Root user bypasses directory mode 0000/0444 checks";
+
+    struct ScopedDirPermissions {
+        std::string Path;
+        mode_t Mode = 0700;
+
+        ~ScopedDirPermissions() {
+            if (!Path.empty())
+                ::chmod(Path.c_str(), Mode);
+        }
+    };
+
+    ScopedTempDir root("bml-file-api-perm-test");
+
+    {
+        const std::string blockedDir = BML::Path::Combine(root.Utf8(), "blocked");
+        ASSERT_TRUE(BML::File::CreateDirectories(blockedDir));
+        ASSERT_TRUE(BML::File::WriteText(BML::Path::Combine(blockedDir, "hidden.txt"), "x"));
+
+        ScopedDirPermissions permGuard{blockedDir, 0700};
+        ASSERT_EQ(::chmod(blockedDir.c_str(), 0000), 0);
+        ASSERT_TRUE(BML::File::IsDirectory(blockedDir));
+
+        auto filesRes = BML::File::ListFiles(blockedDir);
+        EXPECT_FALSE(filesRes);
+        EXPECT_EQ(filesRes.Code(), BML_ERROR_ACCESS_DENIED);
+
+        auto dirsRes = BML::File::ListDirectories(blockedDir);
+        EXPECT_FALSE(dirsRes);
+        EXPECT_EQ(dirsRes.Code(), BML_ERROR_ACCESS_DENIED);
+
+        char **items = reinterpret_cast<char **>(0x1);
+        size_t count = 7;
+        EXPECT_EQ(BML_ListFilesUtf8Ex(blockedDir.c_str(), "*", &items, &count),
+                  BML_ERROR_ACCESS_DENIED);
+        EXPECT_EQ(items, nullptr);
+        EXPECT_EQ(count, 0u);
+
+        items = reinterpret_cast<char **>(0x1);
+        count = 7;
+        EXPECT_EQ(BML_ListDirectoriesUtf8Ex(blockedDir.c_str(), "*", &items, &count),
+                  BML_ERROR_ACCESS_DENIED);
+        EXPECT_EQ(items, nullptr);
+        EXPECT_EQ(count, 0u);
+
+        std::vector<std::wstring> wideOut{L"stale"};
+        std::uint32_t fileError = BML::Platform::FileError::Success;
+        EXPECT_FALSE(utils::ListFilesW(utils::Utf8ToUtf16(blockedDir), wideOut, fileError));
+        EXPECT_TRUE(wideOut.empty());
+        EXPECT_EQ(fileError, BML::Platform::FileError::AccessDenied);
+
+        wideOut = {L"stale"};
+        fileError = BML::Platform::FileError::Success;
+        EXPECT_FALSE(utils::ListDirectoriesW(utils::Utf8ToUtf16(blockedDir), wideOut, fileError));
+        EXPECT_TRUE(wideOut.empty());
+        EXPECT_EQ(fileError, BML::Platform::FileError::AccessDenied);
+    }
+
+    {
+        const std::string noSearchDir = BML::Path::Combine(root.Utf8(), "no-exec");
+        ASSERT_TRUE(BML::File::CreateDirectories(noSearchDir));
+        ASSERT_TRUE(BML::File::WriteText(BML::Path::Combine(noSearchDir, "inside.txt"), "y"));
+
+        ScopedDirPermissions permGuard{noSearchDir, 0700};
+        ASSERT_EQ(::chmod(noSearchDir.c_str(), 0444), 0);
+
+        auto filesRes = BML::File::ListFiles(noSearchDir);
+        EXPECT_FALSE(filesRes);
+        EXPECT_EQ(filesRes.Code(), BML_ERROR_ACCESS_DENIED);
+
+        auto dirsRes = BML::File::ListDirectories(noSearchDir);
+        EXPECT_FALSE(dirsRes);
+        EXPECT_EQ(dirsRes.Code(), BML_ERROR_ACCESS_DENIED);
+    }
+
+    {
+        const std::string parentDir = BML::Path::Combine(root.Utf8(), "parent");
+        const std::string blockedSub = BML::Path::Combine(parentDir, "blocked_sub");
+        ASSERT_TRUE(BML::File::CreateDirectories(blockedSub));
+        ASSERT_TRUE(BML::File::WriteText(BML::Path::Combine(parentDir, "visible.txt"), "ok"));
+
+        ScopedDirPermissions subGuard{blockedSub, 0700};
+        ASSERT_EQ(::chmod(blockedSub.c_str(), 0000), 0);
+
+        auto filesRes = BML::File::ListFiles(parentDir);
+        ASSERT_TRUE(filesRes);
+        EXPECT_EQ(filesRes.Value(), (std::vector<std::string>{"visible.txt"}));
+
+        auto dirsRes = BML::File::ListDirectories(parentDir);
+        ASSERT_TRUE(dirsRes);
+        EXPECT_EQ(dirsRes.Value(), (std::vector<std::string>{"blocked_sub"}));
+    }
+
+    {
+        const std::string symlinkDir = BML::Path::Combine(root.Utf8(), "symlinks");
+        ASSERT_TRUE(BML::File::CreateDirectories(symlinkDir));
+        ASSERT_TRUE(BML::File::WriteText(BML::Path::Combine(symlinkDir, "good.txt"), "ok"));
+        std::error_code ec;
+        fs::create_symlink(fs::path(symlinkDir) / "nonexistent",
+                           fs::path(symlinkDir) / "broken_link", ec);
+        ASSERT_FALSE(ec) << ec.message();
+
+        auto filesRes = BML::File::ListFiles(symlinkDir);
+        ASSERT_TRUE(filesRes);
+        EXPECT_EQ(filesRes.Value(), (std::vector<std::string>{"good.txt"}));
+
+        auto dirsRes = BML::File::ListDirectories(symlinkDir);
+        ASSERT_TRUE(dirsRes);
+        EXPECT_TRUE(dirsRes.Value().empty());
+    }
+}
+#endif
 
 } // namespace
