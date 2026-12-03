@@ -20,7 +20,7 @@ import importlib.util
 import json
 import locale
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import platform
 import re
 import shutil
@@ -354,81 +354,35 @@ def extract_embedded_mod_abi(data: bytes, label: str, target_arch: str | None = 
     bml_cli = _load_bml_module()
     try:
         raw = bml_cli.extract_embedded_mod_abi_bytes(data, label, target_arch=target_arch)
+        if raw is None:
+            raise InstallerError(f"Native Mod '{label}' is missing its embedded ABI descriptor (.bmlabi)")
+        return bml_cli.decode_embedded_abi(raw, label)
     except bml_cli.BmlError as error:
         raise InstallerError(str(error)) from error
-    if raw is None:
-        raise InstallerError(f"Native Mod '{label}' is missing its embedded ABI descriptor (.bmlabi)")
-    try:
-        abi = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise InstallerError(f"Invalid embedded native Mod ABI JSON in '{label}': {error}") from error
-    if not isinstance(abi, dict):
-        raise InstallerError(f"Invalid embedded native Mod ABI descriptor in '{label}'")
-    return abi
 
 
 def validate_abi_descriptor(abi: dict[str, Any], label: str) -> None:
-    schema = abi.get("schema")
-    runtime = abi.get("runtime")
-    plat = abi.get("platform")
-    arch = abi.get("architecture")
-    linkage = abi.get("host_linkage")
-    sdk_abi = abi.get("sdk_abi", "")
-
-    valid_target = (
-        (runtime == "virtools" and (plat, arch, linkage) == ("windows", "x86", "dynamic"))
-        or (
-            runtime == "sdl"
-            and plat in ("windows", "linux", "macos")
-            and arch in ("x86", "x64", "arm64")
-            and linkage in ("dynamic", "static")
-            and (arch != "x86" or plat == "windows")
-        )
-    )
-    if (
-        schema not in (1, 2)
-        or not valid_target
-        or not isinstance(sdk_abi, str)
-        or not re.fullmatch(r"[0-9a-f]{64}", sdk_abi)
-    ):
-        raise InstallerError(f"Invalid or unsupported BML ABI descriptor ({label})")
-    if schema == 2 and (abi.get("mod_api") != "bml.mod" or abi.get("mod_api_major") != 1):
-        raise InstallerError(f"Unsupported native Mod C protocol in {label}")
+    cli = _load_bml_module()
+    try:
+        cli.validate_abi_dict(abi, label, require_legacy_configuration=False)
+        if abi["architecture"] == "x86" and abi["platform"] != "windows":
+            raise InstallerError(f"Unsupported installer target in {label}: {abi['platform']}/x86")
+    except cli.BmlError as error:
+        raise InstallerError(str(error)) from error
 
 
 def check_mod_abi_compatible(runtime_abi: dict[str, Any], mod_abi: dict[str, Any], label: str) -> None:
     validate_abi_descriptor(mod_abi, label)
-    if mod_abi.get("schema") != runtime_abi.get("schema"):
-        raise InstallerError(
-            f"Mod '{label}' ABI mismatch for 'schema': "
-            f"runtime={runtime_abi.get('schema')!r}, mod={mod_abi.get('schema')!r}"
-        )
-    fields = (
-        ("runtime", "platform", "architecture", "host_linkage", "sdk_abi", "configuration")
-        if runtime_abi.get("schema") == 1
-        else ("runtime", "platform", "architecture", "host_linkage", "mod_api", "mod_api_major")
-    )
-    for field_name in fields:
-        if mod_abi.get(field_name) != runtime_abi.get(field_name):
-            raise InstallerError(
-                f"Mod '{label}' ABI mismatch for '{field_name}': "
-                f"runtime={runtime_abi.get(field_name)!r}, mod={mod_abi.get(field_name)!r}"
-            )
-    if runtime_abi.get("schema") == 2:
-        extensions = mod_abi.get("extensions")
-        if not isinstance(extensions, dict):
-            raise InstallerError(f"Mod '{label}' is missing a valid extensions object")
-        available = runtime_abi.get("extension_abis", {})
-        for ext_name, required in extensions.items():
-            if ext_name not in ("engine", "imgui") or not isinstance(required, str) or not required:
-                raise InstallerError(
-                    f"Mod '{label}' contains an invalid extension requirement: {ext_name!r}"
-                )
-            if required != available.get(ext_name):
-                raise InstallerError(
-                    f"Mod '{label}' extension '{ext_name}' ABI mismatch: "
-                    f"runtime={available.get(ext_name)!r}, mod={required!r}"
-                )
+    # Schema 1 runtime manifests can contain release-only fields absent from legacy Mods.
+    cli = _load_bml_module()
+    expected = runtime_abi
+    if runtime_abi["schema"] == 1:
+        fields = ("schema", "runtime", "platform", "architecture", "host_linkage", "sdk_abi", "configuration")
+        expected = {key: runtime_abi.get(key) for key in fields}
+    try:
+        cli.check_abi_match(expected, mod_abi, f"Mod {label!r}", require_mod_extensions=True)
+    except cli.BmlError as error:
+        raise InstallerError(str(error)) from error
 
 
 def loader_relative_path(abi: dict[str, Any]) -> str:
@@ -825,6 +779,25 @@ def collect_runtime_files(stage_root: Path) -> tuple[dict[str, Any], dict[str, P
     return abi, files
 
 
+def check_package_entries(archive: zipfile.ZipFile, label: str, runtime_abi: dict[str, Any]) -> None:
+    # Match ModLoader::ExploreMods: inspect files at the root of each extracted
+    # ZIP, including ZIPs encountered there. Ordinary resource directories stay opaque.
+    for entry in archive.infolist():
+        member_path = PurePosixPath(entry.filename.replace("\\", "/"))
+        if entry.is_dir() or len(member_path.parts) != 1:
+            continue
+        name = member_path.name
+        member = f"{label}/{name}"
+        if name.lower().endswith(".bmodp"):
+            abi = extract_embedded_mod_abi(archive.read(entry), member, runtime_abi["architecture"])
+            check_mod_abi_compatible(runtime_abi, abi, member)
+        elif name.lower().endswith(".zip"):
+            with archive.open(entry) as source, tempfile.TemporaryFile() as nested_file:
+                shutil.copyfileobj(source, nested_file)
+                with zipfile.ZipFile(nested_file) as nested:
+                    check_package_entries(nested, member, runtime_abi)
+
+
 def collect_mods_files(
     mods_source: Path,
     runtime_abi: dict[str, Any],
@@ -884,14 +857,11 @@ def collect_mods_files(
         selected = zip_items[0] if zip_items else items[0]
 
         if selected.is_file() and selected.suffix.lower() == ".zip":
-            mod_bin_name = f"{selected.stem}.bmodp"
-            with zipfile.ZipFile(selected, "r") as zf:
-                names = set(zf.namelist())
-                if mod_bin_name in names:
-                    mod_abi = extract_embedded_mod_abi(
-                        zf.read(mod_bin_name), selected.name, target_arch=runtime_abi.get("architecture")
-                    )
-                    check_mod_abi_compatible(runtime_abi, mod_abi, selected.name)
+            try:
+                with zipfile.ZipFile(selected) as archive:
+                    check_package_entries(archive, selected.name, runtime_abi)
+            except zipfile.BadZipFile as error:
+                raise InstallerError(f"Invalid Mod package {selected.name}: {error}") from error
             files[f"ModLoader/Mods/{selected.name}"] = selected
             packages.append(selected.name)
         elif selected.is_file() and selected.suffix.lower() == ".bmodp":

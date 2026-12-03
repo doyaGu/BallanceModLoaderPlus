@@ -43,14 +43,14 @@ static const BML_ModDefinition definition = {sizeof(BML_ModDefinition),
                                              0};
 static const BML_ModCallbacks callbacks = {.StructSize = sizeof(BML_ModCallbacks),
                                            .OnLoad = OnLoad};
-static const BML_ModInterface mod = {BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, 1, 0),
+static const BML_ModInterface mod = {BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
                                      &definition, &callbacks, Create, Destroy};
 
 BML_MOD_ENTRY(int) BML_GetModInterface(uint16_t major, const BML_ModInterface **out) {
     if (!out)
         return BML_ERROR_INVALID_PARAMETER;
     *out = NULL;
-    if (major != 1)
+    if (major != BML_MOD_INTERFACE_MAJOR)
         return BML_ERROR_VERSION_MISMATCH;
     *out = &mod;
     return BML_OK;

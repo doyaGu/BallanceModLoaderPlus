@@ -1114,23 +1114,10 @@ std::shared_ptr<void> ModLoader::LoadLib(const wchar_t *path) {
         return nullptr;
 
     std::string error;
-    if (!BML::Platform::ValidateModAbi(path, error)) {
+    auto module = BML::Platform::OpenNativeMod(path, error);
+    if (!module)
         m_Context.GetLogger()->Error("Cannot load native Mod %s: %s", utils::Utf16ToUtf8(path).c_str(), error.c_str());
-        return {};
-    }
-#ifdef _WIN32
-    if (!BML::Platform::MatchesPeImage(path, BML_TARGET_ARCH, false)) {
-        m_Context.GetLogger()->Error("Cannot load native Mod %s: DLL format or architecture does not match %s",
-                                     utils::Utf16ToUtf8(path).c_str(), BML_TARGET_ARCH);
-        return {};
-    }
-#endif
-    auto module = BML::Platform::Module::Open(utils::Utf16ToUtf8(path), error);
-    if (!module || !module->Identity()) {
-        m_Context.GetLogger()->Error("Failed to load native Mod %s: %s", utils::Utf16ToUtf8(path).c_str(), error.c_str());
-        return {};
-    }
-    return BML::Platform::RetainModule(module);
+    return module;
 }
 
 bool ModLoader::UnloadLib(void *dllHandle) {
@@ -1183,8 +1170,8 @@ ModRecord *ModLoader::LoadMod(const std::wstring &path) {
     if (code == BML_OK)
         native = NativeMod::Query(&m_Context, api, diagnostic);
     if (!native) {
-        m_Context.GetLogger()->Error("Cannot query Native Mod %s: status=%d %s", modPath.c_str(),
-                                     code, diagnostic.c_str());
+        m_Context.GetLogger()->Error("Cannot query Native Mod %s: requested bml.mod major %u, status=%d %s",
+                                     modPath.c_str(), unsigned(BML_MOD_INTERFACE_MAJOR), code, diagnostic.c_str());
         return nullptr;
     }
     auto *mod = &native->Registration();

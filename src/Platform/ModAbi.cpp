@@ -1,4 +1,6 @@
 #include "Platform/ModAbi.h"
+#include "Platform/Module.h"
+#include "StringUtils.h"
 #include "BML/Abi.h"
 #include "JsonUtils.h"
 #include "PathUtils.h"
@@ -7,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace BML::Platform {
@@ -397,6 +400,56 @@ ExtractStatus ExtractEmbeddedModAbiStatus(std::string_view bytes, std::string &c
     error = kMissingAbiMessage;
     return ExtractStatus::MissingSection;
 }
+bool HasDuplicateKeys(yyjson_val *root) {
+    std::vector<yyjson_val *> pending{root};
+    while (!pending.empty()) {
+        auto *value = pending.back();
+        pending.pop_back();
+        if (yyjson_is_obj(value)) {
+            std::unordered_set<std::string_view> keys;
+            auto iter = yyjson_obj_iter_with(value);
+            while (auto *key = yyjson_obj_iter_next(&iter)) {
+                if (!keys.emplace(yyjson_get_str(key), yyjson_get_len(key)).second)
+                    return true;
+                pending.push_back(yyjson_obj_iter_get_val(key));
+            }
+        } else if (yyjson_is_arr(value)) {
+            auto iter = yyjson_arr_iter_with(value);
+            while (auto *item = yyjson_arr_iter_next(&iter))
+                pending.push_back(item);
+        }
+    }
+    return false;
+}
+
+std::string AbiString(yyjson_val *root, const char *key) {
+    auto *value = yyjson_obj_get(root, key);
+    return yyjson_is_str(value) ? std::string(yyjson_get_str(value), yyjson_get_len(value)) : std::string{};
+}
+
+bool ValidConfiguration(std::string_view value) noexcept {
+    return value == "Debug" || value == "Release" || value == "RelWithDebInfo" || value == "MinSizeRel";
+}
+
+bool ValidFingerprint(std::string_view value) noexcept {
+    return value.size() == 64 && value.find_first_not_of("0123456789abcdef") == value.npos;
+}
+
+bool ValidExtensionCatalog(yyjson_val *catalog) noexcept {
+    if (!catalog) return true;
+    if (!yyjson_is_obj(catalog)) return false;
+    auto iter = yyjson_obj_iter_with(catalog);
+    while (auto *key = yyjson_obj_iter_next(&iter)) {
+        const std::string_view name(yyjson_get_str(key), yyjson_get_len(key));
+        auto *entry = yyjson_obj_iter_get_val(key);
+        if ((name != "engine" && name != "imgui") || !yyjson_is_str(entry)) return false;
+        const std::string_view value(yyjson_get_str(entry), yyjson_get_len(entry));
+        if (value.size() <= 65 || value[64] != '-' || !ValidFingerprint(value.substr(0, 64)) ||
+            !ValidConfiguration(value.substr(65))) return false;
+    }
+    return true;
+}
+
 bool ExtractEmbeddedModAbiFile(const std::wstring &modulePath, std::string &contents,
                                std::string &error) {
     contents.clear();
@@ -421,23 +474,42 @@ bool ValidateModAbi(const std::wstring &modulePath, std::string &error) {
     }
     const auto document = utils::JsonDocument::Parse(contents, error);
     auto *root = document.Root();
-    if (root && yyjson_is_obj(root) && utils::JsonGetInt(root, "schema") == 1) {
-        error = "Old native Mod ABI; migrate to BML_GetModInterface and rebuild with the current SDK";
+    if (!yyjson_is_obj(root)) {
+        error = "Invalid native Mod ABI descriptor: expected a JSON object. " + error;
         return false;
     }
-    if (!root || !yyjson_is_obj(root) || utils::JsonGetInt(root, "schema") != BML_ABI_SCHEMA) {
-        error = "Invalid native Mod ABI descriptor: " + error;
+    if (HasDuplicateKeys(root)) {
+        error = "Duplicate key in embedded Mod ABI";
         return false;
     }
-    if (utils::JsonGetString(root, "mod_api") != "bml.mod" ||
-        utils::JsonGetInt(root, "mod_api_major") != 1) {
-        error = "Native Mod requires migration to BML_GetModInterface / bml.mod C ABI 1";
+    auto *schema = yyjson_obj_get(root, "schema");
+    if (!yyjson_is_uint(schema) || yyjson_get_uint(schema) != BML_ABI_SCHEMA) {
+        error = "Native Mod ABI mismatch for schema: expected " + std::to_string(BML_ABI_SCHEMA) +
+                ", got " + (yyjson_is_uint(schema) ? std::to_string(yyjson_get_uint(schema)) : "invalid");
+        if (yyjson_is_uint(schema) && yyjson_get_uint(schema) == 1)
+            error += ". Old native Mod ABI; rebuild with the current SDK";
         return false;
     }
-    const auto fingerprint = utils::JsonGetString(root, "sdk_abi");
-    if (fingerprint.size() != 64 ||
-        fingerprint.find_first_not_of("0123456789abcdef") != std::string::npos) {
+    const auto protocol = AbiString(root, "mod_api");
+    if (protocol != "bml.mod") {
+        error = "Native Mod protocol mismatch: expected bml.mod, got '" + protocol + "'";
+        return false;
+    }
+    auto *major = yyjson_obj_get(root, "mod_api_major");
+    if (!yyjson_is_uint(major) || yyjson_get_uint(major) != BML_NATIVE_MOD_MAJOR) {
+        error = "Native Mod ABI mismatch for mod_api_major: expected " +
+                std::to_string(BML_NATIVE_MOD_MAJOR) + ", got " +
+                (yyjson_is_uint(major) ? std::to_string(yyjson_get_uint(major)) : "invalid");
+        return false;
+    }
+    const auto fingerprint = AbiString(root, "sdk_abi");
+    if (!ValidFingerprint(fingerprint)) {
         error = "Missing or invalid diagnostic SDK ABI fingerprint";
+        return false;
+    }
+    if (!ValidConfiguration(AbiString(root, "configuration")) ||
+        !ValidExtensionCatalog(yyjson_obj_get(root, "extension_abis"))) {
+        error = "Invalid native Mod ABI configuration or extension_abis";
         return false;
     }
     struct Field {
@@ -451,7 +523,7 @@ bool ValidateModAbi(const std::wstring &modulePath, std::string &error) {
         {"host_linkage", BML_HOST_LINKAGE},
     };
     for (const auto &field : fields) {
-        const auto actual = utils::JsonGetString(root, field.Name);
+        const auto actual = AbiString(root, field.Name);
         if (actual != field.Expected) {
             error = std::string("Native Mod ABI mismatch for ") + field.Name + ": expected '" +
                     field.Expected + "', got '" + actual + "'";
@@ -466,12 +538,12 @@ bool ValidateModAbi(const std::wstring &modulePath, std::string &error) {
     yyjson_obj_iter iter = yyjson_obj_iter_with(extensions);
     while (auto *key = yyjson_obj_iter_next(&iter)) {
         auto *value = yyjson_obj_iter_get_val(key);
-        const std::string name = yyjson_get_str(key);
+        const std::string name(yyjson_get_str(key), yyjson_get_len(key));
         if (!yyjson_is_str(value)) {
             error = "Invalid extension ABI: " + name;
             return false;
         }
-        const std::string actual = yyjson_get_str(value);
+        const std::string actual(yyjson_get_str(value), yyjson_get_len(value));
         if (actual.empty()) {
             error = "Empty native Mod extension ABI: " + name;
             return false;
@@ -493,5 +565,20 @@ bool ValidateModAbi(const std::wstring &modulePath, std::string &error) {
     }
     error.clear();
     return true;
+}
+
+std::shared_ptr<void> OpenNativeMod(const std::wstring &modulePath, std::string &error) {
+    if (!ValidateModAbi(modulePath, error))
+        return {};
+#ifdef _WIN32
+    if (!MatchesPeImage(modulePath, BML_TARGET_ARCH, false)) {
+        error = "DLL format or architecture does not match " BML_TARGET_ARCH;
+        return {};
+    }
+#endif
+    auto module = Module::Open(utils::Utf16ToUtf8(modulePath), error);
+    if (module && !module->Identity())
+        error = "Loaded native Mod has no module identity";
+    return RetainModule(module);
 }
 } // namespace BML::Platform

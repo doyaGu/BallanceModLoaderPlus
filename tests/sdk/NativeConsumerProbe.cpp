@@ -79,10 +79,10 @@ namespace {
     const BML_ModInterface *Query(const Library &lib) {
         const auto query = lib.Get<decltype(&BML_GetModInterface)>("BML_GetModInterface");
         const BML_ModInterface *interface = nullptr;
-        Require(query(1, &interface) == 0 && interface && interface->Definition, "Missing Mod metadata");
+        Require(query(BML_MOD_INTERFACE_MAJOR, &interface) == 0 && interface && interface->Definition, "Missing Mod metadata");
         const auto *original = interface;
-        Require(query(1, &interface) == 0 && interface == original, "Mod query reparsed its metadata");
-        Require(query(2, &interface) < 0 && !interface, "Unsupported Mod interface accepted");
+        Require(query(BML_MOD_INTERFACE_MAJOR, &interface) == 0 && interface == original, "Mod query reparsed its metadata");
+        Require(query(0, &interface) < 0 && !interface, "Unsupported Mod interface accepted");
         return original;
     }
 

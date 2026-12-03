@@ -165,3 +165,7 @@ add_test(NAME NativeApiLayoutTest
             --source-root "${PROJECT_SOURCE_DIR}")
 set_tests_properties(NativeApiLayoutTest PROPERTIES LABELS "sdk;abi;sdl"
     SKIP_REGULAR_EXPRESSION "BML_TEST_SKIPPED")
+
+if(TARGET BML::BML AND TARGET BMLPlatformTest AND BML_HOST_LINKAGE STREQUAL "dynamic" AND NOT CMAKE_CROSSCOMPILING)
+    add_subdirectory(abi-gate)
+endif()

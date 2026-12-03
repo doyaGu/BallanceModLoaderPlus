@@ -938,7 +938,8 @@ def extract_embedded_mod_abi_bytes(
     return None
 
 
-def validate_abi_dict(abi: Any, label: str | Path, require_mod_schema2: bool = False) -> dict[str, Any]:
+def validate_abi_dict(abi: Any, label: str | Path, require_mod_schema2: bool = False,
+                      *, require_legacy_configuration: bool = True) -> dict[str, Any]:
     if not isinstance(abi, dict):
         raise BmlError(f"Expected a JSON object in {label}.")
     runtime = abi.get("runtime")
@@ -948,17 +949,20 @@ def validate_abi_dict(abi: Any, label: str | Path, require_mod_schema2: bool = F
                  (runtime == "sdl" and os_name in ("windows", "linux", "macos")
                   and architecture in ("x86", "x64", "arm64") and linkage in ("dynamic", "static")))
     allowed_schemas = (2,) if require_mod_schema2 else (1, 2)
+    check_config = abi.get("schema") != 1 or require_legacy_configuration
     if (
-        abi.get("schema") not in allowed_schemas
+        type(abi.get("schema")) is not int or abi["schema"] not in allowed_schemas
         or not supported
         or not isinstance(abi.get("sdk_abi"), str)
         or not re.fullmatch(r"[0-9a-f]{64}", abi["sdk_abi"])
-        or abi.get("configuration") not in CONFIGURATIONS
+        or (check_config and abi.get("configuration") not in (*CONFIGURATIONS, "MinSizeRel"))
     ):
         raise BmlError(f"Invalid or unsupported BML ABI descriptor: {label}")
     if abi["schema"] == 2:
-        if abi.get("mod_api") != "bml.mod" or abi.get("mod_api_major") != 1:
-            raise BmlError(f"Unsupported native Mod C protocol: {label}")
+        major = abi.get("mod_api_major")
+        if abi.get("mod_api") != "bml.mod" or type(major) is not int or not 1 <= major <= 65535:
+            raise BmlError(f"Invalid native Mod protocol in {label}: expected bml.mod and a major in 1..65535, "
+                           f"got {abi.get('mod_api')!r} / {major!r}.")
         for name in ("extensions", "extension_abis"):
             values = abi.get(name, {})
             if not isinstance(values, dict) or any(key not in ("engine", "imgui") or not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}-(Debug|Release|RelWithDebInfo|MinSizeRel)", value) for key, value in values.items()):
@@ -972,6 +976,22 @@ def read_abi(path: Path) -> dict[str, Any]:
     return validate_abi_dict(read_json(path), path, require_mod_schema2=False)
 
 
+def decode_embedded_abi(raw: bytes, label: str | Path) -> dict[str, Any]:
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise BmlError(f"Duplicate key in embedded Mod ABI: {label}")
+        return obj
+
+    try:
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+    except (ValueError, RecursionError) as error:
+        raise BmlError(f"Invalid embedded native Mod ABI JSON in {label}: {error}") from error
+    if not isinstance(value, dict):
+        raise BmlError(f"Expected a JSON object in {label}.")
+    return value
+
+
 def read_mod_abi_bytes(
     data: bytes,
     label: str | Path,
@@ -980,11 +1000,7 @@ def read_mod_abi_bytes(
     raw = extract_embedded_mod_abi_bytes(data, label, target_arch=target_arch)
     if raw is None:
         raise BmlError(f"Missing embedded native Mod ABI descriptor (.bmlabi): {label}")
-    try:
-        abi = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise BmlError(f"Invalid embedded native Mod ABI JSON in {label}: {error}") from error
-    return validate_abi_dict(abi, label, require_mod_schema2=True)
+    return validate_abi_dict(decode_embedded_abi(raw, label), label, require_mod_schema2=True)
 
 
 def read_mod_abi(path: Path, target_arch: str | None = None) -> dict[str, Any]:
@@ -1073,7 +1089,8 @@ def check_abi_match(
         "runtime", "platform", "architecture", "host_linkage", "mod_api", "mod_api_major")
     for field in fields:
         if actual.get(field) != expected[field]:
-            raise BmlError(f"{label} ABI mismatch for {field}: expected {expected[field]!r}, got {actual.get(field)!r}.")
+            field_label = field if expected["schema"] == 1 else repr(field)
+            raise BmlError(f"{label} ABI mismatch for {field_label}: expected {expected[field]!r}, got {actual.get(field)!r}.")
     if expected.get("schema") == 2:
         if require_mod_extensions and "extensions" not in actual:
             raise BmlError(f"{label} ABI is missing an extensions object.")
@@ -1086,7 +1103,7 @@ def check_abi_match(
                 if extension not in ("engine", "imgui") or not isinstance(required, str) or not required:
                     raise BmlError(f"{label} ABI contains an invalid extension requirement: {extension!r}.")
                 if required != available.get(extension):
-                    raise BmlError(f"{label} ABI mismatch for {extension}: expected {available.get(extension)!r}, got {required!r}.")
+                    raise BmlError(f"{label} extension {extension!r} ABI mismatch: expected {available.get(extension)!r}, got {required!r}.")
 
 
 def player_is_running() -> bool:

@@ -83,12 +83,21 @@ def run(args):
         directory = Path(tempfile.mkdtemp(prefix=f"cycle-{cycle + 1}-", dir=args.output))
         runtime, player, identities = stage(args.runtime, args.probe, directory, args.mods_from,
                                             scripts, args.script_examples, args.tutorial_examples)
+        gate_ids = {1: "AbiGateOld", 2: "AbiGateNext"}
+        if args.abi_gate_samples:
+            gate_major = host_abi["mod_api_major"]
+            if gate_major not in gate_ids:
+                raise RuntimeError(f"No Gate A constructor samples for host major {gate_major}")
+            for name in gate_ids.values():
+                sample = args.abi_gate_samples / (name + ".bmodp")
+                shutil.copy2(sample, runtime / "ModLoader" / "Mods" / sample.name)
         result_path = directory / "result.json"
         env = os.environ.copy()
         env["BML_POSTPROCESS_RESULT"] = str(result_path)
         if args.dump_api:
             env["BML_SCRIPT_API_DUMP"] = str(directory / "bml-script-api.as")
-        env["BML_EXPECT_MODS"] = ",".join(args.expect_mod + identities)
+        env["BML_EXPECT_MODS"] = ",".join(args.expect_mod + identities +
+                                          ([gate_ids[gate_major]] if args.abi_gate_samples else []))
         env["BML_EXPECT_SCRIPTS"] = "1" if scripts else "0"
         if args.ckas_self_test:
             env["CKAS_SELFTEST_MARKER"] = str(directory / "ckas-self-test.txt")
@@ -111,6 +120,15 @@ def run(args):
             raise RuntimeError(f"Probe produced no result (Player exit {exit_code}); logs: {directory}")
         result = json.loads(result_path.read_text(encoding="utf-8"))
         log = (runtime / "ModLoader" / "ModLoader.log").read_text(encoding="utf-8", errors="replace")
+        if args.abi_gate_samples:
+            expected, rejected = gate_ids[gate_major], gate_ids[3 - gate_major]
+            marker = player.parent / "gate-a-constructors.txt"
+            constructors = marker.read_text().splitlines() if marker.exists() else []
+            diagnostic = next((line for line in log.splitlines() if "Cannot load native Mod" in line
+                               and rejected + ".bmodp" in line), "")
+            if constructors != [expected] or not diagnostic:
+                raise RuntimeError(f"ABI admission failed: constructors={constructors}, rejection={diagnostic!r}")
+            result.update(constructors=constructors, rejected_mod=rejected, abi_diagnostic=diagnostic)
         if host_abi.get("scripts", False) and (
                 "Registered BML AngelScript bindings" not in log or
                 "Unregistered BML AngelScript bindings" not in log or
@@ -160,6 +178,8 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--mods-from", type=lambda p: Path(p).resolve())
+    parser.add_argument("--abi-gate-samples", type=lambda p: Path(p).resolve(),
+                        help="Directory containing the CMake-built AbiGateOld and AbiGateNext modules")
     parser.add_argument("--expect-mod", action="append", default=[])
     parser.add_argument("--timeout", type=float, default=60)
     parser.add_argument("--dump-api", type=lambda p: Path(p).resolve())

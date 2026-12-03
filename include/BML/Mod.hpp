@@ -368,7 +368,7 @@ BML_DETAIL_MODULE_LOCAL int GetInterface(uint16_t major, const BML_ModInterface 
         const DefinitionStorage &metadata = InterfaceBinding<T, Factory>::Metadata();
         static constexpr BML_ModCallbacks callbacks = Export<T>::Callbacks();
         static const BML_ModInterface table{
-            BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, 1, 0), &metadata.Record,
+            BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0), &metadata.Record,
             &callbacks, &InterfaceBinding<T, Factory>::Create, &Export<T>::Destroy};
         *out = &table;
         return BML_OK;

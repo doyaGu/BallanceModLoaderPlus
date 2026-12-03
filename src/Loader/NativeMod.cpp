@@ -10,10 +10,16 @@ std::unique_ptr<NativeMod> NativeMod::Query(ModContext *host, const BML_ModInter
         diagnostic = reason;
         return {};
     };
-    if (!api || api->Header.StructSize < BML_MOD_INTERFACE_1_0_SIZE ||
-        api->Header.MajorVersion != 1 || !api->Header.InterfaceId ||
+    if (!api || api->Header.StructSize < BML_MOD_INTERFACE_1_0_SIZE)
+        return reject("short or missing bml.mod table");
+    if (api->Header.MajorVersion != BML_MOD_INTERFACE_MAJOR) {
+        diagnostic = "bml.mod table major mismatch: expected " + std::to_string(BML_MOD_INTERFACE_MAJOR) +
+                     ", got " + std::to_string(api->Header.MajorVersion);
+        return {};
+    }
+    if (!api->Header.InterfaceId ||
         std::strcmp(api->Header.InterfaceId, BML_MOD_INTERFACE_ID) || !api->Create || !api->Destroy)
-        return reject("invalid bml.mod 1.0 table (header, Create or Destroy)");
+        return reject("invalid bml.mod table (header, Create or Destroy)");
     const auto *def = api->Definition;
     if (!def || def->StructSize < BML_MOD_DEFINITION_1_0_SIZE)
         return reject("short or missing Definition");
