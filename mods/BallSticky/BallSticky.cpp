@@ -2,8 +2,6 @@
 
 #include <cstring>
 
-using namespace ScriptHelper;
-
 BML_DEFINE_MOD(BallSticky, {
     .Id = "BallSticky",
     .Name = "Ball Sticky",
@@ -45,15 +43,13 @@ void BallSticky::OnLoad(const BML::Context &ctx) {
 
 void BallSticky::OnProcess(const BML::Context &ctx) {
     auto *curLevel = BML::Engine::Borrow(ctx, m_CurLevel).ValueOr(nullptr);
-    if (!ctx.Gameplay().IsIngame() || !curLevel)
+    if (!ctx.Gameplay().IsIngame() || !curLevel || !m_BallNavEdit)
         return;
 
     auto *ballRef0 = BML::Engine::Borrow(ctx, m_BallRef[0]).ValueOr(nullptr);
     auto *ballRef1 = BML::Engine::Borrow(ctx, m_BallRef[1]).ValueOr(nullptr);
-    auto *force0 = BML::Engine::Borrow(ctx, m_StickyForce[0]).ValueOr(nullptr);
-    auto *force1 = BML::Engine::Borrow(ctx, m_StickyForce[1]).ValueOr(nullptr);
     auto *curBall = static_cast<CK3dEntity *>(curLevel->GetElementObject(0, 1));
-    if (curBall && ballRef0 && ballRef1 && force0 && force1) {
+    if (curBall && ballRef0 && ballRef1) {
         VxVector pos;
         curBall->GetPosition(&pos);
         pos.y += 1;
@@ -61,67 +57,145 @@ void BallSticky::OnProcess(const BML::Context &ctx) {
         pos.y -= 2;
         ballRef1->SetPosition(&pos);
 
-        bool isSticky = curBall->GetName() && !std::strcmp(curBall->GetName(), "Ball_Sticky");
-        SetParamValue(force0, isSticky ? m_StickyImpulse : 0);
-        SetParamValue(force1, isSticky ? -m_StickyImpulse : 0);
+        const bool isSticky = curBall->GetName() && !std::strcmp(curBall->GetName(), "Ball_Sticky");
+        if (!m_HasLastSticky || m_LastSticky != isSticky) {
+            (void)m_BallNavEdit.SetInput(m_StickyForcePort[0], isSticky ? m_StickyImpulse : 0.0f);
+            (void)m_BallNavEdit.SetInput(m_StickyForcePort[1], isSticky ? -m_StickyImpulse : 0.0f);
+            m_HasLastSticky = true;
+            m_LastSticky = isSticky;
+        }
     }
 }
 
 void BallSticky::OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBehavior *script) {
     m_CurLevel = BML::Engine::FindRef<CKDataArray>(ctx, "CurrentLevel").ValueOr({});
+    m_BallNavEdit = {};
+    m_StickyForcePort[0] = {};
+    m_StickyForcePort[1] = {};
+    m_HasLastSticky = false;
+    m_LastSticky = false;
 
-    CKBehavior *ballNav = FindFirstBB(script, "Ball Navigation");
-    CKBehavior *oForce = FindFirstBB(ballNav, "SetPhysicsForce");
-    CKBehavior *forces[8], *keepActive[8], *perSecond[8];
-    auto *force0 = CreateParamValue(ballNav, "Force", CKPGUID_FLOAT, m_StickyImpulse);
-    auto *force1 = CreateParamValue(ballNav, "Force", CKPGUID_FLOAT, -m_StickyImpulse);
-    m_StickyForce[0] =
-        BML::Engine::ObjectRef<CKParameter>(BML::Engine::ReferenceObject(ctx, force0).Value());
-    m_StickyForce[1] =
-        BML::Engine::ObjectRef<CKParameter>(BML::Engine::ReferenceObject(ctx, force1).Value());
-    CKParameter *forceParams[2] = {force0, force1};
-    auto *ballRef0 = BML::Engine::Borrow(ctx, m_BallRef[0]).ValueOr(nullptr);
-    auto *ballRef1 = BML::Engine::Borrow(ctx, m_BallRef[1]).ValueOr(nullptr);
-    CKParameter *posRef[2] = {CreateParamObject(ballNav, "PosRef", CKPGUID_3DENTITY, ballRef0),
-                              CreateParamObject(ballNav, "PosRef", CKPGUID_3DENTITY, ballRef1)};
-    for (int i = 0; i < 8; i++) {
-        keepActive[i] = CreateBB(ballNav, VT_LOGICS_KEEPACTIVE);
-        perSecond[i] = CreateBB(ballNav, VT_LOGICS_PERSECOND);
-        perSecond[i]->GetInputParameter(0)->SetDirectSource(forceParams[i % 2]);
-        CreateLink(ballNav, keepActive[i], perSecond[i], 1);
-        forces[i] = CreateBB(ballNav, PHYSICS_RT_PHYSICSIMPULSE, true);
-        forces[i]->GetTargetParameter()->ShareSourceWith(oForce->GetTargetParameter());
-        forces[i]->GetInputParameter(0)->ShareSourceWith(oForce->GetInputParameter(0));
-        forces[i]->GetInputParameter(1)->SetDirectSource(posRef[i % 2]);
-        forces[i]->GetInputParameter(3)->ShareSourceWith(oForce->GetInputParameter(3));
-        forces[i]->GetInputParameter(4)->SetDirectSource(perSecond[i]->GetOutputParameter(0));
-        CreateLink(ballNav, perSecond[i], forces[i]);
+    if (!script)
+        return;
+    if (!m_Behaviors) {
+        auto opened = BML::Behavior::Session::Open(ctx);
+        if (!opened) {
+            ctx.Log().Warn("Failed to open Behavior session for BallSticky: " +
+                           opened.GetStatus().Message);
+            return;
+        }
+        m_Behaviors = std::move(opened).Value();
     }
 
-    int cnt = 0;
-    FindBB(
-        ballNav,
-        [ballNav, &forces, &keepActive, &cnt](CKBehavior *beh) {
-            VxVector dir;
-            beh->GetInputParameterValue(2, &dir);
-            int idx = -1;
-            if (dir.x == 1)
-                idx = 0;
-            if (dir.x == -1)
-                idx = 2;
-            if (dir.z == 1)
-                idx = 4;
-            if (dir.z == -1)
-                idx = 6;
-            if (idx >= 0) {
-                cnt++;
-                for (int i = idx; i < idx + 2; i++) {
-                    forces[i]->GetInputParameter(2)->ShareSourceWith(beh->GetInputParameter(2));
-                    CreateLink(ballNav, beh, keepActive[i], 0, 1);
-                    CreateLink(ballNav, beh, keepActive[i], 1, 0);
-                }
-            }
-            return cnt < 4;
-        },
-        "SetPhysicsForce");
+    auto ingameGraph = m_Behaviors.Inspect(script);
+    if (!ingameGraph) {
+        ctx.Log().Warn("Failed to inspect Gameplay_Ingame for BallSticky: " +
+                       ingameGraph.GetStatus().Message);
+        return;
+    }
+    auto ballNavNode = ingameGraph->FindFirst("Ball Navigation");
+    if (!ballNavNode)
+        return;
+    auto ballNavGraph = ingameGraph->Inspect(*ballNavNode);
+    if (!ballNavGraph) {
+        ctx.Log().Warn("Failed to inspect Ball Navigation for BallSticky: " +
+                       ballNavGraph.GetStatus().Message);
+        return;
+    }
+    auto oForceNode = ballNavGraph->FindFirst("SetPhysicsForce");
+    if (!oForceNode)
+        return;
+
+    BML::Behavior::Node matchedNodes[4];
+    int matchedCount = 0;
+    for (const BML::Behavior::Node &node : ballNavGraph->FindAll("SetPhysicsForce")) {
+        auto observed = ballNavGraph->Read(node.Pin(2));
+        if (!observed)
+            continue;
+        auto dirRes = observed->As<VxVector>();
+        if (!dirRes)
+            continue;
+        const VxVector &dir = dirRes.Value();
+        int slot = -1;
+        if (dir.x == 1.0f)
+            slot = 0;
+        if (dir.x == -1.0f)
+            slot = 1;
+        if (dir.z == 1.0f)
+            slot = 2;
+        if (dir.z == -1.0f)
+            slot = 3;
+        if (slot >= 0) {
+            matchedNodes[slot] = node;
+            if (++matchedCount >= 4)
+                break;
+        }
+    }
+
+    BML::Behavior::Edit edit;
+    auto root = edit.Root();
+    auto oForce = root.Use(*oForceNode);
+
+    BML::Behavior::Edit::Port forcePorts[2] = {
+        root.AppendLocal("Force", CKPGUID_FLOAT),
+        root.AppendLocal("Force", CKPGUID_FLOAT),
+    };
+    root.Bind(forcePorts[0], m_StickyImpulse);
+    root.Bind(forcePorts[1], -m_StickyImpulse);
+
+    BML::Behavior::Edit::Port posRefPorts[2] = {
+        root.AppendLocal("PosRef", CKPGUID_3DENTITY),
+        root.AppendLocal("PosRef", CKPGUID_3DENTITY),
+    };
+    root.Bind(posRefPorts[0],
+              BML::Behavior::Value::Object(CKPGUID_3DENTITY, m_BallRef[0].Raw()));
+    root.Bind(posRefPorts[1],
+              BML::Behavior::Value::Object(CKPGUID_3DENTITY, m_BallRef[1].Raw()));
+
+    const auto keepActiveBlock = m_Behaviors.Use(VT_LOGICS_KEEPACTIVE);
+    const auto perSecondBlock = m_Behaviors.Use(VT_LOGICS_PERSECOND);
+    const auto impulseBlock = m_Behaviors.Use(PHYSICS_RT_PHYSICSIMPULSE);
+
+    BML::Behavior::Edit::Node forces[8];
+    BML::Behavior::Edit::Node keepActive[8];
+    BML::Behavior::Edit::Node perSecond[8];
+    for (int i = 0; i < 8; ++i) {
+        keepActive[i] = root.Add(keepActiveBlock);
+        perSecond[i] = root.Add(perSecondBlock);
+        root.Bind(perSecond[i].Pin(0), forcePorts[i % 2]);
+        root.Flow(keepActive[i].Out(1), perSecond[i].In(0));
+
+        forces[i] = root.Add(impulseBlock);
+        root.Share(forces[i].Target(), oForce.Target());
+        root.Share(forces[i].Pin(0), oForce.Pin(0));
+        root.Bind(forces[i].Pin(1), posRefPorts[i % 2]);
+        root.Share(forces[i].Pin(3), oForce.Pin(3));
+        root.Bind(forces[i].Pin(4), perSecond[i].Pout(0));
+        root.Flow(perSecond[i].Out(0), forces[i].In(0));
+    }
+
+    for (int slot = 0; slot < 4; ++slot) {
+        if (!matchedNodes[slot])
+            continue;
+        auto beh = root.Use(matchedNodes[slot]);
+        const int base = slot * 2;
+        for (int i = base; i < base + 2; ++i) {
+            root.Share(forces[i].Pin(2), beh.Pin(2));
+            root.Flow(beh.Out(0), keepActive[i].In(1));
+            root.Flow(beh.Out(1), keepActive[i].In(0));
+        }
+    }
+
+    auto submitted = m_Behaviors.Apply(
+        "BallSticky.BallNav",
+        BML::Behavior::EditOwnership::Submission,
+        BML::Behavior::On(*ballNavGraph, edit));
+    if (!submitted) {
+        ctx.Log().Warn("Failed to apply BallSticky Ball Navigation edit: " +
+                       submitted.GetStatus().Message);
+        return;
+    }
+    m_BallNavEdit = std::move(submitted).Value();
+    m_StickyForcePort[0] = forcePorts[0];
+    m_StickyForcePort[1] = forcePorts[1];
 }

@@ -2,6 +2,7 @@
 
 #include "DebugCommands.h"
 #include "DebugUtilities.h"
+#include "MockBehavior21Host.h"
 
 #include <BML/Engine.hpp>
 
@@ -17,13 +18,17 @@
 struct DebugUtilitiesTestAccess {
     static void InitConfig(DebugUtilities &mod, const BML::Context &ctx) { mod.InitConfig(ctx); }
     static void BindRefs(DebugUtilities &mod, const BML::Context &ctx, CKDataArray *curLevel,
-                         CKDataArray *ingameParam, CKParameter *curSector) {
+                         CKDataArray *ingameParam, CKBehavior *eventsScript) {
         mod.m_CurLevel = BML::Engine::ObjectRef<CKDataArray>(
             BML::Engine::ReferenceObject(ctx, curLevel).ValueOr({}));
         mod.m_IngameParam = BML::Engine::ObjectRef<CKDataArray>(
             BML::Engine::ReferenceObject(ctx, ingameParam).ValueOr({}));
-        mod.m_CurSector = BML::Engine::ObjectRef<CKParameter>(
-            BML::Engine::ReferenceObject(ctx, curSector).ValueOr({}));
+        if (eventsScript)
+            mod.OnEditScript_Gameplay_Events(ctx, eventsScript);
+    }
+    static void SetInLevel(DebugUtilities &mod, bool inLevel) {
+        mod.m_InLevel = inLevel;
+        mod.m_Paused = false;
     }
     static void OnProcessChangeBall(DebugUtilities &mod, const BML::Context &ctx) {
         mod.OnProcess_ChangeBall(ctx);
@@ -541,6 +546,8 @@ struct DebugUtilitiesBehaviorTest : public ::testing::Test {
                                   CK_CONFIG_DISABLEDINPUT | CK_CONFIG_DISABLEDSOUND),
                   CK_OK);
         g_Host.EngineContext = m_CK;
+        BML::Test::MockBehavior21::ContextPtr() = m_CK;
+        BML::Test::MockBehavior21::CallCounter() = 0;
 
         ASSERT_EQ(BML::Mod::Detail::Export<DebugUtilities>::CreateWithOwner(
                       g_Host.ValidContext, g_Host.OwnerId, &m_Slot),
@@ -643,6 +650,9 @@ int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out)
     else if (std::strcmp(id, BML_COMMAND_INTERFACE_ID) == 0) {
         table = &g_CommandApi;
         expectedMajor = BML_COMMAND_INTERFACE_MAJOR;
+    } else if (std::strcmp(id, BML_BEHAVIOR_INTERFACE_ID) == 0) {
+        table = &BML::Test::MockBehavior21::Api();
+        expectedMajor = BML_BEHAVIOR_INTERFACE_MAJOR;
     } else
         return BML_ERROR_NOT_FOUND;
     if (major != expectedMajor)
@@ -712,11 +722,27 @@ TEST_F(DebugUtilitiesBehaviorTest, ScoreSectorSpeedCommandsAndCompletionMutateRe
     sector2Mat[3][0] = 77.0f;
     ASSERT_TRUE(resetPoints->SetElementValue(1, 0, &sector2Mat));
 
-    auto *curSectorParam =
-        CKParameter::Cast(m_CK->CreateObject(CKCID_PARAMETERLOCAL, const_cast<char *>("CurSector")));
+    auto *eventsBeh = CKBehavior::Cast(
+        m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("Gameplay_Events")));
+    ASSERT_NE(eventsBeh, nullptr);
+    eventsBeh->UseGraph();
+    eventsBeh->AddInput("In");
+    auto *idBeh = CKBehavior::Cast(
+        m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("Identity")));
+    ASSERT_NE(idBeh, nullptr);
+    idBeh->UseFunction();
+    idBeh->AddInput("In");
+    eventsBeh->AddSubBehavior(idBeh);
+    auto *idPout = idBeh->CreateOutputParameter("Out", CKPGUID_INT);
+    auto *curSectorParam = eventsBeh->CreateLocalParameter("CurSector", CKPGUID_INT);
     ASSERT_NE(curSectorParam, nullptr);
-    curSectorParam->SetGUID(CKPGUID_INT);
     curSectorParam->SetValue(&sectorVal, sizeof(int));
+    idPout->AddDestination(curSectorParam, FALSE);
+    auto *eventsLink = CKBehaviorLink::Cast(m_CK->CreateObject(CKCID_BEHAVIORLINK));
+    ASSERT_NE(eventsLink, nullptr);
+    eventsLink->SetInBehaviorIO(eventsBeh->GetInput(0));
+    eventsLink->SetOutBehaviorIO(idBeh->GetInput(0));
+    eventsBeh->AddSubBehaviorLink(eventsLink);
 
     auto *physBall = CKDataArray::Cast(
         m_CK->CreateObject(CKCID_DATAARRAY, const_cast<char *>("Physicalize_GameBall")));
@@ -744,7 +770,17 @@ TEST_F(DebugUtilitiesBehaviorTest, ScoreSectorSpeedCommandsAndCompletionMutateRe
     forceSrc->SetValue(&baseForce, sizeof(float));
     forceIn->SetDirectSource(forceSrc);
 
-    DebugUtilitiesTestAccess::BindRefs(*m_Mod, ctx, curLevel, ingameParam, curSectorParam);
+    auto *ballMgr =
+        CKBehavior::Cast(m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("BallManager")));
+    ballMgr->UseGraph();
+    ingameBeh->AddSubBehavior(ballMgr);
+    auto *deactBall = CKBehavior::Cast(
+        m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("Deactivate Ball")));
+    deactBall->UseFunction();
+    deactBall->AddInput("In");
+    ballMgr->AddSubBehavior(deactBall);
+
+    DebugUtilitiesTestAccess::BindRefs(*m_Mod, ctx, curLevel, ingameParam, eventsBeh);
 
     // 1. score add/sub/set + completion candidates
     RunCommand("score", {"add", "5"});
@@ -794,6 +830,12 @@ TEST_F(DebugUtilitiesBehaviorTest, ScoreSectorSpeedCommandsAndCompletionMutateRe
     VxMatrix appliedMat = VxMatrix::Identity();
     ASSERT_TRUE(curLevel->GetElementValue(0, 3, &appliedMat));
     EXPECT_FLOAT_EQ(appliedMat[3][0], 77.0f);
+
+    // 4. kill command resolves Deactivate Ball via Behavior 2.1 and activates it
+    DebugUtilitiesTestAccess::SetInLevel(*m_Mod, true);
+    RunCommand("kill", {});
+    EXPECT_TRUE(deactBall->IsInputActive(0));
+    EXPECT_TRUE(deactBall->IsActive());
 }
 
 TEST_F(DebugUtilitiesBehaviorTest, TimerRegisterFailureRollsBackChangeBallBlockAndCooldowns) {

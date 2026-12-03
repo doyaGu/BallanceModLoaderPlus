@@ -1,6 +1,6 @@
 # Behavior 编写
 
-`BML/Behavior.hpp` 是 Native Mod 使用 Virtools Behavior 的稳定 C++ interface。它能创建和执行使用受支持参数类型的已注册 Building Block、从零创建顶层 Script graph，也能读取和修改 Behavior graph。`BML/Behavior.h` 是稳定的 `bml.behavior 1.0` C seam；一般 C++ 作者不需要直接操作其中的 wire DTO。Native Mod 必须使用匹配宿主平台与 ABI 的 SDL SDK。
+`BML/Behavior.hpp` 是 Native Mod 使用 Virtools Behavior 的稳定 C++ interface。它能创建和执行使用受支持参数类型的已注册 Building Block、从零创建顶层 Script graph、读取和修改 Behavior graph，也能对既有 live 节点和参数槽进行受检的运行期状态读取、激活和参数读写。`BML/Behavior.h` 暴露版本化的 `bml.behavior` C seam（当前 `2.1`，与 `2.0` 尾部二进制兼容）；一般 C++ 作者不需要直接操作其中的 wire DTO。Native Mod 必须使用匹配宿主平台与 ABI 的 SDL SDK。
 
 `BML::Behavior` 中的领域类型和 `BML/Behavior.h` 中的 1.0 C function table 是公开接口。`BML::Behavior::Detail` 只承载 header-only 实现；Mod 不应直接引用其中的名称，其源码兼容性不作保证。
 
@@ -84,7 +84,7 @@ CKBeObject -> Script -> Graph snapshot -> Edit -> Patch
 
 ## 提交图编辑
 
-新 Mod 通过 `Session::Apply(name, ownership, On(target, edit))` 提交 Edit。目标可以是逻辑 Graph 快照，或 `Scripts::One/Each` 选择器。一次精确提交会一起应用到指定的图。发布成功后，图所有的安装分别随各自的目标图存活。Script 选择器对每个匹配实例分别安装，换关后继续生效。提交会分别报告应用错误和恢复错误。发布失败时，Loader 会恢复受影响的图。
+新 Mod 通过 `Session::Apply(name, ownership, On(target, edit))` 提交 Edit。目标可以是逻辑 Graph 快照，或 `Scripts::One/Each` 选择器。一次精确提交会一起应用到指定的图。在 `OnLoadScript` 回调期间，目标落在新加载脚本或其子图上的精确提交会同步发布，因此后续 `SetInput` 与同帧加载的其他 Mod 可以立即观察到修改结果；指向无关或正在执行图表的提交仍会延迟到下一个安全点。发布成功后，图所有的安装分别随各自的目标图存活。Script 选择器对每个匹配实例分别安装，换关后继续生效。提交会分别报告应用错误和恢复错误。发布失败时，Loader 会恢复受影响的图。
 
 所有权决定关闭提交后的行为。
 
@@ -369,7 +369,33 @@ graph owner 和 object identity。Port 保留所属 Node 的 layout generation�
 
 `Logical()` 重新读取作者可见的 graph，`Live()` 重新读取实际 CK graph。Logical view 保留显式 Add 和 Flow，隐藏由 Tap、Before、After 与 Splice 安装的精确基础设施，并恢复 splice anchor 的 logical endpoints。graph fingerprint 包含 native identity、priority、layout、parameter operation、Link topology、child 调度顺序以及每个 source IO 的 Link 遍历顺序。graph 自身 Link 集合的顺序只影响 CK2 的激活标记，所以 fingerprint 不包含它。Patch journal 会精确恢复 child 调度顺序和 source IO 遍历顺序。source IO 若能到达属于另一 graph 的 Link，该 native graph 不完整，Runtime 会拒绝发布 snapshot。其他代码若改坏 Patch 声明的 after-image，Apply 返回 `GraphChanged`；Close 会在修改 graph 前返回 `RevertConflict`。
 
-`Graph::Read` 跟随 stored、direct 和 shared source，但不会为了读取而执行 Parameter Operation；operation value 会报告 indeterminate。
+`Graph::Read` 跟随 stored、direct 和 shared source，但不会为了读取而执行 Parameter Operation；operation value 会报告 indeterminate。`ObservedValue::As<T>()` 提供类型化提取（`bool`、`int32_t`、`float`、`std::string`、`BML_Vec*`、`VxVector`、`VxMatrix`、`ObjectRef` 等），类型不匹配时直接返回明确的 `TypeMismatch` 错误；`Value::Key(...)` 用于构造 `CKPGUID_KEY` 字面值。
+
+当图中存在多个同名子节点或多条出边时，可使用 `Graph` 上的有序静态查询：
+
+- `FindFirst(name|selector, prototype)` 和 `FindNth(name, occurrence, prototype)` 按图的原生子节点顺序返回首个或第 N 个匹配子节点。
+- `VisitNodes(recursive, visitor)` 按顺序遍历子节点；`recursive == true` 时先进入 graph-backed 子节点后序遍历，再对子图节点本身调用 `visitor`；`visitor` 返回 `false` 时提前终止。`FindFirstRecursive(name, prototype)` 基于该遍历实现。
+- `FindNextLink(source, targetName, sourceOutIndex, targetInIndex)` 和 `FindNext(...)` 按出边顺序返回首个匹配的 Link 或目标 Node，并提供直接从 `Port` 出发的重载（例如 `graph.FindNext(graph.Root().In(0))`）。
+
+### 受检的运行期节点与参数槽访问
+
+`Graph` 快照不可变，只反映检查时刻的值。如果 Mod 需要每帧查询节点激活状态、命令式激活输入或读写运行期参数值（由 `bml.behavior 2.1` 提供，C 端通过 `BML_BEHAVIOR_HAS_2_1` 检测），可从快照获取轻量句柄：
+
+```cpp
+auto node = graph->FindFirst("TT Set Dynamic Position");
+auto liveDynPos = node->Live(); // BML::Behavior::LiveNode
+auto sectorSlot = nextNode->Pout(0).Destination(0); // BML::Behavior::LiveSlot
+
+if (auto state = liveDynPos.ReadState(session, SlotKind::Out, 1); state && state->Active) {
+    // state->QuerySlotActive 给出 Out(1) 的精确激活状态（支持超过 64 个端口）。
+}
+(void)liveDynPos.ActivateInput(session, 0, /*activateNode=*/true, /*activateParent=*/false);
+if (auto sector = sectorSlot.ReadAs<std::int32_t>(session))
+    (void)sectorSlot.Write(session, sector.Value() + 1);
+```
+
+- `LiveNode`（由 `Node::Live()`、`LiveNode::FromNode(ref, layoutGen)` 或 `LiveNode::FromScript(ref)` 构造）提供 `ReadState(session, queryKind, queryIndex)`、`IsActive`、`IsInputActive`、`IsOutputActive`、`Activate`、`ActivateInput(session, index, activateNode, activateParent)` 和 `ActivateSceneReset`（用于顶层脚本）。每次调用都会校验游戏线程、对象存活、layout generation 和端口边界。
+- `LiveSlot`（由 `Port::Live(SlotSource)` 或 `Port::Destination(index)` 构造）提供 `Read`、`ReadAs<T>` 与 `Write(session, value, propagate)`。`SlotSource` 显式区分 `Real`（默认）、`Direct`、`Shared` 与 `Destination`（`Pout` 目标参数）。对 `CKParameterOperation` 输出的直接写入会被 `SourceConflict` 拒绝；`Pout` 写入默认 `propagate = false`（仅更新该 `Pout` 自身），显式传入 `propagate = true` 时才向目标传播。
 
 Watch 每个 game frame 采样一次 graph、layout 或 value。callback 或观察失败后，Watch 保留第一条 `Status`，进入 `Failed` 并停止后续 callback。被观察的 graph 或 Node 被删除时，Watch 同样失败，不会跟随之后复用该 CK_ID 的对象。采样值按存储的 bit 比较，NaN 不会被每帧报告为变化。
 

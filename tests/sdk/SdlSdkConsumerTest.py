@@ -94,7 +94,8 @@ def main() -> int:
     package_version = next(sdk.rglob("BMLConfigVersion.cmake")).read_text(encoding="utf-8")
     assert f'set(PACKAGE_VERSION "{release}")' in package_version
     for name in ("IMod.h", "IBML.h", "IConfig.h", "ICommand.h", "ILogger.h",
-                 "IMessageReceiver.h", "InputHook.h", "ExecuteBB.h", "ModInterface.hpp", "RefCount.h",
+                 "IMessageReceiver.h", "InputHook.h", "ExecuteBB.h", "ScriptHelper.h",
+                 "ModInterface.hpp", "RefCount.h",
                  "Gui.h", "Gui.hpp", "Gui/Engine.hpp", "Gui/Gui.h", "ModMenu.hpp"):
         assert not (sdk / "include/BML" / name).exists(), name
     assert (sdk / "include/BML/ModMenu.h").exists()
@@ -225,7 +226,14 @@ BML_DEFINE_MOD(HelloMod, {.Id = MOD_ID, .Name = "Same type", .Version = "1.0.0",
 class BehaviorMod final : public BML::Mod::Instance {
 public:
     void OnLoad(const BML::Context &ctx) override {
-        (void)BML::Behavior::Session::Open(ctx);
+        auto opened = BML::Behavior::Session::Open(ctx);
+        if (!opened)
+            return;
+        auto session = std::move(opened).Value();
+        BML::Behavior::LiveNode liveNode;
+        BML::Behavior::LiveSlot liveSlot;
+        (void)liveNode.ReadState(session);
+        (void)liveSlot.Write(session, BML::Behavior::Value::Key(0u));
     }
 };
 BML_DEFINE_MOD(BehaviorMod, {.Id = "test.behavior", .Name = "Behavior consumer", .Version = "1.0.0", .Author = "SDK tests"})

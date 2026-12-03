@@ -181,8 +181,9 @@ TEST(InterfaceStructOffsets, BehaviorInterface) {
     ExpectGrowthRules<BML_BehaviorInterface>("bml.behavior", 264, 528, 0,
                                              BML_BEHAVIOR_INTERFACE_MINOR);
     EXPECT_EQ(BML_BEHAVIOR_INTERFACE_MAJOR, 2u);
-    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_MINOR, 0u);
+    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_MINOR, 1u);
     EXPECT_EQ(BML_BEHAVIOR_INTERFACE_1_0_SIZE, AbiSize(212, 424));
+    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_2_0_SIZE, AbiSize(264, 528));
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, SubmitEdit, 212, 424);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadSubmission, 216, 432);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, CloseSubmission, 220, 440);
@@ -196,8 +197,12 @@ TEST(InterfaceStructOffsets, BehaviorInterface) {
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ListInstallations, 252, 504);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ResolveInstallationNode, 256, 512);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadSubmissionBindings, 260, 520);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadNodeState, 264, 528);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ActivateNode, 268, 536);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadSlotValue, 272, 544);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, WriteSlotValue, 276, 552);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorSubmissionInfo, RequestedEnabled, 600, 600);
-    EXPECT_EQ(sizeof(BML_BehaviorInterface), AbiSize(264, 528));
+    EXPECT_EQ(sizeof(BML_BehaviorInterface), AbiSize(280, 560));
 }
 
 TEST(InterfaceStructOffsets, BehaviorWireRecords) {
@@ -289,6 +294,34 @@ TEST(InterfaceStructOffsets, BehaviorWireRecords) {
     EXPECT_GOLDEN_OFFSET(BML_BehaviorHookBlock, Outputs, 8, 8);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorHookBlock, Flags, 12, 12);
     EXPECT_EQ(sizeof(BML_BehaviorHookBlock), AbiSize(16, 16));
+
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorNodeState, StructSize, 0, 0);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorNodeState, Active, 4, 4);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorNodeState, InputCount, 8, 8);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorNodeState, OutputCount, 12, 12);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorNodeState, ActiveInputsMask, 16, 16);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorNodeState, ActiveOutputsMask, 24, 24);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorNodeState, LayoutGeneration, 32, 32);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorNodeState, QuerySlotActive, 40, 40);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorNodeState, Reserved, 44, 44);
+    EXPECT_EQ(sizeof(BML_BehaviorNodeState), AbiSize(48, 48));
+
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorActivateRequest, StructSize, 0, 0);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorActivateRequest, Node, 4, 4);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorActivateRequest, LayoutGeneration, 16, 16);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorActivateRequest, InputIndex, 24, 24);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorActivateRequest, Flags, 28, 28);
+    EXPECT_EQ(sizeof(BML_BehaviorActivateRequest), AbiSize(32, 32));
+
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorSlotTarget, StructSize, 0, 0);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorSlotTarget, Node, 4, 4);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorSlotTarget, LayoutGeneration, 16, 16);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorSlotTarget, SlotKind, 24, 24);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorSlotTarget, SourceMode, 28, 28);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorSlotTarget, DestinationIndex, 32, 32);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorSlotTarget, Flags, 36, 36);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorSlotTarget, Slot, 40, 40);
+    EXPECT_EQ(sizeof(BML_BehaviorSlotTarget), AbiSize(64, 72));
     EXPECT_EQ(BML_BEHAVIOR_VALUE_ALIGNMENT, 4u);
 }
 

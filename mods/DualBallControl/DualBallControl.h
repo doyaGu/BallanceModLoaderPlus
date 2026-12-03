@@ -54,9 +54,9 @@ private:
     BML::Engine::ObjectRef<CK3dEntity> m_CamPos;
     BML::Engine::ObjectRef<CKTargetCamera> m_InGameCam;
 
-    BML::Engine::ObjectRef<CKBehavior> m_SetNewBall;
-    BML::Engine::ObjectRef<CKBehavior> m_DynamicPos;
-    BML::Engine::ObjectRef<CKBehavior> m_DeactivateBall;
-    BML::Engine::ObjectRef<CKParameter> m_CurTrafo;
-    BML::Engine::ObjectRef<CKParameter> m_NearestTrafo;
+    BML::Behavior::LiveNode m_SetNewBall;
+    BML::Behavior::LiveNode m_DynamicPos;
+    BML::Behavior::LiveNode m_DeactivateBall;
+    BML::Behavior::LiveSlot m_CurTrafo;
+    BML::Behavior::LiveSlot m_NearestTrafo;
 };

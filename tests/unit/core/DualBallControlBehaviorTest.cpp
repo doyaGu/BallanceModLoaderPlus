@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "DualBallControl.h"
+#include "MockBehavior21Host.h"
 
 #include <BML/Behavior.hpp>
 #include <BML/Engine.hpp>
@@ -15,19 +16,15 @@
 
 struct DualBallControlTestAccess {
     static void BindSwitchScene(DualBallControl &mod, const BML::Context &ctx,
-                                CKParameter *nearestTrafo, CKBehavior *dynamicPos,
+                                CKBehavior *ingameScript,
                                 CKDataArray *curLevel, CK3dEntity *camTarget,
                                 CKTargetCamera *inGameCam, CK3dEntity *camPos,
-                                CKParameter *curTrafo, CKBehavior *setNewBall,
                                 CK3dObject *mainBall, CK3dObject *dualBall) {
         mod.m_SwitchKey = ctx.Config().Key("Misc", "SwitchKey", BML::Key::X, "Switch");
         mod.m_DualActive = true;
         mod.m_BallNavActive = true;
         mod.m_SwitchProgress = 0.0f;
-        mod.m_NearestTrafo = BML::Engine::ObjectRef<CKParameter>(
-            BML::Engine::ReferenceObject(ctx, nearestTrafo).ValueOr({}));
-        mod.m_DynamicPos = BML::Engine::ObjectRef<CKBehavior>(
-            BML::Engine::ReferenceObject(ctx, dynamicPos).ValueOr({}));
+        mod.OnEditScript_Gameplay_Ingame(ctx, ingameScript);
         mod.m_CurLevel = BML::Engine::ObjectRef<CKDataArray>(
             BML::Engine::ReferenceObject(ctx, curLevel).ValueOr({}));
         mod.m_CamTarget = BML::Engine::ObjectRef<CK3dEntity>(
@@ -36,10 +33,6 @@ struct DualBallControlTestAccess {
             BML::Engine::ReferenceObject(ctx, inGameCam).ValueOr({}));
         mod.m_CamPos = BML::Engine::ObjectRef<CK3dEntity>(
             BML::Engine::ReferenceObject(ctx, camPos).ValueOr({}));
-        mod.m_CurTrafo = BML::Engine::ObjectRef<CKParameter>(
-            BML::Engine::ReferenceObject(ctx, curTrafo).ValueOr({}));
-        mod.m_SetNewBall = BML::Engine::ObjectRef<CKBehavior>(
-            BML::Engine::ReferenceObject(ctx, setNewBall).ValueOr({}));
 
         mod.m_Balls = {mainBall, nullptr, mainBall};
         mod.m_DualBalls = {dualBall, nullptr, dualBall};
@@ -654,6 +647,8 @@ protected:
                   CK_OK);
         ASSERT_NE(m_CK, nullptr);
         g_Host.EngineContext = m_CK;
+        BML::Test::MockBehavior21::ContextPtr() = m_CK;
+        BML::Test::MockBehavior21::CallCounter() = 0;
 
         ASSERT_EQ(BML::Mod::Detail::Export<DualBallControl>::CreateWithOwner(
                       g_Host.ValidContext, g_Host.OwnerId, &m_Slot),
@@ -690,18 +685,72 @@ protected:
 
     SceneFixtures BuildSwitchScene() {
         const auto ctx = Ctx();
-        auto *nearestTrafo =
-            CKParameter::Cast(m_CK->CreateObject(CKCID_PARAMETERLOCAL, const_cast<char *>("NT")));
-        EXPECT_NE(nearestTrafo, nullptr);
-        nearestTrafo->SetGUID(CKPGUID_FLOAT);
-        float dist = 10.0f;
-        nearestTrafo->SetValue(&dist, sizeof(dist));
+        auto *ingame = CKBehavior::Cast(
+            m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("Gameplay_Ingame")));
+        EXPECT_NE(ingame, nullptr);
+        ingame->UseGraph();
 
-        auto *dynPos =
-            CKBehavior::Cast(m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("DynPos")));
+        auto *ballMgr =
+            CKBehavior::Cast(m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("BallManager")));
+        EXPECT_NE(ballMgr, nullptr);
+        ballMgr->UseGraph();
+        ballMgr->AddOutput("Out");
+        ingame->AddSubBehavior(ballMgr);
+
+        auto *deact = CKBehavior::Cast(
+            m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("Deactivate Ball")));
+        EXPECT_NE(deact, nullptr);
+        deact->UseFunction();
+        deact->AddInput("In");
+        ballMgr->AddSubBehavior(deact);
+
+        auto *dynPos = CKBehavior::Cast(
+            m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("TT Set Dynamic Position")));
         EXPECT_NE(dynPos, nullptr);
+        dynPos->UseFunction();
         dynPos->AddInput("On");
         dynPos->AddInput("Off");
+        ingame->AddSubBehavior(dynPos);
+
+        auto *bmToDyn = CKBehaviorLink::Cast(m_CK->CreateObject(CKCID_BEHAVIORLINK));
+        EXPECT_NE(bmToDyn, nullptr);
+        bmToDyn->SetInBehaviorIO(ballMgr->GetOutput(0));
+        bmToDyn->SetOutBehaviorIO(dynPos->GetInput(0));
+        ingame->AddSubBehaviorLink(bmToDyn);
+
+        auto *trafoMgr = CKBehavior::Cast(
+            m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("Trafo Manager")));
+        EXPECT_NE(trafoMgr, nullptr);
+        trafoMgr->UseGraph();
+        ingame->AddSubBehavior(trafoMgr);
+
+        auto *setNewBall = CKBehavior::Cast(
+            m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("set new Ball")));
+        EXPECT_NE(setNewBall, nullptr);
+        setNewBall->UseGraph();
+        setNewBall->AddInput("In");
+        trafoMgr->AddSubBehavior(setNewBall);
+
+        auto *sop = CKBehavior::Cast(
+            m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("Switch On Parameter")));
+        EXPECT_NE(sop, nullptr);
+        sop->UseFunction();
+        setNewBall->AddSubBehavior(sop);
+        auto *sopPin0 = sop->CreateInputParameter("Trafo", CKPGUID_STRING);
+        auto *curTrafo = setNewBall->CreateLocalParameter("CurTrafo", CKPGUID_STRING);
+        EXPECT_NE(curTrafo, nullptr);
+        sopPin0->SetDirectSource(curTrafo);
+
+        auto *gnig = CKBehavior::Cast(
+            m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("Get Nearest In Group")));
+        EXPECT_NE(gnig, nullptr);
+        gnig->UseFunction();
+        trafoMgr->AddSubBehavior(gnig);
+        (void)gnig->CreateOutputParameter("NearestObj", CKPGUID_3DENTITY);
+        auto *nearestTrafo = gnig->CreateOutputParameter("NearestDist", CKPGUID_FLOAT);
+        EXPECT_NE(nearestTrafo, nullptr);
+        float dist = 10.0f;
+        nearestTrafo->SetValue(&dist, sizeof(dist));
 
         auto *mainBall =
             CK3dObject::Cast(m_CK->CreateObject(CKCID_3DOBJECT, const_cast<char *>("Ball_Paper")));
@@ -728,18 +777,9 @@ protected:
         auto *camPos =
             CK3dEntity::Cast(m_CK->CreateObject(CKCID_3DENTITY, const_cast<char *>("Cam_Pos")));
         EXPECT_NE(camPos, nullptr);
-        auto *curTrafo =
-            CKParameter::Cast(m_CK->CreateObject(CKCID_PARAMETERLOCAL, const_cast<char *>("CT")));
-        EXPECT_NE(curTrafo, nullptr);
-        curTrafo->SetGUID(CKPGUID_STRING);
-        auto *setNewBall =
-            CKBehavior::Cast(m_CK->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("SetNewBall")));
-        EXPECT_NE(setNewBall, nullptr);
-        setNewBall->AddInput("In");
 
         DualBallControlTestAccess::BindSwitchScene(
-            *m_Mod, ctx, nearestTrafo, dynPos, curLevel, camTarget, inGameCam, camPos, curTrafo,
-            setNewBall, mainBall, dualBall);
+            *m_Mod, ctx, ingame, curLevel, camTarget, inGameCam, camPos, mainBall, dualBall);
         return {nearestTrafo, dynPos};
     }
 
@@ -785,7 +825,7 @@ int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out)
     else if (std::strcmp(id, BML_TIMER_INTERFACE_ID) == 0)
         table = &g_TimerApi;
     else if (std::strcmp(id, BML_BEHAVIOR_INTERFACE_ID) == 0) {
-        table = &g_BehaviorApi;
+        table = &BML::Test::MockBehavior21::Api();
         expectedMajor = BML_BEHAVIOR_INTERFACE_MAJOR;
     } else
         return BML_ERROR_NOT_FOUND;
@@ -808,7 +848,7 @@ TEST_F(DualBallControlBehaviorTest, FailedAfterTicksDoesNotDeactivateDynamicPosi
     g_Host.FailOnceTimerRegister = true;
     (void)FireTimerAt(0);
     EXPECT_EQ(g_Host.Timers.size(), 1u);
-    EXPECT_EQ(g_Host.BehaviorCalls, 0);
+    EXPECT_EQ(BML::Test::MockBehavior21::CallCounter(), 0);
     EXPECT_FALSE(scene.DynPos->IsInputActive(1));
     EXPECT_FLOAT_EQ(DualBallControlTestAccess::SwitchProgress(*m_Mod), 0.0f);
     EXPECT_FALSE(g_Host.Logs.empty());

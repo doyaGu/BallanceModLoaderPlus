@@ -26,7 +26,8 @@ Mod 必须重新编译；独立原 Windows 分支的 ABI 不在本次迁移范�
 | ExitGame、类型注册、渲染选项 | 显式接收 Context 的 Gameplay 方法（跳过下一帧渲染与宽屏改用 `ctx.Scene().SkipNextRender()` / `SetWidescreenAdjustment(...)`） |
 | SetIC/RestoreIC/Show | Context + ObjectRef 的 Scene 方法 |
 | Bui.h、BGui、ModMenu::Page | `Bui.hpp`（`BML::Bui`）与 `Menu.hpp`（`ctx.Menu()`） |
-| ExecuteBB | Behavior Session/Blocks/Call/Task/Instance；ScriptHelper 是本地引擎 helper |
+| ExecuteBB | `BML::Behavior` `Session`/`Blocks`/`Call`/`Task`/`Instance` |
+| `ScriptHelper.h`（`FindFirstBB`、`CreateBB`、`CreateLink`、`SetParamValue`、`SetAttribute` 等） | `BML::Behavior`（`Graph::FindFirst`/`FindNth`/`FindNext`、`Edit` + `Session::Apply`、`LiveNode`、`LiveSlot`、`Value::Key`）与 `BML::Engine::SetAttributeInt` |
 | 旧 C++ provider bootstrap | 声明 provider 依赖，复用 Interface.h/.hpp 的 C 表（`BML_GetModInterfaceFor`） |
 
 配置文件、Command、Behavior、IMC 的既有协议与语义保留；Mod API major 2 在
@@ -39,8 +40,8 @@ Mod 必须重新编译；独立原 Windows 分支的 ABI 不在本次迁移范�
 ## 已移除的兼容接口
 
 源码和安装后的公共 SDK 均不再包含 IMod.h、IBML.h、IMessageReceiver.h、IConfig.h、
-ICommand.h、ILogger.h、InputHook.h、ExecuteBB.h、Gui.h、ModMenu.hpp、ModInterface.hpp 和 RefCount.h。
-宿主以组合的 ModRecord 和服务实现管理生命周期，不保留旧 I* 继承体系。
+ICommand.h、ILogger.h、InputHook.h、ExecuteBB.h、ScriptHelper.h、Gui.h、ModMenu.hpp、ModInterface.hpp 和 RefCount.h。
+宿主以组合的 ModRecord 和服务实现管理生命周期，不保留旧 I* 继承体系，私有 ScriptHelper 实现亦已删除。
 旧 `MOD_EXPORT` 和 `DECLARE_BML_VERSION` 宏已移除；C++ 用 `BML_DEFINE_MOD`，
 纯 C 入口用 `BML_MOD_ENTRY(int)`，最低版本要求放在 Mod 定义中。
 

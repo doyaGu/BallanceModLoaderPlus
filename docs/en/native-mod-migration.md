@@ -29,7 +29,8 @@ privately. This migration changes how a Mod reaches them.
 | ExitGame, registration and render options | Gameplay methods taking explicit Context (`ctx.Scene().SkipNextRender()` and `ctx.Scene().SetWidescreenAdjustment(...)` for render controls) |
 | SetIC/RestoreIC/Show | Scene methods taking Context and ObjectRef |
 | Bui.h, BGui, and ModMenu::Page | `Bui.hpp` (`BML::Bui`) and `Menu.hpp` (`ctx.Menu()`) |
-| ExecuteBB | Behavior Session/Blocks/Call/Task/Instance; ScriptHelper is a local engine helper |
+| ExecuteBB | `BML::Behavior` `Session`/`Blocks`/`Call`/`Task`/`Instance` |
+| `ScriptHelper.h` (`FindFirstBB`, `CreateBB`, `CreateLink`, `SetParamValue`, `SetAttribute`, ...) | `BML::Behavior` (`Graph::FindFirst`/`FindNth`/`FindNext`, `Edit` + `Session::Apply`, `LiveNode`, `LiveSlot`, `Value::Key`) and `BML::Engine::SetAttributeInt` |
 | Public C++ provider type bootstrap | Declared provider dependency plus existing Interface.h/.hpp C tables (`BML_GetModInterfaceFor`) |
 
 Configuration values/files, Command, Behavior, and IMC retain their existing
@@ -45,7 +46,7 @@ return-address inference).
 
 The source and installed public SDK no longer contain IMod.h, IBML.h,
 IMessageReceiver.h, IConfig.h, IProperty.h, ICommand.h, ILogger.h, InputHook.h,
-ExecuteBB.h, Gui.h, ModMenu.hpp, ModInterface.hpp or RefCount.h. The old I* implementations are also
+ExecuteBB.h, ScriptHelper.h, Gui.h, ModMenu.hpp, ModInterface.hpp or RefCount.h. The old I* and ScriptHelper implementations are also
 deleted. Host services compose concrete state instead of retaining the old
 IMod/IBML hierarchy. The old `MOD_EXPORT`
 and `DECLARE_BML_VERSION` macros are removed. Use `BML_DEFINE_MOD` for C++ or

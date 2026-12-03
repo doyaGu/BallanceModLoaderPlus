@@ -21,7 +21,9 @@ private:
         return curLevel ? static_cast<CK3dEntity *>(curLevel->GetElementObject(0, 1)) : nullptr;
     }
 
+    bool EnsureSession(const BML::Context &ctx);
     void OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBehavior *script);
+    void OnEditScript_Gameplay_Events(const BML::Context &ctx, CKBehavior *script);
     int GetCurrentBall(const BML::Context &ctx);
     void SetCurrentBall(const BML::Context &ctx, int curBall);
 
@@ -48,17 +50,17 @@ private:
     bool m_IsSpawned = false;
     std::string m_SpawnMapFilename;
 
-    BML::Engine::ObjectRef<CKBehavior> m_dynamicPos;
-    BML::Engine::ObjectRef<CKBehavior> m_phyNewBall;
+    BML::Behavior::LiveNode m_dynamicPos;
+    BML::Behavior::LiveNode m_phyNewBall;
     BML::Engine::ObjectRef<CKDataArray> m_curLevel;
     BML::Engine::ObjectRef<CKDataArray> m_checkpoints;
     BML::Engine::ObjectRef<CKDataArray> m_resetpoints;
     BML::Engine::ObjectRef<CKDataArray> m_ingameParam;
-    BML::Engine::ObjectRef<CKParameter> m_curSector;
+    BML::Behavior::LiveSlot m_curSector;
 
     //[transport] Ball type
-    BML::Engine::ObjectRef<CKParameter> m_curTrafo;
-    BML::Engine::ObjectRef<CKBehavior> m_setNewBall;
+    BML::Behavior::LiveSlot m_curTrafo;
+    BML::Behavior::LiveNode m_setNewBall;
 
     //[transport] Map filename
     std::string map_filename_curlevel;

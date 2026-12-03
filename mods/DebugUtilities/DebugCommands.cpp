@@ -2,7 +2,6 @@
 #include "DebugUtilities.h"
 
 #include <BML/Engine.hpp>
-#include <BML/ScriptHelper.h>
 
 #include <algorithm>
 #include <cfloat>
@@ -62,17 +61,8 @@ void Register(const BML::Context &ctx, DebugUtilities &mod) {
                   [&mod](const BML::Command::Call &call) {
                       if (!mod.IsInLevel())
                           return;
-                      const auto &c = call.Context();
-                      auto *ingame = BML::Engine::TryFind<CKBehavior>(c, "Gameplay_Ingame");
-                      auto *ballMgr =
-                          ingame ? ScriptHelper::FindFirstBB(ingame, "BallManager") : nullptr;
-                      if (auto *deactivateBall =
-                              ballMgr ? ScriptHelper::FindFirstBB(ballMgr, "Deactivate Ball")
-                                      : nullptr) {
-                          deactivateBall->ActivateInput(0);
-                          deactivateBall->Activate();
-                          c.HUD().ShowMessage("Killed Ball");
-                      }
+                      if (mod.KillBall(call.Context()))
+                          call.Context().HUD().ShowMessage("Killed Ball");
                   })
         .Value();
 

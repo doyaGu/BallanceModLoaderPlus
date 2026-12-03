@@ -212,11 +212,12 @@ Begin/End 必须配对，折叠时同样如此；其他 owner 或嵌套绘制作
 （`Register(...)` 支持可见/隐藏路由与 Push/Replace/Back/Close；保持返回的句柄存活直到不再需要）。
 下一次渲染跳帧（`SkipNextRender`）与宽屏校正（`SetWidescreenAdjustment`）归属 `ctx.Scene()`。
 
-直接操作 CK 对象时包含 Engine.hpp 并链接 BML::Engine。
-BorrowContext、BorrowRenderContext、BorrowObject 返回非拥有 CK 指针，ReferenceObject
-产生既有 ObjectRef。跨世界变化保存 ObjectRef 或 CKObjectHandle，使用时重新解析。
-管理器查询复用 CKContext 已有方法。Behavior/Blocks、ScriptHelper、Guids、TypeConvert
-属于引擎相关便利层；ScriptHelper 在 Mod 内执行。
+直接操作 CK 对象时包含 `Engine.hpp` 并链接 `BML::Engine`。
+`BorrowContext`、`BorrowRenderContext`、`BorrowObject` 返回非拥有 CK 指针，`ReferenceObject`
+产生既有 ObjectRef，`Engine::SetAttributeInt` 用于写入 `CKBeObject` 的整型 Virtools 属性。
+跨世界变化保存 ObjectRef 或 CKObjectHandle，使用时重新解析。
+管理器查询复用 CKContext 已有方法。`Behavior/Blocks`、`Guids`、`TypeConvert`
+属于引擎相关便利层。
 
 直接使用宿主 ImGui 需链接 BML::ImGui 并包含 ImGui.hpp，通过
 `BML::ImGui::WithContext(frame, [&] { ... })`、`BML::ImGui::ContextScope(frame)`

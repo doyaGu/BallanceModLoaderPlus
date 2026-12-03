@@ -133,7 +133,6 @@ set(BML_PUBLIC_HEADERS
         ${BML_INCLUDE_DIR}/BML/Bui.hpp
         ${BML_INCLUDE_DIR}/BML/Bui.h
 
-        ${BML_INCLUDE_DIR}/BML/ScriptHelper.h
         ${BML_INCLUDE_DIR}/BML/Guids.h
         ${BML_PUBLIC_GUID_HEADERS}
 
@@ -516,7 +515,6 @@ set(BML_BEHAVIOR_SOURCES
         Behavior/Relations.cpp
         Behavior/Runtime.cpp
         Behavior/Script.cpp
-        Behavior/ScriptHelper.cpp
         Behavior/Sessions.cpp
         Behavior/Topology.cpp
         Behavior/Watch.cpp

@@ -473,8 +473,9 @@ inline bool LoadFloats(const std::uint8_t *data, std::uint32_t size,
     return true;
 }
 
+template <class Payload>
 inline bool ReadPoutData(const BML_BehaviorPoutRecord &record,
-                         const std::vector<std::uint8_t> &payload,
+                         const Payload &payload,
                          PoutData &value) {
     const std::uint8_t *data = nullptr;
     if (!BytesAt(payload, record.ValueOffset, record.ValueSize, data))

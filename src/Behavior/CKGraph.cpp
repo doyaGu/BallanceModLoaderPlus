@@ -105,54 +105,136 @@ public:
                      std::uint64_t layoutGeneration,
                      const Slot &slot,
                      ReadMode mode, GraphValue &out) override {
-        out = {};
-        if (mode != ReadMode::NonForcing)
+        if (mode != ReadMode::NonForcing) {
+            out = {};
             return Failure(Error::ObserverUnavailable,
                            "Only non-forcing Behavior value reads are portable.");
+        }
+        return ReadSlotValue(node, layoutGeneration, slot, SlotSource::Real, 0, out);
+    }
+
+    Status ReadNodeState(const NativeRef &node,
+                         std::uint64_t expectedLayoutGeneration,
+                         SlotKind querySlotKind,
+                         std::int32_t querySlotIndex,
+                         LiveNodeState &out) override {
+        out = {};
         CKBehavior *behavior = ResolveBehavior(node);
         if (!behavior)
             return Failure(Error::InvalidState,
                            "The inspected Behavior node is stale.");
-        if (layoutGeneration && TrackLayout(behavior) != layoutGeneration)
+        const std::uint64_t liveGeneration = TrackLayout(behavior);
+        if (expectedLayoutGeneration && liveGeneration != expectedLayoutGeneration)
             return Failure(Error::StaleLayout,
-                           "The inspected port belongs to an older Behavior Layout.");
+                           "The inspected node belongs to an older Behavior Layout.");
 
-        SlotInfo resolved;
-        Status status = m_Runtime.Resolve(behavior, slot, resolved);
+        const int inputCount = (std::max)(0, behavior->GetInputCount());
+        const int outputCount = (std::max)(0, behavior->GetOutputCount());
+        bool queryActive = false;
+        if (querySlotKind == SlotKind::Input) {
+            if (querySlotIndex < 0 || querySlotIndex >= inputCount)
+                return Failure(Error::SlotNotFound,
+                               "Behavior input IO index is out of range.");
+            queryActive = behavior->IsInputActive(querySlotIndex) != FALSE;
+        } else if (querySlotKind == SlotKind::Output) {
+            if (querySlotIndex < 0 || querySlotIndex >= outputCount)
+                return Failure(Error::SlotNotFound,
+                               "Behavior output IO index is out of range.");
+            queryActive = behavior->IsOutputActive(querySlotIndex) != FALSE;
+        }
+
+        out.Active = behavior->IsActive() != FALSE;
+        out.InputCount = static_cast<std::uint32_t>(inputCount);
+        out.OutputCount = static_cast<std::uint32_t>(outputCount);
+        out.LayoutGeneration = liveGeneration;
+        out.QuerySlotActive = queryActive;
+        const int inputMaskLimit = (std::min)(inputCount, 64);
+        for (int i = 0; i < inputMaskLimit; ++i) {
+            if (behavior->IsInputActive(i) != FALSE)
+                out.ActiveInputsMask |= (std::uint64_t{1} << i);
+        }
+        const int outputMaskLimit = (std::min)(outputCount, 64);
+        for (int i = 0; i < outputMaskLimit; ++i) {
+            if (behavior->IsOutputActive(i) != FALSE)
+                out.ActiveOutputsMask |= (std::uint64_t{1} << i);
+        }
+        return {};
+    }
+
+    Status ActivateNode(const NativeRef &node,
+                        const ActivateRequest &request) override {
+        if (!request.ActivateNode && !request.ActivateParent &&
+            !request.ActivateSceneReset && request.InputIndex < 0) {
+            return Failure(Error::InvalidState,
+                           "ActivateNode requires at least one activation flag or input index.");
+        }
+        CKBehavior *behavior = ResolveBehavior(node);
+        if (!behavior)
+            return Failure(Error::InvalidState,
+                           "The target Behavior node is stale.");
+        if (request.LayoutGeneration &&
+            TrackLayout(behavior) != request.LayoutGeneration) {
+            return Failure(Error::StaleLayout,
+                           "The target node belongs to an older Behavior Layout.");
+        }
+        if (request.InputIndex >= 0) {
+            const int inputCount = (std::max)(0, behavior->GetInputCount());
+            if (request.InputIndex >= inputCount) {
+                return Failure(Error::SlotNotFound,
+                               "Behavior input IO index is out of range.");
+            }
+        }
+        CKBehavior *parent = nullptr;
+        if (request.ActivateParent) {
+            parent = behavior->GetParent();
+            if (!parent || !Valid(parent)) {
+                return Failure(Error::InvalidState,
+                               "Behavior node has no live enclosing parent graph.");
+            }
+        }
+        CKScene *scene = nullptr;
+        if (request.ActivateSceneReset) {
+            if ((behavior->GetType() & CKBEHAVIORTYPE_SCRIPT) == 0) {
+                return Failure(Error::InvalidState,
+                               "Scene reset activation requires a Behavior script.");
+            }
+            scene = m_Context ? m_Context->GetCurrentScene() : nullptr;
+            if (!scene) {
+                return Failure(Error::Unavailable,
+                               "No current Virtools scene is available.");
+            }
+        }
+
+        // Activate enclosing parent before node, and node before input IO:
+        // in CK2, CKBehavior::Activate(TRUE) invokes Reset() whenever the
+        // behavior's flags are 0, which clears active bits on sub-behaviors
+        // and input IOs if called afterwards.
+        if (request.ActivateParent && parent)
+            parent->Activate(TRUE);
+        if (request.ActivateNode)
+            behavior->Activate(TRUE);
+        if (request.InputIndex >= 0)
+            behavior->ActivateInput(request.InputIndex, TRUE);
+        if (request.ActivateSceneReset && scene)
+            scene->Activate(behavior, TRUE);
+        return {};
+    }
+
+    Status ReadSlotValue(const NativeRef &node,
+                         std::uint64_t layoutGeneration,
+                         const Slot &slot,
+                         SlotSource source,
+                         std::int32_t destinationIndex,
+                         GraphValue &out) override {
+        out = {};
+        CKParameter *parameter = nullptr;
+        ValueRelation relation = ValueRelation::Stored;
+        Status status = ResolveSlotParameter(
+            node, layoutGeneration, slot, source, destinationIndex, false,
+            parameter, relation);
         if (!status)
             return status;
-
-        CKParameter *parameter = nullptr;
-        out.Relation = ValueRelation::Stored;
-        switch (resolved.Kind) {
-        case SlotKind::InputParameter:
-        case SlotKind::Target: {
-            CKParameterIn *input = resolved.Kind == SlotKind::Target
-                ? behavior->GetTargetParameter()
-                : behavior->GetInputParameter(resolved.NativeIndex);
-            if (!input) {
-                out.State = ValueState::Indeterminate;
-                return {};
-            }
-            if (input->GetSharedSource())
-                out.Relation = ValueRelation::Shared;
-            else if (input->GetDirectSource())
-                out.Relation = ValueRelation::Direct;
-            parameter = input->GetRealSource();
-            break;
-        }
-        case SlotKind::OutputParameter:
-            parameter = behavior->GetOutputParameter(resolved.NativeIndex);
-            break;
-        case SlotKind::Setting:
-        case SlotKind::Local:
-            parameter = behavior->GetLocalParameter(resolved.NativeIndex);
-            break;
-        default:
-            return Failure(Error::SlotNotFound,
-                           "Only Target, Pin, Pout, Setting, or Local values can be read.");
-        }
-
+        out.Relation = relation;
         if (!parameter) {
             out.State = ValueState::Indeterminate;
             return {};
@@ -175,6 +257,31 @@ public:
         }
         out.State = ValueState::Available;
         return ReadParameter(parameter, type, out);
+    }
+
+    Status WriteSlotValue(const NativeRef &node,
+                          std::uint64_t layoutGeneration,
+                          const Slot &slot,
+                          SlotSource source,
+                          std::int32_t destinationIndex,
+                          bool propagate,
+                          const Parameter::Binding &value) override {
+        CKParameter *parameter = nullptr;
+        ValueRelation relation = ValueRelation::Stored;
+        Status status = ResolveSlotParameter(
+            node, layoutGeneration, slot, source, destinationIndex, true,
+            parameter, relation);
+        if (!status)
+            return status;
+        if (!parameter) {
+            return Failure(Error::SourceInvalid,
+                           "The addressed Behavior slot has no writable parameter.");
+        }
+        if (CKParameterOperation::Cast(parameter->GetOwner())) {
+            return Failure(Error::SourceConflict,
+                           "A CKParameterOperation output cannot be overwritten directly.");
+        }
+        return WriteLiveParameter(parameter, value, propagate);
     }
 
     Status GraphFingerprint(const NativeRef &root, GraphView view,
@@ -913,6 +1020,146 @@ private:
             break;
         }
         return {};
+    }
+
+    Status ResolveSlotParameter(const NativeRef &node,
+                                std::uint64_t layoutGeneration,
+                                const Slot &slot,
+                                SlotSource source,
+                                std::int32_t destinationIndex,
+                                bool requireWritable,
+                                CKParameter *&outParameter,
+                                ValueRelation &outRelation) {
+        outParameter = nullptr;
+        outRelation = ValueRelation::Stored;
+        CKBehavior *behavior = ResolveBehavior(node);
+        if (!behavior)
+            return Failure(Error::InvalidState,
+                           "The inspected Behavior node is stale.");
+        if (layoutGeneration && TrackLayout(behavior) != layoutGeneration)
+            return Failure(Error::StaleLayout,
+                           "The inspected port belongs to an older Behavior Layout.");
+
+        SlotInfo resolved;
+        Status status = m_Runtime.Resolve(behavior, slot, resolved);
+        if (!status)
+            return status;
+
+        switch (resolved.Kind) {
+        case SlotKind::InputParameter:
+        case SlotKind::Target: {
+            if (source == SlotSource::Destination) {
+                return Failure(Error::InvalidState,
+                               "Destination resolution applies only to Behavior Pout slots.");
+            }
+            CKParameterIn *input = resolved.Kind == SlotKind::Target
+                ? behavior->GetTargetParameter()
+                : behavior->GetInputParameter(resolved.NativeIndex);
+            if (!input) {
+                if (requireWritable) {
+                    return Failure(Error::SlotNotFound,
+                                   "The addressed Behavior Pin or Target does not exist.");
+                }
+                return {};
+            }
+            if (source == SlotSource::Direct) {
+                outRelation = ValueRelation::Direct;
+                outParameter = input->GetDirectSource();
+            } else if (source == SlotSource::Shared) {
+                outRelation = ValueRelation::Shared;
+                CKParameterIn *shared = input->GetSharedSource();
+                outParameter = shared ? shared->GetRealSource() : nullptr;
+            } else {
+                if (input->GetSharedSource())
+                    outRelation = ValueRelation::Shared;
+                else if (input->GetDirectSource())
+                    outRelation = ValueRelation::Direct;
+                outParameter = input->GetRealSource();
+            }
+            return {};
+        }
+        case SlotKind::OutputParameter: {
+            if (source != SlotSource::Real && source != SlotSource::Destination) {
+                return Failure(Error::InvalidState,
+                               "Behavior Pout slots support only Real or Destination resolution.");
+            }
+            CKParameterOut *output = behavior->GetOutputParameter(resolved.NativeIndex);
+            if (!output) {
+                if (requireWritable) {
+                    return Failure(Error::SlotNotFound,
+                                   "The addressed Behavior Pout does not exist.");
+                }
+                return {};
+            }
+            if (source == SlotSource::Destination) {
+                const int destCount = (std::max)(0, output->GetDestinationCount());
+                if (destinationIndex < 0 || destinationIndex >= destCount) {
+                    return Failure(Error::SlotNotFound,
+                                   "Behavior Pout destination index is out of range.");
+                }
+                outRelation = ValueRelation::Stored;
+                outParameter = output->GetDestination(destinationIndex);
+                return {};
+            }
+            outParameter = output;
+            return {};
+        }
+        case SlotKind::Setting:
+        case SlotKind::Local:
+            if (source != SlotSource::Real) {
+                return Failure(Error::InvalidState,
+                               "Behavior Local and Setting slots support only Real resolution.");
+            }
+            outParameter = behavior->GetLocalParameter(resolved.NativeIndex);
+            return {};
+        default:
+            return Failure(Error::SlotNotFound,
+                           "Only Target, Pin, Pout, Setting, or Local values can be addressed.");
+        }
+    }
+
+    Status WriteLiveParameter(CKParameter *parameter,
+                              const Parameter::Binding &value,
+                              bool propagate) {
+        if (!m_Context || !parameter || !Valid(parameter)) {
+            return Failure(Error::SourceInvalid,
+                           "The addressed Behavior parameter is stale.");
+        }
+        auto *output = CKParameterOut::Cast(parameter);
+        if (!output || propagate)
+            return Parameter::Write(m_Context, parameter, value);
+
+        // Non-propagating Pout write: temporarily detach outgoing destinations
+        // so CKParameterOut::SetValue updates only this Pout's own storage.
+        struct DestStamp {
+            CK_ID Id = 0;
+            CKParameter *Address = nullptr;
+        };
+        const CK_ID outputId = output->GetID();
+        std::vector<DestStamp> destinations;
+        const int destCount = (std::max)(0, output->GetDestinationCount());
+        destinations.reserve(static_cast<std::size_t>(destCount));
+        for (int i = 0; i < destCount; ++i) {
+            if (CKParameter *dest = output->GetDestination(i))
+                destinations.push_back({dest->GetID(), dest});
+        }
+        output->RemoveAllDestinations();
+        Status status = Parameter::Write(m_Context, output, value);
+
+        CKObject *recheck = m_Context->GetObject(outputId);
+        auto *restoredOut = recheck == output ? CKParameterOut::Cast(recheck) : nullptr;
+        if (!restoredOut) {
+            return status ? Failure(Error::InvalidState,
+                                    "The Behavior Pout disappeared during write.")
+                          : status;
+        }
+        for (const DestStamp &dest : destinations) {
+            CKObject *destObj = m_Context->GetObject(dest.Id);
+            auto *destParam = destObj == dest.Address ? CKParameter::Cast(destObj) : nullptr;
+            if (destParam && Valid(destParam))
+                (void)restoredOut->AddDestination(destParam, FALSE);
+        }
+        return status;
     }
 
     CKContext *m_Context = nullptr;

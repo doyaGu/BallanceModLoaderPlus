@@ -269,11 +269,12 @@ the page should stay registered. Render skip (`SkipNextRender`) and widescreen
 correction (`SetWidescreenAdjustment`) live on `ctx.Scene()`.
 
 For direct engine access, include `Engine.hpp` and link `BML::Engine`.
-`Engine::BorrowContext`, BorrowRenderContext and BorrowObject return checked,
-non-owning CK pointers. ReferenceObject produces the existing ObjectRef. Retain
+`Engine::BorrowContext`, `BorrowRenderContext` and `BorrowObject` return checked,
+non-owning CK pointers. `ReferenceObject` produces the existing ObjectRef, and
+`Engine::SetAttributeInt` updates integer Virtools attributes on a `CKBeObject`. Retain
 ObjectRefs or CKObjectHandles, not raw pointers across world changes. Managers
-come from CKContext's existing methods. `Behavior/Blocks`, ScriptHelper, Guids
-and TypeConvert are engine-dependent conveniences; ScriptHelper executes locally.
+come from CKContext's existing methods. `Behavior/Blocks`, `Guids`
+and `TypeConvert` are engine-dependent conveniences.
 
 Direct ImGui additionally requires `BML::ImGui` and `ImGui.hpp`. Use the host
 context via `BML::ImGui::WithContext(frame, [&] { ... })`,

@@ -1711,6 +1711,7 @@ void ModContext::DispatchLoadObject(const char *filename, CKBOOL isMap, const ch
 
 void ModContext::DispatchLoadScript(const char *filename, CKBehavior *behavior) {
     BehaviorScriptLoaded(behavior);
+    auto loadWindow = m_BehaviorInstallations.EnterLoadWindow(behavior);
     if (m_Services)
         m_Services->OnLoadScript(behavior);
     if (m_GameplayTypes)

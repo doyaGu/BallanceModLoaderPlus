@@ -817,7 +817,21 @@ Status Installations::Apply(
     patch.DefinitionBindings = std::move(definitionBindings);
     patch.Requested = std::move(targets);
     patch.Goal = enabled ? InstallGoal::Enabled : InstallGoal::Disabled;
-    if (enabled && m_Edit.CanPublish()) {
+    bool canPublishNow = m_Edit.CanPublish();
+    if (!canPublishNow && !patch.Requested.empty() && m_ResolveObject) {
+        canPublishNow = true;
+        for (const Target &target : patch.Requested) {
+            CKObject *resolved = m_ResolveObject(target.Graph);
+            auto *targetGraph = resolved && CKIsChildClassOf(resolved, CKCID_BEHAVIOR)
+                ? static_cast<CKBehavior *>(resolved)
+                : nullptr;
+            if (!targetGraph || !m_Edit.CanPublishFor(targetGraph)) {
+                canPublishNow = false;
+                break;
+            }
+        }
+    }
+    if (enabled && canPublishNow) {
         status = Install(patch);
         patch.LastStatus = status;
         if (!status && !patch.Scopes.empty()) {
@@ -2529,6 +2543,12 @@ Status Installations::RetireRecords(const std::string &ownerId) {
         (void) Close(entry->second);
     }
     m_Edit.ProcessFrame();
+    for (auto entry = m_Patches.rbegin(); entry != m_Patches.rend(); ++entry) {
+        if (entry->second.Owner.Id != ownerId ||
+            entry->second.Lifetime == PatchRecord::Ownership::DetachedGraph)
+            continue;
+        (void) Close(entry->second);
+    }
     Collect();
     Status remaining;
     for (const auto &[id, patch] : m_Patches) {
@@ -2613,6 +2633,8 @@ void Installations::ResetWorld() {
     for (auto entry = m_Patches.rbegin(); entry != m_Patches.rend(); ++entry)
         (void) Close(entry->second);
     m_Edit.ProcessFrame();
+    for (auto entry = m_Patches.rbegin(); entry != m_Patches.rend(); ++entry)
+        (void) Close(entry->second);
     Collect();
 
     // A conflicting external edit may prevent exact restoration. Admission is

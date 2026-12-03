@@ -550,6 +550,96 @@ Status Sessions::ReadGraphValue(std::uintptr_t sessionId, void *node,
         reference, layoutGeneration, slot, mode, out) : status;
 }
 
+Status Sessions::ReadNodeState(std::uintptr_t sessionId, void *node,
+                               std::uint64_t expectedLayoutGeneration,
+                               SlotKind querySlotKind,
+                               std::int32_t querySlotIndex,
+                               LiveNodeState &out) {
+    out = {};
+    Status ready = Ready();
+    if (!ready)
+        return ready;
+    SessionOwner owner;
+    Status status = ReadOwner(sessionId, owner);
+    if (!status)
+        return status;
+    GraphSource *graph = m_Graph.get();
+    if (!graph)
+        return Fail(Error::Unavailable,
+                    "Behavior graph inspection is unavailable.");
+    NativeRef reference;
+    status = graph->Refer(node, reference);
+    return status ? graph->ReadNodeState(
+        reference, expectedLayoutGeneration, querySlotKind, querySlotIndex, out)
+                  : status;
+}
+
+Status Sessions::ActivateNode(std::uintptr_t sessionId, void *node,
+                              const ActivateRequest &request) {
+    Status ready = Ready();
+    if (!ready)
+        return ready;
+    SessionOwner owner;
+    Status status = ReadOwner(sessionId, owner);
+    if (!status)
+        return status;
+    GraphSource *graph = m_Graph.get();
+    if (!graph)
+        return Fail(Error::Unavailable,
+                    "Behavior graph inspection is unavailable.");
+    NativeRef reference;
+    status = graph->Refer(node, reference);
+    return status ? graph->ActivateNode(reference, request) : status;
+}
+
+Status Sessions::ReadSlotValue(std::uintptr_t sessionId, void *node,
+                               std::uint64_t layoutGeneration,
+                               const Slot &slot, SlotSource source,
+                               std::int32_t destinationIndex,
+                               GraphValue &out) {
+    out = {};
+    Status ready = Ready();
+    if (!ready)
+        return ready;
+    SessionOwner owner;
+    Status status = ReadOwner(sessionId, owner);
+    if (!status)
+        return status;
+    GraphSource *graph = m_Graph.get();
+    if (!graph)
+        return Fail(Error::Unavailable,
+                    "Behavior graph inspection is unavailable.");
+    NativeRef reference;
+    status = graph->Refer(node, reference);
+    return status ? graph->ReadSlotValue(
+        reference, layoutGeneration, slot, source, destinationIndex, out)
+                  : status;
+}
+
+Status Sessions::WriteSlotValue(std::uintptr_t sessionId, void *node,
+                                std::uint64_t layoutGeneration,
+                                const Slot &slot, SlotSource source,
+                                std::int32_t destinationIndex,
+                                bool propagate,
+                                const Parameter::Binding &value) {
+    Status ready = Ready();
+    if (!ready)
+        return ready;
+    SessionOwner owner;
+    Status status = ReadOwner(sessionId, owner);
+    if (!status)
+        return status;
+    GraphSource *graph = m_Graph.get();
+    if (!graph)
+        return Fail(Error::Unavailable,
+                    "Behavior graph inspection is unavailable.");
+    NativeRef reference;
+    status = graph->Refer(node, reference);
+    return status ? graph->WriteSlotValue(
+        reference, layoutGeneration, slot, source, destinationIndex, propagate, value)
+                  : status;
+}
+
 Status Sessions::OpenWatch(std::uintptr_t sessionId, void *root, void *node,
                            WatchSpec spec, PlanCallbackState state,
                            WatchBinding::Function callback,

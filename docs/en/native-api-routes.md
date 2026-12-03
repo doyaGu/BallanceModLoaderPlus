@@ -23,8 +23,8 @@ loader state and one set of host services shared with scripts.
 | Messages, built-in HUD, overrides, and capture state | `HUD.hpp` (`ctx.HUD()`) or pure C `UI.h` |
 | Built-in menus and Mod details pages | `Menu.hpp` (`ctx.Menu()`) or pure C `ModMenu.h` |
 | Ballance-style immediate UI (inside `OnGUI` / menu draw) | `Bui.hpp` (`BML::Bui`); `BML::Bui::Frame&` + local Window/Page/Menu |
-| Prototypes, Blocks, execution and graph editing | Behavior.hpp and Behavior/Blocks |
-| Direct CK objects/managers | Engine.hpp + BML::Engine, then existing CK2 APIs |
+| Prototypes, Blocks, execution, graph editing, and checked live node/slot access | `Behavior.hpp` (`bml.behavior 2.1`) and `Behavior/Blocks` |
+| Direct CK objects/managers and entity attributes | `Engine.hpp` (`BML::Engine::SetAttributeInt`) + `BML::Engine`, then existing CK2 APIs |
 | Direct host ImGui | ImGui.hpp + BML::ImGui |
 | Advanced widget flags/callbacks | Bui/ImGui.hpp (Engine + ImGui) |
 | Small named bytes shared by Mods | DataShare |
@@ -32,9 +32,9 @@ loader state and one set of host services shared with scripts.
 | Native provider's process-local C table | Interface.hpp and a declared provider dependency |
 | Existing filesystem/ZIP/encoding/allocation utility | BML.h; release with the documented BML_Free family |
 
-`BMLAll.h` is a core aggregate. Engine-dependent Blocks, ScriptHelper, Guids,
+`BMLAll.h` is a core aggregate. Engine-dependent Blocks, Guids,
 TypeConvert and raw CK/ImGui access require explicit optional targets. IMod,
-IBML and their old service vtables have been removed, including private
+IBML, ScriptHelper and their old service vtables have been removed, including private
 implementations. Internal registration uses composed ModRecord values; author
 Instance virtual calls stay inside the Mod.
 

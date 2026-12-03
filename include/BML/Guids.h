@@ -3,11 +3,12 @@
 // the loader's: these are the numbers the engine identifies its own pieces by, written out
 // so that a Mod can name one instead of pasting a pair of hex words.
 //
-// They are what ScriptHelper::CreateBB and the CreateParam family are given: a
-// VT_<plugin>_<block> for a block, a CKPGUID_ for the type of a parameter. The plugin
-// names are the Virtools ones, so a block found in Virtools Dev is looked up in the header
-// for the plugin it came from, and BML/Guids/Hooks.h holds the one block that is the
-// loader's own, used by the Behavior Hook Block.
+// They are what BML::Behavior prototype bindings and typed values take: a
+// VT_<plugin>_<block> for a Building Block prototype, and a CKPGUID_ for the type
+// of a parameter or local slot. The plugin names are the Virtools ones, so a block
+// found in Virtools Dev is looked up in the header for the plugin it came from, and
+// BML/Guids/Hooks.h holds the one block that is the loader's own, used by the
+// Behavior Hook Block.
 //
 // Include the one header a Mod needs rather than this file. A GUID being listed says only
 // that the block exists in Virtools, not that the game has that plugin loaded:

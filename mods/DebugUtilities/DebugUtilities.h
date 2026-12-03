@@ -18,6 +18,7 @@ public:
 
     void ChangeBallSpeed(const BML::Context &ctx, float times);
     void ResetBall(const BML::Context &ctx);
+    bool KillBall(const BML::Context &ctx);
 
     int GetSectorCount(const BML::Context &ctx);
     void SetSector(const BML::Context &ctx, int index);
@@ -26,8 +27,11 @@ private:
     friend struct DebugUtilitiesTestAccess;
 
     void InitConfig(const BML::Context &ctx);
+    bool EnsureSession(const BML::Context &ctx);
 
     BML::Behavior::Session m_Behaviors;
+    BML::Behavior::Submission m_BallNavEdit;
+    BML::Behavior::Edit::Port m_BallForcePort[2]{};
     BML::Input::BlockHandle m_ChangeBallBlock, m_SummonBlock;
 
     void OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBehavior *script);
@@ -68,22 +72,22 @@ private:
     bool m_AddLifeCd = false;
 
     BML::Engine::ObjectRef<CKDataArray> m_PhysicsBall;
-    BML::Engine::ObjectRef<CKParameter> m_Force;
+    BML::Behavior::LiveSlot m_Force;
     std::map<std::string, float> m_Forces;
 
     BML::Config::Key m_ResetBall;
-    BML::Engine::ObjectRef<CKParameterLocal> m_BallForce[2]{};
-    BML::Engine::ObjectRef<CKBehavior> m_SetNewBall;
+    BML::Behavior::LiveNode m_SetNewBall;
 
-    BML::Engine::ObjectRef<CKParameter> m_CurTrafo;
+    BML::Behavior::LiveSlot m_CurTrafo;
     BML::Engine::ObjectRef<CKDataArray> m_CurLevel;
     BML::Engine::ObjectRef<CKDataArray> m_IngameParam;
 
     BML::Engine::ObjectRef<CK3dEntity> m_CamOrientRef;
     BML::Engine::ObjectRef<CK3dEntity> m_CamTarget;
-    BML::Engine::ObjectRef<CKParameter> m_CurSector;
-    BML::Engine::ObjectRef<CKBehavior> m_PhysicsNewBall;
-    BML::Engine::ObjectRef<CKBehavior> m_DynamicPos;
+    BML::Behavior::LiveSlot m_CurSector;
+    BML::Behavior::LiveNode m_PhysicsNewBall;
+    BML::Behavior::LiveNode m_DynamicPos;
+    BML::Behavior::LiveNode m_DeactivateBall;
 
     BML::Config::Key m_AddBall[4]{};
     int m_CurSel = -1;

@@ -218,6 +218,9 @@ public:
     // Script load and unload only change the known Plan targets; Plans are
     // reconciled against them at ProcessFrame.
     Status LoadScript(std::string name, ObjectRef script);
+    [[nodiscard]] CKEdit::ScopedLoadWindow EnterLoadWindow(CKBehavior *script) noexcept {
+        return m_Edit.EnterLoadWindow(script);
+    }
     void RemoveObject(std::uint32_t domain, std::uint32_t slot);
     void ObjectsToBeDeleted(const CK_ID *ids, int count);
     // A world reset leaves the Plan world first, before Scripts reset, and

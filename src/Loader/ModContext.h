@@ -163,8 +163,15 @@ public:
         m_InitStages.Directories = true;
         InitLogger();
         m_InitStages.Logger = true;
-        if (GetManagers())
+        if (GetManagers()) {
             m_InitStages.Managers = true;
+        } else if (m_CKContext) {
+            m_AttributeManager = m_CKContext->GetAttributeManager();
+            m_BehaviorManager = m_CKContext->GetBehaviorManager();
+            m_MessageManager = m_CKContext->GetMessageManager();
+            m_PathManager = m_CKContext->GetPathManager();
+            m_ParameterManager = m_CKContext->GetParameterManager();
+        }
         m_Inited = true;
         return true;
     }

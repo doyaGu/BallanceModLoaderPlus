@@ -441,3 +441,87 @@ set_target_properties(UiFrameProtocolTest PROPERTIES
 )
 add_dependencies(UiFrameProtocolTest BML_BuildVersionHeader)
 add_test(NAME UiFrameProtocolTest COMMAND $<TARGET_FILE:UiFrameProtocolTest>)
+
+set(BML_BUILTIN_MODS_TEST_SOURCES
+    BuiltinModsBehaviorTest.cpp
+    "${PROJECT_SOURCE_DIR}/mods/DynamicFov/DynamicFov.cpp"
+    "${PROJECT_SOURCE_DIR}/mods/DualBallControl/DualBallControl.cpp"
+    "${PROJECT_SOURCE_DIR}/mods/NewSpawn/NewSpawn.cpp"
+    "${PROJECT_SOURCE_DIR}/mods/BallSticky/BallSticky.cpp"
+    "${PROJECT_SOURCE_DIR}/mods/DebugUtilities/DebugUtilities.cpp"
+    "${PROJECT_SOURCE_DIR}/mods/DebugUtilities/DebugCommands.cpp"
+)
+set_source_files_properties("${PROJECT_SOURCE_DIR}/mods/DynamicFov/DynamicFov.cpp"
+    PROPERTIES COMPILE_DEFINITIONS "BML_GetModInterface=BML_GetModInterface_DynamicFov")
+set_source_files_properties("${PROJECT_SOURCE_DIR}/mods/DualBallControl/DualBallControl.cpp"
+    PROPERTIES COMPILE_DEFINITIONS "BML_GetModInterface=BML_GetModInterface_DualBallControl")
+set_source_files_properties("${PROJECT_SOURCE_DIR}/mods/NewSpawn/NewSpawn.cpp"
+    PROPERTIES COMPILE_DEFINITIONS "BML_GetModInterface=BML_GetModInterface_NewSpawn")
+set_source_files_properties("${PROJECT_SOURCE_DIR}/mods/BallSticky/BallSticky.cpp"
+    PROPERTIES COMPILE_DEFINITIONS "BML_GetModInterface=BML_GetModInterface_BallSticky")
+set_source_files_properties("${PROJECT_SOURCE_DIR}/mods/DebugUtilities/DebugUtilities.cpp"
+    PROPERTIES COMPILE_DEFINITIONS "BML_GetModInterface=BML_GetModInterface_DebugUtilities")
+
+add_executable(BuiltinModsBehaviorTest
+    ${BML_BUILTIN_MODS_TEST_SOURCES}
+    $<TARGET_OBJECTS:BML_Objects>
+)
+target_include_directories(BuiltinModsBehaviorTest PRIVATE
+    "${BML_INCLUDE_DIR}"
+    "${BML_ABI_INCLUDE_DIR}"
+    "${BML_SOURCE_DIR}"
+    "${BML_SOURCE_DIR}/Utils"
+    "${IMGUI_SOURCE_DIR}"
+    "${BML_BUILD_VERSION_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${PROJECT_SOURCE_DIR}/mods/DynamicFov"
+    "${PROJECT_SOURCE_DIR}/mods/DualBallControl"
+    "${PROJECT_SOURCE_DIR}/mods/NewSpawn"
+    "${PROJECT_SOURCE_DIR}/mods/BallSticky"
+    "${PROJECT_SOURCE_DIR}/mods/DebugUtilities"
+)
+if (BML_WITH_ANGELSCRIPT)
+    target_include_directories(BuiltinModsBehaviorTest PRIVATE
+        "${BML_SOURCE_DIR}/AngelScript"
+        "${CKANGELSCRIPT_INCLUDE_DIR}"
+        "${CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR}"
+    )
+endif ()
+target_link_libraries(BuiltinModsBehaviorTest PRIVATE
+    gtest_main
+    gmock
+    BML::CK2
+    BML::VxMath
+    BMLUtils
+    onig
+)
+if (BML_RUNTIME_SDL)
+    target_link_libraries(BuiltinModsBehaviorTest PRIVATE SDL3::SDL3)
+else ()
+    target_link_libraries(BuiltinModsBehaviorTest PRIVATE minhook)
+endif ()
+if (WIN32)
+    target_link_libraries(BuiltinModsBehaviorTest PRIVATE imm32 comctl32 ole32 oleaut32 uuid)
+endif ()
+target_compile_definitions(BuiltinModsBehaviorTest PRIVATE
+    BML_RUNTIME_SDL=${BML_RUNTIME_SDL}
+    IMGUI_USER_CONFIG="BMLImGuiConfig.h"
+    BML_BUILD_CONFIGURATION="$<CONFIG>"
+    BML_EXPORTS
+    IMGUI_EXPORT
+    BML_TEST
+    _WIN32_WINNT=0x0A00
+    WINVER=0x0A00
+    BML_ENABLE_ANGELSCRIPT=$<BOOL:${BML_WITH_ANGELSCRIPT}>
+    BML_ENABLE_BEHAVIOR_TEST_INTERFACE=$<BOOL:${BML_ENABLE_BEHAVIOR_TEST_INTERFACE}>
+    BML_ENABLE_UI_AUTOMATION=$<BOOL:${BML_BUILD_UI_AUTOMATION}>
+)
+target_compile_options(BuiltinModsBehaviorTest PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/Zc:strictStrings->
+)
+set_target_properties(BuiltinModsBehaviorTest PROPERTIES
+    FOLDER "Tests"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+add_dependencies(BuiltinModsBehaviorTest BML_BuildVersionHeader)
+add_test(NAME BuiltinModsBehaviorTest COMMAND $<TARGET_FILE:BuiltinModsBehaviorTest>)

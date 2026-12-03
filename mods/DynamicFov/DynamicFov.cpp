@@ -1,7 +1,5 @@
 #include "DynamicFov.h"
 
-#include <BML/ScriptHelper.h>
-
 #include <algorithm>
 #include <cstring>
 #include <string_view>
@@ -55,23 +53,52 @@ void DynamicFov::OnLoad(const BML::Context &ctx) {
             if (!script->GetName() || std::strcmp(script->GetName(), "Gameplay_Ingame") != 0)
                 return;
 
-            if (!m_Behaviors)
-                m_Behaviors = BML::Behavior::Session::Open(c).Value();
-            m_IngameScript = BML::Engine::ObjectRef<CKBehavior>(event.Script);
-            CKBehavior *ballMgr = ScriptHelper::FindFirstBB(script, "BallManager");
-            auto hook = m_Behaviors.SpawnIn(
-                script, BML::Behavior::Hook([this, c](const BML::Behavior::HookEvent &) {
+            if (!m_Behaviors) {
+                auto opened = BML::Behavior::Session::Open(c);
+                if (!opened) {
+                    c.Log().Warn("Failed to open Behavior session for DynamicFov: " +
+                                 opened.GetStatus().Message);
+                    return;
+                }
+                m_Behaviors = std::move(opened).Value();
+            }
+
+            m_BallMgrTap = {};
+            m_IngameNode.Reset();
+            m_DynamicPosNode.Reset();
+
+            auto graph = m_Behaviors.Inspect(event.Script);
+            if (!graph) {
+                c.Log().Warn("Failed to inspect Gameplay_Ingame for DynamicFov: " +
+                             graph.GetStatus().Message);
+                return;
+            }
+            m_IngameNode = graph->Root().Live();
+
+            if (auto ballMgr = graph->FindFirst("BallManager")) {
+                BML::Behavior::Edit edit;
+                auto root = edit.Root();
+                auto bm = root.Use(*ballMgr);
+                root.Tap(bm.Out(0), BML::Behavior::Hook([this, c](const BML::Behavior::HookEvent &) {
                     SetInactive(c);
                     return BML::Behavior::HookResult::Ok;
                 }));
-            auto graph = hook.Value().Inspect().Value();
-            auto block = BML::Engine::BorrowObject<CKBehavior>(c, graph.Root().Object()).Value();
-            ScriptHelper::CreateLink(script, ballMgr, block);
-            m_Hooks.push_back(std::move(hook).Value());
-            CKBehavior *init = ScriptHelper::FindFirstBB(script, "Init Ingame");
-            CKBehavior *dyn = ScriptHelper::FindNextBB(script, init, "TT Set Dynamic Position");
-            m_DynamicPos = BML::Engine::ObjectRef<CKBehavior>(
-                BML::Engine::ReferenceObject(c, dyn).ValueOr({}));
+                auto submitted = m_Behaviors.Apply(
+                    "DynamicFov.BallManager",
+                    BML::Behavior::EditOwnership::Submission,
+                    BML::Behavior::On(*graph, edit));
+                if (submitted) {
+                    m_BallMgrTap = std::move(submitted).Value();
+                } else {
+                    c.Log().Warn("Failed to tap BallManager in DynamicFov: " +
+                                 submitted.GetStatus().Message);
+                }
+            }
+
+            if (auto init = graph->FindFirst("Init Ingame")) {
+                if (auto dyn = graph->FindNext(*init, "TT Set Dynamic Position"))
+                    m_DynamicPosNode = dyn->Live();
+            }
         });
 
     (void)ctx.Events().OnConfigChanged(
@@ -87,16 +114,18 @@ void DynamicFov::OnLoad(const BML::Context &ctx) {
 }
 
 void DynamicFov::OnProcess(const BML::Context &ctx) {
-    auto *ingameScript = BML::Engine::Borrow(ctx, m_IngameScript).ValueOr(nullptr);
     auto *inGameCam = BML::Engine::Borrow(ctx, m_InGameCam).ValueOr(nullptr);
     auto *curLevel = BML::Engine::Borrow(ctx, m_CurLevel).ValueOr(nullptr);
-    auto *dynamicPos = BML::Engine::Borrow(ctx, m_DynamicPos).ValueOr(nullptr);
-    if (!ingameScript || !inGameCam || !curLevel || !dynamicPos || !m_Enabled.Get())
+    if (!m_Behaviors || !m_IngameNode || !m_DynamicPosNode || !inGameCam || !curLevel ||
+        !m_Enabled.Get())
         return;
     if (BML::Engine::TryFind<CK3dObject>(ctx, "PS_FourFlames_01_Dual") != nullptr)
         return;
 
-    if (ingameScript->IsActive() && dynamicPos->IsActive() && !dynamicPos->IsOutputActive(1)) {
+    const bool ingameActive = m_IngameNode.IsActive(m_Behaviors).ValueOr(false);
+    const auto dynState = m_DynamicPosNode.ReadState(
+        m_Behaviors, BML::Behavior::SlotKind::Out, 1);
+    if (ingameActive && dynState && dynState->Active && !dynState->QuerySlotActive) {
         auto *ball = static_cast<CK3dObject *>(curLevel->GetElementObject(0, 1));
         if (ball != nullptr) {
             VxVector position;

@@ -78,6 +78,10 @@ BML_C_ABI_ASSERT(BmlBehaviorHookContextSize,
                  sizeof(BML_BehaviorHookContext) == 52u);
 BML_C_ABI_ASSERT(BmlBehaviorScriptInfoSize,
                  sizeof(BML_BehaviorScriptInfo) == 352u);
+BML_C_ABI_ASSERT(BmlBehaviorNodeStateSize,
+                 sizeof(BML_BehaviorNodeState) == 48u);
+BML_C_ABI_ASSERT(BmlBehaviorActivateRequestSize,
+                 sizeof(BML_BehaviorActivateRequest) == 32u);
 
 #if UINTPTR_MAX == UINT32_MAX
 BML_C_ABI_ASSERT(BmlCommandInvocationSize,
@@ -105,6 +109,9 @@ BML_C_ABI_ASSERT(BmlBehaviorBlockSize, sizeof(BML_BehaviorBlock) == 88u);
 BML_C_ABI_ASSERT(BmlBehaviorPrototypeQuerySize,
                  sizeof(BML_BehaviorPrototypeQuery) == 64u);
 BML_C_ABI_ASSERT(BmlBehaviorInterfaceSize, BML_BEHAVIOR_INTERFACE_1_0_SIZE == 212u);
+BML_C_ABI_ASSERT(BmlBehaviorInterface20Size, BML_BEHAVIOR_INTERFACE_2_0_SIZE == 264u);
+BML_C_ABI_ASSERT(BmlBehaviorInterface21Size, sizeof(BML_BehaviorInterface) == 280u);
+BML_C_ABI_ASSERT(BmlBehaviorSlotTargetSize, sizeof(BML_BehaviorSlotTarget) == 64u);
 BML_C_ABI_ASSERT(BmlBehaviorScriptSpecSize,
                  sizeof(BML_BehaviorScriptSpec) == 104u);
 BML_C_ABI_ASSERT(BmlBehaviorSlotRefSize, sizeof(BML_BehaviorSlotRef) == 48u);
@@ -152,6 +159,9 @@ BML_C_ABI_ASSERT(BmlBehaviorBlockSize, sizeof(BML_BehaviorBlock) == 128u);
 BML_C_ABI_ASSERT(BmlBehaviorPrototypeQuerySize,
                  sizeof(BML_BehaviorPrototypeQuery) == 96u);
 BML_C_ABI_ASSERT(BmlBehaviorInterfaceSize, BML_BEHAVIOR_INTERFACE_1_0_SIZE == 424u);
+BML_C_ABI_ASSERT(BmlBehaviorInterface20Size, BML_BEHAVIOR_INTERFACE_2_0_SIZE == 528u);
+BML_C_ABI_ASSERT(BmlBehaviorInterface21Size, sizeof(BML_BehaviorInterface) == 560u);
+BML_C_ABI_ASSERT(BmlBehaviorSlotTargetSize, sizeof(BML_BehaviorSlotTarget) == 72u);
 BML_C_ABI_ASSERT(BmlBehaviorScriptSpecSize,
                  sizeof(BML_BehaviorScriptSpec) == 192u);
 BML_C_ABI_ASSERT(BmlBehaviorSlotRefSize, sizeof(BML_BehaviorSlotRef) == 56u);
@@ -538,6 +548,9 @@ int BML_TestCAbiBehaviorInterface(BML_BehaviorRun run) {
         return 0;
     if (behavior->Header.MinorVersion >= 5 &&
         !BML_IFACE_HAS(behavior, BML_BehaviorInterface, Configure))
+        return 0;
+    if (behavior->Header.MinorVersion >= 1 &&
+        !BML_BEHAVIOR_HAS_2_1(behavior))
         return 0;
     return behavior->TakeFrames(run, NULL, 0, sizeof(BML_BehaviorRunFrame),
                                 NULL, 0, &frameCount, &payloadSize,

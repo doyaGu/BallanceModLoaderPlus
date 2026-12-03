@@ -291,6 +291,30 @@ struct FakeState {
     std::int32_t ScriptPriority = 0;
     std::vector<CapturedStep> ScriptSteps;
     std::vector<BML_BehaviorHookFunction> ScriptHooks;
+    std::function<std::vector<std::uint8_t>(BML_ObjectRef, BML_BehaviorGraph &)>
+        CustomGraphPayload;
+    int LiveStateReads = 0;
+    BML_ObjectRef LastLiveNode{};
+    std::uint64_t LastLiveLayoutGen = 0;
+    std::uint32_t LastQuerySlotKind = 0;
+    std::int32_t LastQuerySlotIndex = -1;
+    BML_BehaviorNodeState LiveNodeStateReply{};
+    int LiveNodeStateCode = BML_OK;
+    int LiveActivations = 0;
+    BML_BehaviorActivateRequest LastActivateRequest{};
+    int LiveActivateCode = BML_OK;
+    int LiveSlotReads = 0;
+    int LiveSlotWrites = 0;
+    BML_BehaviorSlotTarget LastSlotTarget{};
+    BML_BehaviorValue LastSlotWriteValue{};
+    std::string LastSlotWriteText;
+    std::uint32_t LiveSlotReadState = BML_BEHAVIOR_VALUE_AVAILABLE;
+    std::uint32_t LiveSlotReadRelation = BML_BEHAVIOR_VALUE_STORED;
+    std::uint32_t LiveSlotReadKind = BML_BEHAVIOR_VALUE_FLOAT32;
+    float LiveSlotReadFloat = 3.5f;
+    std::string LiveSlotReadString;
+    int LiveSlotReadCode = BML_OK;
+    int LiveSlotWriteCode = BML_OK;
 };
 
 FakeState g_State;
@@ -1017,7 +1041,9 @@ int BML_BEHAVIOR_CALL InspectGraph(
     const BML_ObjectRef returnedRoot = g_State.ReturnsAnotherGraph
         ? BML_ObjectRef{root.Domain, root.Slot + 99, root.Generation}
         : root;
-    const std::vector<std::uint8_t> bytes = GraphPayload(returnedRoot, wire);
+    const std::vector<std::uint8_t> bytes = g_State.CustomGraphPayload
+        ? g_State.CustomGraphPayload(returnedRoot, wire)
+        : GraphPayload(returnedRoot, wire);
     *payloadSize = static_cast<std::uint32_t>(bytes.size());
     Success(status);
     if (payloadCapacity < bytes.size())
@@ -2013,6 +2039,93 @@ int BML_BEHAVIOR_CALL ValidateBlock(
     return BML_OK;
 }
 
+int BML_BEHAVIOR_CALL ReadNodeStateStub(
+    BML_BehaviorSession, BML_ObjectRef node,
+    std::uint64_t expectedLayoutGeneration, std::uint32_t querySlotKind,
+    std::int32_t querySlotIndex, BML_BehaviorNodeState *outState,
+    BML_BehaviorStatus *status) {
+    ++g_State.LiveStateReads;
+    g_State.LastLiveNode = node;
+    g_State.LastLiveLayoutGen = expectedLayoutGeneration;
+    g_State.LastQuerySlotKind = querySlotKind;
+    g_State.LastQuerySlotIndex = querySlotIndex;
+    Success(status);
+    if (g_State.LiveNodeStateCode != BML_OK)
+        return g_State.LiveNodeStateCode;
+    *outState = g_State.LiveNodeStateReply;
+    outState->StructSize = sizeof(*outState);
+    return BML_OK;
+}
+
+int BML_BEHAVIOR_CALL ActivateNodeStub(
+    BML_BehaviorSession, const BML_BehaviorActivateRequest *request,
+    BML_BehaviorStatus *status) {
+    ++g_State.LiveActivations;
+    g_State.LastActivateRequest = *request;
+    Success(status);
+    return g_State.LiveActivateCode;
+}
+
+int BML_BEHAVIOR_CALL ReadSlotValueStub(
+    BML_BehaviorSession, const BML_BehaviorSlotTarget *target,
+    BML_BehaviorGraphValue *value, void *payload,
+    std::uint32_t payloadCapacity, std::uint32_t *outPayloadSize,
+    BML_BehaviorStatus *status) {
+    ++g_State.LiveSlotReads;
+    g_State.LastSlotTarget = *target;
+    Success(status);
+    if (g_State.LiveSlotReadCode != BML_OK)
+        return g_State.LiveSlotReadCode;
+
+    *value = {};
+    value->StructSize = sizeof(*value);
+    value->State = g_State.LiveSlotReadState;
+    value->Relation = g_State.LiveSlotReadRelation;
+    if (g_State.LiveSlotReadState != BML_BEHAVIOR_VALUE_AVAILABLE) {
+        *outPayloadSize = 0;
+        return BML_OK;
+    }
+
+    value->Kind = g_State.LiveSlotReadKind;
+    if (g_State.LiveSlotReadKind == BML_BEHAVIOR_VALUE_FLOAT32) {
+        value->Type = {CKPGUID_FLOAT.d1, CKPGUID_FLOAT.d2};
+        value->ValueOffset = 0;
+        value->ValueSize = sizeof(float);
+        *outPayloadSize = sizeof(float);
+        if (payloadCapacity < sizeof(float))
+            return BML_ERROR_BUFFER_TOO_SMALL;
+        std::memcpy(payload, &g_State.LiveSlotReadFloat, sizeof(float));
+        return BML_OK;
+    }
+    if (g_State.LiveSlotReadKind == BML_BEHAVIOR_VALUE_UTF8) {
+        value->Type = {CKPGUID_STRING.d1, CKPGUID_STRING.d2};
+        const std::uint32_t len = static_cast<std::uint32_t>(g_State.LiveSlotReadString.size());
+        value->ValueOffset = 0;
+        value->ValueSize = len;
+        *outPayloadSize = len;
+        if (payloadCapacity < len)
+            return BML_ERROR_BUFFER_TOO_SMALL;
+        if (len)
+            std::memcpy(payload, g_State.LiveSlotReadString.data(), len);
+        return BML_OK;
+    }
+    return BML_ERROR_INVALID_PARAMETER;
+}
+
+int BML_BEHAVIOR_CALL WriteSlotValueStub(
+    BML_BehaviorSession, const BML_BehaviorSlotTarget *target,
+    const BML_BehaviorValue *value, BML_BehaviorStatus *status) {
+    ++g_State.LiveSlotWrites;
+    g_State.LastSlotTarget = *target;
+    g_State.LastSlotWriteValue = *value;
+    if (value->Kind == BML_BEHAVIOR_VALUE_UTF8 && value->Data.Utf8.Data)
+        g_State.LastSlotWriteText.assign(value->Data.Utf8.Data, value->Data.Utf8.Length);
+    else
+        g_State.LastSlotWriteText.clear();
+    Success(status);
+    return g_State.LiveSlotWriteCode;
+}
+
 BML_BehaviorInterface g_Interface = {
     BML_IFACE_HEADER(BML_BehaviorInterface, BML_BEHAVIOR_INTERFACE_ID,
                      BML_BEHAVIOR_INTERFACE_MAJOR,
@@ -2067,6 +2180,23 @@ BML_BehaviorInterface g_Interface = {
     &WritePlanInstanceValue,
     &ValidateBlock,
     &AttachHook,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    &ReadNodeStateStub,
+    &ActivateNodeStub,
+    &ReadSlotValueStub,
+    &WriteSlotValueStub,
 };
 
 } // namespace
@@ -5833,4 +5963,370 @@ TEST(BehaviorAuthoring, RejectsAWorldBoundPlanReplacementBeforeTheSeam) {
     EXPECT_FALSE(replaced);
     EXPECT_EQ(replaced.GetStatus().Error, Error::WorldBoundValue);
     EXPECT_EQ(g_State.PlanReplaces, 0);
+}
+
+TEST(BehaviorAuthoring, ValueKeyEncodesVirtoolsKeyParameter) {
+    enum class TestKey : std::uint32_t { Space = 0x39u };
+    const Value raw = Value::Key(0x11u);
+    EXPECT_EQ(raw.Type(), CKPGUID_KEY);
+    EXPECT_EQ(raw.Kind(), ValueKind::Int32);
+
+    const Value typed = Value::Key(TestKey::Space);
+    EXPECT_EQ(typed.Type(), CKPGUID_KEY);
+    EXPECT_EQ(typed.Kind(), ValueKind::Int32);
+
+    const Value ckKey = Value::Key(CKKEY_ESCAPE);
+    EXPECT_EQ(ckKey.Type(), CKPGUID_KEY);
+    EXPECT_EQ(ckKey.Kind(), ValueKind::Int32);
+}
+
+TEST(BehaviorAuthoring, GraphOrderedQueriesAndRecursiveTraversalOrder) {
+    g_State = {};
+    constexpr BML_ObjectRef kRoot{41, 100, 1};
+    constexpr BML_ObjectRef kSubGraph{41, 101, 1};
+
+    g_State.CustomGraphPayload = [&](BML_ObjectRef requested,
+                                     BML_BehaviorGraph &graph) -> std::vector<std::uint8_t> {
+        std::vector<BML_BehaviorGraphNode> nodes;
+        std::vector<BML_BehaviorGraphPort> ports;
+        std::vector<BML_BehaviorGraphLink> links;
+        std::vector<char> strings;
+
+        auto addString = [&](std::string_view text) -> BML_BehaviorText {
+            const auto offset = static_cast<std::uint32_t>(strings.size());
+            strings.insert(strings.end(), text.begin(), text.end());
+            return {offset, static_cast<std::uint32_t>(text.size())};
+        };
+
+        if (requested.Slot == kRoot.Slot) {
+            // Root (id 1), SubGraph "Nop" (id 2, child 0, occ 0), Leaf "Nop" (id 3, child 1, occ 1),
+            // Target "Target" (id 4, child 2, occ 0).
+            BML_BehaviorGraphNode root{};
+            root.StructSize = sizeof(root);
+            root.Id = 1;
+            root.Object = kRoot;
+            root.Parent = 0;
+            root.Index = -1;
+            root.Kind = BML_BEHAVIOR_KIND_GRAPH;
+            root.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            root.LayoutGeneration = 10;
+            root.Name = addString("Root");
+
+            BML_BehaviorGraphNode sub{};
+            sub.StructSize = sizeof(sub);
+            sub.Id = 2;
+            sub.Object = kSubGraph;
+            sub.Parent = 1;
+            sub.Index = 0;
+            sub.Occurrence = 0;
+            sub.Kind = BML_BEHAVIOR_KIND_GRAPH;
+            sub.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            sub.LayoutGeneration = 11;
+            sub.Prototype = {10, 20};
+            sub.Name = addString("Nop");
+
+            BML_BehaviorGraphNode second{};
+            second.StructSize = sizeof(second);
+            second.Id = 3;
+            second.Object = {41, 102, 1};
+            second.Parent = 1;
+            second.Index = 1;
+            second.Occurrence = 1;
+            second.Kind = BML_BEHAVIOR_KIND_FUNCTION;
+            second.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            second.LayoutGeneration = 12;
+            second.Prototype = {30, 40};
+            second.Name = addString("Nop");
+
+            BML_BehaviorGraphNode target{};
+            target.StructSize = sizeof(target);
+            target.Id = 4;
+            target.Object = {41, 103, 1};
+            target.Parent = 1;
+            target.Index = 2;
+            target.Occurrence = 0;
+            target.Kind = BML_BEHAVIOR_KIND_FUNCTION;
+            target.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            target.LayoutGeneration = 13;
+            target.Name = addString("Target");
+
+            auto pushPort = [&](std::uint64_t ownerId, std::uint64_t gen,
+                                std::uint32_t kind, std::int32_t idx, std::string_view name) {
+                BML_BehaviorGraphPort p{};
+                p.StructSize = sizeof(p);
+                p.Node = ownerId;
+                p.LayoutGeneration = gen;
+                p.Kind = kind;
+                p.Index = idx;
+                p.Name = addString(name);
+                ports.push_back(p);
+            };
+            root.PortOffset = 0;
+            root.PortCount = 1;
+            pushPort(1, 10, BML_BEHAVIOR_SLOT_IN, 0, "In");
+
+            sub.PortOffset = 1;
+            sub.PortCount = 2;
+            pushPort(2, 11, BML_BEHAVIOR_SLOT_IN, 0, "In");
+            pushPort(2, 11, BML_BEHAVIOR_SLOT_OUT, 0, "Out");
+
+            second.PortOffset = 3;
+            second.PortCount = 3;
+            pushPort(3, 12, BML_BEHAVIOR_SLOT_IN, 0, "In");
+            pushPort(3, 12, BML_BEHAVIOR_SLOT_OUT, 0, "Out0");
+            pushPort(3, 12, BML_BEHAVIOR_SLOT_OUT, 1, "Out1");
+
+            target.PortOffset = 6;
+            target.PortCount = 2;
+            pushPort(4, 13, BML_BEHAVIOR_SLOT_IN, 0, "In0");
+            pushPort(4, 13, BML_BEHAVIOR_SLOT_IN, 1, "In1");
+
+            nodes = {root, sub, second, target};
+
+            // Links in graph order:
+            // 0: Root.In(0) -> sub.In(0)
+            // 1: second.Out(0) -> target.In(0)
+            // 2: second.Out(1) -> target.In(1)
+            BML_BehaviorGraphLink l0{};
+            l0.StructSize = sizeof(l0);
+            l0.Id = 500;
+            l0.Object = {41, 500, 1};
+            l0.SourceNode = 1;
+            l0.SourceKind = BML_BEHAVIOR_SLOT_IN;
+            l0.SourceIndex = 0;
+            l0.TargetNode = 2;
+            l0.TargetKind = BML_BEHAVIOR_SLOT_IN;
+            l0.TargetIndex = 0;
+            l0.SourceOrder = 0;
+
+            BML_BehaviorGraphLink l1 = l0;
+            l1.Id = 501;
+            l1.Object = {41, 501, 1};
+            l1.SourceNode = 3;
+            l1.SourceKind = BML_BEHAVIOR_SLOT_OUT;
+            l1.SourceIndex = 0;
+            l1.TargetNode = 4;
+            l1.TargetKind = BML_BEHAVIOR_SLOT_IN;
+            l1.TargetIndex = 0;
+
+            BML_BehaviorGraphLink l2 = l1;
+            l2.Id = 502;
+            l2.Object = {41, 502, 1};
+            l2.SourceIndex = 1;
+            l2.TargetIndex = 1;
+            links = {l0, l1, l2};
+        } else {
+            // Child graph kSubGraph has root (id 2) and child "Nop" (id 20) + "InnerLeaf" (id 21).
+            BML_BehaviorGraphNode subRoot{};
+            subRoot.StructSize = sizeof(subRoot);
+            subRoot.Id = 2;
+            subRoot.Object = kSubGraph;
+            subRoot.Parent = 0;
+            subRoot.Index = -1;
+            subRoot.Kind = BML_BEHAVIOR_KIND_GRAPH;
+            subRoot.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            subRoot.LayoutGeneration = 11;
+            subRoot.Name = addString("Nop");
+
+            BML_BehaviorGraphNode nested{};
+            nested.StructSize = sizeof(nested);
+            nested.Id = 20;
+            nested.Object = {41, 200, 1};
+            nested.Parent = 2;
+            nested.Index = 0;
+            nested.Occurrence = 0;
+            nested.Kind = BML_BEHAVIOR_KIND_FUNCTION;
+            nested.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            nested.LayoutGeneration = 20;
+            nested.Name = addString("Nop");
+
+            BML_BehaviorGraphNode innerLeaf{};
+            innerLeaf.StructSize = sizeof(innerLeaf);
+            innerLeaf.Id = 21;
+            innerLeaf.Object = {41, 201, 1};
+            innerLeaf.Parent = 2;
+            innerLeaf.Index = 1;
+            innerLeaf.Occurrence = 0;
+            innerLeaf.Kind = BML_BEHAVIOR_KIND_FUNCTION;
+            innerLeaf.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            innerLeaf.LayoutGeneration = 21;
+            innerLeaf.Name = addString("InnerLeaf");
+            nodes = {subRoot, nested, innerLeaf};
+        }
+
+        const std::uint32_t nodeOffset = 0;
+        const std::uint32_t linkOffset =
+            static_cast<std::uint32_t>(nodes.size() * sizeof(BML_BehaviorGraphNode));
+        const std::uint32_t portOffset =
+            linkOffset + static_cast<std::uint32_t>(links.size() * sizeof(BML_BehaviorGraphLink));
+        const std::uint32_t stringBase =
+            portOffset + static_cast<std::uint32_t>(ports.size() * sizeof(BML_BehaviorGraphPort));
+
+        for (auto &n : nodes) {
+            n.Name.Offset += stringBase;
+            if (n.PortCount)
+                n.PortOffset = portOffset + n.PortOffset * sizeof(BML_BehaviorGraphPort);
+        }
+        for (auto &p : ports)
+            p.Name.Offset += stringBase;
+
+        std::vector<std::uint8_t> payload(stringBase + strings.size());
+        if (!nodes.empty())
+            std::memcpy(payload.data() + nodeOffset, nodes.data(),
+                        nodes.size() * sizeof(BML_BehaviorGraphNode));
+        if (!links.empty())
+            std::memcpy(payload.data() + linkOffset, links.data(),
+                        links.size() * sizeof(BML_BehaviorGraphLink));
+        if (!ports.empty())
+            std::memcpy(payload.data() + portOffset, ports.data(),
+                        ports.size() * sizeof(BML_BehaviorGraphPort));
+        if (!strings.empty())
+            std::memcpy(payload.data() + stringBase, strings.data(), strings.size());
+
+        graph = {};
+        graph.StructSize = sizeof(graph);
+        graph.View = g_State.GraphView;
+        graph.Root = requested;
+        graph.Generation = 1;
+        graph.Fingerprint = requested.Slot;
+        graph.NodeOffset = nodeOffset;
+        graph.NodeCount = static_cast<std::uint32_t>(nodes.size());
+        graph.LinkOffset = linkOffset;
+        graph.LinkCount = static_cast<std::uint32_t>(links.size());
+        graph.OperationOffset = stringBase;
+        graph.OperationCount = 0;
+        return payload;
+    };
+
+    auto opened = Session::Open(1u);
+    ASSERT_TRUE(opened);
+    Session session = std::move(opened).Value();
+    auto rootGraph = session.Inspect(kRoot);
+    ASSERT_TRUE(rootGraph) << rootGraph.GetStatus().Message;
+
+    // Strict Find rejects duplicate "Nop", whereas FindFirst / FindNth resolve deterministically.
+    EXPECT_FALSE(rootGraph->Find("Nop"));
+    auto firstNop = rootGraph->FindFirst("Nop");
+    ASSERT_TRUE(firstNop);
+    EXPECT_EQ(firstNop->Id(), 2u);
+    auto secondNop = rootGraph->FindNth("Nop", 1);
+    ASSERT_TRUE(secondNop);
+    EXPECT_EQ(secondNop->Id(), 3u);
+    EXPECT_FALSE(rootGraph->FindNth("Nop", 2));
+    auto filteredNop = rootGraph->FindFirst("Nop", CKGUID(30, 40));
+    ASSERT_TRUE(filteredNop);
+    EXPECT_EQ(filteredNop->Id(), 3u);
+
+    // Recursive VisitNodes visits child graph nodes BEFORE the child graph node itself.
+    std::vector<std::uint64_t> visitedIds;
+    ASSERT_TRUE(rootGraph->VisitNodes(true, [&](const Graph &, const Node &node) {
+        visitedIds.push_back(node.Id());
+        return true;
+    }));
+    EXPECT_EQ(visitedIds, (std::vector<std::uint64_t>{20u, 21u, 2u, 3u, 4u}));
+
+    // Returning false stops traversal immediately.
+    visitedIds.clear();
+    ASSERT_TRUE(rootGraph->VisitNodes(true, [&](const Graph &, const Node &node) {
+        visitedIds.push_back(node.Id());
+        return node.Id() != 21u;
+    }));
+    EXPECT_EQ(visitedIds, (std::vector<std::uint64_t>{20u, 21u}));
+
+    // FindFirstRecursive finds the inner child "Nop" (id 20) before the enclosing graph "Nop" (id 2).
+    auto recursiveNop = rootGraph->FindFirstRecursive("Nop");
+    ASSERT_TRUE(recursiveNop);
+    EXPECT_EQ(recursiveNop->Id(), 20u);
+
+    // FindNext / FindNextLink from Root.In(0) and Node outputs.
+    auto fromRootIn = rootGraph->FindNext(rootGraph->Root().In(0));
+    ASSERT_TRUE(fromRootIn);
+    EXPECT_EQ(fromRootIn->Id(), 2u);
+
+    auto out1Link = rootGraph->FindNextLink(*secondNop, "Target", 1, 1);
+    ASSERT_TRUE(out1Link);
+    EXPECT_EQ(out1Link->Id(), 502u);
+    auto out0Node = rootGraph->FindNext(*secondNop, "Target", 0, 0);
+    ASSERT_TRUE(out0Node);
+    EXPECT_EQ(out0Node->Id(), 4u);
+    EXPECT_FALSE(rootGraph->FindNextLink(*secondNop, "Missing"));
+}
+
+TEST(BehaviorAuthoring, LiveNodeAndLiveSlotExerciseBehavior21AndVersionFallback) {
+    g_State = {};
+    auto opened = Session::Open(1u);
+    ASSERT_TRUE(opened);
+    Session session = std::move(opened).Value();
+    auto graph = session.Inspect({41, 42, 43});
+    ASSERT_TRUE(graph);
+
+    const LiveNode rootLive = graph->Root().Live();
+    ASSERT_TRUE(rootLive);
+    g_State.LiveNodeStateReply.Active = 1;
+    g_State.LiveNodeStateReply.InputCount = 2;
+    g_State.LiveNodeStateReply.OutputCount = 3;
+    g_State.LiveNodeStateReply.ActiveInputsMask = 0x1u;
+    g_State.LiveNodeStateReply.ActiveOutputsMask = 0x2u;
+    g_State.LiveNodeStateReply.LayoutGeneration = graph->Root().LayoutGeneration();
+    g_State.LiveNodeStateReply.QuerySlotActive = 1;
+
+    auto active = rootLive.IsActive(session);
+    ASSERT_TRUE(active);
+    EXPECT_TRUE(active.Value());
+    EXPECT_EQ(g_State.LastQuerySlotKind, 0u);
+
+    auto outActive = rootLive.IsOutputActive(session, 1);
+    ASSERT_TRUE(outActive);
+    EXPECT_TRUE(outActive.Value());
+    EXPECT_EQ(g_State.LastQuerySlotKind, BML_BEHAVIOR_SLOT_OUT);
+    EXPECT_EQ(g_State.LastQuerySlotIndex, 1);
+
+    ASSERT_TRUE(rootLive.ActivateInput(session, 0, true, true));
+    EXPECT_EQ(g_State.LastActivateRequest.InputIndex, 0);
+    EXPECT_EQ(g_State.LastActivateRequest.Flags,
+              BML_BEHAVIOR_ACTIVATE_NODE | BML_BEHAVIOR_ACTIVATE_PARENT);
+
+    const LiveNode scriptLive = LiveNode::FromScript({41, 99, 1});
+    ASSERT_TRUE(scriptLive.ActivateSceneReset(session));
+    EXPECT_EQ(g_State.LastActivateRequest.InputIndex, -1);
+    EXPECT_EQ(g_State.LastActivateRequest.Flags, BML_BEHAVIOR_ACTIVATE_SCENE_RESET);
+
+    // LiveSlot ReadAs<float>, >128B UTF-8 buffer growth, and Write with propagate control.
+    const LiveSlot pinDirect = graph->Root().Pin(0).Live(SlotSource::Direct);
+    ASSERT_TRUE(pinDirect);
+    g_State.LiveSlotReadKind = BML_BEHAVIOR_VALUE_FLOAT32;
+    g_State.LiveSlotReadFloat = 42.25f;
+    auto readFloat = pinDirect.ReadAs<float>(session);
+    ASSERT_TRUE(readFloat);
+    EXPECT_FLOAT_EQ(readFloat.Value(), 42.25f);
+    EXPECT_EQ(g_State.LastSlotTarget.SourceMode, BML_BEHAVIOR_SOURCE_DIRECT);
+
+    // Type mismatch is reported cleanly.
+    auto wrongType = pinDirect.ReadAs<std::string>(session);
+    EXPECT_FALSE(wrongType);
+    EXPECT_EQ(wrongType.Code(), BML_ERROR_TYPE_MISMATCH);
+
+    // Strings longer than the stack buffer fall back seamlessly to dynamic allocation.
+    g_State.LiveSlotReadKind = BML_BEHAVIOR_VALUE_UTF8;
+    g_State.LiveSlotReadString.assign(200, 'x');
+    auto longStr = pinDirect.ReadAs<std::string>(session);
+    ASSERT_TRUE(longStr);
+    EXPECT_EQ(longStr.Value().size(), 200u);
+
+    const LiveSlot poutDest = graph->Root().Pout(0).Destination(0);
+    ASSERT_TRUE(poutDest);
+    ASSERT_TRUE(poutDest.Write(session, std::int32_t{7}, true));
+    EXPECT_EQ(g_State.LastSlotTarget.SourceMode, BML_BEHAVIOR_SOURCE_DESTINATION);
+    EXPECT_EQ(g_State.LastSlotTarget.DestinationIndex, 0);
+    EXPECT_EQ(g_State.LastSlotTarget.Flags, BML_BEHAVIOR_WRITE_PROPAGATE);
+    EXPECT_EQ(g_State.LastSlotWriteValue.Data.Int32, 7);
+
+    // Behavior 2.0 loader without 2.1 entries returns BML_ERROR_VERSION_MISMATCH cleanly.
+    const std::size_t savedSize = g_Interface.Header.StructSize;
+    g_Interface.Header.StructSize = BML_BEHAVIOR_INTERFACE_2_0_SIZE;
+    EXPECT_EQ(rootLive.IsActive(session).Code(), BML_ERROR_VERSION_MISMATCH);
+    EXPECT_EQ(rootLive.Activate(session).Code(), BML_ERROR_VERSION_MISMATCH);
+    EXPECT_EQ(pinDirect.Read(session).Code(), BML_ERROR_VERSION_MISMATCH);
+    EXPECT_EQ(poutDest.Write(session, std::int32_t{1}).Code(), BML_ERROR_VERSION_MISMATCH);
+    g_Interface.Header.StructSize = savedSize;
 }

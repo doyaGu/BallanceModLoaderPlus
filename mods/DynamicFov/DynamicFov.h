@@ -4,8 +4,6 @@
 #include <BML/Engine.hpp>
 #include <BML/Mod.hpp>
 
-#include <vector>
-
 class DynamicFov final : public BML::Mod::Instance {
 public:
     void OnLoad(const BML::Context &ctx) override;
@@ -21,12 +19,12 @@ private:
         }
     }
 
-    std::vector<BML::Behavior::Instance> m_Hooks;
     BML::Behavior::Session m_Behaviors;
+    BML::Behavior::Submission m_BallMgrTap;
+    BML::Behavior::LiveNode m_IngameNode;
+    BML::Behavior::LiveNode m_DynamicPosNode;
     BML::Engine::ObjectRef<CKTargetCamera> m_InGameCam;
     BML::Engine::ObjectRef<CKDataArray> m_CurLevel;
-    BML::Engine::ObjectRef<CKBehavior> m_IngameScript;
-    BML::Engine::ObjectRef<CKBehavior> m_DynamicPos;
 
     bool m_IsActive = false;
     bool m_WasPaused = false;

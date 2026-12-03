@@ -7,6 +7,7 @@
 #include <memory_resource>
 #include <set>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "Behavior/Edit/Ops.h"
@@ -86,6 +87,43 @@ public:
            GraphSource &graph);
     ~CKEdit();
 
+    class ScopedLoadWindow final {
+    public:
+        ScopedLoadWindow() = default;
+        ScopedLoadWindow(CKEdit *edit, CKBehavior *root) noexcept
+            : m_Edit(edit), m_Previous(edit ? edit->m_LoadWindowRoot : nullptr) {
+            if (m_Edit)
+                m_Edit->m_LoadWindowRoot = root;
+        }
+        ~ScopedLoadWindow() {
+            if (m_Edit)
+                m_Edit->m_LoadWindowRoot = m_Previous;
+        }
+        ScopedLoadWindow(const ScopedLoadWindow &) = delete;
+        ScopedLoadWindow &operator=(const ScopedLoadWindow &) = delete;
+        ScopedLoadWindow(ScopedLoadWindow &&other) noexcept
+            : m_Edit(std::exchange(other.m_Edit, nullptr)),
+              m_Previous(std::exchange(other.m_Previous, nullptr)) {}
+        ScopedLoadWindow &operator=(ScopedLoadWindow &&other) noexcept {
+            if (this != &other) {
+                if (m_Edit)
+                    m_Edit->m_LoadWindowRoot = m_Previous;
+                m_Edit = std::exchange(other.m_Edit, nullptr);
+                m_Previous = std::exchange(other.m_Previous, nullptr);
+            }
+            return *this;
+        }
+
+    private:
+        CKEdit *m_Edit = nullptr;
+        CKBehavior *m_Previous = nullptr;
+    };
+
+    [[nodiscard]] ScopedLoadWindow EnterLoadWindow(CKBehavior *script) noexcept {
+        return ScopedLoadWindow(this, script);
+    }
+
+    // Legacy Edits name native objects directly.
     Status Begin(CKBehavior *graph, PatchKey key, Ops &out);
     Status Use(Ops &edit, CKBehavior *behavior, Node &out);
     Status Use(Ops &edit, CKBehaviorLink *link, Link &out);
@@ -132,6 +170,7 @@ public:
     // when CK is still dispatching a callback for another graph. The caller
     // retains the whole definition and retries it at the next safe point.
     [[nodiscard]] bool CanPublish() const noexcept;
+    [[nodiscard]] bool CanPublishFor(CKBehavior *graph) const noexcept;
 
 private:
     Status Ready() const;
@@ -180,6 +219,8 @@ private:
     std::pmr::vector<std::weak_ptr<Patch::Journal>> m_Published;
     std::vector<Request> m_Queue;
     [[nodiscard]] bool Deferred() const noexcept;
+    [[nodiscard]] bool CanEditLoadWindowGraph(CKBehavior *graph) const noexcept;
+    [[nodiscard]] bool DeferredFor(CKBehavior *graph) const noexcept;
 
     // ProcessFrame re-enters through CK's SequenceToBeDeleted notification
     // while it destroys Patch objects. Nested requests wait for the next
@@ -189,6 +230,8 @@ private:
     // A native teardown or EDITED callback that reaches Apply or Close from
     // inside it is treated like a request made during dispatch.
     int m_Publishing = 0;
+    // Newly deserialized inactive script currently inside DispatchLoadScript.
+    CKBehavior *m_LoadWindowRoot = nullptr;
 };
 
 } // namespace BML::Behavior::Internal

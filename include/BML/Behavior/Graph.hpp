@@ -50,15 +50,38 @@ enum class Relation : std::uint32_t {
     Operation = BML_BEHAVIOR_VALUE_OPERATION,
 };
 
+enum class SlotSource : std::uint32_t {
+    Real = BML_BEHAVIOR_SOURCE_REAL,
+    Direct = BML_BEHAVIOR_SOURCE_DIRECT,
+    Shared = BML_BEHAVIOR_SOURCE_SHARED,
+    Destination = BML_BEHAVIOR_SOURCE_DESTINATION,
+};
+
+struct NodeState {
+    bool Active = false;
+    std::uint32_t InputCount = 0;
+    std::uint32_t OutputCount = 0;
+    std::uint64_t ActiveInputsMask = 0;
+    std::uint64_t ActiveOutputsMask = 0;
+    std::uint64_t LayoutGeneration = 0;
+    bool QuerySlotActive = false;
+};
+
 struct ObservedValue {
     ObservationState State = ObservationState::Unsupported;
     Relation Source = Relation::Stored;
     CKGUID Type{0, 0};
     std::optional<ValueKind> Kind;
     PoutData Data;
+
+    template <class T>
+    [[nodiscard]] Result<T> As() const;
 };
 
 namespace Detail {
+
+template <class>
+struct AlwaysFalse : std::false_type {};
 
 struct GraphPortData {
     std::size_t Node = 0;
@@ -130,6 +153,9 @@ struct GraphData {
 template <class ViewType>
 class GraphRange;
 class LinkRange;
+class Session;
+class LiveNode;
+class LiveSlot;
 
 class Port {
 public:
@@ -146,6 +172,8 @@ public:
     [[nodiscard]] std::int32_t Occurrence() const noexcept;
     [[nodiscard]] bool Active() const noexcept;
     [[nodiscard]] std::string_view Name() const noexcept;
+    [[nodiscard]] LiveSlot Live(SlotSource source = SlotSource::Real) const noexcept;
+    [[nodiscard]] LiveSlot Destination(std::int32_t index = 0) const noexcept;
 
 private:
     Port(std::shared_ptr<const Detail::GraphData> graph,
@@ -193,6 +221,7 @@ public:
     [[nodiscard]] Port Setting(SlotSelector slot = {}) const;
     [[nodiscard]] Port Local(SlotSelector slot = {}) const;
     [[nodiscard]] Port Target() const;
+    [[nodiscard]] LiveNode Live() const noexcept;
 
 private:
     [[nodiscard]] Port Select(SlotKind kind, Selector slot) const;
@@ -623,6 +652,183 @@ inline Port Node::Target() const {
     return Select(SlotKind::Target, Selector::Only());
 }
 
+template <class T>
+inline Result<T> ObservedValue::As() const {
+    if (State != ObservationState::Available) {
+        Status status;
+        status.Error = Error::Unavailable;
+        status.Phase = Phase::Binding;
+        status.Type = Type;
+        status.Message = "The Behavior slot value is not available.";
+        return Result<T>::Failure(BML_ERROR_UNAVAILABLE, std::move(status));
+    }
+    const auto mismatch = [&]() {
+        Status status;
+        status.Error = Error::TypeMismatch;
+        status.Phase = Phase::Binding;
+        status.Type = Type;
+        status.Message = "The Behavior slot value does not match the requested type.";
+        return Result<T>::Failure(BML_ERROR_TYPE_MISMATCH, std::move(status));
+    };
+    if constexpr (std::is_same_v<T, bool>) {
+        const auto *value = std::get_if<bool>(&Data);
+        return value ? Result<T>::Success(*value) : mismatch();
+    } else if constexpr ((std::is_integral_v<T> && !std::is_same_v<T, bool>) ||
+                         std::is_enum_v<T>) {
+        const auto *value = std::get_if<std::int32_t>(&Data);
+        return value ? Result<T>::Success(static_cast<T>(*value)) : mismatch();
+    } else if constexpr (std::is_floating_point_v<T>) {
+        const auto *value = std::get_if<float>(&Data);
+        return value ? Result<T>::Success(static_cast<T>(*value)) : mismatch();
+    } else if constexpr (std::is_same_v<T, std::string>) {
+        const auto *value = std::get_if<std::string>(&Data);
+        return value ? Result<T>::Success(*value) : mismatch();
+    } else if constexpr (std::is_same_v<T, BML_Vec2> ||
+                         std::is_same_v<T, BML_Vec3> ||
+                         std::is_same_v<T, BML_Quaternion> ||
+                         std::is_same_v<T, BML_Euler> ||
+                         std::is_same_v<T, BML_Rect> ||
+                         std::is_same_v<T, BML_Color> ||
+                         std::is_same_v<T, BML_Box> ||
+                         std::is_same_v<T, BML_Mat4> ||
+                         std::is_same_v<T, ObjectRef>) {
+        const auto *value = std::get_if<T>(&Data);
+        return value ? Result<T>::Success(*value) : mismatch();
+    } else if constexpr (std::is_same_v<T, Vx2DVector>) {
+        const auto *value = std::get_if<BML_Vec2>(&Data);
+        return value ? Result<T>::Success(Convert::ToVxVector(*value)) : mismatch();
+    } else if constexpr (std::is_same_v<T, VxVector>) {
+        const auto *value = std::get_if<BML_Vec3>(&Data);
+        return value ? Result<T>::Success(Convert::ToVxVector(*value)) : mismatch();
+    } else if constexpr (std::is_same_v<T, VxRect>) {
+        const auto *value = std::get_if<BML_Rect>(&Data);
+        return value ? Result<T>::Success(
+                           VxRect(value->left, value->top, value->right, value->bottom))
+                     : mismatch();
+    } else if constexpr (std::is_same_v<T, VxMatrix>) {
+        const auto *value = std::get_if<BML_Mat4>(&Data);
+        return value ? Result<T>::Success(Convert::ToVxMatrix(*value)) : mismatch();
+    } else {
+        static_assert(Detail::AlwaysFalse<T>::value,
+                      "Unsupported Behavior observed value type");
+    }
+}
+
+class LiveNode {
+public:
+    LiveNode() = default;
+
+    [[nodiscard]] static LiveNode FromScript(ObjectRef script) noexcept {
+        return LiveNode(script, 0);
+    }
+    [[nodiscard]] static LiveNode FromNode(ObjectRef node,
+                                           std::uint64_t layoutGeneration = 0) noexcept {
+        return LiveNode(node, layoutGeneration);
+    }
+
+    [[nodiscard]] explicit operator bool() const noexcept {
+        return m_Object.Domain != 0 && m_Object.Slot != 0 && m_Object.Generation != 0;
+    }
+    [[nodiscard]] ObjectRef Object() const noexcept { return m_Object; }
+    [[nodiscard]] std::uint64_t LayoutGeneration() const noexcept {
+        return m_LayoutGeneration;
+    }
+    void Reset() noexcept { *this = {}; }
+
+    [[nodiscard]] Result<NodeState> ReadState(
+        const Session &session,
+        SlotKind queryKind = static_cast<SlotKind>(0),
+        std::int32_t queryIndex = -1) const;
+    [[nodiscard]] Result<bool> IsActive(const Session &session) const;
+    [[nodiscard]] Result<bool> IsInputActive(const Session &session,
+                                             std::int32_t index) const;
+    [[nodiscard]] Result<bool> IsOutputActive(const Session &session,
+                                              std::int32_t index) const;
+    [[nodiscard]] Result<void> Activate(const Session &session) const;
+    [[nodiscard]] Result<void> ActivateInput(const Session &session,
+                                             std::int32_t index,
+                                             bool activateNode = true,
+                                             bool activateParent = false) const;
+    [[nodiscard]] Result<void> ActivateSceneReset(const Session &session) const;
+
+private:
+    LiveNode(ObjectRef object, std::uint64_t layoutGeneration) noexcept
+        : m_Object(object), m_LayoutGeneration(layoutGeneration) {}
+
+    ObjectRef m_Object{};
+    std::uint64_t m_LayoutGeneration = 0;
+};
+
+class LiveSlot {
+public:
+    LiveSlot() = default;
+
+    [[nodiscard]] explicit operator bool() const noexcept {
+        return m_Node.Domain != 0 && m_Node.Slot != 0 && m_Node.Generation != 0 &&
+               m_Index >= 0;
+    }
+    [[nodiscard]] ObjectRef Node() const noexcept { return m_Node; }
+    [[nodiscard]] std::uint64_t LayoutGeneration() const noexcept {
+        return m_LayoutGeneration;
+    }
+    [[nodiscard]] SlotKind Kind() const noexcept { return m_Kind; }
+    [[nodiscard]] std::int32_t Index() const noexcept { return m_Index; }
+    [[nodiscard]] SlotSource Source() const noexcept { return m_Source; }
+    [[nodiscard]] std::int32_t DestinationIndex() const noexcept {
+        return m_DestinationIndex;
+    }
+    void Reset() noexcept { *this = {}; }
+
+    [[nodiscard]] Result<ObservedValue> Read(const Session &session) const;
+    template <class T>
+    [[nodiscard]] Result<T> ReadAs(const Session &session) const;
+    [[nodiscard]] Result<void> Write(const Session &session,
+                                     const Value &value,
+                                     bool propagate = false) const;
+    template <class T,
+              std::enable_if_t<!std::is_same_v<std::decay_t<T>, Value>, int> = 0>
+    [[nodiscard]] Result<void> Write(const Session &session,
+                                     T &&value,
+                                     bool propagate = false) const {
+        return Write(session, Value(std::forward<T>(value)), propagate);
+    }
+
+private:
+    LiveSlot(ObjectRef node, std::uint64_t layoutGeneration, SlotKind kind,
+             std::int32_t index, SlotSource source,
+             std::int32_t destinationIndex) noexcept
+        : m_Node(node), m_LayoutGeneration(layoutGeneration), m_Kind(kind),
+          m_Index(index), m_Source(source),
+          m_DestinationIndex(destinationIndex) {}
+
+    ObjectRef m_Node{};
+    std::uint64_t m_LayoutGeneration = 0;
+    SlotKind m_Kind = SlotKind::Pin;
+    std::int32_t m_Index = -1;
+    SlotSource m_Source = SlotSource::Real;
+    std::int32_t m_DestinationIndex = -1;
+
+    friend class Port;
+};
+
+inline LiveNode Node::Live() const noexcept {
+    return (*this) ? LiveNode::FromNode(Object(), LayoutGeneration()) : LiveNode{};
+}
+
+inline LiveSlot Port::Live(SlotSource source) const noexcept {
+    if (!*this)
+        return {};
+    return LiveSlot(Object(), LayoutGeneration(), Kind(), Index(), source,
+                    source == SlotSource::Destination ? 0 : -1);
+}
+
+inline LiveSlot Port::Destination(std::int32_t index) const noexcept {
+    if (!*this)
+        return {};
+    return LiveSlot(Object(), LayoutGeneration(), Kind(), Index(),
+                    SlotSource::Destination, index);
+}
+
 struct GraphChanged {};
 
 struct LayoutChanged {
@@ -922,6 +1128,54 @@ public:
         }
         return Result<Node>::Success(std::move(match));
     }
+    [[nodiscard]] Result<Node> FindFirst(
+        Selector selector, CKGUID prototype = CKGUID(0, 0)) const {
+        for (Node node : Nodes()) {
+            if (node.Index() < 0)
+                continue;
+            if (selector.Matches(node.Index(), node.Occurrence(), node.Name()) &&
+                (!Detail::HasGuid(prototype) || node.Prototype() == prototype))
+                return Result<Node>::Success(std::move(node));
+        }
+        Status status;
+        status.Error = Error::QueryNotFound;
+        status.Message = "The Behavior Node selector matched nothing.";
+        return Result<Node>::Failure(BML_ERROR_NOT_FOUND, std::move(status));
+    }
+    [[nodiscard]] Result<Node> FindFirst(
+        std::string_view name, CKGUID prototype = CKGUID(0, 0)) const {
+        for (Node node : Nodes()) {
+            if (node.Index() < 0 || node.Name() != name ||
+                (Detail::HasGuid(prototype) && node.Prototype() != prototype))
+                continue;
+            return Result<Node>::Success(std::move(node));
+        }
+        Status status;
+        status.Error = Error::QueryNotFound;
+        status.Message = "The Behavior Node name matched nothing.";
+        return Result<Node>::Failure(BML_ERROR_NOT_FOUND, std::move(status));
+    }
+    [[nodiscard]] Result<Node> FindNth(
+        std::string_view name, std::size_t occurrence,
+        CKGUID prototype = CKGUID(0, 0)) const {
+        std::size_t matched = 0;
+        for (Node node : Nodes()) {
+            if (node.Index() < 0 || node.Name() != name ||
+                (Detail::HasGuid(prototype) && node.Prototype() != prototype))
+                continue;
+            if (matched++ == occurrence)
+                return Result<Node>::Success(std::move(node));
+        }
+        Status status;
+        status.Error = Error::QueryNotFound;
+        status.Message = "The Behavior Node occurrence matched nothing.";
+        return Result<Node>::Failure(BML_ERROR_NOT_FOUND, std::move(status));
+    }
+    template <class Function>
+    [[nodiscard]] Result<void> VisitNodes(bool recursive,
+                                          Function &&visitor) const;
+    [[nodiscard]] Result<Node> FindFirstRecursive(
+        std::string_view name, CKGUID prototype = CKGUID(0, 0)) const;
 
     [[nodiscard]] LinkRange Incoming(const Node &node) const noexcept {
         return node.m_Graph == m_Data
@@ -947,6 +1201,20 @@ public:
     [[nodiscard]] Result<Node> Previous(const Port &port) const;
     [[nodiscard]] Result<Node> Next(const Node &node) const;
     [[nodiscard]] Result<Node> Next(const Port &port) const;
+    [[nodiscard]] Result<Link> FindNextLink(
+        const Node &source, std::string_view targetName = {},
+        std::int32_t sourceOutIndex = -1,
+        std::int32_t targetInIndex = -1) const;
+    [[nodiscard]] Result<Link> FindNextLink(
+        const Port &sourcePort, std::string_view targetName = {},
+        std::int32_t targetInIndex = -1) const;
+    [[nodiscard]] Result<Node> FindNext(
+        const Node &source, std::string_view targetName = {},
+        std::int32_t sourceOutIndex = -1,
+        std::int32_t targetInIndex = -1) const;
+    [[nodiscard]] Result<Node> FindNext(
+        const Port &sourcePort, std::string_view targetName = {},
+        std::int32_t targetInIndex = -1) const;
     [[nodiscard]] Result<Graph> Inspect(const Node &node) const;
 
     [[nodiscard]] Result<Graph> Logical() const;
@@ -978,6 +1246,9 @@ private:
         const BML_BehaviorGraph &wire,
         const std::uint8_t *payload, std::size_t payloadSize,
         const BML_BehaviorStatus &status);
+    template <class Function>
+    Result<void> VisitNodesImpl(bool recursive, Function &visitor,
+                                bool &stopped) const;
     template <class Function>
     Result<Behavior::Watch> OpenWatch(BML_BehaviorWatchSpec spec,
                                      Function &&callback) const;

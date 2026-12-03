@@ -64,13 +64,16 @@ def main() -> None:
     }
 
     obsolete = ("IMod.h", "IBML.h", "IConfig.h", "ICommand.h", "ILogger.h",
-                "IMessageReceiver.h", "InputHook.h", "ExecuteBB.h", "ModInterface.hpp",
-                "RefCount.h")
+                "IMessageReceiver.h", "InputHook.h", "ExecuteBB.h", "ScriptHelper.h",
+                "ModInterface.hpp", "RefCount.h")
     for name in obsolete:
         if (root / "include" / "BML" / name).exists():
             fail(f"obsolete public native header remains: {name}")
     if (source / "Api" / "ExecuteBB.cpp").exists():
         fail("the obsolete ExecuteBB export facade remains")
+    for retired in ("ScriptHelper.h", "ScriptHelper.cpp"):
+        if (behavior / retired).exists():
+            fail(f"the retired private Behavior/{retired} file remains")
     # Public authoring headers must remain usable without the Loader source tree.
     # Resolve includes as well as checking names, so relative paths cannot bypass
     # this contract. CK/ImGui adapters still use their explicit SDK dependencies.

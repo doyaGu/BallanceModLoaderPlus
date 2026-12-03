@@ -352,9 +352,15 @@ CK2-owned array storage stays in CK2's allocator: use native operations or
 in-place edits, never inline SDK mutators that reallocate it in BML's CRT.
 
 **Behavior Graph Authoring** — Script owns a top-level root; Graph captures an
-immutable snapshot; Edit describes symbolic changes. Patch applies one exact
+immutable snapshot; Edit describes symbolic changes; LiveNode and LiveSlot
+provide checked game-thread live state, activation, and parameter slot access
+(`ReadNodeState`, `ActivateNode`, `ReadSlotValue`, `WriteSlotValue` on
+`bml.behavior` 2.1). Patch applies one exact
 world, while Plan resolves rules across later worlds; both are one
 installation aggregate that differs only in how its rules select graphs.
+During `OnLoadScript`, an exact Patch targeting the newly loaded script's
+subtree publishes synchronously while edits to unrelated or executing graphs
+defer to the next safe point.
 Installation and restoration are checked and atomic for each requested change;
 rejected or partially restored work remains visible as explicit status.
 Inside the loader an Edit is one symbolic Program, checked without a world. It
@@ -409,8 +415,8 @@ and share the Behavior Runtime used by the owner-scoped authoring projection.
   interfaces and script bindings.
 - src/AngelScript/ owns script adapters, including Script Engine Calls;
   per-owner Behavior authoring remains a client of the public facade.
-- src/Behavior/ owns Sessions, Prototypes, graph authoring, Runtime, and the
-  CKScriptHelper implementation. Core/ holds Status, values, parameters,
+- src/Behavior/ owns Sessions, Prototypes, graph authoring, live node/slot
+  access, and Runtime. Core/ holds Status, values, parameters,
   and layouts; Engine/ the CK2 primitives; Edit/ the Program, Ops, and
   Transaction; Install/ the Patch and Plan aggregate and Script selection.
   src/Behavior/Blocks/ holds private implementations tied to individual BBs.

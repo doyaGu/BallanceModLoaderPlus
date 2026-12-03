@@ -129,6 +129,20 @@ public:
     Status ReadGraphValue(std::uintptr_t sessionId, void *node,
                           std::uint64_t layoutGeneration, const Slot &slot,
                           ReadMode mode, GraphValue &out);
+    Status ReadNodeState(std::uintptr_t sessionId, void *node,
+                         std::uint64_t expectedLayoutGeneration,
+                         SlotKind querySlotKind, std::int32_t querySlotIndex,
+                         LiveNodeState &out);
+    Status ActivateNode(std::uintptr_t sessionId, void *node,
+                        const ActivateRequest &request);
+    Status ReadSlotValue(std::uintptr_t sessionId, void *node,
+                         std::uint64_t layoutGeneration, const Slot &slot,
+                         SlotSource source, std::int32_t destinationIndex,
+                         GraphValue &out);
+    Status WriteSlotValue(std::uintptr_t sessionId, void *node,
+                          std::uint64_t layoutGeneration, const Slot &slot,
+                          SlotSource source, std::int32_t destinationIndex,
+                          bool propagate, const Parameter::Binding &value);
     Status OpenWatch(std::uintptr_t sessionId, void *root, void *node,
                      WatchSpec spec, PlanCallbackState state,
                      WatchBinding::Function callback,

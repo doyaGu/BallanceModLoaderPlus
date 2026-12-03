@@ -22,7 +22,7 @@
 
 #define BML_BEHAVIOR_INTERFACE_ID "bml.behavior"
 #define BML_BEHAVIOR_INTERFACE_MAJOR 2u
-#define BML_BEHAVIOR_INTERFACE_MINOR 0u
+#define BML_BEHAVIOR_INTERFACE_MINOR 1u
 #define BML_BEHAVIOR_STATUS_MESSAGE_CAPACITY 256u
 #define BML_BEHAVIOR_VALUE_ALIGNMENT 4u
 
@@ -1314,6 +1314,69 @@ typedef struct BML_BehaviorInstallation {
     uint64_t Binding;
 } BML_BehaviorInstallation;
 
+// Selects how ReadSlotValue / WriteSlotValue resolves a slot's parameter.
+typedef enum BML_BehaviorSlotSource {
+    // Slot's own stored parameter (Local/Setting/Pout) or Pin/Target's RealSource.
+    BML_BEHAVIOR_SOURCE_REAL = 0,
+    // Pin/Target's immediate CKParameterIn::GetDirectSource() only.
+    BML_BEHAVIOR_SOURCE_DIRECT = 1,
+    // Pin/Target's CKParameterIn::GetSharedSource()->GetRealSource() only.
+    BML_BEHAVIOR_SOURCE_SHARED = 2,
+    // Pout's outgoing destination CKParameterOut::GetDestination(DestinationIndex).
+    BML_BEHAVIOR_SOURCE_DESTINATION = 3
+} BML_BehaviorSlotSource;
+
+typedef enum BML_BehaviorWriteFlag {
+    BML_BEHAVIOR_WRITE_NONE = 0,
+    // When writing a Pout, propagate the written value to all outgoing destinations.
+    // When unset, writes only the Pout's own storage without pushing to destinations.
+    BML_BEHAVIOR_WRITE_PROPAGATE = 1u << 0
+} BML_BehaviorWriteFlag;
+
+typedef enum BML_BehaviorActivateFlag {
+    BML_BEHAVIOR_ACTIVATE_NONE = 0,
+    // Activate the target node itself (CKBehavior::Activate(TRUE)).
+    BML_BEHAVIOR_ACTIVATE_NODE = 1u << 0,
+    // Activate the enclosing parent graph node (CKBehavior::GetParent()->Activate(TRUE)).
+    BML_BEHAVIOR_ACTIVATE_PARENT = 1u << 1,
+    // Activate a top-level script in the current scene with reset.
+    BML_BEHAVIOR_ACTIVATE_SCENE_RESET = 1u << 2
+} BML_BehaviorActivateFlag;
+
+// Live activity snapshot of one Behavior node (game-thread, world-bound).
+typedef struct BML_BehaviorNodeState {
+    uint32_t StructSize;
+    uint32_t Active;
+    uint32_t InputCount;
+    uint32_t OutputCount;
+    uint64_t ActiveInputsMask;
+    uint64_t ActiveOutputsMask;
+    uint64_t LayoutGeneration;
+    uint32_t QuerySlotActive;
+    uint32_t Reserved;
+} BML_BehaviorNodeState;
+
+// Checked imperative activation request for an existing live Behavior node or script.
+typedef struct BML_BehaviorActivateRequest {
+    uint32_t StructSize;
+    BML_ObjectRef Node;
+    uint64_t LayoutGeneration;
+    int32_t InputIndex;
+    uint32_t Flags;
+} BML_BehaviorActivateRequest;
+
+// Checked target for ReadSlotValue / WriteSlotValue on a live Behavior node.
+typedef struct BML_BehaviorSlotTarget {
+    uint32_t StructSize;
+    BML_ObjectRef Node;
+    uint64_t LayoutGeneration;
+    uint32_t SlotKind;
+    uint32_t SourceMode;
+    int32_t DestinationIndex;
+    uint32_t Flags;
+    BML_BehaviorSelector Slot;
+} BML_BehaviorSlotTarget;
+
 typedef struct BML_BehaviorInterface {
     BML_InterfaceHeader Header;
 
@@ -1766,7 +1829,48 @@ typedef struct BML_BehaviorInterface {
         BML_BehaviorSession session, BML_BehaviorSubmission submission,
         uint64_t *bindings, uint32_t capacity, uint32_t *count,
         BML_BehaviorStatus *status);
+    // Reads live active bits of Node without snapshotting the enclosing graph.
+    // QuerySlotKind may be 0 (skip exact port query), BML_BEHAVIOR_SLOT_IN, or
+    // BML_BEHAVIOR_SLOT_OUT with a non-negative QuerySlotIndex.
+    int (BML_BEHAVIOR_CALL *ReadNodeState)(
+        BML_BehaviorSession session,
+        BML_ObjectRef node,
+        uint64_t expectedLayoutGeneration,
+        uint32_t querySlotKind,
+        int32_t querySlotIndex,
+        BML_BehaviorNodeState *outState,
+        BML_BehaviorStatus *status);
+    // Activates an existing live Behavior node, input IO, parent graph, or
+    // scene script after validating world identity, layout generation, and bounds.
+    int (BML_BEHAVIOR_CALL *ActivateNode)(
+        BML_BehaviorSession session,
+        const BML_BehaviorActivateRequest *request,
+        BML_BehaviorStatus *status);
+    // Reads a live parameter slot value with explicit indirection resolution
+    // (Real, Direct, Shared, or Pout Destination).
+    int (BML_BEHAVIOR_CALL *ReadSlotValue)(
+        BML_BehaviorSession session,
+        const BML_BehaviorSlotTarget *target,
+        BML_BehaviorGraphValue *value,
+        void *payload,
+        uint32_t payloadCapacity,
+        uint32_t *outPayloadSize,
+        BML_BehaviorStatus *status);
+    // Writes a typed value to a validated live parameter slot with explicit
+    // indirection resolution and Pout propagation control.
+    int (BML_BEHAVIOR_CALL *WriteSlotValue)(
+        BML_BehaviorSession session,
+        const BML_BehaviorSlotTarget *target,
+        const BML_BehaviorValue *value,
+        BML_BehaviorStatus *status);
 } BML_BehaviorInterface;
+
+#define BML_BEHAVIOR_INTERFACE_2_0_SIZE                                      \
+    (offsetof(BML_BehaviorInterface, ReadSubmissionBindings) +               \
+     sizeof(((BML_BehaviorInterface *) 0)->ReadSubmissionBindings))
+
+#define BML_BEHAVIOR_HAS_2_1(iface)                                          \
+    BML_IFACE_HAS((iface), BML_BehaviorInterface, WriteSlotValue)
 
 #define BML_BEHAVIOR_HAS_1_1(iface) \
     BML_IFACE_HAS((iface), BML_BehaviorInterface, SetSubmissionInput)

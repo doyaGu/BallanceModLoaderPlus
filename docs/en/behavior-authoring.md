@@ -1,6 +1,6 @@
 # Behavior authoring
 
-`BML/Behavior.hpp` is the stable C++ interface for Native Mods that use Virtools Behaviors. It can create and execute registered Building Blocks whose parameters use supported value domains, create a top-level Script graph, and inspect or edit Behavior graphs. `BML/Behavior.h` exposes the stable `bml.behavior 1.0` C seam; C++ authors normally do not need its wire DTOs. Native Mods must use the SDL SDK matching the host platform and ABI.
+`BML/Behavior.hpp` is the stable C++ interface for Native Mods that use Virtools Behaviors. It can create and execute registered Building Blocks whose parameters use supported value domains, create a top-level Script graph, inspect or edit Behavior graphs, and read, write, or activate existing live nodes and parameter slots. `BML/Behavior.h` exposes the versioned `bml.behavior` C seam (current `2.1`, tail-compatible with `2.0`); C++ authors normally do not need its wire DTOs. Native Mods must use the SDL SDK matching the host platform and ABI.
 
 The domain types in `BML::Behavior` and the 1.0 C function table in `BML/Behavior.h` are public APIs. `BML::Behavior::Detail` contains the header-only implementation; Mods must not name it directly, and it carries no source-compatibility guarantee.
 
@@ -80,7 +80,7 @@ The rest of this guide follows that order: BB execution first, graph reading and
 
 ## Apply graph edits
 
-New Mods use `Session::Apply(name, ownership, On(target, edit))` with a logical `Graph` snapshot or a `Scripts::One/Each` selector. An exact batch applies to the indicated graphs together. After publication, each graph-owned installation lives with its own target graph. A Script selector reconciles each matching instance independently, including after a world reload. A submission exposes apply and recovery failures separately. The loader restores the affected graph when publication fails.
+New Mods use `Session::Apply(name, ownership, On(target, edit))` with a logical `Graph` snapshot or a `Scripts::One/Each` selector. An exact batch applies to the indicated graphs together. During an `OnLoadScript` callback, exact edits targeting the newly loaded script or its subgraphs publish synchronously so subsequent `SetInput` updates and sibling Mods observe the applied graph immediately; edits targeting unrelated or executing graphs defer to the next safe point. After publication, each graph-owned installation lives with its own target graph. A Script selector reconciles each matching instance independently, including after a world reload. A submission exposes apply and recovery failures separately. The loader restores the affected graph when publication fails.
 
 Ownership determines what happens when the submission closes.
 
@@ -387,7 +387,33 @@ later incompatible Layout.
 
 `Logical()` rereads the author-visible graph; `Live()` rereads the physical CK graph. Logical view keeps explicit Add and Flow edits, hides the exact infrastructure installed by Tap, Before, After, and Splice, and restores a splice anchor's logical endpoints. A graph fingerprint covers native identities, priorities, layouts, parameter operations, Link topology, child scheduling order, and each source IO's Link traversal order. The order of the graph's own Link collection only feeds CK2's activation flags, so the fingerprint leaves it out. Patch journals restore child scheduling order and source IO traversal order exactly. A native graph whose source IO reaches a Link owned by another graph is rejected rather than published. If foreign code changes a claimed after-image, Apply reports `GraphChanged`; Close reports `RevertConflict` before changing the graph.
 
-`Graph::Read` follows stored, direct, and shared sources without evaluating a Parameter Operation. Operation values are reported as indeterminate.
+`Graph::Read` follows stored, direct, and shared sources without evaluating a Parameter Operation. Operation values are reported as indeterminate. `ObservedValue::As<T>()` extracts typed values (`bool`, `int32_t`, `float`, `std::string`, `BML_Vec*`, `VxVector`, `VxMatrix`, `ObjectRef`, etc.) with explicit type-mismatch errors instead of manual `std::get_if` boilerplate, and `Value::Key(...)` constructs a `CKPGUID_KEY`-typed literal.
+
+When a graph legitimately has multiple child Nodes with the same name or multiple outgoing links, use the ordered static queries on `Graph`:
+
+- `FindFirst(name|selector, prototype)` and `FindNth(name, occurrence, prototype)` return the first or N-th matching direct child in the graph's native child order.
+- `VisitNodes(recursive, visitor)` traverses direct children in order (and, when `recursive` is true, inspects each graph-backed child in post-order before invoking `visitor` on the child node itself); returning `false` from a bool-returning visitor stops traversal early. `FindFirstRecursive(name, prototype)` builds on this traversal.
+- `FindNextLink(source, targetName, sourceOutIndex, targetInIndex)` and `FindNext(...)` return the first matching outgoing link or target node in outgoing link order, including overloads starting from a `Port` (such as `graph.FindNext(graph.Root().In(0))`).
+
+### Checked live node and slot access
+
+A `Graph` snapshot is immutable and captures values at inspection time. When a Mod needs per-frame activity checks, imperative activation, or live parameter reads and writes on existing game nodes (backed by `bml.behavior 2.1`, checkable in C via `BML_BEHAVIOR_HAS_2_1`), obtain lightweight handles from the snapshot:
+
+```cpp
+auto node = graph->FindFirst("TT Set Dynamic Position");
+auto liveDynPos = node->Live(); // BML::Behavior::LiveNode
+auto sectorSlot = nextNode->Pout(0).Destination(0); // BML::Behavior::LiveSlot
+
+if (auto state = liveDynPos.ReadState(session, SlotKind::Out, 1); state && state->Active) {
+    // state->QuerySlotActive holds the exact Out(1) active state (even beyond port 63).
+}
+(void)liveDynPos.ActivateInput(session, 0, /*activateNode=*/true, /*activateParent=*/false);
+if (auto sector = sectorSlot.ReadAs<std::int32_t>(session))
+    (void)sectorSlot.Write(session, sector.Value() + 1);
+```
+
+- `LiveNode` (from `Node::Live()`, `LiveNode::FromNode(ref, layoutGen)`, or `LiveNode::FromScript(ref)`) exposes `ReadState(session, queryKind, queryIndex)`, `IsActive`, `IsInputActive`, `IsOutputActive`, `Activate`, `ActivateInput(session, index, activateNode, activateParent)`, and `ActivateSceneReset` (for top-level scripts). Every call validates game-thread ownership, live world identity, layout generation, and IO bounds.
+- `LiveSlot` (from `Port::Live(SlotSource)` or `Port::Destination(index)`) exposes `Read`, `ReadAs<T>`, and `Write(session, value, propagate)`. `SlotSource` selects `Real` (default), `Direct`, `Shared`, or `Destination` (for `Pout` destinations). Writes to `CKParameterOperation` outputs are rejected with `SourceConflict`; `Pout` writes default to `propagate = false` (updating only that `Pout`) and propagate to destinations only when `propagate = true`.
 
 Watches sample a graph, Layout, or value once per game frame. Observation or callback failure retains the first `Status`, moves the Watch to `Failed`, and stops later callbacks. Deleting the watched graph or Node also fails the Watch; it never follows a later object that reuses the CK_ID. Samples compare by their stored bits, so a NaN value is not reported as a change on every frame.
 

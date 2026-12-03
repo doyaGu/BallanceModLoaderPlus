@@ -17,6 +17,10 @@
 
 namespace BML::Behavior::Internal {
 
+namespace Parameter {
+class Binding;
+}
+
 enum class GraphView {
     Logical,
     Live,
@@ -177,6 +181,31 @@ struct GraphValue {
     friend bool operator==(const GraphValue &, const GraphValue &) = default;
 };
 
+enum class SlotSource : std::uint32_t {
+    Real = 0,
+    Direct = 1,
+    Shared = 2,
+    Destination = 3,
+};
+
+struct LiveNodeState {
+    bool Active = false;
+    std::uint32_t InputCount = 0;
+    std::uint32_t OutputCount = 0;
+    std::uint64_t ActiveInputsMask = 0;
+    std::uint64_t ActiveOutputsMask = 0;
+    std::uint64_t LayoutGeneration = 0;
+    bool QuerySlotActive = false;
+};
+
+struct ActivateRequest {
+    std::uint64_t LayoutGeneration = 0;
+    std::int32_t InputIndex = -1;
+    bool ActivateNode = false;
+    bool ActivateParent = false;
+    bool ActivateSceneReset = false;
+};
+
 // The CK adapter owns native identity validation. A NativeRef is never
 // dereferenced by the graph model itself.
 class GraphSource {
@@ -191,6 +220,37 @@ public:
                              std::uint64_t layoutGeneration,
                              const Slot &slot,
                              ReadMode mode, GraphValue &out) = 0;
+    virtual Status ReadNodeState(const NativeRef &,
+                                 std::uint64_t,
+                                 SlotKind,
+                                 std::int32_t,
+                                 LiveNodeState &) {
+        return {Error::Unavailable, CKERR_INVALIDOBJECT, CKBR_PARAMETERERROR,
+                "Live Behavior node state inspection is unavailable."};
+    }
+    virtual Status ActivateNode(const NativeRef &, const ActivateRequest &) {
+        return {Error::Unavailable, CKERR_INVALIDOBJECT, CKBR_PARAMETERERROR,
+                "Live Behavior node activation is unavailable."};
+    }
+    virtual Status ReadSlotValue(const NativeRef &,
+                                 std::uint64_t,
+                                 const Slot &,
+                                 SlotSource,
+                                 std::int32_t,
+                                 GraphValue &) {
+        return {Error::Unavailable, CKERR_INVALIDOBJECT, CKBR_PARAMETERERROR,
+                "Live Behavior slot read is unavailable."};
+    }
+    virtual Status WriteSlotValue(const NativeRef &,
+                                  std::uint64_t,
+                                  const Slot &,
+                                  SlotSource,
+                                  std::int32_t,
+                                  bool,
+                                  const Parameter::Binding &) {
+        return {Error::Unavailable, CKERR_INVALIDOBJECT, CKBR_PARAMETERERROR,
+                "Live Behavior slot write is unavailable."};
+    }
     virtual Status GraphFingerprint(const NativeRef &root, GraphView view,
                                     std::uint64_t &out) = 0;
     virtual Status LayoutFingerprint(const NativeRef &node,

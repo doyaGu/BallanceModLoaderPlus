@@ -107,8 +107,37 @@ bool CKEdit::Deferred() const noexcept {
     return InDispatch() || m_Processing || m_Publishing > 0;
 }
 
+bool CKEdit::CanEditLoadWindowGraph(CKBehavior *graph) const noexcept {
+    if (!m_LoadWindowRoot || !graph || CallbackInvocation::Active() ||
+        m_Processing || m_Publishing > 0) {
+        return false;
+    }
+    if (m_LoadWindowRoot->IsActive() != FALSE)
+        return false;
+    CKBehaviorManager *manager = m_Context ? m_Context->GetBehaviorManager() : nullptr;
+    if (manager && manager->m_CurrentBehavior != nullptr) {
+        for (CKBehavior *cur = manager->m_CurrentBehavior; cur; cur = cur->GetParent()) {
+            if (cur == m_LoadWindowRoot)
+                return false;
+        }
+    }
+    for (CKBehavior *cur = graph; cur; cur = cur->GetParent()) {
+        if (cur == m_LoadWindowRoot)
+            return true;
+    }
+    return false;
+}
+
+bool CKEdit::DeferredFor(CKBehavior *graph) const noexcept {
+    return Deferred() && !CanEditLoadWindowGraph(graph);
+}
+
 bool CKEdit::CanPublish() const noexcept {
     return std::this_thread::get_id() == m_Thread && !Deferred();
+}
+
+bool CKEdit::CanPublishFor(CKBehavior *graph) const noexcept {
+    return std::this_thread::get_id() == m_Thread && !DeferredFor(graph);
 }
 
 Status CKEdit::Begin(CKBehavior *graph, PatchKey key, Ops &out) {
@@ -477,11 +506,13 @@ Status CKEdit::Apply(const Ops &edit, Patch &out,
     }
     if (admission && !admission->IsOpen())
         return Failure(Error::InvalidState, "Behavior Patch admission is closed.");
-    if (Deferred()) {
+    CKBehavior *targetGraph = !edit.m_Nodes.empty()
+        ? ResolveBehavior(m_Context, edit.m_Nodes.front().Native)
+        : nullptr;
+    if (DeferredFor(targetGraph)) {
         if (edit.m_Nodes.empty())
             return Failure(Error::InvalidState, "The Edit has no graph.");
-        CKBehavior *graph = ResolveBehavior(
-            m_Context, edit.m_Nodes.front().Native);
+        CKBehavior *graph = targetGraph;
         if (!graph || graph->IsUsingFunction())
             return Failure(Error::InvalidGraphLocality,
                            "The Edit graph is stale or no longer graph-backed.",
@@ -564,7 +595,8 @@ Status CKEdit::Close(Patch &patch) {
     if (!status)
         return status;
     CloseAdmission(*data);
-    if (Deferred() || state == PatchState::Pending) {
+    CKBehavior *patchGraph = Resolve<CKBehavior>(m_Context, data->Graph, CKCID_BEHAVIOR);
+    if (DeferredFor(patchGraph) || state == PatchState::Pending) {
         data->State = PatchState::Closing;
         if (!data->Queued) {
             data->Queued = true;

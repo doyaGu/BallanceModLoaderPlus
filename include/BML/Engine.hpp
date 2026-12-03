@@ -206,6 +206,44 @@ template <class T>
     return ctx.Scene().RestoreIC(ref.Value(), hierarchy);
 }
 
+[[nodiscard]] inline Result<void> SetAttributeInt(CKBeObject *object,
+                                                  CKAttributeType attributeType,
+                                                  int value) noexcept {
+    if (!object || attributeType < 0)
+        return BML::Detail::ToResult(BML_ERROR_INVALID_PARAMETER);
+    if (!object->HasAttribute(attributeType) && !object->SetAttribute(attributeType))
+        return BML::Detail::ToResult(BML_ERROR_FAIL);
+    CKParameterOut *param = object->GetAttributeParameter(attributeType);
+    if (!param)
+        return BML::Detail::ToResult(BML_ERROR_NOT_FOUND);
+    if (param->GetDataSize() != static_cast<int>(sizeof(int)))
+        return BML::Detail::ToResult(BML_ERROR_TYPE_MISMATCH);
+    return param->SetValue(&value, sizeof(value)) == CK_OK
+               ? Result<void>::Success()
+               : BML::Detail::ToResult(BML_ERROR_FAIL);
+}
+
+[[nodiscard]] inline Result<void> SetAttributeInt(CKContext &context,
+                                                  CKBeObject *object,
+                                                  std::string_view attributeName,
+                                                  int value) try {
+    if (!object || !BML::Detail::IsText(attributeName) || attributeName.empty())
+        return BML::Detail::ToResult(BML_ERROR_INVALID_PARAMETER);
+    CKAttributeManager *manager = context.GetAttributeManager();
+    if (!manager)
+        return BML::Detail::ToResult(BML_ERROR_UNAVAILABLE);
+    const std::string owned(attributeName);
+    const CKAttributeType attributeType =
+        manager->GetAttributeTypeByName(const_cast<char *>(owned.c_str()));
+    if (attributeType < 0)
+        return BML::Detail::ToResult(BML_ERROR_NOT_FOUND);
+    return SetAttributeInt(object, attributeType, value);
+} catch (const std::bad_alloc &) {
+    return BML::Detail::ToResult(BML_ERROR_OUT_OF_MEMORY);
+} catch (...) {
+    return BML::Detail::ToResult(BML_ERROR_FAIL);
+}
+
 [[nodiscard]] inline Result<void> Show(const BML::Context &ctx, CKBeObject *object,
                                        BML::ShowOption option, bool hierarchy = false) noexcept {
     auto ref = ReferenceObject(ctx, object);

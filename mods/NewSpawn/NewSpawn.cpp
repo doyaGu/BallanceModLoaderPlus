@@ -1,7 +1,6 @@
 #include "NewSpawn.h"
 
 #include <BML/Behavior/Blocks/Physicalize.hpp>
-#include <BML/ScriptHelper.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -107,11 +106,16 @@ void NewSpawn::OnLoad(const BML::Context &ctx) {
                           std::swap(m_SpawnMatrix[0][i], m_SpawnMatrix[2][i]);
                           m_SpawnMatrix[0][i] = -m_SpawnMatrix[0][i];
                       }
-                      CKBehavior *events = BML::Engine::TryFind<CKBehavior>(c, "Gameplay_Events");
-                      m_SpawnSector = ScriptHelper::GetParamValue<int>(
-                          ScriptHelper::FindNextBB(events, events->GetInput(0))
-                              ->GetOutputParameter(0)
-                              ->GetDestination(0));
+                      if (!m_curSector) {
+                          if (CKBehavior *ev = BML::Engine::TryFind<CKBehavior>(c, "Gameplay_Events"))
+                              OnEditScript_Gameplay_Events(c, ev);
+                      }
+                      if (!EnsureSession(c) || !m_curSector)
+                          return;
+                      auto sectorRead = m_curSector.ReadAs<std::int32_t>(m_Behaviors);
+                      if (!sectorRead)
+                          return;
+                      m_SpawnSector = sectorRead.Value();
                       if (CK3dEntity *curBall = get_curBall(c); curBall && curBall->GetName()) {
                           if (auto it = kBallNameToId.find(curBall->GetName());
                               it != kBallNameToId.end())
@@ -137,8 +141,12 @@ void NewSpawn::OnLoad(const BML::Context &ctx) {
             if (!borrowed)
                 return;
             auto *script = borrowed.Value();
-            if (script->GetName() && std::strcmp(script->GetName(), "Gameplay_Ingame") == 0)
+            if (!script->GetName())
+                return;
+            if (std::strcmp(script->GetName(), "Gameplay_Ingame") == 0)
                 OnEditScript_Gameplay_Ingame(c, script);
+            else if (std::strcmp(script->GetName(), "Gameplay_Events") == 0)
+                OnEditScript_Gameplay_Events(c, script);
         });
 
     (void)events.OnBallNavActive([this] { Ball_Active = true; });
@@ -152,17 +160,14 @@ void NewSpawn::OnLoad(const BML::Context &ctx) {
             m_checkpoints = BML::Engine::FindRef<CKDataArray>(c, "Checkpoints").ValueOr({});
             m_resetpoints = BML::Engine::FindRef<CKDataArray>(c, "ResetPoints").ValueOr({});
             m_ingameParam = BML::Engine::FindRef<CKDataArray>(c, "IngameParameter").ValueOr({});
-            if (CKBehavior *ev = BML::Engine::TryFind<CKBehavior>(c, "Gameplay_Events")) {
-                CKBehavior *id = ScriptHelper::FindNextBB(ev, ev->GetInput(0));
-                m_curSector = ToRef(c, id->GetOutputParameter(0)->GetDestination(0));
-            }
         }
-        if (CKBehavior *script = BML::Engine::TryFind<CKBehavior>(c, "Gameplay_Ingame")) {
-            CKBehavior *trafoMgr = ScriptHelper::FindFirstBB(script, "Trafo Manager");
-            CKBehavior *setNewBall = ScriptHelper::FindFirstBB(trafoMgr, "set new Ball");
-            m_setNewBall = ToRef(c, setNewBall);
-            CKBehavior *sop = ScriptHelper::FindFirstBB(setNewBall, "Switch On Parameter");
-            m_curTrafo = ToRef(c, sop->GetInputParameter(0)->GetDirectSource());
+        if (!m_curSector) {
+            if (CKBehavior *ev = BML::Engine::TryFind<CKBehavior>(c, "Gameplay_Events"))
+                OnEditScript_Gameplay_Events(c, ev);
+        }
+        if (!m_setNewBall || !m_curTrafo || !m_dynamicPos || !m_phyNewBall) {
+            if (CKBehavior *script = BML::Engine::TryFind<CKBehavior>(c, "Gameplay_Ingame"))
+                OnEditScript_Gameplay_Ingame(c, script);
         }
         init = true;
     });
@@ -226,11 +231,70 @@ void NewSpawn::OnLoad(const BML::Context &ctx) {
     (void)events.OnPreEndLevel(resetSpirit);
 }
 
+bool NewSpawn::EnsureSession(const BML::Context &ctx) {
+    if (m_Behaviors)
+        return true;
+    auto opened = BML::Behavior::Session::Open(ctx);
+    if (!opened) {
+        ctx.Log().Warn("Failed to open Behavior session for NewSpawn: " +
+                       opened.GetStatus().Message);
+        return false;
+    }
+    m_Behaviors = std::move(opened).Value();
+    return true;
+}
+
 void NewSpawn::OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBehavior *script) {
-    CKBehavior *ballMgr = ScriptHelper::FindFirstBB(script, "BallManager");
-    CKBehavior *newBall = ScriptHelper::FindFirstBB(ballMgr, "New Ball");
-    m_dynamicPos = ToRef(ctx, ScriptHelper::FindNextBB(script, ballMgr, "TT Set Dynamic Position"));
-    m_phyNewBall = ToRef(ctx, ScriptHelper::FindFirstBB(newBall, "physicalize new Ball"));
+    m_dynamicPos.Reset();
+    m_phyNewBall.Reset();
+    m_setNewBall.Reset();
+    m_curTrafo.Reset();
+
+    if (!script || !EnsureSession(ctx))
+        return;
+    auto graph = m_Behaviors.Inspect(script);
+    if (!graph) {
+        ctx.Log().Warn("Failed to inspect Gameplay_Ingame for NewSpawn: " +
+                       graph.GetStatus().Message);
+        return;
+    }
+    if (auto ballMgr = graph->FindFirst("BallManager")) {
+        if (auto dyn = graph->FindNext(*ballMgr, "TT Set Dynamic Position"))
+            m_dynamicPos = dyn->Live();
+        if (auto bmGraph = graph->Inspect(*ballMgr)) {
+            if (auto newBall = bmGraph->FindFirst("New Ball")) {
+                if (auto nbGraph = bmGraph->Inspect(*newBall)) {
+                    if (auto phy = nbGraph->FindFirst("physicalize new Ball"))
+                        m_phyNewBall = phy->Live();
+                }
+            }
+        }
+    }
+    if (auto trafoMgr = graph->FindFirst("Trafo Manager")) {
+        if (auto tmGraph = graph->Inspect(*trafoMgr)) {
+            if (auto setNewBall = tmGraph->FindFirst("set new Ball")) {
+                m_setNewBall = setNewBall->Live();
+                if (auto snbGraph = tmGraph->Inspect(*setNewBall)) {
+                    if (auto sop = snbGraph->FindFirst("Switch On Parameter"))
+                        m_curTrafo = sop->Pin(0).Live(BML::Behavior::SlotSource::Direct);
+                }
+            }
+        }
+    }
+}
+
+void NewSpawn::OnEditScript_Gameplay_Events(const BML::Context &ctx, CKBehavior *script) {
+    m_curSector.Reset();
+    if (!script || !EnsureSession(ctx))
+        return;
+    auto graph = m_Behaviors.Inspect(script);
+    if (!graph) {
+        ctx.Log().Warn("Failed to inspect Gameplay_Events for NewSpawn: " +
+                       graph.GetStatus().Message);
+        return;
+    }
+    if (auto next = graph->FindNext(graph->Root().In(0)))
+        m_curSector = next->Pout(0).Destination(0);
 }
 
 int NewSpawn::GetCurrentBall(const BML::Context &ctx) {
@@ -306,8 +370,6 @@ void NewSpawn::OnProcess(const BML::Context &ctx) {
     auto *resetpoints = BML::Engine::Borrow(ctx, m_resetpoints).ValueOr(nullptr);
     auto *checkpoints = BML::Engine::Borrow(ctx, m_checkpoints).ValueOr(nullptr);
     auto *ingameParam = BML::Engine::Borrow(ctx, m_ingameParam).ValueOr(nullptr);
-    auto *curSectorParam = BML::Engine::Borrow(ctx, m_curSector).ValueOr(nullptr);
-    auto *dynamicPos = BML::Engine::Borrow(ctx, m_dynamicPos).ValueOr(nullptr);
 
     if (ctx.Input().IsKeyPressed(prop_key.Get()) && Ball_Active) {
         if (!m_IsSpawned) {
@@ -324,13 +386,16 @@ void NewSpawn::OnProcess(const BML::Context &ctx) {
         StopPlaying(ctx);
 
         int set_sector = m_SpawnSector;
-        CKBehavior *events = BML::Engine::TryFind<CKBehavior>(ctx, "Gameplay_Events");
-        int cur_sector = ScriptHelper::GetParamValue<int>(
-            ScriptHelper::FindNextBB(events, events->GetInput(0))
-                ->GetOutputParameter(0)
-                ->GetDestination(0));
+        if (!m_curSector) {
+            if (CKBehavior *ev = BML::Engine::TryFind<CKBehavior>(ctx, "Gameplay_Events"))
+                OnEditScript_Gameplay_Events(ctx, ev);
+        }
+        int cur_sector =
+            (EnsureSession(ctx) && m_curSector)
+                ? m_curSector.ReadAs<std::int32_t>(m_Behaviors).ValueOr(set_sector)
+                : set_sector;
 
-        if (curLevel && resetpoints && ingameParam && curSectorParam && checkpoints) {
+        if (curLevel && resetpoints && ingameParam && m_curSector && checkpoints) {
             if (set_sector != cur_sector) {
                 VxMatrix matrix;
                 resetpoints->GetElementValue(set_sector - 1, 0, &matrix);
@@ -338,17 +403,18 @@ void NewSpawn::OnProcess(const BML::Context &ctx) {
 
                 ingameParam->SetElementValue(0, 1, &set_sector);
                 ingameParam->SetElementValue(0, 2, &cur_sector);
-                ScriptHelper::SetParamValue(curSectorParam, set_sector);
+                (void)m_curSector.Write(m_Behaviors, static_cast<std::int32_t>(set_sector));
 
-                CKBehavior *sectorMgr =
-                    BML::Engine::TryFind<CKBehavior>(ctx, "Gameplay_SectorManager");
-                engine->GetCurrentScene()->Activate(sectorMgr, true);
+                BML::Behavior::LiveNode sectorMgr;
+                if (auto mgrRef = BML::Engine::FindRef<CKBehavior>(ctx, "Gameplay_SectorManager")) {
+                    sectorMgr = BML::Behavior::LiveNode::FromScript(mgrRef.Value().Raw());
+                    (void)sectorMgr.ActivateSceneReset(m_Behaviors);
+                }
 
                 (void)ctx.Timers().EveryTicks(
-                    1,
-                    [this, set_sector, sectorRef = ToRef(ctx, sectorMgr)](const BML::Context &tc) {
-                        auto *mgr = BML::Engine::Borrow(tc, sectorRef).ValueOr(nullptr);
-                        if (mgr && mgr->IsActive())
+                    1, [this, set_sector, sectorMgr](const BML::Context &tc) {
+                        if (m_Behaviors && sectorMgr &&
+                            sectorMgr.IsActive(m_Behaviors).ValueOr(false))
                             return true;
 
                         (void)tc.Timers().AfterTicks(2, [this, set_sector](const BML::Context &tc2) {
@@ -412,32 +478,32 @@ void NewSpawn::OnProcess(const BML::Context &ctx) {
             }
         }
 
-        if (resetEnabled && ingameParam && curSectorParam) {
-            ingameParam->SetElementValueFromParameter(0, 1, curSectorParam);
-            ingameParam->SetElementValueFromParameter(0, 2, curSectorParam);
-            CKBehavior *sectorMgr = BML::Engine::TryFind<CKBehavior>(ctx, "Gameplay_SectorManager");
-            engine->GetCurrentScene()->Activate(sectorMgr, true);
+        if (resetEnabled && ingameParam && m_curSector && m_Behaviors) {
+            if (auto sectorNow = m_curSector.ReadAs<std::int32_t>(m_Behaviors)) {
+                int sectorVal = sectorNow.Value();
+                ingameParam->SetElementValue(0, 1, &sectorVal);
+                ingameParam->SetElementValue(0, 2, &sectorVal);
+            }
+            if (auto mgrRef = BML::Engine::FindRef<CKBehavior>(ctx, "Gameplay_SectorManager")) {
+                const auto sectorMgr = BML::Behavior::LiveNode::FromScript(mgrRef.Value().Raw());
+                (void)sectorMgr.ActivateSceneReset(m_Behaviors);
+            }
         }
 
         CKMessageManager *mm = engine->GetMessageManager();
         CKMessageType ballDeact = mm->AddMessageType("BallNav deactivate");
         mm->SendMessageSingle(ballDeact, BML::Engine::TryFind<CKGroup>(ctx, "All_Gameplay"));
         mm->SendMessageSingle(ballDeact, BML::Engine::TryFind<CKGroup>(ctx, "All_Sound"));
-        if (dynamicPos) {
-            dynamicPos->ActivateInput(1);
-            dynamicPos->Activate();
-        }
+        if (m_Behaviors && m_dynamicPos)
+            (void)m_dynamicPos.ActivateInput(m_Behaviors, 1);
         auto *current_ball = get_curBall(ctx);
 
         (void)ctx.Timers().AfterTicks(
             2, [this, ballRef = ToRef(ctx, current_ball), ballDeact](const BML::Context &tc) {
                 auto *cBall = BML::Engine::Borrow(tc, ballRef).ValueOr(nullptr);
-                auto *dyn = BML::Engine::Borrow(tc, m_dynamicPos).ValueOr(nullptr);
-                auto *phy = BML::Engine::Borrow(tc, m_phyNewBall).ValueOr(nullptr);
-                auto *trafo = BML::Engine::Borrow(tc, m_curTrafo).ValueOr(nullptr);
-                auto *setNew = BML::Engine::Borrow(tc, m_setNewBall).ValueOr(nullptr);
                 auto *eng = BML::Engine::BorrowContext(tc).Value();
-                if (!cBall || !dyn || !phy || !trafo || !setNew)
+                if (!cBall || !m_Behaviors || !m_dynamicPos || !m_phyNewBall || !m_curTrafo ||
+                    !m_setNewBall)
                     return;
 
                 Unphysicalize(m_Behaviors, tc, cBall);
@@ -449,21 +515,17 @@ void NewSpawn::OnProcess(const BML::Context &ctx) {
                     camMF->SetWorldMatrix(m_SpawnMatrix);
                 }
 
-                dyn->ActivateInput(0);
-                dyn->Activate();
-                phy->ActivateInput(0);
-                phy->Activate();
-                phy->GetParent()->Activate();
+                (void)m_dynamicPos.ActivateInput(m_Behaviors, 0);
+                (void)m_phyNewBall.ActivateInput(m_Behaviors, 0, true, true);
                 CKMessageManager *mm2 = eng->GetMessageManager();
                 mm2->SendMessageSingle(ballDeact, BML::Engine::TryFind<CKGroup>(tc, "All_Gameplay"));
                 mm2->SendMessageSingle(ballDeact, BML::Engine::TryFind<CKGroup>(tc, "All_Sound"));
 
                 CK3dEntity *curBall = get_curBall(tc);
                 Unphysicalize(m_Behaviors, tc, curBall);
-                static char trafoTypes[3][6] = {"paper", "wood", "stone"};
-                trafo->SetStringValue(trafoTypes[m_SpawnBallType]);
-                setNew->ActivateInput(0);
-                setNew->Activate();
+                static constexpr const char *kTrafoTypes[3] = {"paper", "wood", "stone"};
+                (void)m_curTrafo.Write(m_Behaviors, kTrafoTypes[m_SpawnBallType]);
+                (void)m_setNewBall.ActivateInput(m_Behaviors, 0);
                 tc.Log().Info("NewSpawn Reset Ball");
             });
 
