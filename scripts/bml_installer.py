@@ -1818,6 +1818,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Preserve the console encoding while escaping paths it cannot represent.
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(errors="backslashreplace")
+
     args_list = list(sys.argv[1:] if argv is None else argv)
     script_path = Path(__file__).resolve()
 
@@ -1841,7 +1846,7 @@ def main(argv: list[str] | None = None) -> int:
         found = detect_installations(args.search)
         items = [inspect_status(item) for item in found]
         if args.json:
-            print(json.dumps(items, indent=2, ensure_ascii=False))
+            print(json.dumps(items, indent=2))
         elif not items:
             print("No Ballance installations were detected automatically.")
         else:
@@ -1855,7 +1860,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "status":
         status = inspect_status(target)
         if args.json:
-            print(json.dumps(status, indent=2, ensure_ascii=False))
+            print(json.dumps(status, indent=2))
         else:
             print_status_human(status)
         return 0
@@ -1863,7 +1868,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "doctor":
         ok, report = run_doctor(target)
         if args.json:
-            print(json.dumps({"ok": ok, **report}, indent=2, ensure_ascii=False))
+            print(json.dumps({"ok": ok, **report}, indent=2))
         else:
             print_status_human(report["status"])
             print("\nDoctor Checks:")
@@ -1884,7 +1889,7 @@ def main(argv: list[str] | None = None) -> int:
                 sign_identity=args.sign_identity,
             )
         if args.json:
-            print(json.dumps(result, indent=2, ensure_ascii=False))
+            print(json.dumps(result, indent=2))
         else:
             print_install_human(result)
         return 0
@@ -1899,7 +1904,7 @@ def main(argv: list[str] | None = None) -> int:
             sign_identity=args.sign_identity,
         )
         if args.json:
-            print(json.dumps(result, indent=2, ensure_ascii=False))
+            print(json.dumps(result, indent=2))
         else:
             print_uninstall_human(result)
         return 0

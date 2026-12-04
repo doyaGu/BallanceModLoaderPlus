@@ -230,6 +230,21 @@ class BmlInstallerTest(unittest.TestCase):
         self.assertEqual(target.layout, "flat")
         self.assertEqual(target.bin_dir, flat)
 
+    def test_cli_reports_unicode_paths_to_legacy_output_streams(self):
+        game = self.make_standard_game("Ballance \U0001f3ae", "linux", "x64")
+        encoding = "cp1252"
+        command = [sys.executable, str(source_root / "scripts/bml_installer.py"), "status", str(game)]
+        env = {**os.environ, "PYTHONIOENCODING": f"{encoding}:strict"}
+
+        human = subprocess.run(command, env=env, capture_output=True, encoding=encoding, check=False)
+        self.assertEqual(human.returncode, 0, human.stderr)
+        displayed_path = str(game).encode(encoding, "backslashreplace").decode(encoding)
+        self.assertIn(displayed_path, human.stdout)
+
+        machine = subprocess.run(command + ["--json"], env=env, capture_output=True, encoding=encoding, check=False)
+        self.assertEqual(machine.returncode, 0, machine.stderr)
+        self.assertEqual(json.loads(machine.stdout)["gameRoot"], str(game))
+
     def test_install_upgrade_and_uninstall_preserve_user_data_and_clean_conflicts(self):
         game = self.make_standard_game("MyBallance", "linux", "x64")
         releases = self.root / "releases"
