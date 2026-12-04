@@ -60,10 +60,11 @@ void CompilePositiveRepoScript(CKContext *ckContext, const fs::path &relPath, in
 
     ScriptModEntry entry;
     entry.SourceKind = ScriptModEntrySourceKind::SingleFile;
-    entry.SourcePath = utils::Utf8ToUtf16(absPath.string());
-    entry.RootDirectory = utils::Utf8ToUtf16(absPath.parent_path().string());
+    const auto sourceUtf8 = absPath.u8string();
+    entry.SourcePath.assign(sourceUtf8.begin(), sourceUtf8.end());
+    entry.RootDirectory = utils::GetDirectoryUtf8(entry.SourcePath);
     entry.EntryPath = entry.SourcePath;
-    entry.EntryFilename = absPath.filename().string();
+    entry.EntryFilename = utils::GetFileNameUtf8(entry.SourcePath);
 
     ScriptSourceSnapshot snapshot;
     ScriptDiagnostic diag;
@@ -206,6 +207,7 @@ TEST_F(ScriptExtensionLifecycleTest, RegistersCompilesDumpsUnregistersAndReRegis
 
         ::CKAngelScriptAdapter adapter;
         ASSERT_TRUE(adapter.Refresh(ckContext1)) << adapter.GetDiagnostic();
+        ASSERT_STREQ("2.39.0", adapter.GetApi().GetVersion(adapter.GetAngelScript()));
         asIScriptEngine *engine = nullptr;
         CKAngelScriptResult borrowResult = {};
         adapter.GetApi().InitResult(&borrowResult);

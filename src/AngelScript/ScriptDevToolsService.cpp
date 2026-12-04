@@ -911,9 +911,9 @@ ScriptModSnapshot ScriptDevToolsService::BuildSnapshot(ScriptMod *mod) const {
 
     const ScriptModDefinition &definition = mod->GetDefinition();
     const ScriptModEntry &entry = mod->GetEntry();
-    snapshot.Id = mod->GetID() ? mod->GetID() : definition.Id;
-    snapshot.Name = mod->GetName() ? mod->GetName() : definition.Name;
-    snapshot.Version = mod->GetVersion() ? mod->GetVersion() : definition.Version;
+    snapshot.Id = definition.Id;
+    snapshot.Name = definition.Name;
+    snapshot.Version = definition.Version;
     snapshot.PartiallyReleased = mod->IsPartiallyReleased();
     snapshot.RecoveryAction = ScriptRecoveryActionName(mod->GetRecoveryAction());
     snapshot.PartialReleaseReason = mod->GetPartialReleaseReason();
@@ -926,8 +926,8 @@ ScriptModSnapshot ScriptDevToolsService::BuildSnapshot(ScriptMod *mod) const {
                                        : (mod->IsLoaded() ? "loaded" : "registered")));
     snapshot.ReloadPolicy = EffectiveReloadPolicy(mod);
     snapshot.SourceKind = SourceKindToString(entry.SourceKind);
-    snapshot.SourcePath = utils::Utf16ToUtf8(entry.SourcePath.empty() ? entry.RootDirectory : entry.SourcePath);
-    snapshot.EntryPath = utils::Utf16ToUtf8(entry.EntryPath);
+    snapshot.SourcePath = entry.SourcePath.empty() ? entry.RootDirectory : entry.SourcePath;
+    snapshot.EntryPath = entry.EntryPath;
     snapshot.LastDiagnostic = mod->GetLastDiagnostic();
     snapshot.LastReloadDiagnostic = mod->GetLastReloadDiagnostic();
     snapshot.LastDiagnosticInfo = MakeDiagnosticSnapshot(m_Context, mod->GetLastDiagnosticInfo(), snapshot.LastDiagnostic);
@@ -961,7 +961,7 @@ ScriptModSnapshot ScriptDevToolsService::BuildSnapshot(ScriptMod *mod) const {
         ScriptSourceLibrarySnapshot item;
         item.Id = library.Id;
         item.Version = library.Version;
-        item.RootDirectory = utils::Utf16ToUtf8(library.RootDirectory);
+        item.RootDirectory = library.RootDirectory;
         item.VirtualRoot = library.VirtualRoot;
         snapshot.SourceLibraries.push_back(std::move(item));
     }
@@ -969,7 +969,7 @@ ScriptModSnapshot ScriptDevToolsService::BuildSnapshot(ScriptMod *mod) const {
     for (const ScriptSourceDependency &dependency : definition.SourceDependencies) {
         ScriptSourceDependencySnapshot item;
         item.VirtualSection = dependency.VirtualSection;
-        item.PhysicalPath = utils::Utf16ToUtf8(dependency.PhysicalPath);
+        item.PhysicalPath = dependency.PhysicalPath;
         item.ContentHash = dependency.ContentHash;
         item.LibraryOwned = dependency.LibraryOwned;
         item.LibraryId = dependency.LibraryId;
@@ -1230,7 +1230,7 @@ std::vector<std::string> ScriptDevToolsService::FormatLibs(const std::string &id
         stream << "  " << key
                << " installed=yes"
                << " consumers=" << consumers[key].size()
-               << " root=" << DisplayScriptPath(m_Context, utils::Utf16ToUtf8(package.RootDirectory));
+               << " root=" << DisplayScriptPath(m_Context, package.RootDirectory);
         lines.push_back(stream.str());
         for (const std::string &consumer : consumers[key])
             lines.push_back("    used by " + consumer);
@@ -1296,7 +1296,7 @@ std::vector<std::string> ScriptDevToolsService::FormatLibCheck(const std::string
 
     std::vector<std::string> lines;
     lines.push_back("Script library " + ScriptLibraryPackageKey(id, version) + ":");
-    lines.push_back("  root=" + DisplayScriptPath(m_Context, utils::Utf16ToUtf8(package.RootDirectory)));
+    lines.push_back("  root=" + DisplayScriptPath(m_Context, package.RootDirectory));
     lines.push_back("  virtual=" + package.VirtualRoot);
     ScriptLibraryPackageCheckReport report;
     BuildScriptLibraryPackageCheckReport(registry, package, report);
@@ -1477,6 +1477,8 @@ std::vector<std::string> ScriptDevToolsService::HandleCommand(const std::vector<
         action.ModId = target == "all" ? "" : target;
         action.ReloadOptions = options;
         EnqueueAction(action);
+        if (options.CheckStateHooks)
+            return {"Queued script reload dry-run with strict state hook signature checks."};
         return {options.DryRun ? "Queued script reload dry-run request." : "Queued script reload request."};
     }
     if (command == "reload-lib") {
@@ -2177,7 +2179,7 @@ void ScriptDevToolsService::DrawBottomBar(const ScriptModSnapshot *selected) {
         EnqueueAction(action);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Check State")) {
+    if (ImGui::Button("Check State Signatures")) {
         ScriptDevAction action;
         action.Kind = ScriptDevActionKind::Reload;
         action.ModId = selected ? selected->Id : "";

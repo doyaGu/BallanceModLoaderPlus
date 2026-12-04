@@ -97,7 +97,7 @@ BML_DEFINE_MOD(InlineMod, {
                           })
 
 TEST(ModDefinition, InlineFieldsAreLazyOwnedAndUseTheExistingProtocol) {
-    const BML_ModInterface *api = reinterpret_cast<const BML_ModInterface *>(1);
+    const BML_ModInterfaceV2 *api = reinterpret_cast<const BML_ModInterfaceV2 *>(1);
     EXPECT_EQ(BML_GetModInterface(BML_MOD_INTERFACE_MAJOR + 1, &api), BML_ERROR_VERSION_MISMATCH);
     EXPECT_EQ(api, nullptr);
     EXPECT_EQ(BML_GetModInterface(BML_MOD_INTERFACE_MAJOR, nullptr), BML_ERROR_INVALID_PARAMETER);

@@ -855,6 +855,40 @@ TEST_F(ImcRuntimeTest, CleanupOwnerRevokesRegistrationsBeforeDispatch) {
     EXPECT_EQ(delivered.load(std::memory_order_relaxed), 0);
 }
 
+TEST_F(ImcRuntimeTest, QueuedRpcKeepsOriginalRegistrationWhenEndpointIsReplaced) {
+    BML_ImcRpcId rpc = BML_IMC_INVALID_ID;
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/restart", &rpc), BML_OK);
+    std::atomic<int> originalCalls{0};
+    std::atomic<int> replacementCalls{0};
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, CountingRpc, &originalCalls),
+              BML_OK);
+
+    BML_ImcFuture queued = nullptr;
+    std::thread caller([&] {
+        EXPECT_EQ(m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &queued), BML_OK);
+    });
+    caller.join();
+    ASSERT_NE(queued, nullptr);
+
+    ASSERT_EQ(m_Runtime.UnregisterRpc(m_Provider, rpc), BML_OK);
+    BML_ImcRpcRegistrationOptions options = BML_IMC_RPC_REGISTRATION_OPTIONS_INIT;
+    options.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, &options, CountingRpc, &replacementCalls),
+              BML_OK);
+
+    m_Runtime.Pump();
+    EXPECT_EQ(m_Runtime.FutureAwait(queued, 0), BML_ERROR_IMC_ENDPOINT_NOT_FOUND);
+    EXPECT_EQ(m_Runtime.FutureRelease(queued), BML_OK);
+    EXPECT_EQ(originalCalls.load(), 0);
+    EXPECT_EQ(replacementCalls.load(), 0);
+
+    BML_ImcFuture current = nullptr;
+    ASSERT_EQ(m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &current), BML_OK);
+    EXPECT_EQ(m_Runtime.FutureAwait(current, 0), BML_OK);
+    EXPECT_EQ(m_Runtime.FutureRelease(current), BML_OK);
+    EXPECT_EQ(replacementCalls.load(), 1);
+}
+
 TEST_F(ImcRuntimeTest, CleanupOwnerReleasesQueuedConsumerHandlesSafely) {
     BML_ImcRpcId rpc = 0;
     ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/consumer-unload", &rpc),

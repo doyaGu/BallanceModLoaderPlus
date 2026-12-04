@@ -22,7 +22,8 @@ public:
     int ReadKeyboard(InputHook *input, BML::ModCallFrame &frame, uint32_t flags,
                      BML_InputKeyboardState *outState);
     int AcquireBlock(ModContext &context, ModRecord &owner, uint32_t deviceMask,
-                     BML_InputBlockHandle *outBlock);
+                     BML_InputBlockHandle *outBlock, bool staged = false);
+    bool PublishBlock(ModContext &context, ModRecord &owner, BML_InputBlockHandle block);
     int ReleaseBlock(ModContext &context, ModRecord &owner, BML_InputBlockHandle block);
     void CleanupOwner(ModContext &context, ModRecord &owner) noexcept;
 

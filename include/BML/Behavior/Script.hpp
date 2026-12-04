@@ -83,7 +83,7 @@ public:
     [[nodiscard]] Result<ScriptInfo> Info() const {
         if (!*this)
             return Result<ScriptInfo>::Failure(BML_ERROR_INVALID_HANDLE);
-        if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+        if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                            ReadScript))
             return Result<ScriptInfo>::Failure(BML_ERROR_VERSION_MISMATCH);
         BML_BehaviorScriptInfo wire{};
@@ -133,7 +133,7 @@ public:
         }
         if (!m_Session || !m_Session->Api || !m_Session->Handle)
             return Result<CloseState>::Failure(BML_ERROR_INVALID_HANDLE);
-        if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+        if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                            CloseScript))
             return Result<CloseState>::Failure(BML_ERROR_VERSION_MISMATCH);
         const int code = m_Session->Api->CloseScript(
@@ -157,7 +157,7 @@ private:
     [[nodiscard]] Result<ScriptInfo> SetActive(bool active, bool reset) {
         if (!*this)
             return Result<ScriptInfo>::Failure(BML_ERROR_INVALID_HANDLE);
-        if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+        if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                            SetScriptActive))
             return Result<ScriptInfo>::Failure(BML_ERROR_VERSION_MISMATCH);
         BML_BehaviorScriptInfo wire{};

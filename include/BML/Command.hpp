@@ -184,18 +184,18 @@ private:
 
 namespace Detail {
 
-inline const BML_CommandInterface *Api() noexcept {
-    constexpr size_t kMinSize = offsetof(BML_CommandInterface, ExecuteLine) +
-                                sizeof(((BML_CommandInterface *)0)->ExecuteLine);
-    return BML::Detail::Bind<BML_CommandInterface>(
+inline const BML_CommandInterfaceV2 *Api() noexcept {
+    constexpr size_t kMinSize = offsetof(BML_CommandInterfaceV2, ExecuteLine) +
+                                sizeof(((BML_CommandInterfaceV2 *)0)->ExecuteLine);
+    return BML::Detail::Bind<BML_CommandInterfaceV2>(
         BML_COMMAND_INTERFACE_ID, BML_COMMAND_INTERFACE_MAJOR, kMinSize,
-        +[](const BML_CommandInterface *table) {
-            return BML_IFACE_HAS(table, BML_CommandInterface, Register) &&
-                   BML_IFACE_HAS(table, BML_CommandInterface, Unregister) &&
-                   BML_IFACE_HAS(table, BML_CommandInterface, SetEnabled) &&
-                   BML_IFACE_HAS(table, BML_CommandInterface, Visit) &&
-                   BML_IFACE_HAS(table, BML_CommandInterface, Find) &&
-                   BML_IFACE_HAS(table, BML_CommandInterface, ExecuteLine);
+        +[](const BML_CommandInterfaceV2 *table) {
+            return BML_IFACE_HAS(table, BML_CommandInterfaceV2, Register) &&
+                   BML_IFACE_HAS(table, BML_CommandInterfaceV2, Unregister) &&
+                   BML_IFACE_HAS(table, BML_CommandInterfaceV2, SetEnabled) &&
+                   BML_IFACE_HAS(table, BML_CommandInterfaceV2, Visit) &&
+                   BML_IFACE_HAS(table, BML_CommandInterfaceV2, Find) &&
+                   BML_IFACE_HAS(table, BML_CommandInterfaceV2, ExecuteLine);
         });
 }
 
@@ -205,7 +205,7 @@ using CompleteCallback = std::function<int(const CompleteContext &)>;
 struct BML_DETAIL_MODULE_LOCAL CommandControlState {
     ExecCallback Execute;
     CompleteCallback Complete;
-    const BML_CommandInterface *Api = nullptr;
+    const BML_CommandInterfaceV2 *Api = nullptr;
     BML_ModContextHandle ContextHandle = 0;
     uint64_t SlotGeneration = 0;
     BML_CommandHandle HostHandle = BML_COMMAND_INVALID_HANDLE;
@@ -249,7 +249,7 @@ public:
             return BML::Detail::ToResult(check);
         if (!control->IsActive())
             return BML::Detail::ToResult(BML_ERROR_INVALID_HANDLE);
-        const BML_CommandInterface *api = nullptr;
+        const BML_CommandInterfaceV2 *api = nullptr;
         BML_CommandHandle handle = BML_COMMAND_INVALID_HANDLE;
         BML_ModContextHandle contextHandle = 0;
         control->InspectState([&](const Detail::CommandControlState &s) {
@@ -358,7 +358,7 @@ public:
             return Result<Info>::Failure(ownerCheck);
         if (name.empty() || name.size() > BML_COMMAND_MAX_NAME_BYTES || !BML::Detail::IsText(name))
             return Result<Info>::Failure(BML_ERROR_INVALID_PARAMETER);
-        const BML_CommandInterface *api = Detail::Api();
+        const BML_CommandInterfaceV2 *api = Detail::Api();
         if (!api)
             return Result<Info>::Failure(BML_ERROR_UNAVAILABLE);
         Info info;
@@ -386,7 +386,7 @@ public:
         const int ownerCheck = ValidateContext();
         if (ownerCheck != BML_OK)
             return Result<std::vector<Info>>::Failure(ownerCheck);
-        const BML_CommandInterface *api = Detail::Api();
+        const BML_CommandInterfaceV2 *api = Detail::Api();
         if (!api)
             return Result<std::vector<Info>>::Failure(BML_ERROR_UNAVAILABLE);
         std::vector<Info> infos;
@@ -414,7 +414,7 @@ public:
             return Result<int>::Failure(ownerCheck);
         if (line.size() > BML_COMMAND_MAX_LINE_BYTES || !BML::Detail::IsText(line))
             return Result<int>::Failure(BML_ERROR_INVALID_PARAMETER);
-        const BML_CommandInterface *api = Detail::Api();
+        const BML_CommandInterfaceV2 *api = Detail::Api();
         if (!api)
             return Result<int>::Failure(BML_ERROR_UNAVAILABLE);
         int commandStatus = BML_COMMAND_STATUS_FAILURE;
@@ -527,7 +527,7 @@ private:
             !BML::Detail::IsText(definition.Usage) || !BML::Detail::IsText(definition.Category)) {
             return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
         }
-        const BML_CommandInterface *api = Detail::Api();
+        const BML_CommandInterfaceV2 *api = Detail::Api();
         if (!api)
             return Result<Handle>::Failure(BML_ERROR_UNAVAILABLE);
 

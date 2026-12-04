@@ -94,7 +94,7 @@ void OnProcess(const BML::Context &in ctx) {
 | `script reload` | 热重载全部脚本 mod |
 | `script reload <id>` | 热重载单个脚本 mod |
 | `script reload <id> --dry-run` | 只编译和验证，不替换 runtime |
-| `script reload <id> --dry-run --check-state` | 额外执行状态迁移检查，不替换 runtime |
+| `script reload <id> --dry-run --check-state` | 通过反射额外核对新旧入口类的全部状态钩子签名 |
 | `script watch on` / `script watch off` | 打开/关闭自动热重载 watcher |
 
 命令返回 `queued` 时表示动作已排队，实际结果会在下一帧安全点完成。最终结果看 `script diag <id>`、`script logs error` 或面板的 Logs/Diag 页。
@@ -135,7 +135,7 @@ void OnProcess(const BML::Context &in ctx) {
 - **启动时首次编译失败**：修好文件后重启 Player，重新执行完整发现和依赖排序。
 - **运行中新增 `.mod.as` 文件**：不会加载新 Mod。新增脚本 Mod 后需要重启 Player。
 - **改了 mod id 或 dependency 声明**：热重载会拒绝。依赖图变化需要重启。
-- **状态迁移失败**：检查 `SaveState`、`MigrateState`、`RestoreState` 签名和日志。`--dry-run --check-state` 可以在不替换 runtime 的情况下验证迁移代码。
+- **状态迁移失败**：检查 `SaveState`、`MigrateState`、`RestoreState` 签名和日志。`--dry-run --check-state` 可以核对钩子签名。迁移逻辑需通过实际重载验证。
 
 状态迁移方法应只搬运纯数据。`SaveState`、`MigrateState`、`RestoreState` 期间不再提供环境上下文，BML+ 会拦截这些阶段及回滚/清理阶段的变更类服务调用，并在越界访问缓存的 `StateBag@` 时抛出脚本异常；不过若脚本直接触及底层 CK/游戏世界对象，BML+ 仍无法撤销这些世界副作用，因此不要在迁移钩子里做场景或世界修改。
 

@@ -45,6 +45,7 @@ private:
     BML::Config::Key prop_key_record;
 
     VxMatrix m_SpawnMatrix{};
+    std::uint64_t m_LevelGeneration = 0;
     int m_SpawnSector = 0;
     int m_SpawnBallType = 0;
     bool m_IsSpawned = false;

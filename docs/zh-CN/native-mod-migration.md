@@ -31,11 +31,26 @@ Mod 必须重新编译；独立原 Windows 分支的 ABI 不在本次迁移范�
 | 旧 C++ provider bootstrap | 声明 provider 依赖，复用 Interface.h/.hpp 的 C 表（`BML_GetModInterfaceFor`） |
 
 配置文件、Command、Behavior、IMC 的既有协议与语义保留；Mod API major 2 在
-`BML_ModCallbacks` 中仅保留 `OnLoad`、`OnUnload`、`OnProcess`、`OnRender` 4 个入口
+`BML_ModCallbacksV2` 中仅保留 `OnLoad`、`OnUnload`、`OnProcess`、`OnRender` 4 个入口
 （业务事件统一由 `Events.h` 的版本化 `bml.event` C 表订阅），并在
 `RegisterInterface`/`UnregisterInterface`、`GetModInterfaceFor`、`Command`、`Events`、
 `ModMenu`、`BML_Imc_OpenClient`、`Behavior::OpenSession` 以及
 `BML_DataShare_Watch`/`CancelWatch` 上统一显式传入 `BML_ModContextHandle`（移除返回地址推断）。
+
+## 第二版接口表标识
+
+提供方与消费方应使用同一版 SDK 重新编译，通过公共头的接口 ID 宏查询。
+模块仍导出 `BML_GetModInterface`，嵌入描述符使用协议名称 `mod_api = "bml.mod"`
+和 `mod_api_major = 2`。入口返回的表标识为 `bml.mod.v2`，回调结构名为 `BML_ModCallbacksV2`。
+
+| 退役的表 ID | 当前表 ID | 当前 C 类型 |
+| --- | --- | --- |
+| `bml.mod` | `bml.mod.v2` | `BML_ModInterfaceV2` |
+| `bml.command` | `bml.command.v2` | `BML_CommandInterfaceV2` |
+| `bml.behavior` | `bml.behavior.v2` | `BML_BehaviorInterfaceV2` |
+| `bml.mod-menu` | `bml.mod-menu.v2` | `BML_ModMenuInterfaceV2` |
+| `bml.speedrun` | `bml.speedrun.v2` | `BML_SpeedrunInterfaceV2` |
+| `bml.ui` | `bml.ui.v2` | `BML_UIInterfaceV2` |
 
 ## 已移除的兼容接口
 

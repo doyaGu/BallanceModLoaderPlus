@@ -145,7 +145,7 @@ public:
         BML_ModContextHandle Context = 0;
     };
 
-    InstalledNative InstallNativeMod(const BML_ModInterface *api, bool expectLoadOk = true) {
+    InstalledNative InstallNativeMod(const BML_ModInterfaceV2 *api, bool expectLoadOk = true) {
         std::string diag;
         auto native = NativeMod::Query(&Host(), api, diag);
         EXPECT_NE(native, nullptr) << diag;
@@ -192,9 +192,9 @@ void BML_CDECL EmptyDestroy(void *instance) {
     delete static_cast<int *>(instance);
 }
 
-BML_ModInterface MakeNativeApi(const BML_ModDefinition &def, const BML_ModCallbacks &callbacks) {
-    return BML_ModInterface{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+BML_ModInterfaceV2 MakeNativeApi(const BML_ModDefinition &def, const BML_ModCallbacksV2 &callbacks) {
+    return BML_ModInterfaceV2{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &def,
         &callbacks,
         &EmptyCreate,
@@ -217,7 +217,7 @@ TEST(EventApiContractTest, COnlyMultipleSubscriptionsIndependentCancelAndBoundar
     ASSERT_NE(events, nullptr);
     ASSERT_TRUE(BML_IFACE_HAS(events, BML_EventInterface, Unsubscribe));
 
-    static const BML_ModCallbacks emptyCb = BML_MOD_CALLBACKS_INIT;
+    static const BML_ModCallbacksV2 emptyCb = BML_MOD_CALLBACKS_INIT;
     const auto defA = MakeDef("test.event.c_a");
     const auto defB = MakeDef("test.event.c_b");
     const auto apiA = MakeNativeApi(defA, emptyCb);
@@ -315,7 +315,7 @@ TEST(EventApiContractTest, TopologicalOrderMixedFiltersCommandPhasesAndOwnerScop
     const BML_EventInterface *events = HeadlessEventHost::GetEventApi();
     ASSERT_NE(events, nullptr);
 
-    static const BML_ModCallbacks emptyCb = BML_MOD_CALLBACKS_INIT;
+    static const BML_ModCallbacksV2 emptyCb = BML_MOD_CALLBACKS_INIT;
     const auto defA = MakeDef("test.event.topo_a");
     const auto defB = MakeDef("test.event.topo_b");
     const auto apiA = MakeNativeApi(defA, emptyCb);
@@ -443,7 +443,7 @@ TEST(EventApiContractTest, SeqLimitSnapshotSelfCancelDeferralAndFailureIsolation
     const BML_EventInterface *events = HeadlessEventHost::GetEventApi();
     ASSERT_NE(events, nullptr);
 
-    static const BML_ModCallbacks emptyCb = BML_MOD_CALLBACKS_INIT;
+    static const BML_ModCallbacksV2 emptyCb = BML_MOD_CALLBACKS_INIT;
     const auto defA = MakeDef("test.event.snap_a");
     const auto defF = MakeDef("test.event.snap_fail");
     const auto defB = MakeDef("test.event.snap_b");
@@ -580,7 +580,7 @@ TEST(EventApiContractTest, OnLoadReentrantSubscriptionAndFailedActivationCleanup
         return g_State->ShouldFail ? BML_ERROR_FAIL : BML_OK;
     };
 
-    const BML_ModCallbacks cbs{sizeof(BML_ModCallbacks), onLoad, nullptr, nullptr, nullptr};
+    const BML_ModCallbacksV2 cbs{sizeof(BML_ModCallbacksV2), onLoad, nullptr, nullptr, nullptr};
     const auto def = MakeDef("test.event.onload_fail");
     const auto api = MakeNativeApi(def, cbs);
     auto installed = harness.InstallNativeMod(&api, /*expectLoadOk=*/false);
@@ -627,9 +627,9 @@ TEST(EventApiContractTest, CppSdkEventViewAndUnloadRetirementThroughRealHostEven
     };
 
     const auto def = MakeDef("test.event.cpp_sdk");
-    static constexpr BML_ModCallbacks cbs = BML::Mod::Detail::Export<SdkMod>::Callbacks();
-    const BML_ModInterface api{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+    static constexpr BML_ModCallbacksV2 cbs = BML::Mod::Detail::Export<SdkMod>::Callbacks();
+    const BML_ModInterfaceV2 api{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &def,
         &cbs,
         &BML::Mod::Detail::Export<SdkMod>::Create,
@@ -696,7 +696,7 @@ TEST(EventApiContractTest, UnifiedCNativeCppAndAngelScriptTraceWithHotReloadGene
     };
 
     // 1. Native C mod
-    static const BML_ModCallbacks emptyCb = BML_MOD_CALLBACKS_INIT;
+    static const BML_ModCallbacksV2 emptyCb = BML_MOD_CALLBACKS_INIT;
     const auto cDef = MakeDef("test.event.unified.c");
     const auto cApi = MakeNativeApi(cDef, emptyCb);
     auto cMod = harness.InstallNativeMod(&cApi);
@@ -724,9 +724,9 @@ TEST(EventApiContractTest, UnifiedCNativeCppAndAngelScriptTraceWithHotReloadGene
         }
     };
     const auto cppDef = MakeDef("test.event.unified.cpp");
-    static constexpr BML_ModCallbacks cppCbs = BML::Mod::Detail::Export<CppMod>::Callbacks();
-    const BML_ModInterface cppApi{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+    static constexpr BML_ModCallbacksV2 cppCbs = BML::Mod::Detail::Export<CppMod>::Callbacks();
+    const BML_ModInterfaceV2 cppApi{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &cppDef, &cppCbs, &BML::Mod::Detail::Export<CppMod>::Create,
         &BML::Mod::Detail::Export<CppMod>::Destroy};
     auto cppMod = harness.InstallNativeMod(&cppApi);
@@ -763,8 +763,8 @@ TEST(EventApiContractTest, UnifiedCNativeCppAndAngelScriptTraceWithHotReloadGene
     asDef.Author = "Test";
     asDef.ClassName = "UnifiedAsMod";
     BML::ScriptModEntry asEntry;
-    asEntry.RootDirectory = utils::Utf8ToUtf16(scriptDir.string());
-    asEntry.EntryPath = utils::Utf8ToUtf16(scriptFile.string());
+    asEntry.RootDirectory = scriptDir.string();
+    asEntry.EntryPath = scriptFile.string();
 
     BML::ScriptModRuntime asRuntime("test.event.unified.as");
     BML::ScriptDiagnostic diag;

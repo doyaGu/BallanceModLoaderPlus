@@ -10,7 +10,7 @@ class ModContext;
 
 namespace BML {
 
-std::wstring GetScriptLibraryRootDirectory(ModContext *context);
+std::string GetScriptLibraryRootDirectory(ModContext *context);
 std::string ScriptLibraryPackageKey(const std::string &id, const std::string &version);
 ScriptLibraryRegistry MakeInstalledScriptLibraryRegistry(ModContext *context,
                                                          ScriptDiagnostic &diagnostic);

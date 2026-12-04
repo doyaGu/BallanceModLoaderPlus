@@ -63,7 +63,7 @@ empty minimum version imposes no version floor. Do not register dependencies fro
 OnProcess. The SDK does not silently raise the minimum loader version.
 
 Override only the lifecycle hooks needed on `Mod::Instance` (`OnLoad`, `OnUnload`,
-`OnProcess`, and `OnRender`); the C `BML_ModCallbacks` table carries only those
+`OnProcess`, and `OnRender`); the C `BML_ModCallbacksV2` table carries only those
 four hooks. Game, engine, config, cheat, and command notifications are subscribed
 dynamically through the versioned `bml.event` C table (`Events.h`) or `ctx.Events()`
 (`Events.hpp`):

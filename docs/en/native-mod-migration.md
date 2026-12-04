@@ -35,12 +35,29 @@ privately. This migration changes how a Mod reaches them.
 
 Configuration values/files, Command, Behavior, and IMC retain their existing
 wire semantics; Mod API major 2 keeps only `OnLoad`, `OnUnload`, `OnProcess`,
-and `OnRender` in `BML_ModCallbacks` (moving business event subscriptions onto
+and `OnRender` in `BML_ModCallbacksV2` (moving business event subscriptions onto
 the versioned `bml.event` C interface in `Events.h`) and requires explicit
 `BML_ModContextHandle` on `RegisterInterface`/`UnregisterInterface`,
 `GetModInterfaceFor`, `Command`, `Events`, `ModMenu`, `BML_Imc_OpenClient`,
 `Behavior::OpenSession`, and `BML_DataShare_Watch`/`CancelWatch` (no
 return-address inference).
+
+## Version 2 table identities
+
+Rebuild providers and consumers with the same SDK. Use its interface ID macros
+for lookup. The module still exports `BML_GetModInterface`. Its embedded
+descriptor identifies the protocol as `mod_api = "bml.mod"`, with
+`mod_api_major = 2`. The returned table has the ID `bml.mod.v2` and uses
+`BML_ModCallbacksV2`.
+
+| Retired table ID | Current table ID | Current C type |
+| --- | --- | --- |
+| `bml.mod` | `bml.mod.v2` | `BML_ModInterfaceV2` |
+| `bml.command` | `bml.command.v2` | `BML_CommandInterfaceV2` |
+| `bml.behavior` | `bml.behavior.v2` | `BML_BehaviorInterfaceV2` |
+| `bml.mod-menu` | `bml.mod-menu.v2` | `BML_ModMenuInterfaceV2` |
+| `bml.speedrun` | `bml.speedrun.v2` | `BML_SpeedrunInterfaceV2` |
+| `bml.ui` | `bml.ui.v2` | `BML_UIInterfaceV2` |
 
 ## Removed compatibility interfaces
 

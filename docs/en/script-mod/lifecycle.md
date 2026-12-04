@@ -116,10 +116,12 @@ when possible.
 
 `--dry-run` checks compilation, metadata, compatibility, and required state
 hook declarations without calling lifecycle or state hooks. Adding
-`--check-state` calls the old `SaveState` and the candidate's migration/restore
-hooks, then discards the candidate without calling its `OnLoad`. State hooks
-used by this mode should therefore be pure and repeatable: the calls are real,
-and BML+ cannot roll back their external side effects.
+`--check-state` also inspects every declared `SaveState`, `MigrateState`, and
+`RestoreState` on the active and candidate entry classes. A signature mismatch
+or an overload fails the check. Candidate global initialization, entry-object
+construction and state transfer occur only during a real reload. CKAngelScript
+may collect unrelated objects already awaiting destruction in the shared VM
+when it discards a temporary module.
 
 Reload has these limits:
 
@@ -238,7 +240,7 @@ dispatch order is unchanged.
 - The main class has one `[bml.mod]` with a stable id, name, and version.
 - Dependencies that affect load order are declared as metadata.
 - Long-lived CK identity uses refs or ids, not borrowed raw handles.
-- Drawing runs from `OnProcess`; hot callbacks do bounded work.
+- Draw UI in `OnGUI` or the active Mod Menu page draw callback. Keep per-frame work bounded.
 - The exact zip or single-file artifact was tested with the target BML+ and
   CKAngelScript release.
 

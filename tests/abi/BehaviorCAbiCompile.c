@@ -13,10 +13,10 @@ BML_BEHAVIOR_ABI_ASSERT(BehaviorInterfaceMajor,
 BML_BEHAVIOR_ABI_ASSERT(BehaviorInterfaceMinor,
                         BML_BEHAVIOR_INTERFACE_MINOR == 1u);
 BML_BEHAVIOR_ABI_ASSERT(BehaviorSubmissionAppendOnly,
-                        offsetof(BML_BehaviorInterface, SubmitEdit) ==
+                        offsetof(BML_BehaviorInterfaceV2, SubmitEdit) ==
                             BML_BEHAVIOR_INTERFACE_1_0_SIZE);
 BML_BEHAVIOR_ABI_ASSERT(BehaviorLiveAccessAppendOnly,
-                        offsetof(BML_BehaviorInterface, ReadNodeState) ==
+                        offsetof(BML_BehaviorInterfaceV2, ReadNodeState) ==
                             BML_BEHAVIOR_INTERFACE_2_0_SIZE);
 BML_BEHAVIOR_ABI_ASSERT(BehaviorNodeStateSize,
                         sizeof(BML_BehaviorNodeState) == 48u);
@@ -108,7 +108,7 @@ BML_BEHAVIOR_ABI_ASSERT(BehaviorBlockSize,
 BML_BEHAVIOR_ABI_ASSERT(BehaviorPrototypeQuerySize,
                         sizeof(BML_BehaviorPrototypeQuery) == 64u);
 BML_BEHAVIOR_ABI_ASSERT(BehaviorInterfaceSize,
-                        sizeof(BML_BehaviorInterface) == 280u);
+                        sizeof(BML_BehaviorInterfaceV2) == 280u);
 BML_BEHAVIOR_ABI_ASSERT(BehaviorInterface20Size,
                         BML_BEHAVIOR_INTERFACE_2_0_SIZE == 264u);
 BML_BEHAVIOR_ABI_ASSERT(BehaviorInterface10Size,
@@ -166,7 +166,7 @@ BML_BEHAVIOR_ABI_ASSERT(BehaviorBlockSize,
 BML_BEHAVIOR_ABI_ASSERT(BehaviorPrototypeQuerySize,
                         sizeof(BML_BehaviorPrototypeQuery) == 96u);
 BML_BEHAVIOR_ABI_ASSERT(BehaviorInterfaceSize,
-                        sizeof(BML_BehaviorInterface) == 560u);
+                        sizeof(BML_BehaviorInterfaceV2) == 560u);
 BML_BEHAVIOR_ABI_ASSERT(BehaviorInterface20Size,
                         BML_BEHAVIOR_INTERFACE_2_0_SIZE == 528u);
 BML_BEHAVIOR_ABI_ASSERT(BehaviorInterface10Size,

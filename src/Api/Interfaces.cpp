@@ -470,8 +470,8 @@ const BML_TimeInterface kTimeInterface = {
     &TimeReadClock,
 };
 
-const BML_SpeedrunInterface kSpeedrunInterface = {
-    BML_IFACE_HEADER(BML_SpeedrunInterface, BML_SPEEDRUN_INTERFACE_ID, BML_SPEEDRUN_INTERFACE_MAJOR,
+const BML_SpeedrunInterfaceV2 kSpeedrunInterface = {
+    BML_IFACE_HEADER(BML_SpeedrunInterfaceV2, BML_SPEEDRUN_INTERFACE_ID, BML_SPEEDRUN_INTERFACE_MAJOR,
                      BML_SPEEDRUN_INTERFACE_MINOR),
     &SpeedrunReadTimerState,
     &SpeedrunSetTimerVisible,
@@ -519,8 +519,8 @@ const BML_SceneInterface kSceneInterface = {
     &BML::Api::SetWidescreenAdjustment,
 };
 
-const BML_UIInterface kUIInterface = {
-    BML_IFACE_HEADER(BML_UIInterface, BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR,
+const BML_UIInterfaceV2 kUIInterface = {
+    BML_IFACE_HEADER(BML_UIInterfaceV2, BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR,
                      BML_UI_INTERFACE_MINOR),
     &UIReadHUDState,
     &UIAddMessage,
@@ -532,8 +532,8 @@ const BML_UIInterface kUIInterface = {
     &UIReadInputCapture,
 };
 
-const BML_ModMenuInterface ModMenuInterface = {
-    BML_IFACE_HEADER(BML_ModMenuInterface, BML_MOD_MENU_INTERFACE_ID,
+const BML_ModMenuInterfaceV2 ModMenuInterface = {
+    BML_IFACE_HEADER(BML_ModMenuInterfaceV2, BML_MOD_MENU_INTERFACE_ID,
                      BML_MOD_MENU_INTERFACE_MAJOR, BML_MOD_MENU_INTERFACE_MINOR),
     &ModMenuRegisterPage,
     &ModMenuUnregisterPage,
@@ -575,11 +575,21 @@ const InterfaceEntry kInterfaces[] = {
 
 BML::Api::InterfaceRegistry kModInterfaces;
 
-bool IsBuiltinInterfaceId(const char *interfaceId) {
+bool IsReservedInterfaceId(const char *interfaceId) {
     if (!interfaceId)
         return false;
     for (const InterfaceEntry &entry : kInterfaces) {
         if (std::strcmp(entry.Id, interfaceId) == 0)
+            return true;
+    }
+    // Retired ABI ids and the native bootstrap ids are reserved. They do not
+    // resolve through either registry.
+    constexpr const char *reserved[] = {
+        "bml.behavior", "bml.command", "bml.mod-menu", "bml.speedrun", "bml.ui",
+        "bml.mod", BML_MOD_INTERFACE_ID,
+    };
+    for (const char *id : reserved) {
+        if (std::strcmp(id, interfaceId) == 0)
             return true;
     }
     return false;
@@ -616,7 +626,7 @@ int BML_CDECL BML_GetModInterfaceFor(BML_ModContextHandle ctx,
     *out = nullptr;
     if (!interfaceId || interfaceId[0] == '\0')
         return BML_ERROR_INVALID_PARAMETER;
-    if (IsBuiltinInterfaceId(interfaceId))
+    if (IsReservedInterfaceId(interfaceId))
         return BML_ERROR_NOT_FOUND;
 
     try {
@@ -686,7 +696,7 @@ int BML_CDECL BML_RegisterInterface(BML_ModContextHandle ctx, const void *interf
             header->InterfaceId[0] == '\0') {
             return BML_ERROR_INVALID_PARAMETER;
         }
-        if (IsBuiltinInterfaceId(header->InterfaceId))
+        if (IsReservedInterfaceId(header->InterfaceId))
             return BML_ERROR_ALREADY_EXISTS;
         if (!BML::Api::AcceptsModWork(*context, *lease.Mod()))
             return BML_ERROR_FROZEN;
@@ -703,7 +713,7 @@ int BML_CDECL BML_UnregisterInterface(
     try {
         if (!interfaceId || interfaceId[0] == '\0' || majorVersion == 0)
             return BML_ERROR_INVALID_PARAMETER;
-        if (IsBuiltinInterfaceId(interfaceId))
+        if (IsReservedInterfaceId(interfaceId))
             return BML_ERROR_ACCESS_DENIED;
 
         ModContextLease context;

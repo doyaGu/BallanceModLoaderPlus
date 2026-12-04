@@ -88,11 +88,11 @@ std::string ReadVersionPart(const std::string &version, size_t &pos) {
 
 } // namespace
 
-ScriptLibraryRegistry::ScriptLibraryRegistry(std::wstring rootDirectory)
+ScriptLibraryRegistry::ScriptLibraryRegistry(std::string rootDirectory)
     : m_RootDirectory(std::move(rootDirectory)) {
 }
 
-void ScriptLibraryRegistry::SetRootDirectory(std::wstring rootDirectory) {
+void ScriptLibraryRegistry::SetRootDirectory(std::string rootDirectory) {
     m_RootDirectory = std::move(rootDirectory);
     m_Packages.clear();
     m_Index.clear();
@@ -278,12 +278,11 @@ bool ScriptLibraryRegistry::Scan(std::string &diagnostic) {
     diagnostic.clear();
     m_Packages.clear();
     m_Index.clear();
-    if (m_RootDirectory.empty() || !utils::DirectoryExistsW(m_RootDirectory))
+    if (m_RootDirectory.empty() || !utils::DirectoryExistsUtf8(m_RootDirectory))
         return true;
 
     std::unordered_map<std::string, std::string> seenIds;
-    for (const auto &idName : utils::ListDirectoriesW(m_RootDirectory)) {
-        const std::string id = utils::Utf16ToUtf8(idName);
+    for (const auto &id : utils::ListDirectoriesUtf8(m_RootDirectory)) {
         const std::string foldedId = FoldAsciiLower(id);
         auto seenId = seenIds.find(foldedId);
         if (seenId != seenIds.end() && seenId->second != id) {
@@ -296,9 +295,8 @@ bool ScriptLibraryRegistry::Scan(std::string &diagnostic) {
             diagnostic = "Invalid script library id directory '" + id + "'.";
             return false;
         }
-        const std::wstring idRoot = utils::CombinePathW(m_RootDirectory, idName);
-        for (const auto &versionName : utils::ListDirectoriesW(idRoot)) {
-            const std::string version = utils::Utf16ToUtf8(versionName);
+        const std::string idRoot = utils::CombinePathUtf8(m_RootDirectory, id);
+        for (const auto &version : utils::ListDirectoriesUtf8(idRoot)) {
             if (!IsValidLibraryVersion(version)) {
                 diagnostic = "Invalid script library version directory '" + version + "' under '" + id + "'.";
                 return false;
@@ -311,7 +309,7 @@ bool ScriptLibraryRegistry::Scan(std::string &diagnostic) {
             ScriptLibraryPackage package;
             package.Id = id;
             package.Version = version;
-            package.RootDirectory = utils::ResolvePathW(utils::CombinePathW(idRoot, versionName));
+            package.RootDirectory = utils::ResolvePathUtf8(utils::CombinePathUtf8(idRoot, version));
             package.VirtualRoot = "/bml/libs/" + id + "@" + version + "/";
             m_Index.emplace(key, m_Packages.size());
             m_Packages.push_back(std::move(package));
@@ -351,8 +349,9 @@ bool ScriptLibraryRegistry::ResolveInclude(const ScriptLibraryInclude &include,
         diagnostic = "Invalid script library relative path '" + include.RelativePath + "'.";
         return false;
     }
-    const std::wstring candidatePath = utils::ResolvePathW(JoinRelativePathW(package.RootDirectory, include.RelativePath));
-    if (!utils::IsPathInsideRootW(candidatePath, package.RootDirectory)) {
+    const auto packageRoot = utils::Utf8ToUtf16(package.RootDirectory);
+    const std::wstring candidatePath = utils::ResolvePathW(JoinRelativePathW(packageRoot, include.RelativePath));
+    if (!utils::IsPathInsideRootW(candidatePath, packageRoot)) {
         diagnostic = "Script library include escapes package root: " + include.VirtualSection + ".";
         return false;
     }
@@ -362,7 +361,7 @@ bool ScriptLibraryRegistry::ResolveInclude(const ScriptLibraryInclude &include,
     }
     std::wstring finalPackageRoot;
     std::wstring finalPath;
-    if (!utils::TryGetFinalPathW(package.RootDirectory, finalPackageRoot) ||
+    if (!utils::TryGetFinalPathW(packageRoot, finalPackageRoot) ||
         !utils::TryGetFinalPathW(candidatePath, finalPath)) {
         diagnostic = "Script library source file not found: " + include.VirtualSection + ".";
         return false;

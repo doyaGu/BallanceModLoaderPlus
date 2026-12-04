@@ -1,5 +1,6 @@
 #include "Behavior/Sessions.h"
 
+#include <atomic>
 #include <iterator>
 #include <limits>
 #include <utility>
@@ -8,6 +9,8 @@
 
 namespace BML::Behavior::Internal {
 namespace {
+
+std::atomic<std::uintptr_t> g_NextHandle{1};
 
 Status Fail(Error error, std::string message) {
     return {error, CK_OK, CKBR_OK, std::move(message)};
@@ -841,11 +844,13 @@ Status Sessions::Ready() const {
 }
 
 std::uintptr_t Sessions::NextId() {
-    if (m_NextId == 0 || m_NextId ==
-            (std::numeric_limits<std::uintptr_t>::max)()) {
-        return 0;
+    auto id = g_NextHandle.load(std::memory_order_relaxed);
+    while (id != (std::numeric_limits<std::uintptr_t>::max)()) {
+        if (g_NextHandle.compare_exchange_weak(
+                id, id + 1, std::memory_order_relaxed))
+            return id;
     }
-    return m_NextId++;
+    return 0;
 }
 
 Sessions::Session *Sessions::FindSession(std::uintptr_t sessionId) {

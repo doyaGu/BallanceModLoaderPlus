@@ -92,9 +92,9 @@ BML_EXPORT int BML_CDECL BML_GetModInterfaceFor(
 // interfacePtr points at a static const struct whose first member is
 // BML_InterfaceHeader; both that struct and Header.InterfaceId must reside in
 // the native provider DLL owned by ctx. Registration is game-thread-only.
-// Built-in ids and an existing id/major pair cannot be replaced. The provider
-// should unregister in OnUnload; BML also removes every remaining registration
-// before releasing the provider DLL.
+// Built-in ids, retired built-in ids, bootstrap ids, and an existing id/major
+// pair are reserved. The provider should unregister in OnUnload. BML removes
+// all remaining registrations before releasing the provider DLL.
 BML_EXPORT int BML_CDECL BML_RegisterInterface(
     BML_ModContextHandle ctx, const void *interfacePtr);
 

@@ -81,13 +81,11 @@ const char *SafeName(CKObject *object, const char *fallback = "") {
     return object && object->GetName() ? object->GetName() : fallback;
 }
 
-std::string SafeUtf8Name(CKObject *object, const char *fallback = "") {
-    if (!object || !object->GetName())
-        return fallback ? std::string(fallback) : std::string();
+std::string DisplayName(std::string_view nativeName) {
     std::string storage;
-    const std::string_view decoded = CKText::Utf8Text(object->GetName(), storage);
-    return decoded.empty() ? (fallback ? std::string(fallback) : std::string())
-                           : std::string(decoded);
+    if (CKText::TryUtf8Text(nativeName, storage))
+        return storage;
+    return "<invalid engine text>";
 }
 
 bool IsSetting(CKBehavior *behavior, CKBehaviorPrototype *prototype,
@@ -304,7 +302,7 @@ std::string CandidateList(const std::vector<SlotInfo> &slots) {
     bool first = true;
     for (const SlotInfo &slot : slots) {
         stream << (first ? " Available: " : ", ") << "[" << slot.Index
-               << "] '" << slot.Name << "'";
+               << "] '" << DisplayName(slot.Name) << "'";
         if (slot.Type.IsValid())
             stream << " " << GuidText(slot.Type);
         first = false;
@@ -456,7 +454,7 @@ Status LiveLayout::Resolve(const Slot &selector, SlotInfo &slot) const {
             return fail(
                 Error::TypeMismatch,
                 "Resolved " + std::string(SlotKindName(selector.Kind)) +
-                    " '" + candidate.Name + "' has type " +
+                    " '" + DisplayName(candidate.Name) + "' has type " +
                     GuidText(candidate.Type) +
                     ", incompatible with expected " +
                     GuidText(selector.ExpectedType) + ".",
@@ -494,10 +492,10 @@ Status LiveLayout::Resolve(const Slot &selector, SlotInfo &slot) const {
                 << (selector.RequireOnly
                     ? "<only>"
                     : selector.UsesName()
-                        ? "'" + selector.Name + "'"
+                        ? "'" + DisplayName(selector.Name) + "'"
                         : "#" + std::to_string(selector.Index))
                 << " was not found on Building Block '"
-                << SafeUtf8Name(m_Behavior, "<unnamed>") << "'."
+                << DisplayName(SafeName(m_Behavior, "<unnamed>")) << "'."
                 << CandidateList(candidates);
         return fail(Error::SlotNotFound, message.str());
     }
@@ -512,7 +510,7 @@ Status LiveLayout::Resolve(const Slot &selector, SlotInfo &slot) const {
     if (selector.UsesName() && selector.RequireUnique && matches.size() != 1) {
         return fail(
             Error::AmbiguousSlot,
-            "Slot name '" + selector.Name + "' matched " +
+            "Slot name '" + DisplayName(selector.Name) + "' matched " +
                 std::to_string(matches.size()) +
                 " candidates; select an explicit occurrence." +
                 CandidateList(candidates));
@@ -522,7 +520,7 @@ Status LiveLayout::Resolve(const Slot &selector, SlotInfo &slot) const {
         return fail(
             Error::SlotNotFound,
             "Requested occurrence " + std::to_string(occurrence) + " of " +
-                SlotKindName(selector.Kind) + " '" + selector.Name +
+                SlotKindName(selector.Kind) + " '" + DisplayName(selector.Name) +
                 "' does not exist; " + std::to_string(matches.size()) +
                 " candidate(s) matched." + CandidateList(candidates));
     }

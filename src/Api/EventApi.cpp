@@ -8,6 +8,7 @@
 #include "Api/ModApi.h"
 #include "Config/Config.h"
 #include "Console/CommandRecord.h"
+#include "Engine/Text.h"
 #include "Loader/ModContext.h"
 #include "Logging/Logger.h"
 #include "StringUtils.h"
@@ -621,8 +622,8 @@ void EventApi::DispatchPhysicalize(CK3dEntity *target, CKBOOL fixed, float frict
         return;
     ScopedPayloadFrame scoped;
     auto &f = scoped.Frame;
-    f.Text[0] = group ? group : "";
-    f.Text[1] = surface ? surface : "";
+    const bool hasGroup = group && CKText::TryUtf8Text(group, f.Text[0]);
+    const bool hasSurface = surface && CKText::TryUtf8Text(surface, f.Text[1]);
     f.Convex.clear();
     f.Concave.clear();
     f.Centers.clear();
@@ -641,13 +642,13 @@ void EventApi::DispatchPhysicalize(CK3dEntity *target, CKBOOL fixed, float frict
                      friction,
                      elasticity,
                      mass,
-                     group ? f.Text[0].c_str() : nullptr,
+                     hasGroup ? f.Text[0].c_str() : nullptr,
                      frozen ? 1u : 0u,
                      collision ? 1u : 0u,
                      center ? 1u : 0u,
                      linear,
                      rot,
-                     surface ? f.Text[1].c_str() : nullptr,
+                     hasSurface ? f.Text[1].c_str() : nullptr,
                      {massCenter.x, massCenter.y, massCenter.z},
                      f.Convex.data(),
                      f.Convex.size(),

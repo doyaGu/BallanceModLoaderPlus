@@ -2126,8 +2126,8 @@ int BML_BEHAVIOR_CALL WriteSlotValueStub(
     return g_State.LiveSlotWriteCode;
 }
 
-BML_BehaviorInterface g_Interface = {
-    BML_IFACE_HEADER(BML_BehaviorInterface, BML_BEHAVIOR_INTERFACE_ID,
+BML_BehaviorInterfaceV2 g_Interface = {
+    BML_IFACE_HEADER(BML_BehaviorInterfaceV2, BML_BEHAVIOR_INTERFACE_ID,
                      BML_BEHAVIOR_INTERFACE_MAJOR,
                      BML_BEHAVIOR_INTERFACE_MINOR),
     &OpenSession,

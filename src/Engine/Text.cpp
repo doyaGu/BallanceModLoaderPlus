@@ -79,9 +79,9 @@ bool Narrow(const std::wstring &wide, unsigned codePage, bool exact, std::string
         out.clear();
         return false;
     }
-    if (exact && !unicodePage) {
+    if (exact) {
         std::wstring roundTrip;
-        if (!Widen(out, codePage, 0, roundTrip) || roundTrip != wide) {
+        if (!Widen(out, codePage, unicodePage ? MB_ERR_INVALID_CHARS : 0, roundTrip) || roundTrip != wide) {
             out.clear();
             return false;
         }

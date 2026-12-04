@@ -109,7 +109,7 @@ int InputApi::ShareKeyboard(ModContext &context, uint32_t flags,
 }
 
 int InputApi::AcquireBlock(ModContext &ctx, ModRecord &owner, uint32_t mask,
-                           BML_InputBlockHandle *out) {
+                           BML_InputBlockHandle *out, bool staged) {
     if (!out)
         return BML_ERROR_INVALID_PARAMETER;
     *out = 0;
@@ -121,7 +121,7 @@ int InputApi::AcquireBlock(ModContext &ctx, ModRecord &owner, uint32_t mask,
     if (!input)
         return BML_ERROR_UNAVAILABLE;
     for (uint32_t d = 0; d < 3; ++d)
-        if ((mask & (1u << d)) && input->IsBlocked(static_cast<CK_INPUT_DEVICE>(d)) == INT_MAX)
+        if (!staged && (mask & (1u << d)) && input->IsBlocked(static_cast<CK_INPUT_DEVICE>(d)) == INT_MAX)
             return BML_ERROR_BUSY;
     static std::atomic<uint64_t> next{1};
     const auto h = BML::Api::NextHandle(next);
@@ -131,7 +131,7 @@ int InputApi::AcquireBlock(ModContext &ctx, ModRecord &owner, uint32_t mask,
     if (!inserted)
         return BML_ERROR_FAIL;
     try {
-        entry->second.Token = input->AcquireBlock(mask);
+        entry->second.Token = input->AcquireBlock(mask, staged);
     } catch (...) {
         m_Blocks.erase(entry);
         throw;
@@ -142,6 +142,13 @@ int InputApi::AcquireBlock(ModContext &ctx, ModRecord &owner, uint32_t mask,
     }
     *out = h;
     return BML_OK;
+}
+
+bool InputApi::PublishBlock(ModContext &ctx, ModRecord &owner, BML_InputBlockHandle handle) {
+    const auto it = m_Blocks.find(handle);
+    auto *input = ctx.GetInputManager();
+    return input && it != m_Blocks.end() && it->second.Owner == &owner &&
+           input->PublishBlock(it->second.Token);
 }
 
 int InputApi::ReleaseBlock(ModContext &ctx, ModRecord &owner, BML_InputBlockHandle h) {

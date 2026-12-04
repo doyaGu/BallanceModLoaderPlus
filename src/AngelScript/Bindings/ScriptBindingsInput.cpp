@@ -194,9 +194,15 @@ public:
     }
     int EnableKeyboardRepetition(bool enabled) const try {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK
-                   ? NativeContext(access).Input().EnableKeyboardRepetition(enabled).Code()
-                   : access.Code();
+        if (const int admission = access.CheckMutatingAdmission(); admission != BML_OK)
+            return admission;
+        if (access.Owner().IsStaging()) {
+            if (!access.Context().GetInputManager())
+                return BML_ERROR_UNAVAILABLE;
+            access.Scope()->KeyboardRepetition = enabled;
+            return BML_OK;
+        }
+        return NativeContext(access).Input().EnableKeyboardRepetition(enabled).Code();
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -211,7 +217,8 @@ public:
         auto &blocks = access.Scope()->Blocks;
         blocks.reserve(blocks.size() + 1);
         const int code = access.Context().GetInputApi().AcquireBlock(
-            access.Context(), access.Owner().Registration(), mask, &value->Handle);
+            access.Context(), access.Owner().Registration(), mask, &value->Handle,
+            access.Owner().IsStaging());
         if (code == BML_OK) {
             blocks.emplace_back(value->Handle, value->Control);
             out = value.release();

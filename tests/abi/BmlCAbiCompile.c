@@ -94,11 +94,11 @@ BML_C_ABI_ASSERT(BmlCommandDefinitionSize,
                  sizeof(BML_CommandDefinition) == 44u);
 BML_C_ABI_ASSERT(BmlCommandInfoSize, sizeof(BML_CommandInfo) == 40u);
 BML_C_ABI_ASSERT(BmlCommandInterfaceSize,
-                 sizeof(BML_CommandInterface) == 36u);
+                 sizeof(BML_CommandInterfaceV2) == 36u);
 BML_C_ABI_ASSERT(BmlModMenuPageFrameSize,
                  sizeof(BML_ModMenuPageFrame) == 272u);
 BML_C_ABI_ASSERT(BmlModMenuPageSize, sizeof(BML_ModMenuPage) == 40u);
-BML_C_ABI_ASSERT(BmlModMenuInterfaceSize, sizeof(BML_ModMenuInterface) == 36u);
+BML_C_ABI_ASSERT(BmlModMenuInterfaceSize, sizeof(BML_ModMenuInterfaceV2) == 36u);
 BML_C_ABI_ASSERT(BmlBehaviorSelectorSize, sizeof(BML_BehaviorSelector) == 24u);
 BML_C_ABI_ASSERT(BmlBehaviorBindingSize, sizeof(BML_BehaviorBinding) == 108u);
 BML_C_ABI_ASSERT(BmlBehaviorParameterTypeSize,
@@ -110,7 +110,7 @@ BML_C_ABI_ASSERT(BmlBehaviorPrototypeQuerySize,
                  sizeof(BML_BehaviorPrototypeQuery) == 64u);
 BML_C_ABI_ASSERT(BmlBehaviorInterfaceSize, BML_BEHAVIOR_INTERFACE_1_0_SIZE == 212u);
 BML_C_ABI_ASSERT(BmlBehaviorInterface20Size, BML_BEHAVIOR_INTERFACE_2_0_SIZE == 264u);
-BML_C_ABI_ASSERT(BmlBehaviorInterface21Size, sizeof(BML_BehaviorInterface) == 280u);
+BML_C_ABI_ASSERT(BmlBehaviorInterface21Size, sizeof(BML_BehaviorInterfaceV2) == 280u);
 BML_C_ABI_ASSERT(BmlBehaviorSlotTargetSize, sizeof(BML_BehaviorSlotTarget) == 64u);
 BML_C_ABI_ASSERT(BmlBehaviorScriptSpecSize,
                  sizeof(BML_BehaviorScriptSpec) == 104u);
@@ -148,7 +148,7 @@ BML_C_ABI_ASSERT(BmlBehaviorScriptEditSize,
 BML_C_ABI_ASSERT(BmlModMenuPageFrameSize,
                  sizeof(BML_ModMenuPageFrame) == 280u);
 BML_C_ABI_ASSERT(BmlModMenuPageSize, sizeof(BML_ModMenuPage) == 80u);
-BML_C_ABI_ASSERT(BmlModMenuInterfaceSize, sizeof(BML_ModMenuInterface) == 72u);
+BML_C_ABI_ASSERT(BmlModMenuInterfaceSize, sizeof(BML_ModMenuInterfaceV2) == 72u);
 BML_C_ABI_ASSERT(BmlBehaviorSelectorSize, sizeof(BML_BehaviorSelector) == 32u);
 BML_C_ABI_ASSERT(BmlBehaviorBindingSize, sizeof(BML_BehaviorBinding) == 120u);
 BML_C_ABI_ASSERT(BmlBehaviorParameterTypeSize,
@@ -160,7 +160,7 @@ BML_C_ABI_ASSERT(BmlBehaviorPrototypeQuerySize,
                  sizeof(BML_BehaviorPrototypeQuery) == 96u);
 BML_C_ABI_ASSERT(BmlBehaviorInterfaceSize, BML_BEHAVIOR_INTERFACE_1_0_SIZE == 424u);
 BML_C_ABI_ASSERT(BmlBehaviorInterface20Size, BML_BEHAVIOR_INTERFACE_2_0_SIZE == 528u);
-BML_C_ABI_ASSERT(BmlBehaviorInterface21Size, sizeof(BML_BehaviorInterface) == 560u);
+BML_C_ABI_ASSERT(BmlBehaviorInterface21Size, sizeof(BML_BehaviorInterfaceV2) == 560u);
 BML_C_ABI_ASSERT(BmlBehaviorSlotTargetSize, sizeof(BML_BehaviorSlotTarget) == 72u);
 BML_C_ABI_ASSERT(BmlBehaviorScriptSpecSize,
                  sizeof(BML_BehaviorScriptSpec) == 192u);
@@ -269,13 +269,13 @@ int BML_TestCAbiProviderInterface(BML_ModContextHandle context,
 // check, and the call.
 int BML_TestCAbiSpeedrunInterface(BML_ModContextHandle context) {
     const void *found = NULL;
-    const BML_SpeedrunInterface *speedrun = NULL;
+    const BML_SpeedrunInterfaceV2 *speedrun = NULL;
     BML_SpeedrunTimerState state = {0};
 
     if (BML_GetInterface(BML_SPEEDRUN_INTERFACE_ID, BML_SPEEDRUN_INTERFACE_MAJOR, &found) != BML_OK)
         return 0;
-    speedrun = (const BML_SpeedrunInterface *) found;
-    if (!BML_IFACE_HAS(speedrun, BML_SpeedrunInterface, ClearTimerVisibleOverride))
+    speedrun = (const BML_SpeedrunInterfaceV2 *) found;
+    if (!BML_IFACE_HAS(speedrun, BML_SpeedrunInterfaceV2, ClearTimerVisibleOverride))
         return 0;
     if (speedrun->ReadTimerState(&state) != BML_OK)
         return 0;
@@ -320,7 +320,7 @@ static int BML_CDECL BML_TestCAbiVisitCommand(
 
 int BML_TestCAbiCommandInterface(BML_ModContextHandle context, void *userData) {
     const void *found = NULL;
-    const BML_CommandInterface *command = NULL;
+    const BML_CommandInterfaceV2 *command = NULL;
     BML_CommandHandle handle = BML_COMMAND_INVALID_HANDLE;
     int commandStatus = 1;
     int visited = 0;
@@ -341,8 +341,8 @@ int BML_TestCAbiCommandInterface(BML_ModContextHandle context, void *userData) {
     if (BML_GetInterface(BML_COMMAND_INTERFACE_ID,
                          BML_COMMAND_INTERFACE_MAJOR, &found) != BML_OK)
         return 0;
-    command = (const BML_CommandInterface *) found;
-    if (!BML_IFACE_HAS(command, BML_CommandInterface, ExecuteLine))
+    command = (const BML_CommandInterfaceV2 *) found;
+    if (!BML_IFACE_HAS(command, BML_CommandInterfaceV2, ExecuteLine))
         return 0;
     if (command->Register(context, &definition, &handle) != BML_OK)
         return 0;
@@ -450,14 +450,14 @@ int BML_TestCAbiSceneInterface(BML_ModContextHandle context, const char *name) {
 
 int BML_TestCAbiUIInterface(BML_ModContextHandle context, const char *message) {
     const void *found = NULL;
-    const BML_UIInterface *ui = NULL;
+    const BML_UIInterfaceV2 *ui = NULL;
     BML_UIHUDState hud = BML_UI_HUD_STATE_INIT;
     BML_UIInputCapture capture = BML_UI_INPUT_CAPTURE_INIT;
 
     if (BML_GetInterface(BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR, &found) != BML_OK)
         return 0;
-    ui = (const BML_UIInterface *) found;
-    if (!BML_IFACE_HAS(ui, BML_UIInterface, ReadInputCapture))
+    ui = (const BML_UIInterfaceV2 *) found;
+    if (!BML_IFACE_HAS(ui, BML_UIInterfaceV2, ReadInputCapture))
         return 0;
     if (ui->ReadHUDState(&hud) != BML_OK || ui->ReadInputCapture(&capture) != BML_OK)
         return 0;
@@ -504,7 +504,7 @@ static void BML_CDECL BML_TestCAbiReleaseModMenuPage(void *userData) {
 
 int BML_TestCAbiModMenuInterface(BML_ModContextHandle context, void *userData) {
     const void *found = NULL;
-    const BML_ModMenuInterface *menu = NULL;
+    const BML_ModMenuInterfaceV2 *menu = NULL;
     BML_ModMenuPage page = {
         sizeof(BML_ModMenuPage),
         "diagnostics",
@@ -520,8 +520,8 @@ int BML_TestCAbiModMenuInterface(BML_ModContextHandle context, void *userData) {
 
     if (BML_GetInterface(BML_MOD_MENU_INTERFACE_ID, BML_MOD_MENU_INTERFACE_MAJOR, &found) != BML_OK)
         return 0;
-    menu = (const BML_ModMenuInterface *) found;
-    if (!BML_IFACE_HAS(menu, BML_ModMenuInterface, CloseMapMenu))
+    menu = (const BML_ModMenuInterfaceV2 *) found;
+    if (!BML_IFACE_HAS(menu, BML_ModMenuInterfaceV2, CloseMapMenu))
         return 0;
     return menu->RegisterPage(context, &page) == BML_OK &&
            menu->OpenModsMenu(context) == BML_OK &&
@@ -532,7 +532,7 @@ int BML_TestCAbiModMenuInterface(BML_ModContextHandle context, void *userData) {
 
 int BML_TestCAbiBehaviorInterface(BML_BehaviorRun run) {
     const void *found = NULL;
-    const BML_BehaviorInterface *behavior = NULL;
+    const BML_BehaviorInterfaceV2 *behavior = NULL;
     BML_BehaviorStatus status = {sizeof(status)};
     uint32_t frameCount = 0;
     uint32_t payloadSize = 0;
@@ -540,14 +540,14 @@ int BML_TestCAbiBehaviorInterface(BML_BehaviorRun run) {
     if (BML_GetInterface(BML_BEHAVIOR_INTERFACE_ID,
                          BML_BEHAVIOR_INTERFACE_MAJOR, &found) != BML_OK)
         return 0;
-    behavior = (const BML_BehaviorInterface *) found;
-    if (!BML_IFACE_HAS(behavior, BML_BehaviorInterface, CloseRun))
+    behavior = (const BML_BehaviorInterfaceV2 *) found;
+    if (!BML_IFACE_HAS(behavior, BML_BehaviorInterfaceV2, CloseRun))
         return 0;
     if (behavior->Header.MinorVersion >= 1 &&
-        !BML_IFACE_HAS(behavior, BML_BehaviorInterface, ReadLiveLayout))
+        !BML_IFACE_HAS(behavior, BML_BehaviorInterfaceV2, ReadLiveLayout))
         return 0;
     if (behavior->Header.MinorVersion >= 5 &&
-        !BML_IFACE_HAS(behavior, BML_BehaviorInterface, Configure))
+        !BML_IFACE_HAS(behavior, BML_BehaviorInterfaceV2, Configure))
         return 0;
     if (behavior->Header.MinorVersion >= 1 &&
         !BML_BEHAVIOR_HAS_2_1(behavior))

@@ -12,6 +12,7 @@ namespace BML::Platform {
 // SDL does not expose or when the caller needs an exact native error code.
 std::string CanonicalPath(const std::string &path);
 bool IsLink(const std::string &path);
+bool RemoveEmptyDirectory(const std::string &path);
 bool RemoveFile(const std::string &path);
 #ifdef _WIN32
 bool ReadFileBytes(const std::wstring &path, std::string &out, std::uint32_t &error);

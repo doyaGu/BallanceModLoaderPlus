@@ -1,8 +1,10 @@
 #include "CustomMaps/MapStaging.h"
 
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <utility>
 
 #include "CKPathManager.h"
@@ -48,6 +50,42 @@ bool DeleteOwnedFile(const std::string &path) {
     if (path.empty())
         return true;
     return utils::DeleteFileUtf8(path) || !utils::PathExistsUtf8(path);
+}
+
+bool EnsureStagingDirectory(const std::string &directory, bool &owned) {
+    std::error_code error;
+    const auto path = Utf8ToFsPath(directory);
+    if (std::filesystem::create_directories(path, error)) {
+        owned = true;
+        return true;
+    }
+    return !error && std::filesystem::is_directory(std::filesystem::symlink_status(path, error));
+}
+
+bool CopyNewFile(const std::string &source, const std::string &destination) {
+    std::ifstream input(Utf8ToFsPath(source), std::ios::binary);
+    if (!input)
+        return false;
+#ifdef _WIN32
+    std::FILE *output = ::_wfopen(Utf8ToFsPath(destination).c_str(), L"wbx");
+#else
+    std::FILE *output = std::fopen(destination.c_str(), "wbx");
+#endif
+    if (!output)
+        return false;
+
+    std::array<char, 64 * 1024> buffer;
+    bool copied = true;
+    do {
+        input.read(buffer.data(), buffer.size());
+        const auto count = static_cast<std::size_t>(input.gcount());
+        copied = std::fwrite(buffer.data(), 1, count, output) == count;
+    } while (copied && input);
+    const bool closed = std::fclose(output) == 0;
+    if (copied && closed && input.eof() && !input.bad())
+        return true;
+    DeleteOwnedFile(destination);
+    return false;
 }
 
 } // namespace
@@ -100,15 +138,13 @@ void MapStaging::Shutdown() {
         DeleteOwnedFile(file);
     m_RetainedFiles.clear();
 
-    std::error_code ignored;
-    const auto removeEmptyDirectory = [&](const std::string &directory) {
-        if (!directory.empty())
-            std::filesystem::remove(Utf8ToFsPath(directory), ignored);
-    };
-    if (!m_TempDirectory.empty())
-        removeEmptyDirectory(utils::CombinePathUtf8(m_TempDirectory, "Maps"));
-    removeEmptyDirectory(m_SessionDirectory);
-    removeEmptyDirectory(m_RootDirectory);
+    if (m_OwnFallbackDirectory)
+        BML::Platform::RemoveEmptyDirectory(utils::CombinePathUtf8(m_TempDirectory, "Maps"));
+    if (m_OwnSessionDirectory)
+        BML::Platform::RemoveEmptyDirectory(m_SessionDirectory);
+    if (m_OwnRootDirectory)
+        BML::Platform::RemoveEmptyDirectory(m_RootDirectory);
+    m_OwnFallbackDirectory = m_OwnSessionDirectory = m_OwnRootDirectory = false;
 
     m_TempDirectory.clear();
     m_RootDirectory.clear();
@@ -151,8 +187,10 @@ bool MapStaging::Prepare(const std::string &sourcePath, std::uint64_t attempt,
     if (!m_SessionDirectory.empty() && !m_RelativeDirectory.empty()) {
         const std::string destination = utils::CombinePathUtf8(m_SessionDirectory, fileName);
         const std::string relativePath = utils::CombinePathUtf8(m_RelativeDirectory, fileName);
-        utils::CreateFileTreeUtf8(m_SessionDirectory);
-        if (!utils::CopyFileUtf8(sourcePath, destination)) {
+        const bool copied = EnsureStagingDirectory(m_RootDirectory, m_OwnRootDirectory) &&
+                            EnsureStagingDirectory(m_SessionDirectory, m_OwnSessionDirectory) &&
+                            CopyNewFile(sourcePath, destination);
+        if (!copied) {
             relativeFailure = "relative staging directory '" + m_SessionDirectory + "' is not writable";
         } else if (!IsAsciiPath(relativePath)) {
             relativeFailure = "relative staging path '" + relativePath + "' is not ASCII";
@@ -171,7 +209,8 @@ bool MapStaging::Prepare(const std::string &sourcePath, std::uint64_t attempt,
                 return true;
             }
         }
-        DiscardFile(destination);
+        if (copied)
+            DiscardFile(destination);
         staged.LoadPath.clear();
     } else {
         relativeFailure = "relative staging directory is not configured";
@@ -185,9 +224,8 @@ bool MapStaging::Prepare(const std::string &sourcePath, std::uint64_t attempt,
 
     const std::string fallbackDir = utils::CombinePathUtf8(m_TempDirectory, "Maps");
     const std::string fallback = utils::CombinePathUtf8(fallbackDir, fileName);
-    utils::CreateFileTreeUtf8(fallbackDir);
-    if (!utils::CopyFileUtf8(sourcePath, fallback)) {
-        DiscardFile(fallback);
+    if (!EnsureStagingDirectory(fallbackDir, m_OwnFallbackDirectory) ||
+        !CopyNewFile(sourcePath, fallback)) {
         error = "cannot stage '" + sourcePath + "': " + relativeFailure +
                 "; fallback temp directory '" + fallbackDir + "' is not writable";
         return false;

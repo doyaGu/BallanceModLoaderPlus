@@ -11,6 +11,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "AngelScript/AngelScriptBindings.h"
@@ -25,6 +26,7 @@
 #include "AngelScript/ScriptRuntimeScope.h"
 #include "Api/EventApi.h"
 #include "BML/DataShare.hpp"
+#include "Hooks/InputHook.h"
 #include "Loader/ModContext.h"
 #include "UI/Overlay.h"
 #include "Utils/StringUtils.h"
@@ -741,16 +743,16 @@ TEST_F(ScriptReloadTransactionRuntimeTest,
 
     const BML::DataShare::Store store(nullptr);
     ASSERT_TRUE(static_cast<bool>(store));
-    store.Remove("dryrun.ctor_ran");
     store.Remove("dryrun.onload_ran");
     store.Remove("dryrun.live_tag");
-    store.Remove("dryrun.state_mutated");
+    store.Remove("dryrun.restored");
 
     const fs::path scriptPath = host.WorkDir() / "ModLoader" / "Mods" / "DryRunMod" / "DryRunMod.mod.as";
     host.WriteText(scriptPath, R"AS(
 [bml.mod id="test.tx.dryrun" name="Dry Run Mod" version="1.0.0" author="Test"]
 class DryRunMod {
     BML::CommandHandle@ m_Cmd;
+    int m_SaveCalls = 0;
 
     void OnLoad(const BML::Context &in ctx) {
         ctx.DataShare().SetString("dryrun.live_tag", "v1");
@@ -762,7 +764,7 @@ class DryRunMod {
 
     void SaveState(BML::StateBag@ state) {
         if (state !is null)
-            state.SetInt("val", 10);
+            state.SetInt("val", ++m_SaveCalls);
     }
 
     void RestoreState(BML::StateBag@ state) {}
@@ -776,20 +778,27 @@ class DryRunMod {
     ASSERT_TRUE(host.Context().GetCommandContext().HasCommand("tx_dryrun_live"));
     EXPECT_EQ("v1", ReadDataShareString(store, "dryrun.live_tag"));
 
-    // Overwrite with v2 whose constructor and OnLoad would have observable effects if executed.
-    host.WriteText(scriptPath, R"AS(
+    const std::string trappingInitializer = "throw(\"unexpected global initialization\");";
+    std::string candidateSource = R"AS(
+int Init() {
+    throw("unexpected global initialization");
+    return 777;
+}
+int globalValue = Init();
+
 [bml.mod id="test.tx.dryrun" name="Dry Run Mod" version="2.0.0" author="Test"]
 class DryRunMod {
     int m_Val = 0;
 
     DryRunMod() {
-        // Pure constructor; if invoked during plain Prepare/DryRun, we check m_Val and side effects below.
-        m_Val = 777;
+        if (globalValue != 777)
+            throw("missing global initialization");
     }
 
     void OnLoad(const BML::Context &in ctx) {
         ctx.DataShare().SetInt("dryrun.onload_ran", 1);
         ctx.DataShare().SetString("dryrun.live_tag", "v2");
+        ctx.DataShare().SetInt("dryrun.restored", m_Val);
     }
 
     void MigrateState(const string &in version, BML::StateBag@ state) {
@@ -802,7 +811,8 @@ class DryRunMod {
             m_Val = state.GetInt("val", -1);
     }
 }
-)AS");
+)AS";
+    host.WriteText(scriptPath, candidateSource);
 
     // Plain dry-run: validates entry class type metadata without instantiating or running OnLoad.
     ScriptModReloadOptions plainDryRun;
@@ -814,8 +824,7 @@ class DryRunMod {
     EXPECT_EQ("v1", ReadDataShareString(store, "dryrun.live_tag"));
     EXPECT_TRUE(host.Context().GetCommandContext().HasCommand("tx_dryrun_live"));
 
-    // State-check dry-run: validates SaveState -> MigrateState -> RestoreState in frozen scope
-    // without running OnLoad or perturbing live registrations.
+    // The state-check option validates declarations without calling either version's hooks.
     ScriptModReloadOptions stateDryRun;
     stateDryRun.DryRun = true;
     stateDryRun.CheckStateHooks = true;
@@ -825,6 +834,26 @@ class DryRunMod {
     EXPECT_EQ("v1", ReadDataShareString(store, "dryrun.live_tag"));
     EXPECT_TRUE(host.Context().GetCommandContext().HasCommand("tx_dryrun_live"));
     EXPECT_TRUE(record->Script->IsLoaded());
+
+    std::string malformedHooks = candidateSource;
+    const auto classStart = malformedHooks.find("class DryRunMod {");
+    ASSERT_NE(std::string::npos, classStart);
+    malformedHooks.insert(classStart + std::string_view("class DryRunMod {").size(),
+                          "\n    void SaveState(int value) {}\n");
+    host.WriteText(scriptPath, malformedHooks);
+    EXPECT_TRUE(record->Script->TryHotReloadDryRun(plainDryRun).Success);
+    const auto strictFailure = record->Script->TryHotReloadDryRun(stateDryRun);
+    EXPECT_FALSE(strictFailure.Success);
+    EXPECT_NE(std::string::npos, strictFailure.Diagnostic.find("must have signature"))
+        << strictFailure.Diagnostic;
+
+    ASSERT_NE(std::string::npos, candidateSource.find(trappingInitializer));
+    candidateSource.erase(candidateSource.find(trappingInitializer), trappingInitializer.size());
+    host.WriteText(scriptPath, candidateSource);
+    const auto committed = record->Script->TryHotReload(ScriptModReloadOptions{});
+    ASSERT_TRUE(committed.Success) << committed.Diagnostic;
+    EXPECT_EQ(6, ReadDataShareInt(store, "dryrun.restored"));
+    EXPECT_EQ("v2", ReadDataShareString(store, "dryrun.live_tag"));
 
     host.TearDown();
 }
@@ -899,17 +928,24 @@ class StagingVisibilityMod {
     EXPECT_EQ(1, ReadDataShareInt(store, "retired.all_invalid_handle"));
     EXPECT_TRUE(host.Context().GetCommandContext().HasCommand("tx_vis_cmd_v1"));
 
-    // Write v2 registering a new command and commit with DeferPublication = true.
+    auto *input = host.Context().GetInputManager();
+    const int initialBlockCount = input ? input->IsBlocked(CK_INPUT_DEVICE_KEYBOARD) : 0;
+
+    // Commit a candidate that registers a command and an input block.
     host.WriteText(scriptPath, R"AS(
 [bml.mod id="test.tx.staging" name="Staging Visibility" version="2.0.0" author="Test"]
 class StagingVisibilityMod {
     BML::CommandHandle@ m_Cmd;
+    BML::InputBlockHandle@ m_Block;
 
     void OnLoad(const BML::Context &in ctx) {
         BML::CommandDefinition def;
         def.Name = "tx_vis_cmd_v2";
         def.Enabled = true;
         ctx.Commands().Register(def, BML::CommandAction(this.OnCmd), m_Cmd);
+        const int result = ctx.Input().AcquireBlock(1, m_Block);
+        if (result != BML::ERROR_OK && result != BML::ERROR_UNAVAILABLE)
+            throw("cannot acquire staged input block");
     }
 
     void OnCmd(const BML::CommandCall &in call) {}
@@ -936,12 +972,16 @@ class StagingVisibilityMod {
     BML::CommandContext::CommandInfo cmdInfo;
     EXPECT_FALSE(host.Context().GetCommandContext().GetCommandInfoByName("tx_vis_cmd_v2", cmdInfo));
     EXPECT_FALSE(host.Loader().CanDispatchOwner(record));
+    if (input)
+        EXPECT_EQ(initialBlockCount, input->IsBlocked(CK_INPUT_DEVICE_KEYBOARD));
 
     // Publishing flips the owner live and makes candidate commands visible atomically.
     ASSERT_TRUE(record->Script->PublishCommittedCandidate(*candidate));
     EXPECT_NE(nullptr, host.Context().GetCommandContext().GetCommandByName("tx_vis_cmd_v2"));
     EXPECT_TRUE(host.Context().GetCommandContext().GetCommandInfoByName("tx_vis_cmd_v2", cmdInfo));
     EXPECT_TRUE(host.Loader().CanDispatchOwner(record));
+    if (input)
+        EXPECT_EQ(initialBlockCount + 1, input->IsBlocked(CK_INPUT_DEVICE_KEYBOARD));
 
     candidate.reset();
     host.TearDown();
@@ -992,7 +1032,7 @@ class StateIsolationMod {
         if (m_StashedBag !is null) {
             bool threw = false;
             try {
-                m_StashedBag.GetInt("counter", 0);
+                bool reload = m_StashedBag.IsReloadState;
             } catch {
                 threw = true;
             }
@@ -1149,6 +1189,9 @@ class ExistingOwnerMod {
     ASSERT_NE(nullptr, placeholder);
     ASSERT_TRUE(placeholder->Script->IsFailedPlaceholder());
     const std::string originalPlaceholderId = placeholder->Script->GetID();
+    const std::string originalDiagnostic = placeholder->Script->GetLastDiagnostic();
+    EXPECT_EQ(placeholder, host.Loader().FindMod(originalPlaceholderId.c_str()));
+    EXPECT_FALSE(host.Loader().CanDispatchOwner(placeholder));
 
     // Case A: ID conflict must be rejected and placeholder identity/state preserved.
     host.WriteText(brokenPath, R"AS(
@@ -1194,9 +1237,55 @@ class PromotedLiveMod {
     }
 }
 )AS");
-    ScriptModReloadResult promoResult =
-        placeholder->Script->TryHotReload(ScriptModReloadOptions{});
+    ScriptModReloadResult prepareResult;
+    auto candidate = placeholder->Script->PrepareReloadCandidate({}, prepareResult);
+    ASSERT_NE(nullptr, candidate) << prepareResult.Diagnostic;
+    ScriptModReloadOptions options;
+    options.DeferPublication = true;
+    const auto promoResult = placeholder->Script->CommitReloadCandidate(*candidate, options);
     ASSERT_TRUE(promoResult.Success) << promoResult.Diagnostic;
+    EXPECT_EQ(placeholder, host.Loader().FindMod(originalPlaceholderId.c_str()));
+    EXPECT_STREQ(originalPlaceholderId.c_str(), placeholder->GetID());
+    EXPECT_EQ(nullptr, host.Loader().FindMod("test.promo.live"));
+    EXPECT_FALSE(host.Loader().CanDispatchOwner(placeholder));
+
+    // A retained CKAS object makes candidate module release retryable.
+    ::CKAngelScriptAdapter adapter;
+    ASSERT_TRUE(adapter.Refresh(m_CKContext)) << adapter.GetDiagnostic();
+    const auto &api = adapter.GetApi();
+    CKAngelScriptObjectOptions objectOptions = {};
+    api.InitObjectOptions(&objectOptions);
+    const auto &module = ScriptModTestAccess::Runtime(*placeholder->Script).GetModuleName();
+    objectOptions.ModuleName = module.c_str();
+    objectOptions.ClassName = "PromotedLiveMod";
+    CKAngelScriptObject *retainedObject = nullptr;
+    CKAngelScriptResult ckResult = {};
+    api.InitResult(&ckResult);
+    ASSERT_EQ(CKAS_OK, api.CreateObject(adapter.GetAngelScript(), &objectOptions,
+                                        &retainedObject, &ckResult));
+    const auto rollback = placeholder->Script->RollbackCommittedCandidate(*candidate);
+    EXPECT_FALSE(rollback.Success);
+    EXPECT_TRUE(placeholder->Script->IsPartiallyReleased());
+    EXPECT_EQ(ScriptRecoveryAction::RetryCleanup, placeholder->Script->GetRecoveryAction());
+    EXPECT_EQ(placeholder, host.Loader().FindMod(originalPlaceholderId.c_str()));
+    EXPECT_EQ(nullptr, host.Loader().FindMod("test.promo.live"));
+    EXPECT_FALSE(host.Loader().CanDispatchOwner(placeholder));
+    api.InitResult(&ckResult);
+    ASSERT_EQ(CKAS_OK, api.ReleaseObject(adapter.GetAngelScript(), retainedObject, &ckResult));
+    ASSERT_TRUE(placeholder->Script->TryRetryPartialReleaseCleanup());
+    EXPECT_TRUE(placeholder->Script->IsFailedPlaceholder());
+    EXPECT_EQ(originalDiagnostic, placeholder->Script->GetLastDiagnostic());
+    EXPECT_FALSE(host.Loader().CanDispatchOwner(placeholder));
+    candidate.reset();
+
+    candidate = placeholder->Script->PrepareReloadCandidate({}, prepareResult);
+    ASSERT_NE(nullptr, candidate) << prepareResult.Diagnostic;
+    const auto retryResult = placeholder->Script->CommitReloadCandidate(*candidate, options);
+    ASSERT_TRUE(retryResult.Success) << retryResult.Diagnostic;
+    ASSERT_TRUE(placeholder->Script->PublishCommittedCandidate(*candidate));
+    EXPECT_EQ(nullptr, host.Loader().FindMod(originalPlaceholderId.c_str()));
+    EXPECT_EQ(placeholder, host.Loader().FindMod("test.promo.live"));
+    candidate.reset();
     EXPECT_FALSE(placeholder->Script->IsFailedPlaceholder());
     EXPECT_TRUE(placeholder->Script->IsLoaded());
     EXPECT_STREQ("test.promo.live", placeholder->Script->GetID());

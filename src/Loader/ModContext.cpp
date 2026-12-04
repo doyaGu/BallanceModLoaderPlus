@@ -256,20 +256,25 @@ ModContext::ModContext(CKContext *context)
     m_EventApi = std::make_unique<BML::Api::EventApi>(*this);
     m_ImcRuntime.SetResourceRegistry(&m_Loader.Resources());
     m_ImcRuntime.SetCallFrame(&m_Loader.CallFrame());
+    m_ImcRuntime.SetCallbackValidator(
+        [](void *data, const ModResourceRegistry::OwnerLease &owner,
+           const void *address) noexcept {
+            return static_cast<ModContext *>(data)->GetModLoader().OwnerOwnsAddress(owner, address);
+        },
+        this);
     m_Loader.CallFrame().SetOrdinaryCallbackHooks(
         &Overlay::EnterOrdinaryCallbackSuspension,
         &Overlay::LeaveOrdinaryCallbackSuspension);
     m_ImcRuntime.SetOwnerAdmission(
-        [](void *data, const std::string &id, bool callback) noexcept {
-            try {
-                auto &ctx = *static_cast<ModContext *>(data);
-                auto *owner = ctx.GetModLoader().FindMod(id.c_str());
-                if (callback)
-                    return ctx.GetModLoader().CanDispatchOwner(owner);
-                return owner && BML::Api::AcceptsModWork(ctx, *owner);
-            } catch (...) {
+        [](void *data, const ModResourceRegistry::OwnerEntry *entry, bool callback) noexcept {
+            if (!entry || !entry->Mod)
                 return false;
-            }
+            auto &ctx = *static_cast<ModContext *>(data);
+            if (entry->Kind == OwnerKind::Script && !ctx.IsMainThread())
+                return false;
+            if (callback)
+                return ctx.GetModLoader().CanDispatchOwner(entry->Mod);
+            return BML::Api::AcceptsModWork(ctx, *entry->Mod);
         },
         this);
     m_CKContext = context;
@@ -325,12 +330,12 @@ ModContext::~ModContext() {
         std::terminate();
     m_ImcRuntime.SetCallFrame(nullptr);
     m_ImcRuntime.SetResourceRegistry(nullptr);
+    DataShareStore::SetResourceRegistry(nullptr);
     m_Loader.CallFrame().SetOrdinaryCallbackHooks(nullptr, nullptr);
     DataShareStore::ClearHostRuntime(&m_Loader.Resources());
     if (m_DataShare) m_DataShare->Release();
     DataShareStore::SetAddressValidator(nullptr);
     DataShareStore::SetCallFrame(nullptr);
-    DataShareStore::SetResourceRegistry(nullptr);
     ModContext *expected = this;
     (void) g_ModContext.compare_exchange_strong(expected, nullptr, std::memory_order_release);
 }
@@ -385,22 +390,33 @@ void ModContext::ClearManagers() noexcept {
     m_ModDataPathRegistry.Clear();
 }
 
-void ModContext::RollbackInit() noexcept {
+bool ModContext::RollbackInit() noexcept {
     m_Inited = false;
+    m_InitRollbackPending = true;
+    const auto defer = [this](const char *stage) {
+        if (m_Logger)
+            m_Logger->Error("Initialization rollback deferred at %s", stage);
+        return false;
+    };
 #if BML_ENABLE_ANGELSCRIPT
-    (void)BML_UnregisterAngelScriptBindings(this);
+    if (!BML_UnregisterAngelScriptBindings(this))
+        return defer("AngelScript bindings");
+    m_ScriptExtensionState.reset();
 #endif
     if (m_InitStages.ImGuiPlatform) {
-        if (Overlay::ImGuiShutdownPlatform(m_CKContext))
-            m_InitStages.ImGuiPlatform = false;
+        if (!Overlay::ImGuiShutdownPlatform(m_CKContext))
+            return defer("ImGui platform");
+        m_InitStages.ImGuiPlatform = false;
     }
-    if (m_InitStages.ImGuiContext && !m_InitStages.ImGuiPlatform) {
-        if (Overlay::ImGuiDestroyContext())
-            m_InitStages.ImGuiContext = false;
+    if (m_InitStages.ImGuiContext) {
+        if (!Overlay::ImGuiDestroyContext())
+            return defer("ImGui context");
+        m_InitStages.ImGuiContext = false;
     }
     if (m_InitStages.Hooks) {
-        if (ShutdownHooks())
-            m_InitStages.Hooks = false;
+        if (!ShutdownHooks())
+            return defer("engine hooks");
+        m_InitStages.Hooks = false;
     }
     if (m_InitStages.Managers) {
         ClearManagers();
@@ -425,11 +441,15 @@ void ModContext::RollbackInit() noexcept {
         }
         m_InitStages.Directories = false;
     }
+    m_InitRollbackPending = false;
+    return true;
 }
 
 bool ModContext::Init() {
     if (IsInited())
         return true;
+    if (m_InitRollbackPending && !RollbackInit())
+        return false;
 
     try {
         InitDirectories();
@@ -468,12 +488,13 @@ bool ModContext::Init() {
         }
         m_InitStages.Managers = true;
 
-        if (ConsumeFaultForTest(LifecycleFaultPoint::InitHooks) || !InitHooks()) {
+        const bool skipHookInit = ConsumeFaultForTest(LifecycleFaultPoint::InitHooks);
+        m_InitStages.Hooks = !skipHookInit;
+        if (skipHookInit || !InitHooks()) {
             m_Logger->Error("Failed to initialize hooks");
             RollbackInit();
             return false;
         }
-        m_InitStages.Hooks = true;
 
         if (ConsumeFaultForTest(LifecycleFaultPoint::InitImGuiContext) ||
             !Overlay::ImGuiCreateContext()) {
@@ -483,13 +504,13 @@ bool ModContext::Init() {
         }
         m_InitStages.ImGuiContext = true;
 
-        if (ConsumeFaultForTest(LifecycleFaultPoint::InitImGuiPlatform) ||
-            !Overlay::ImGuiInitPlatform(m_CKContext)) {
+        const bool skipPlatformInit = ConsumeFaultForTest(LifecycleFaultPoint::InitImGuiPlatform);
+        m_InitStages.ImGuiPlatform = !skipPlatformInit;
+        if (skipPlatformInit || !Overlay::ImGuiInitPlatform(m_CKContext)) {
             m_Logger->Error("Failed to initialize the ImGui platform backend");
             RollbackInit();
             return false;
         }
-        m_InitStages.ImGuiPlatform = true;
 
         m_Inited = true;
 #if BML_ENABLE_ANGELSCRIPT
@@ -1564,52 +1585,52 @@ float ModContext::GetSRTime() {
     return m_Services ? m_Services->GetSRTime() : 0.0f;
 }
 
-void ModContext::RegisterBallType(const char *ballFile, const char *ballId, const char *ballName, const char *objName,
+void ModContext::RegisterBallType(const ModRecord &owner, const char *ballFile, const char *ballId, const char *ballName, const char *objName,
                                   float friction, float elasticity, float mass, const char *collGroup,
                                   float linearDamp, float rotDamp, float force, float radius) {
     if (m_GameplayTypes) {
-        m_GameplayTypes->RegisterBallType(m_Loader.InvokedOwnerId(), ballFile, ballId,
+        m_GameplayTypes->RegisterBallType(owner.GetID(), ballFile, ballId,
                                           ballName, objName, friction, elasticity, mass,
                                           collGroup, linearDamp, rotDamp, force, radius);
     }
 }
 
-void ModContext::RegisterFloorType(const char *floorName, float friction, float elasticity, float mass,
+void ModContext::RegisterFloorType(const ModRecord &owner, const char *floorName, float friction, float elasticity, float mass,
                                    const char *collGroup, bool enableColl) {
     if (m_GameplayTypes) {
-        m_GameplayTypes->RegisterFloorType(m_Loader.InvokedOwnerId(), floorName, friction,
+        m_GameplayTypes->RegisterFloorType(owner.GetID(), floorName, friction,
                                            elasticity, mass, collGroup, enableColl);
     }
 }
 
-void ModContext::RegisterModulBall(const char *modulName, bool fixed, float friction, float elasticity, float mass,
+void ModContext::RegisterModulBall(const ModRecord &owner, const char *modulName, bool fixed, float friction, float elasticity, float mass,
                                    const char *collGroup, bool frozen, bool enableColl, bool calcMassCenter,
                                    float linearDamp, float rotDamp, float radius) {
     if (m_GameplayTypes) {
         m_GameplayTypes->RegisterModulBall(
-            m_Loader.InvokedOwnerId(), modulName, fixed, friction, elasticity, mass, collGroup, frozen,
+            owner.GetID(), modulName, fixed, friction, elasticity, mass, collGroup, frozen,
             enableColl, calcMassCenter, linearDamp, rotDamp, radius);
     }
 }
 
-void ModContext::RegisterModulConvex(const char *modulName, bool fixed, float friction, float elasticity, float mass,
+void ModContext::RegisterModulConvex(const ModRecord &owner, const char *modulName, bool fixed, float friction, float elasticity, float mass,
                                      const char *collGroup, bool frozen, bool enableColl, bool calcMassCenter,
                                      float linearDamp, float rotDamp) {
     if (m_GameplayTypes) {
-        m_GameplayTypes->RegisterModulConvex(m_Loader.InvokedOwnerId(), modulName, fixed,
+        m_GameplayTypes->RegisterModulConvex(owner.GetID(), modulName, fixed,
                                              friction, elasticity, mass, collGroup, frozen,
                                              enableColl, calcMassCenter, linearDamp, rotDamp);
     }
 }
 
-void ModContext::RegisterTrafo(const char *modulName) {
+void ModContext::RegisterTrafo(const ModRecord &owner, const char *modulName) {
     if (m_GameplayTypes)
-        m_GameplayTypes->RegisterTrafo(m_Loader.InvokedOwnerId(), modulName);
+        m_GameplayTypes->RegisterTrafo(owner.GetID(), modulName);
 }
 
-void ModContext::RegisterModul(const char *modulName) {
+void ModContext::RegisterModul(const ModRecord &owner, const char *modulName) {
     if (m_GameplayTypes)
-        m_GameplayTypes->RegisterModul(m_Loader.InvokedOwnerId(), modulName);
+        m_GameplayTypes->RegisterModul(owner.GetID(), modulName);
 }
 
 void ModContext::OnProcess() {

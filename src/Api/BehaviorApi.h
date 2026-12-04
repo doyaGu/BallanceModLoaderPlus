@@ -5,7 +5,7 @@
 
 namespace BML::Api {
 
-[[nodiscard]] const BML_BehaviorInterface &BehaviorInterface() noexcept;
+[[nodiscard]] const BML_BehaviorInterfaceV2 &BehaviorInterface() noexcept;
 
 } // namespace BML::Api
 

@@ -14,11 +14,14 @@ get_filename_component(_workspace "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUT
 find_path(BML_TEST_CKAS_INCLUDE CKAngelScript.h HINTS "${_workspace}/../CKAngelScript/include")
 find_path(BML_TEST_AS_INCLUDE angelscript.h HINTS "${_workspace}/../CKAngelScript/deps/angelscript/angelscript/include")
 if(BML_TEST_CKAS_INCLUDE AND BML_TEST_AS_INCLUDE)
+    include("${_workspace}/cmake/BMLScriptVersion.cmake")
+    bml_verify_angelscript_header("${BML_TEST_AS_INCLUDE}/angelscript.h")
     target_include_directories(SdlPostProcessProbe PRIVATE "${BML_TEST_CKAS_INCLUDE}" "${BML_TEST_AS_INCLUDE}")
     target_compile_definitions(SdlPostProcessProbe PRIVATE BML_TEST_SCRIPT_REFLECTION=1)
 endif()
 
 set(BML_SDL_PLAYER_ROOT "" CACHE PATH "Prepared SDL Player runtime with matching BML and game assets")
+set(BML_SDL_ABI_GATE_SAMPLES "" CACHE PATH "Directory containing the CMake-built ABI gate modules")
 option(BML_TEST_CKAS_STARTUP_SELFTESTS "Test CKAngelScript startup self-tests with BML in Player" OFF)
 if(BML_SDL_PLAYER_ROOT)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -29,6 +32,17 @@ if(BML_SDL_PLAYER_ROOT)
             --probe "$<TARGET_FILE:SdlPostProcessProbe>"
             --output "${CMAKE_CURRENT_BINARY_DIR}/runs"
             --repeat 3)
+    if(BML_SDL_ABI_GATE_SAMPLES)
+        add_test(NAME BMLSdlNativeAbiAdmissionTest
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/RunPostProcessTest.py"
+                --runtime "${BML_SDL_PLAYER_ROOT}"
+                --probe "$<TARGET_FILE:SdlPostProcessProbe>"
+                --abi-gate-samples "${BML_SDL_ABI_GATE_SAMPLES}"
+                --output "${CMAKE_CURRENT_BINARY_DIR}/abi-admission-runs"
+                --without-script-consumers --repeat 1)
+        set_tests_properties(BMLSdlNativeAbiAdmissionTest PROPERTIES
+            RUN_SERIAL TRUE TIMEOUT 90 LABELS "integration;player;sdl;abi")
+    endif()
     add_test(NAME BMLSdlScriptRegistrationLifecycleTest
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/RunPostProcessTest.py"
             --runtime "${BML_SDL_PLAYER_ROOT}"

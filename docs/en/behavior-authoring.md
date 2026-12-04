@@ -1,6 +1,6 @@
 # Behavior authoring
 
-`BML/Behavior.hpp` is the stable C++ interface for Native Mods that use Virtools Behaviors. It can create and execute registered Building Blocks whose parameters use supported value domains, create a top-level Script graph, inspect or edit Behavior graphs, and read, write, or activate existing live nodes and parameter slots. `BML/Behavior.h` exposes the versioned `bml.behavior` C seam (current `2.1`, tail-compatible with `2.0`); C++ authors normally do not need its wire DTOs. Native Mods must use the SDL SDK matching the host platform and ABI.
+`BML/Behavior.hpp` is the stable C++ interface for Native Mods that use Virtools Behaviors. It can create and execute registered Building Blocks whose parameters use supported value domains, create a top-level Script graph, inspect or edit Behavior graphs, and read, write, or activate existing live nodes and parameter slots. `BML/Behavior.h` exposes the versioned `bml.behavior.v2` C seam (current `2.1`, tail-compatible with `2.0`); C++ authors normally do not need its wire DTOs. Native Mods must use the SDL SDK matching the host platform and ABI.
 
 The domain types in `BML::Behavior` and the versioned C function table in `BML/Behavior.h` are public APIs. `BML::Behavior::Detail` contains the header-only implementation; Mods must not name it directly, and it carries no source-compatibility guarantee.
 
@@ -13,15 +13,15 @@ The domain types in `BML::Behavior` and the versioned C function table in `BML/B
 
 static void UseBehavior(BML_ModContextHandle ctx) {
     const void *found = NULL;
-    const BML_BehaviorInterface *behavior;
+    const BML_BehaviorInterfaceV2 *behavior;
     BML_BehaviorStatus status = {0};
     BML_BehaviorSession session = NULL;
 
     if (BML_GetInterface(BML_BEHAVIOR_INTERFACE_ID,
                          BML_BEHAVIOR_INTERFACE_MAJOR, &found) != BML_OK)
         return;
-    behavior = (const BML_BehaviorInterface *) found;
-    if (!BML_IFACE_HAS(behavior, BML_BehaviorInterface, CloseSession))
+    behavior = (const BML_BehaviorInterfaceV2 *) found;
+    if (!BML_IFACE_HAS(behavior, BML_BehaviorInterfaceV2, CloseSession))
         return;
 
     status.StructSize = sizeof(status);
@@ -33,7 +33,7 @@ static void UseBehavior(BML_ModContextHandle ctx) {
 }
 ```
 
-Initialize `StructSize` in every record that contains it. The layouts of all 1.0 data records are fixed. Later minor versions may append function pointers to `BML_BehaviorInterface`; new data uses a newly named record instead of extending an existing one.
+Initialize `StructSize` in every record that contains it. The layouts of all 1.0 data records are fixed. Later minor versions may append function pointers to `BML_BehaviorInterfaceV2`; new data uses a newly named record instead of extending an existing one.
 
 Input strings and arrays are borrowed only for the call. Variable-size Frame, Graph, and Layout reads either write the complete result or report the required buffer size. Use `BML_BEHAVIOR_HAS_1_0` for the full 1.0 API and `BML_IFACE_HAS` for members added later.
 
@@ -150,7 +150,7 @@ if (!opened) {
 m_Behavior = std::move(opened).Value();
 ```
 
-The Loader validates the explicit `ctx` capability handle and binds the Session to the current Mod generation. A Session survives world reset; runs, Scripts, Watches, and Patches tied to that world do not. On Mod unload, the Loader stops new admission and retires callbacks and native Behaviors before unloading the module.
+The Loader validates the explicit `ctx` capability handle and binds the Session to the current Mod generation. A Session survives world reset. Runs, Scripts, Watches, and Patches tied to that world expire. Replacing the host retires its Sessions. Session, Run, and Watch handles are never reused in the process. On Mod unload, the Loader stops new admission and retires callbacks and native Behaviors before unloading the module.
 
 `Behavior::Result<T>` is an alias of the shared `BML::Result<T, Behavior::Status>`; only the diagnostic remains Behavior-specific. Call `Result<T>::Value()` on a temporary Result or `std::move(result).Value()` to move ownership of a move-only domain object out of a named Result; moving via rvalue `Value()` clears the stored value, while keeping `Code()` and `GetStatus()` available for diagnostics.
 
@@ -397,7 +397,7 @@ When a graph legitimately has multiple child Nodes with the same name or multipl
 
 ### Checked live node and slot access
 
-A `Graph` snapshot is immutable and captures values at inspection time. When a Mod needs per-frame activity checks, imperative activation, or live parameter reads and writes on existing game nodes (backed by `bml.behavior 2.1`, checkable in C via `BML_BEHAVIOR_HAS_2_1`), obtain lightweight handles from the snapshot:
+A `Graph` snapshot is immutable and captures values at inspection time. When a Mod needs per-frame activity checks, imperative activation, or live parameter reads and writes on existing game nodes (backed by `bml.behavior.v2 2.1`, checkable in C via `BML_BEHAVIOR_HAS_2_1`), obtain lightweight handles from the snapshot:
 
 ```cpp
 auto node = graph->FindFirst("TT Set Dynamic Position");
@@ -407,13 +407,24 @@ auto sectorSlot = nextNode->Pout(0).Destination(0); // BML::Behavior::LiveSlot
 if (auto state = liveDynPos.ReadState(session, SlotKind::Out, 1); state && state->Active) {
     // state->QuerySlotActive holds the exact Out(1) active state (even beyond port 63).
 }
-(void)liveDynPos.ActivateInput(session, 0, /*activateNode=*/true, /*activateParent=*/false);
-if (auto sector = sectorSlot.ReadAs<std::int32_t>(session))
-    (void)sectorSlot.Write(session, sector.Value() + 1);
+auto sector = sectorSlot.ReadAs<std::int32_t>(session);
+if (!sector)
+    return;
+auto written = sectorSlot.Write(session, sector.Value() + 1);
+if (!written)
+    return;
+auto activated = liveDynPos.ActivateInput(session, 0, /*activateNode=*/true);
+if (!activated) {
+    if (auto restored = sectorSlot.Write(session, sector.Value()); !restored)
+        ctx.Log().Warn("Could not restore the previous sector.");
+    return;
+}
 ```
 
 - `LiveNode` (from `Node::Live()`, `LiveNode::FromNode(ref, layoutGen)`, or `LiveNode::FromScript(ref)`) exposes `ReadState(session)` (whole-node state, usable with `FromScript`), `ReadState(session, queryKind, queryIndex)` (indexed `In`/`Out` port query, requiring a non-zero `LayoutGeneration`), `IsActive`, `IsInputActive`, `IsOutputActive`, `Activate`, `ActivateInput(session, index, activateNode, activateParent)`, and `ActivateSceneReset` (for top-level scripts). Every call validates game-thread ownership, live world identity, layout generation, and IO bounds.
 - `LiveSlot` (from `Port::Live(SlotSource)` or `Port::Destination(index)`) exposes `Read`, `ReadAs<T>`, and `Write(session, value, propagate)`. `SlotSource` selects `Real` (default), `Direct`, `Shared`, or `Destination` (for `Pout` destinations). Writes to `CKParameterOperation` outputs are rejected with `SourceConflict`; `Pout` writes default to `propagate = false` (updating only that `Pout`) and propagate to destinations only when `propagate = true`.
+
+Check each live operation before changing gameplay state. Read and validate values before modifying scene objects or recording a checkpoint. When a write and activation form one operation, keep the previous value so you can restore it if activation fails.
 
 Watches sample a graph, Layout, or value once per game frame. Observation or callback failure retains the first `Status`, moves the Watch to `Failed`, and stops later callbacks. Deleting the watched graph or Node also fails the Watch; it never follows a later object that reuses the CK_ID. Samples compare by their stored bits, so a NaN value is not reported as a change on every frame.
 
@@ -818,7 +829,7 @@ These adapters return ordinary Blocks and do not bypass lifecycle, execution, or
 
 Every Behavior operation, Close included, requires the game thread. A call from any other thread returns `BML_ERROR_WRONG_THREAD` and changes nothing, so destroy facade values on the game thread too: a destructor that runs elsewhere cannot close what it owns, and the Loader reclaims it only when the Mod retires. Every `Result<T>` carries both a stable error category and `Status`; branch on the error and phase, not on message text.
 
-A graph, Node, or owner `ObjectRef` that is stale, or names the wrong kind of object, returns `BML_ERROR_OBJECT_INVALID`. So does a stale Target or object value inside a Block, a value write, or an edit program, and its `Status` names the field as `TargetInvalid` or `SourceInvalid`. An object Target with no reference at all makes the Block malformed and returns `BML_ERROR_INVALID_PARAMETER`. A closed Session, run, Watch, Patch, Plan, or Script handle returns `BML_ERROR_INVALID_HANDLE`.
+A graph, Node, or owner `ObjectRef` that is stale, or names the wrong kind of object, returns `BML_ERROR_OBJECT_INVALID`. So does a stale Target or object value inside a Block, a value write, or an edit program, and its `Status` names the field as `TargetInvalid` or `SourceInvalid`. An object Target with no reference at all makes the Block malformed and returns `BML_ERROR_INVALID_PARAMETER`. A null or stale Session, Run, Watch, Patch, Plan, or Script handle returns `BML_ERROR_INVALID_HANDLE`. Repeating `CloseSession`, `CloseRun`, or `CloseWatch` on a non-null retired handle is safe. On failure the C interface clears handle, count, and fixed-record output fields, preserving caller-supplied `StructSize`. A buffer-too-small result still reports the required counts and bytes.
 
 Reuse Blocks, Frames, and graph snapshots on hot paths. Blocks share compiled C descriptors, `TakeFrames(Frames&)` avoids allocation when capacity is sufficient, and Node, Port, Link, ParameterOperation, LinkRange, and Frame values are views rather than copied records. Both LinkRange directions use snapshot-owned indices. Plans reconcile only Script names reported as changed; disabled definitions and unchanged Replace prefixes do not rebuild native graphs.
 
@@ -828,4 +839,4 @@ apply/restore failure pair. Detailed failures are read only after
 Script scan, Edit resolution, native installation, or allocation on unchanged
 frames.
 
-The public interface exposes native Parameter Operations but does not add a second expression language over them. `bml.behavior 1.0` does not include third-party parameter-format registration, active Node replacement, or an exact DataChanged observer. Unsupported capabilities and Virtools parameter types fail explicitly; unknown values are never guessed to be arbitrary bytes. These are 1.0 scope boundaries, not implied support through an adjacent operation.
+The public interface exposes native Parameter Operations but does not add a second expression language over them. `bml.behavior.v2 2.1` does not include third-party parameter-format registration, active Node replacement, or an exact DataChanged observer. Unsupported capabilities and Virtools parameter types fail explicitly; unknown values are never guessed to be arbitrary bytes.

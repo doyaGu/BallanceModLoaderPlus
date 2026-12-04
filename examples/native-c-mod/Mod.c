@@ -129,13 +129,13 @@ static const BML_ModDefinition definition = {sizeof(BML_ModDefinition),
                                              NULL,
                                              0,
                                              0};
-static const BML_ModCallbacks callbacks = {.StructSize = sizeof(BML_ModCallbacks),
+static const BML_ModCallbacksV2 callbacks = {.StructSize = sizeof(BML_ModCallbacksV2),
                                            .OnLoad = OnLoad,
                                            .OnUnload = OnUnload};
-static const BML_ModInterface mod = {BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+static const BML_ModInterfaceV2 mod = {BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
                                      &definition, &callbacks, Create, Destroy};
 
-BML_MOD_ENTRY(int) BML_GetModInterface(uint16_t major, const BML_ModInterface **out) {
+BML_MOD_ENTRY(int) BML_GetModInterface(uint16_t major, const BML_ModInterfaceV2 **out) {
     if (!out)
         return BML_ERROR_INVALID_PARAMETER;
     *out = NULL;

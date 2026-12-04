@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Config/Config.h"
+#include "Hooks/InputHook.h"
 #include "Loader/ModContext.h"
 #include "Loader/ModDefinitionValidation.h"
 #include "ScriptDevToolsService.h"
@@ -166,8 +167,8 @@ ScriptModReloadCandidate::~ScriptModReloadCandidate() {
             m_State->OldRuntimeRetained = false;
             if (!m_State->OldEntry.ReloadStagingRoot.empty() &&
                 m_State->OldEntry.ReloadStagingRoot != owner->m_Entry.ReloadStagingRoot) {
-                if (!utils::DeleteDirectoryW(m_State->OldEntry.ReloadStagingRoot)) {
-                    const std::string oldRoot = utils::Utf16ToUtf8(m_State->OldEntry.ReloadStagingRoot);
+                if (!utils::DeleteDirectoryUtf8(m_State->OldEntry.ReloadStagingRoot)) {
+                    const std::string oldRoot = m_State->OldEntry.ReloadStagingRoot;
                     owner->Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
                                                        "Failed to remove previous script package reload staging directory: " + oldRoot));
                     if (owner->m_Context && owner->m_Context->GetLogger()) {
@@ -265,6 +266,7 @@ ScriptMod::ScriptMod(ModContext *context, ScriptModDefinition definition, Script
     : m_Context(context), m_Definition(std::move(definition)), m_Record(context),
       m_Entry(std::move(entry)), m_Runtime(std::move(runtime)) {
     m_Record.Bind(*this);
+    RefreshPublishedMetadata(m_Definition);
     m_Record.Script = this;
     m_Runtime.SetOwner(this);
 }
@@ -551,7 +553,7 @@ void ScriptMod::RecordScriptDiagnostic(const ScriptDiagnostic &diagnostic) {
 }
 
 std::string ScriptMod::GetRootDirectoryUtf8() const {
-    return utils::Utf16ToUtf8(m_Entry.RootDirectory);
+    return m_Entry.RootDirectory;
 }
 
 std::string ScriptMod::ResolveResourcePathUtf8(const std::string &relativePath) const {
@@ -564,9 +566,9 @@ std::string ScriptMod::ResolveResourcePathUtf8(const std::string &relativePath) 
             ch = L'\\';
     }
 
-    const std::wstring resourceRoot = m_Entry.ResourceRootDirectory.empty()
+    const std::wstring resourceRoot = utils::Utf8ToUtf16(m_Entry.ResourceRootDirectory.empty()
                                           ? m_Entry.RootDirectory
-                                          : m_Entry.ResourceRootDirectory;
+                                          : m_Entry.ResourceRootDirectory);
     const std::wstring path = utils::CombinePathW(resourceRoot, relative);
     if (!utils::IsPathInsideRootW(path, resourceRoot))
         return {};
@@ -637,6 +639,10 @@ bool ScriptMod::CanHotReloadNow() const {
 }
 
 bool ScriptMod::TryAcquireReloadLease(std::string &diagnostic) {
+    if (m_Context && !m_Context->IsMainThread()) {
+        diagnostic = "Script reload must run on the game thread.";
+        return false;
+    }
     if (m_State.IsPartiallyReleased() || m_State.IsDispatchDisabled()) {
         diagnostic = !m_State.GetPartialReleaseReason().empty()
                          ? m_State.GetPartialReleaseReason()
@@ -711,36 +717,67 @@ bool ScriptMod::RebindServices(bool staged) {
     return false;
 }
 
-void ScriptMod::PublishStagedActivation() {
+void ScriptMod::RefreshPublishedMetadata(const ScriptModDefinition &definition) {
+    ScriptModDefinition published = definition;
+    ScriptModEntry entry = m_Entry;
+    m_PublishedDefinition = std::move(published);
+    m_PublishedEntry = std::move(entry);
+    m_Record.SetMetadata(m_PublishedDefinition.Id.c_str(), m_PublishedDefinition.Name.c_str(),
+                         m_PublishedDefinition.Version.c_str(), m_PublishedDefinition.Author.c_str(),
+                         m_PublishedDefinition.Description.c_str(), m_PublishedDefinition.MinBmlVersion);
+}
+
+bool ScriptMod::PublishStagedActivation() try {
     if (!m_Staging)
-        return;
+        return true;
     if (m_Context) {
-        if (m_AuthorRuntime && m_AuthorRuntime->Context != 0)
-            (void)m_Context->GetModLoader().PublishModContext(m_AuthorRuntime->Context);
+        auto &loader = m_Context->GetModLoader();
+        if (m_AuthorRuntime) {
+            for (const auto &block : m_AuthorRuntime->Blocks) {
+                if (!m_Context->GetInputApi().PublishBlock(*m_Context, m_Record, block.first))
+                    return false;
+            }
+        }
+        if (m_PublishedDefinition.Id != m_Definition.Id) {
+            if (!loader.PublishFailedScriptModPlaceholder(this, m_Definition))
+                return false;
+        } else {
+            RefreshPublishedMetadata(m_Definition);
+        }
+        if (m_AuthorRuntime && m_AuthorRuntime->Context != 0 &&
+            !loader.PublishModContext(m_AuthorRuntime->Context))
+            return false;
+        if (!loader.ReplaceScriptModDependencies(&m_Record, m_Definition))
+            return false;
         m_Commands.PublishStaged();
         m_MenuPages.PublishStaged();
-        m_Record.RefreshMetadata(*this);
-        m_Context->GetModLoader().ReplaceScriptModDependencies(&m_Record, m_Definition);
         m_Context->SetModDataPath(
             &m_Record,
-            utils::Utf16ToUtf8(m_Entry.ResourceRootDirectory.empty()
+            m_Entry.ResourceRootDirectory.empty()
                                    ? m_Entry.RootDirectory
-                                   : m_Entry.ResourceRootDirectory));
-        m_Context->GetModLoader().EnsureScriptModDispatchable(&m_Record);
+                                   : m_Entry.ResourceRootDirectory);
+        loader.EnsureScriptModDispatchable(&m_Record);
+        if (m_AuthorRuntime && m_AuthorRuntime->KeyboardRepetition) {
+            if (auto *input = m_Context->GetInputManager())
+                input->EnableKeyboardRepetition(*m_AuthorRuntime->KeyboardRepetition);
+        }
     } else {
-        m_Record.RefreshMetadata(*this);
+        RefreshPublishedMetadata(m_Definition);
     }
     m_Staging = false;
     TouchModGeneration();
+    return true;
+} catch (...) {
+    return false;
 }
 
 bool ScriptMod::PublishCommittedCandidate(ScriptModReloadCandidate &candidate) {
     if (!candidate.m_State || candidate.m_State->Owner != this || !candidate.m_State->Committed)
         return false;
-    if (m_State.IsPartiallyReleased() || m_State.IsDispatchDisabled())
+    if (m_State.IsPartiallyReleased() || m_State.IsDispatchDisabled() ||
+        !PublishStagedActivation())
         return false;
     candidate.m_State->PendingPublication = false;
-    PublishStagedActivation();
     return true;
 }
 
@@ -1020,7 +1057,7 @@ bool ScriptMod::RegisterScriptBallType(const std::string &ballFile,
         return false;
     if (m_HostRegistrationMode == HostRegistrationMode::Validate)
         return true;
-    m_Context->RegisterBallType(ballFile.c_str(), ballId.c_str(), ballName.c_str(), objName.c_str(), friction,
+    m_Context->RegisterBallType(Registration(), ballFile.c_str(), ballId.c_str(), ballName.c_str(), objName.c_str(), friction,
                                 elasticity, mass, collGroup.c_str(), linearDamp, rotDamp, force, radius);
     return true;
 }
@@ -1038,7 +1075,7 @@ bool ScriptMod::RegisterScriptFloorType(const std::string &floorName,
         return false;
     if (m_HostRegistrationMode == HostRegistrationMode::Validate)
         return true;
-    m_Context->RegisterFloorType(floorName.c_str(), friction, elasticity, mass, collGroup.c_str(), enableColl);
+    m_Context->RegisterFloorType(Registration(), floorName.c_str(), friction, elasticity, mass, collGroup.c_str(), enableColl);
     return true;
 }
 
@@ -1062,7 +1099,7 @@ bool ScriptMod::RegisterScriptModulBall(const std::string &modulName,
         return false;
     if (m_HostRegistrationMode == HostRegistrationMode::Validate)
         return true;
-    m_Context->RegisterModulBall(modulName.c_str(), fixed, friction, elasticity, mass, collGroup.c_str(), frozen,
+    m_Context->RegisterModulBall(Registration(), modulName.c_str(), fixed, friction, elasticity, mass, collGroup.c_str(), frozen,
                                  enableColl, calcMassCenter, linearDamp, rotDamp, radius);
     return true;
 }
@@ -1086,7 +1123,7 @@ bool ScriptMod::RegisterScriptModulConvex(const std::string &modulName,
         return false;
     if (m_HostRegistrationMode == HostRegistrationMode::Validate)
         return true;
-    m_Context->RegisterModulConvex(modulName.c_str(), fixed, friction, elasticity, mass, collGroup.c_str(), frozen,
+    m_Context->RegisterModulConvex(Registration(), modulName.c_str(), fixed, friction, elasticity, mass, collGroup.c_str(), frozen,
                                    enableColl, calcMassCenter, linearDamp, rotDamp);
     return true;
 }
@@ -1098,7 +1135,7 @@ bool ScriptMod::RegisterScriptTrafo(const std::string &modulName) {
         return false;
     if (m_HostRegistrationMode == HostRegistrationMode::Validate)
         return true;
-    m_Context->RegisterTrafo(modulName.c_str());
+    m_Context->RegisterTrafo(Registration(), modulName.c_str());
     return true;
 }
 
@@ -1109,7 +1146,7 @@ bool ScriptMod::RegisterScriptModul(const std::string &modulName) {
         return false;
     if (m_HostRegistrationMode == HostRegistrationMode::Validate)
         return true;
-    m_Context->RegisterModul(modulName.c_str());
+    m_Context->RegisterModul(Registration(), modulName.c_str());
     return true;
 }
 
@@ -1284,7 +1321,7 @@ void ScriptMod::EnterPartiallyReleased(const std::string &reason, bool retryable
             "ScriptReloadPartiallyReleased",
             GetID() ? GetID() : "",
             "unload",
-            m_Entry.EntryPath.empty() ? std::string() : utils::Utf16ToUtf8(m_Entry.EntryPath),
+            m_Entry.EntryPath,
             m_State.GetPartialReleaseReason(),
             {{"state", "partially_released"},
              {"action", ScriptRecoveryActionName(action)},
@@ -1379,6 +1416,15 @@ bool ScriptMod::ReleaseRuntime() {
     m_Staging = false;
     m_State.ClearPartiallyReleased();
     m_State.MarkLoaded(false);
+    if (m_PendingPlaceholderRecovery) {
+        const std::string candidateId = m_Definition.Id;
+        ScriptModReloadTransaction transaction(*this, *m_PendingPlaceholderRecovery);
+        if (!transaction.RestoreFailedPlaceholderAfterRejectedRecovery(candidateId)) {
+            EnterPartiallyReleased("Script mod could not restore its failed-load placeholder.", false);
+            return false;
+        }
+        m_PendingPlaceholderRecovery.reset();
+    }
     return true;
 }
 
@@ -1636,7 +1682,7 @@ std::unique_ptr<ScriptModReloadCandidate> ScriptMod::PrepareReloadCandidate(cons
         return finishBuildFailure(buildFailure);
 
     ScriptReloadStateValidation stateValidation;
-    ScriptReloadStateValidator stateValidator(*this, state, options);
+    ScriptReloadStateValidator stateValidator(*this, state);
     auto finishStateValidationFailure = [&](const ScriptReloadStateValidator::Failure &failure) {
         if (failure.PublishDiagnostic)
             return finishWithDiagnosticFields(failure.Diagnostic, failure.Fields);
@@ -1648,7 +1694,8 @@ std::unique_ptr<ScriptModReloadCandidate> ScriptMod::PrepareReloadCandidate(cons
                              failure.Fields.empty() ? nullptr : &failure.Fields);
     };
     ScriptReloadStateValidator::Failure stateValidationFailure;
-    if (!stateValidator.Validate(stateValidation, stateValidationFailure))
+    if (!stateValidator.Validate(options.DryRun && options.CheckStateHooks,
+                                 stateValidation, stateValidationFailure))
         return finishStateValidationFailure(stateValidationFailure);
 
     builder.KeepPreparedRuntime();
@@ -1658,24 +1705,19 @@ std::unique_ptr<ScriptModReloadCandidate> ScriptMod::PrepareReloadCandidate(cons
     result.Fields = BuildReloadSnapshotFields(state.Snapshot);
     if (options.DryRun) {
         AppendReloadFields(result.Fields, {
-            {"stateHooksExecuted", stateValidation.DryRunStateHooksExecuted ? "true" : "false"},
-            {"stateHookValidation", stateValidation.DryRunStateHooksExecuted ? "executed" : (stateValidation.CurrentSavesState ? "declarations-only" : "not-needed")},
+            {"stateHooksExecuted", "false"},
+            {"stateHookValidation", stateValidation.CheckedSignatures ? "strict-signatures" :
+                                         (stateValidation.CurrentSavesState ? "declarations-only" : "not-needed")},
         });
-        if (stateValidation.DryRunStateHooksExecuted)
-            result.Fields.push_back({"stateKeys", std::to_string(stateValidation.DryRunStateKeyCount)});
+        result.Diagnostic = stateValidation.CheckedSignatures
+                                ? "Reload dry-run passed. State hook signatures were checked."
+                                : "Reload dry-run passed.";
     }
-    result.Diagnostic = stateValidation.DryRunStateHooksExecuted
-                            ? "Reload dry-run passed. State migration hooks executed without committing candidate runtime; old SaveState ran on the live runtime and must be pure."
-                            : options.DryRun
-                            ? stateValidation.CurrentSavesState
-                                  ? "Reload dry-run passed. State migration hook declarations were checked, but SaveState/MigrateState/RestoreState were not executed."
-                                  : "Reload dry-run passed."
-                            : std::string();
     SetReloadDiagnostic(std::string());
     if (m_Context && m_Context->GetModLoader().GetScriptDevTools()) {
         m_Context->GetModLoader().GetScriptDevTools()->PublishEvent(
             ScriptDevEventSeverity::Info, "ScriptReloadPrepared", GetID() ? GetID() : "", "reload",
-            state.Snapshot.CommitEntryPathUtf8, "Script reload candidate prepared.",
+            state.Snapshot.CommitEntry.EntryPath, "Script reload candidate prepared.",
             BuildReloadSnapshotEventFields(state.Snapshot), GetReloadAttemptId());
     }
     return candidate;
@@ -1698,7 +1740,7 @@ ScriptModReloadResult ScriptMod::CommitReloadCandidate(ScriptModReloadCandidate 
     }
 
     ScriptModReloadCandidate::State &state = *candidate.m_State;
-    result.SourcePath = state.Snapshot.CommitEntryPathUtf8;
+    result.SourcePath = state.Snapshot.CommitEntry.EntryPath;
 
     auto finish = [&](bool success,
                       const std::string &diagnostic,
@@ -1775,18 +1817,19 @@ ScriptModReloadResult ScriptMod::CommitReloadCandidate(ScriptModReloadCandidate 
                                                         &liveRuntimeFailureFields,
                                                         true);
 
+    if (liveRuntimeLoaded && !options.DeferPublication && !PublishStagedActivation()) {
+        Fail(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
+                                  "Could not publish the script reload candidate."));
+        liveRuntimeLoaded = false;
+    }
+
     if (liveRuntimeLoaded) {
         if (state.Snapshot.CommitEntry.RootDirectory == state.Snapshot.CompileEntry.RootDirectory)
             state.Snapshot.KeepStagedRoot();
         FenceCallbacksForCurrentFrame();
         state.Prepared = false;
         state.Committed = true;
-        if (!options.DeferPublication) {
-            PublishStagedActivation();
-            state.PendingPublication = false;
-        } else {
-            state.PendingPublication = true;
-        }
+        state.PendingPublication = options.DeferPublication;
         std::vector<ScriptModReloadDiagnosticField> fields = BuildReloadSnapshotFields(state.Snapshot);
         fields.push_back({"stateSaved", stateSaved ? "true" : "false"});
         if (stateSaved && savedState)
@@ -1798,11 +1841,9 @@ ScriptModReloadResult ScriptMod::CommitReloadCandidate(ScriptModReloadCandidate 
     const std::string reloadFailure = m_State.GetLastDiagnosticText().empty()
                                           ? "Reload candidate OnLoad failed."
                                           : m_State.GetLastDiagnosticText();
-    if (!ReleaseRuntime()) {
-        if (recoveringPlaceholder && state.RecoveryPromoted) {
-            if (!transaction.RestoreFailedPlaceholderAfterRejectedRecovery(candidateIdForRecovery))
-                m_State.DisableDispatch();
-        }
+    if (m_State.IsPartiallyReleased() || !ReleaseRuntime()) {
+        if (recoveringPlaceholder && state.RecoveryPromoted)
+            m_PendingPlaceholderRecovery = std::move(candidate.m_State);
         const std::string partialReason =
             m_State.GetPartialReleaseReason().empty()
                 ? std::string("Reload failed and releasing failed candidate entered partially_released.")
@@ -1812,6 +1853,7 @@ ScriptModReloadResult ScriptMod::CommitReloadCandidate(ScriptModReloadCandidate 
             {"action", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
             {"recovery", ScriptRecoveryActionName(m_State.GetRecoveryAction())},
         };
+        fields.push_back({"quarantined", "true"});
         AppendReloadFields(fields, std::move(liveRuntimeFailureFields));
         return finish(false, partialReason, &m_State.GetLastDiagnostic(), &fields);
     }
@@ -1828,7 +1870,6 @@ ScriptModReloadResult ScriptMod::CommitReloadCandidate(ScriptModReloadCandidate 
             failure.Message = "Failed-load recovery did not complete; fixed script was not loaded.";
         if (failure.RawMessage.empty() && failure.CompilerMessages.empty() && failure.StackTrace.empty())
             failure.RawMessage = reloadFailure;
-        Fail(failure);
         FenceCallbacksForCurrentFrame();
         std::vector<ScriptModReloadDiagnosticField> fields = {
             {"boundary", "failed_load_recovery"},
@@ -1853,8 +1894,7 @@ ScriptModReloadResult ScriptMod::CommitReloadCandidate(ScriptModReloadCandidate 
                                                      &rollbackRuntimeFailureFields,
                                                      true);
 
-    if (rollbackLoaded) {
-        PublishStagedActivation();
+    if (rollbackLoaded && PublishStagedActivation()) {
         FenceCallbacksForCurrentFrame();
         ScriptDiagnostic failure = reloadDiagnostic;
         failure.Phase = ScriptDiagnosticPhase::Runtime;
@@ -1912,14 +1952,14 @@ ScriptModReloadResult ScriptMod::RollbackCommittedCandidate(ScriptModReloadCandi
 
     ScriptModReloadCandidate::State &state = *candidate.m_State;
     state.PendingPublication = false;
-    result.SourcePath = state.Snapshot.CommitEntryPathUtf8;
+    result.SourcePath = state.Snapshot.CommitEntry.EntryPath;
     ScriptModReloadTransaction transaction(*this, candidate);
     const ScriptModEntry committedEntry = m_Entry;
     const std::string committedId = m_Definition.Id;
     ScriptModReloadTransaction::Failure rollbackFailure;
     if (!transaction.RestoreCommittedRuntimeToRetained(committedEntry, rollbackFailure)) {
         if (state.RecoveryPromoted)
-            (void)transaction.RestoreFailedPlaceholderAfterRejectedRecovery(committedId);
+            m_PendingPlaceholderRecovery = std::move(candidate.m_State);
         m_State.DisableDispatch();
         result.Diagnostic = !rollbackFailure.Diagnostic.Message.empty()
                                 ? rollbackFailure.Diagnostic.Message
@@ -1931,8 +1971,17 @@ ScriptModReloadResult ScriptMod::RollbackCommittedCandidate(ScriptModReloadCandi
         return result;
     }
     if (state.RecoveryPromoted) {
-        if (!transaction.RestoreFailedPlaceholderAfterRejectedRecovery(committedId))
+        if (transaction.RestoreFailedPlaceholderAfterRejectedRecovery(committedId)) {
+            state.RolledBack = true;
+            result.Success = true;
+            result.Diagnostic = "Batch reload restored the failed-load placeholder.";
+            result.Fields = {{"rollback", "success"}};
+        } else {
             m_State.DisableDispatch();
+            result.Diagnostic = "Batch reload could not restore the failed-load placeholder.";
+            result.Fields = {{"rollback", "failed"}, {"quarantined", "true"}};
+        }
+        return result;
     }
 
     bool rollbackLoaded = false;
@@ -1944,8 +1993,7 @@ ScriptModReloadResult ScriptMod::RollbackCommittedCandidate(ScriptModReloadCandi
                                                      false,
                                                      &rollbackRuntimeFailureFields,
                                                      true);
-    if (rollbackLoaded) {
-        PublishStagedActivation();
+    if (rollbackLoaded && PublishStagedActivation()) {
         FenceCallbacksForCurrentFrame();
         state.RolledBack = true;
         result.Success = true;
@@ -1999,6 +2047,11 @@ ScriptModReloadResult ScriptMod::TryHotReloadDryRun(const ScriptModReloadOptions
 
     std::unique_ptr<ScriptModReloadCandidate> candidate = PrepareReloadCandidate(dryRunOptions, result);
     candidate.reset();
+    if (m_State.IsPartiallyReleased()) {
+        const auto sourcePath = std::move(result.SourcePath);
+        result = MakePartiallyReleasedResult(result.ReloadAttemptId);
+        result.SourcePath = std::move(sourcePath);
+    }
     return result;
 }
 
@@ -2031,7 +2084,7 @@ ScriptModReloadResult ScriptMod::TryHotReload(const ScriptModReloadOptions &opti
 std::wstring ScriptMod::GetEntryPath() const {
     if (m_Entry.EntryPath.empty())
         return {};
-    return utils::ResolvePathW(m_Entry.EntryPath);
+    return utils::Utf8ToUtf16(utils::ResolvePathUtf8(m_Entry.EntryPath));
 }
 
 bool IsFailedScriptMod(const ModRecord *mod) {

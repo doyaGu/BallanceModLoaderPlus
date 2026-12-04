@@ -37,7 +37,7 @@ inline Result<std::vector<PrototypeInfo>> FindPrototypes(
     if (!session || !session->Api || !session->Handle)
         return Result<std::vector<PrototypeInfo>>::Failure(
             BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterface,
+    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2,
                        FindPrototypes))
         return Result<std::vector<PrototypeInfo>>::Failure(
             BML_ERROR_VERSION_MISMATCH);
@@ -172,7 +172,7 @@ inline Result<Behavior::Layout> ReadDeclared(
     const std::shared_ptr<SessionState> &session, Prototype prototype) {
     if (!session || !session->Api || !session->Handle)
         return Result<Behavior::Layout>::Failure(BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterface,
+    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2,
                        ReadDeclaredLayout))
         return Result<Behavior::Layout>::Failure(BML_ERROR_VERSION_MISMATCH);
 
@@ -331,7 +331,7 @@ inline Result<std::shared_ptr<const CompiledBlock>> Compiler::operator()(
     using Compiled = Result<std::shared_ptr<const CompiledBlock>>;
     if (!session || !session->Api || !session->Handle)
         return Compiled::Failure(BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterface, ValidateBlock))
+    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2, ValidateBlock))
         return Compiled::Failure(BML_ERROR_VERSION_MISMATCH);
 
     // The Loader checks the Block against the declared Layout; a Prototype
@@ -607,7 +607,7 @@ inline Result<ObservedValue> Patch::Read(const Handle &port) const {
                   "A Behavior Patch reads only an Edit::Port.");
     if (!*this)
         return Result<ObservedValue>::Failure(BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                        ReadPatchValue))
         return Result<ObservedValue>::Failure(BML_ERROR_VERSION_MISMATCH);
     const Result<BML_BehaviorPortRef> resolved = ResolvePort(port);
@@ -625,7 +625,7 @@ inline Result<void> Patch::Set(const Handle &port,
                   "A Behavior Patch writes only an Edit::Port.");
     if (!*this)
         return Result<void>::Failure(BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                        WritePatchValue))
         return Result<void>::Failure(BML_ERROR_VERSION_MISMATCH);
     const Result<BML_BehaviorPortRef> resolved = ResolvePort(port);
@@ -646,7 +646,7 @@ inline Result<ObservedValue> Plan::Instance::Read(
     const Edit::Port &port) const {
     if (!*this)
         return Result<ObservedValue>::Failure(BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                        ReadPlanInstanceValue))
         return Result<ObservedValue>::Failure(BML_ERROR_VERSION_MISMATCH);
     const Result<BML_BehaviorPortRef> resolved = ResolvePort(port);
@@ -661,7 +661,7 @@ inline Result<void> Plan::Instance::Set(
     const Edit::Port &port, const Value &value) const {
     if (!*this)
         return Result<void>::Failure(BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                        WritePlanInstanceValue))
         return Result<void>::Failure(BML_ERROR_VERSION_MISMATCH);
     const Result<BML_BehaviorPortRef> resolved = ResolvePort(port);
@@ -715,7 +715,7 @@ inline Result<Graph> Graph::ReadRun(
     std::shared_ptr<Detail::SessionState> session,
     BML_BehaviorRun run, View view) {
     if (!session || !session->Api || !session->Handle || !run ||
-        !BML_IFACE_HAS(session->Api, BML_BehaviorInterface, InspectRun))
+        !BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2, InspectRun))
         return Result<Graph>::Failure(BML_ERROR_INVALID_HANDLE);
     try {
         BML_BehaviorGraph wire{};
@@ -1259,7 +1259,7 @@ inline Result<NodeState> LiveNode::ReadStateRaw(
     std::int32_t queryIndex) const {
     if (!*this || !session)
         return Result<NodeState>::Failure(BML_ERROR_INVALID_HANDLE);
-    const BML_BehaviorInterface *api = session.Api();
+    const BML_BehaviorInterfaceV2 *api = session.Api();
     if (!api || !BML_BEHAVIOR_HAS_2_1(api))
         return Result<NodeState>::Failure(BML_ERROR_VERSION_MISMATCH);
 
@@ -1313,7 +1313,7 @@ inline Result<void> LiveNode::SendActivate(const Session &session,
                                            std::uint32_t flags) const {
     if (!*this || !session)
         return Result<void>::Failure(BML_ERROR_INVALID_HANDLE);
-    const BML_BehaviorInterface *api = session.Api();
+    const BML_BehaviorInterfaceV2 *api = session.Api();
     if (!api || !BML_BEHAVIOR_HAS_2_1(api))
         return Result<void>::Failure(BML_ERROR_VERSION_MISMATCH);
     BML_BehaviorActivateRequest request{};
@@ -1367,7 +1367,7 @@ inline BML_BehaviorSlotTarget LiveSlot::MakeWireTarget(
 inline Result<ObservedValue> LiveSlot::Read(const Session &session) const {
     if (!*this || !session)
         return Result<ObservedValue>::Failure(BML_ERROR_INVALID_HANDLE);
-    const BML_BehaviorInterface *api = session.Api();
+    const BML_BehaviorInterfaceV2 *api = session.Api();
     if (!api || !BML_BEHAVIOR_HAS_2_1(api))
         return Result<ObservedValue>::Failure(BML_ERROR_VERSION_MISMATCH);
     try {
@@ -1442,7 +1442,7 @@ inline Result<void> LiveSlot::Write(const Session &session,
                                     bool propagate) const {
     if (!*this || !session)
         return Result<void>::Failure(BML_ERROR_INVALID_HANDLE);
-    const BML_BehaviorInterface *api = session.Api();
+    const BML_BehaviorInterfaceV2 *api = session.Api();
     if (!api || !BML_BEHAVIOR_HAS_2_1(api))
         return Result<void>::Failure(BML_ERROR_VERSION_MISMATCH);
     const Selector slotSelector = Selector::At(m_Index);
@@ -1586,7 +1586,7 @@ inline Result<Behavior::Slot> ResolveLiveSlot(
 
 inline Result<std::uint64_t> Detail::Run::Set(
     const Behavior::Slot &slot, const Behavior::Value &value) const {
-    if (!*this || !BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface, Set))
+    if (!*this || !BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2, Set))
         return Result<std::uint64_t>::Failure(BML_ERROR_INVALID_HANDLE);
     BML_BehaviorSlotRef target = Wire::From(slot);
     const BML_BehaviorValue wire = Wire::From(value);
@@ -1620,7 +1620,7 @@ inline Result<std::uint64_t> Detail::Run::Set(
 inline Result<std::uint64_t> Detail::Run::Bind(
     const Behavior::Slot &slot, const Port &source,
     Relation relation) const {
-    if (!*this || !BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface, Bind))
+    if (!*this || !BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2, Bind))
         return Result<std::uint64_t>::Failure(BML_ERROR_INVALID_HANDLE);
     BML_BehaviorSlotRef target = Wire::From(slot);
     BML_BehaviorValueRef value{};
@@ -1655,7 +1655,7 @@ inline Result<std::uint64_t> Detail::Run::Settings(
 inline Result<std::uint64_t> Detail::Run::Settings(
     const std::vector<SlotValue> &values) const {
     if (!*this || values.size() == 0 ||
-        !BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface, Configure))
+        !BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2, Configure))
         return Result<std::uint64_t>::Failure(BML_ERROR_INVALID_HANDLE);
     try {
         std::vector<BML_BehaviorBinding> bindings;
@@ -2120,7 +2120,7 @@ inline Result<Instance> Block::SpawnIn(
         [&](const BML_BehaviorBlock *wire,
             const BML_BehaviorFramePolicy *policy, BML_BehaviorRun *run,
             BML_BehaviorRunInfo *info, BML_BehaviorStatus *status) {
-            if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+            if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                                AttachBlock))
                 return BML_ERROR_VERSION_MISMATCH;
             return m_Session->Api->AttachBlock(m_Session->Handle, graph, wire,
@@ -2227,7 +2227,7 @@ inline Result<void> Submission::SetEnabled(bool enabled) {
         return Result<void>::Failure(BML_ERROR_INVALID_HANDLE);
     const auto state = m_State;
     const auto &session = state->Session;
-    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterface, SetSubmissionEnabled))
+    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2, SetSubmissionEnabled))
         return Result<void>::Failure(BML_ERROR_VERSION_MISMATCH);
     auto status = Detail::EmptyStatus();
     const int code = Detail::WireCode(session->Api->SetSubmissionEnabled(
@@ -2300,7 +2300,7 @@ inline Result<std::vector<Submission::Installation>> Submission::Installations()
     if (!*this)
         return Entries::Failure(BML_ERROR_INVALID_HANDLE);
     const auto &session = m_State->Session;
-    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterface, ListInstallations))
+    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2, ListInstallations))
         return Entries::Failure(BML_ERROR_VERSION_MISMATCH);
     auto result = Detail::ReadSubmissionList<BML_BehaviorInstallation>(
         [&](auto *out, auto capacity, auto *count, auto *status) {
@@ -2331,7 +2331,7 @@ inline Result<void> Submission::Replace(First &&first, More &&...more) {
         return Result<void>::Failure(BML_ERROR_INVALID_HANDLE);
     const auto state = m_State;
     const auto &session = state->Session;
-    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterface, ReplaceSubmission))
+    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2, ReplaceSubmission))
         return Result<void>::Failure(BML_ERROR_VERSION_MISMATCH);
     try {
         std::vector<Target> targets;
@@ -2429,7 +2429,7 @@ inline Result<ObjectRef> Submission::Installation::Resolve(const Edit::Node &nod
     if (!state || !state->Handle)
         return Result<ObjectRef>::Failure(BML_ERROR_INVALID_HANDLE);
     const auto &session = state->Session;
-    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterface, ResolveInstallationNode))
+    if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2, ResolveInstallationNode))
         return Result<ObjectRef>::Failure(BML_ERROR_VERSION_MISMATCH);
     if (!state->OwnsSymbol(node.m_Edit, node.m_Scope, node.m_Id, m_Receipt.Binding))
         return Result<ObjectRef>::Failure(BML_ERROR_INVALID_PARAMETER);
@@ -2482,8 +2482,8 @@ inline Result<void> Submission::SetInput(const Edit::Port &port, const Value &va
     const auto &session = m_State->Session;
     const auto wire = Detail::Wire::From(value);
     auto status = Detail::EmptyStatus();
-    if (BML_IFACE_HAS(session->Api, BML_BehaviorInterface, ReadSubmissionBindings) &&
-        BML_IFACE_HAS(session->Api, BML_BehaviorInterface, SetSubmissionInputs)) {
+    if (BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2, ReadSubmissionBindings) &&
+        BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2, SetSubmissionInputs)) {
         auto bindings = Detail::ReadSubmissionList<std::uint64_t>(
             [&](auto *out, auto capacity, auto *count, auto *readStatus) {
                 return session->Api->ReadSubmissionBindings(session->Handle, m_State->Handle,
@@ -2518,7 +2518,7 @@ inline Result<void> Submission::SetInput(const Edit::Port &port, const Value &va
         code = session->Api->SetSubmissionInput(
             session->Handle, m_State->Handle, &ref.Value(), &wire, &status);
     } else {
-        if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterface, SetSubmissionInputs))
+        if (!BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2, SetSubmissionInputs))
             return Result<void>::Failure(BML_ERROR_VERSION_MISMATCH);
         try {
             std::vector<BML_BehaviorPortRef> ports;
@@ -2576,7 +2576,7 @@ inline Result<Submission> Session::Apply(
         return Result<Submission>::Failure(BML_ERROR_VERSION_MISMATCH);
     if (name.empty())
         return Result<Submission>::Failure(BML_ERROR_INVALID_PARAMETER);
-    if (!options.Enabled && !BML_IFACE_HAS(m_State->Api, BML_BehaviorInterface, SetSubmissionEnabled))
+    if (!options.Enabled && !BML_IFACE_HAS(m_State->Api, BML_BehaviorInterfaceV2, SetSubmissionEnabled))
         return Result<Submission>::Failure(BML_ERROR_VERSION_MISMATCH);
     try {
         std::vector<Target> targets;

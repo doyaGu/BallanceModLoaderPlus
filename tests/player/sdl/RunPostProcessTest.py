@@ -79,18 +79,30 @@ def run(args):
     scripts = host_abi.get("scripts", False) and not args.without_script_consumers
     if args.script_examples and not host_abi.get("scripts", False):
         raise RuntimeError("Script examples require a script-enabled runtime")
+    gate_ids = {1: "AbiGateOld", 2: "AbiGateNext"}
+    major_two_rejections = (
+        ("AbiGateWrongExtension", "Native Mod extension ABI mismatch for imgui", "extension"),
+        ("AbiGateOtherRuntime", "Native Mod ABI mismatch for runtime", "runtime"),
+    )
     for cycle in range(args.repeat):
         directory = Path(tempfile.mkdtemp(prefix=f"cycle-{cycle + 1}-", dir=args.output))
         runtime, player, identities = stage(args.runtime, args.probe, directory, args.mods_from,
                                             scripts, args.script_examples, args.tutorial_examples)
-        gate_ids = {1: "AbiGateOld", 2: "AbiGateNext"}
         if args.abi_gate_samples:
             gate_major = host_abi["mod_api_major"]
             if gate_major not in gate_ids:
                 raise RuntimeError(f"No Gate A constructor samples for host major {gate_major}")
-            for name in gate_ids.values():
+            gate_samples = list(gate_ids.values())
+            if gate_major == 2:
+                gate_samples.extend(name for name, _, _ in major_two_rejections)
+            marker = player.parent / "gate-a-constructors.txt"
+            marker.unlink(missing_ok=True)
+            for name in gate_samples:
                 sample = args.abi_gate_samples / (name + ".bmodp")
-                shutil.copy2(sample, runtime / "ModLoader" / "Mods" / sample.name)
+                staged = runtime / "ModLoader" / "Mods" / sample.name
+                shutil.copy2(sample, staged)
+                if staged.read_bytes() != sample.read_bytes():
+                    raise RuntimeError(f"Staging changed the ABI gate sample {sample.name}")
         result_path = directory / "result.json"
         env = os.environ.copy()
         env["BML_POSTPROCESS_RESULT"] = str(result_path)
@@ -122,13 +134,23 @@ def run(args):
         log = (runtime / "ModLoader" / "ModLoader.log").read_text(encoding="utf-8", errors="replace")
         if args.abi_gate_samples:
             expected, rejected = gate_ids[gate_major], gate_ids[3 - gate_major]
-            marker = player.parent / "gate-a-constructors.txt"
             constructors = marker.read_text().splitlines() if marker.exists() else []
             diagnostic = next((line for line in log.splitlines() if "Cannot load native Mod" in line
-                               and rejected + ".bmodp" in line), "")
+                               and rejected + ".bmodp" in line
+                               and (gate_major == 1 or "mod_api_major" in line)), "")
             if constructors != [expected] or not diagnostic:
                 raise RuntimeError(f"ABI admission failed: constructors={constructors}, rejection={diagnostic!r}")
             result.update(constructors=constructors, rejected_mod=rejected, abi_diagnostic=diagnostic)
+            if gate_major == 2:
+                for name, reason, key in major_two_rejections:
+                    filename = name + ".bmodp"
+                    rejected_sample = next((line for line in log.splitlines()
+                                            if "Cannot load native Mod" in line
+                                            and filename in line and reason in line), "")
+                    if not rejected_sample:
+                        raise RuntimeError(f"Missing {reason} rejection for {filename}; logs: {directory}")
+                    result[f"rejected_{key}_mod"] = filename
+                    result[f"{key}_abi_diagnostic"] = rejected_sample
         if host_abi.get("scripts", False) and (
                 "Registered BML AngelScript bindings" not in log or
                 "Unregistered BML AngelScript bindings" not in log or
@@ -179,7 +201,8 @@ if __name__ == "__main__":
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--mods-from", type=lambda p: Path(p).resolve())
     parser.add_argument("--abi-gate-samples", type=lambda p: Path(p).resolve(),
-                        help="Directory containing the CMake-built AbiGateOld and AbiGateNext modules")
+                        help="Directory with AbiGateOld and AbiGateNext, plus AbiGateWrongExtension "
+                             "and AbiGateOtherRuntime for host major 2")
     parser.add_argument("--expect-mod", action="append", default=[])
     parser.add_argument("--timeout", type=float, default=60)
     parser.add_argument("--dump-api", type=lambda p: Path(p).resolve())

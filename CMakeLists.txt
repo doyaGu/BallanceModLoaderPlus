@@ -94,6 +94,7 @@ bml_find_engine()
 include(BMLAbi)
 
 if (BML_ENABLE_ANGELSCRIPT)
+    include(BMLScriptVersion)
     if(NOT CKANGELSCRIPT_ROOT)
         if(DEFINED ENV{CKANGELSCRIPT_ROOT})
             set(CKANGELSCRIPT_ROOT "$ENV{CKANGELSCRIPT_ROOT}")
@@ -109,6 +110,11 @@ if (BML_ENABLE_ANGELSCRIPT)
             # Scope nested options to CKAngelScript. Both projects share the
             # engine provided by BML and build for the same runtime.
             function(bml_build_script_runtime)
+                if(DEFINED CKAS_ANGELSCRIPT_VERSION
+                        AND NOT CKAS_ANGELSCRIPT_VERSION STREQUAL BML_ANGELSCRIPT_VERSION)
+                    message(FATAL_ERROR "CKAS_ANGELSCRIPT_VERSION must be ${BML_ANGELSCRIPT_VERSION}")
+                endif()
+                set(CKAS_ANGELSCRIPT_VERSION "${BML_ANGELSCRIPT_VERSION}")
                 set(CKAS_RUNTIME "${BML_RUNTIME}")
                 set(CKAS_BUILD_CORE_TESTS OFF)
                 set(CKAS_INSTALL_DOCS OFF)
@@ -124,7 +130,7 @@ if (BML_ENABLE_ANGELSCRIPT)
         get_target_property(CKANGELSCRIPT_INCLUDE_DIR CKAngelScript CKAS_INCLUDE_DIR)
         get_target_property(CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR CKAngelScript CKAS_ANGELSCRIPT_INCLUDE_DIR)
     else()
-        bml_verify_script_package("${CKANGELSCRIPT_ROOT}")
+        bml_verify_script_package("${CKANGELSCRIPT_ROOT}" "${BML_ANGELSCRIPT_VERSION}")
         set(CKANGELSCRIPT_INCLUDE_DIR "${CKANGELSCRIPT_ROOT}/include")
         set(CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR "${CKANGELSCRIPT_ROOT}/include")
         set(CKANGELSCRIPT_RUNTIME_DLL
@@ -135,6 +141,7 @@ if (BML_ENABLE_ANGELSCRIPT)
     endif()
     if (EXISTS "${CKANGELSCRIPT_INCLUDE_DIR}/CKAngelScript.h"
             AND EXISTS "${CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR}/angelscript.h")
+        bml_verify_angelscript_header("${CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR}/angelscript.h")
         file(STRINGS "${CKANGELSCRIPT_INCLUDE_DIR}/CKAngelScript.h"
                 CKANGELSCRIPT_API_VERSION_LINE
                 REGEX "^#define[ \t]+CKAS_API_VERSION[ \t]+[0-9]+")

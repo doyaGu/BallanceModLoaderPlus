@@ -64,12 +64,17 @@ CKERROR ModManager::OnCKInit() {
 }
 
 CKERROR ModManager::OnCKEnd() {
-    if (!StopRuntime())
-        return CKERR_NOTINITIALIZED;
-    return m_ModContext->Shutdown() ? CK_OK : CKERR_NOTINITIALIZED;
+    m_PendingStop = PendingStop::End;
+    return CompletePendingStop();
 }
 
 CKERROR ModManager::OnCKPlay() {
+    if (m_PendingStop != PendingStop::None) {
+        const bool ending = m_PendingStop == PendingStop::End;
+        const CKERROR status = CompletePendingStop();
+        if (status != CK_OK || ending)
+            return status;
+    }
     if (m_Context->IsReseted() && m_Context->GetCurrentLevel() != nullptr &&
         !m_RenderContext && !StartRuntime())
         return CKERR_NOTINITIALIZED;
@@ -78,15 +83,27 @@ CKERROR ModManager::OnCKPlay() {
 }
 
 CKERROR ModManager::OnCKReset() {
+    if (m_PendingStop != PendingStop::End)
+        m_PendingStop = PendingStop::Reset;
+    return CompletePendingStop();
+}
+
+CKERROR ModManager::CompletePendingStop() {
     if (!StopRuntime())
         return CKERR_NOTINITIALIZED;
-    if (m_ModContext)
+    if (m_PendingStop == PendingStop::End) {
+        if (!m_ModContext->Shutdown())
+            return CKERR_NOTINITIALIZED;
+    } else {
         m_ModContext->ResetVirtoolsWorld();
-
+    }
+    m_PendingStop = PendingStop::None;
     return CK_OK;
 }
 
 CKERROR ModManager::PreClearAll() {
+    if (m_PendingStop != PendingStop::None)
+        return CompletePendingStop();
     if (m_ModContext)
         m_ModContext->ResetVirtoolsWorld();
     return CK_OK;
@@ -99,6 +116,8 @@ CKERROR ModManager::SequenceToBeDeleted(CK_ID *objids, int count) {
 }
 
 CKERROR ModManager::PreProcess() {
+    if (m_PendingStop != PendingStop::None)
+        return CK_OK;
     if (!m_ModContext || !m_ModContext->IsInited() || !m_RenderContext)
         return CK_OK;
 
@@ -244,6 +263,10 @@ bool ModManager::StopRuntime() {
 }
 
 CKERROR ModManager::PostProcess() {
+    if (m_PendingStop != PendingStop::None) {
+        TickCompletionGuard tickCompletion(*m_ModContext);
+        return CompletePendingStop();
+    }
     if (!m_ModContext || !m_ModContext->IsInited() || !m_RenderContext)
         return CK_OK;
 

@@ -125,8 +125,8 @@ namespace {
                    : BML_ERROR_INVALID_PARAMETER;
     }
 
-    const BML_ModMenuInterface FacadeInterface = {
-        BML_IFACE_HEADER(BML_ModMenuInterface, BML_MOD_MENU_INTERFACE_ID,
+    const BML_ModMenuInterfaceV2 FacadeInterface = {
+        BML_IFACE_HEADER(BML_ModMenuInterfaceV2, BML_MOD_MENU_INTERFACE_ID,
                          BML_MOD_MENU_INTERFACE_MAJOR, BML_MOD_MENU_INTERFACE_MINOR),
         &RegisterFacadePage,
         &UnregisterFacadePage,

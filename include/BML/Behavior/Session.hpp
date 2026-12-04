@@ -37,7 +37,7 @@ public:
                                     BML_BEHAVIOR_INTERFACE_MAJOR, &found);
         if (code != BML_OK)
             return Result<Session>::Failure(code);
-        const auto *api = static_cast<const BML_BehaviorInterface *>(found);
+        const auto *api = static_cast<const BML_BehaviorInterfaceV2 *>(found);
         // The facade needs the complete 1.0 interface. Later minor members are
         // probed at their call sites instead of rejecting an older loader here.
         if (!api || !BML_BEHAVIOR_HAS_1_0(api))
@@ -68,7 +68,7 @@ public:
     // closed when the last value built from this Session drops it, or at once
     // when Adopt fails.
     [[nodiscard]] static Result<Session> Adopt(
-        const BML_BehaviorInterface *api, BML_BehaviorSession handle) {
+        const BML_BehaviorInterfaceV2 *api, BML_BehaviorSession handle) {
         return Adopt(api, handle, Detail::EmptyStatus());
     }
 
@@ -98,7 +98,7 @@ public:
     [[nodiscard]] Result<ObjectRef> Reference(CK_ID object) const {
         if (!*this)
             return Result<ObjectRef>::Failure(BML_ERROR_INVALID_HANDLE);
-        if (!BML_IFACE_HAS(m_State->Api, BML_BehaviorInterface, Reference))
+        if (!BML_IFACE_HAS(m_State->Api, BML_BehaviorInterfaceV2, Reference))
             return Result<ObjectRef>::Failure(BML_ERROR_VERSION_MISMATCH);
         ObjectRef reference{};
         BML_BehaviorStatus status = Detail::EmptyStatus();
@@ -191,16 +191,16 @@ public:
     [[nodiscard]] BML_BehaviorSession Handle() const noexcept {
         return m_State ? m_State->Handle : nullptr;
     }
-    [[nodiscard]] const BML_BehaviorInterface *Api() const noexcept {
+    [[nodiscard]] const BML_BehaviorInterfaceV2 *Api() const noexcept {
         return m_State ? m_State->Api : nullptr;
     }
 
 private:
     [[nodiscard]] static Result<Session> Adopt(
-        const BML_BehaviorInterface *api, BML_BehaviorSession handle,
+        const BML_BehaviorInterfaceV2 *api, BML_BehaviorSession handle,
         const BML_BehaviorStatus &status) {
         struct SessionHandle {
-            const BML_BehaviorInterface *Api = nullptr;
+            const BML_BehaviorInterfaceV2 *Api = nullptr;
             BML_BehaviorSession Value = nullptr;
             ~SessionHandle() {
                 if (Api && Value)

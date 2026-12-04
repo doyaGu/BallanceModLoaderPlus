@@ -30,8 +30,8 @@ BML_RECORD(BML_InterfaceHeader, 12, 24);
 BML_RECORD(BML_ModDependency, 16, 32);
 BML_RECORD(BML_ModDefinition, 40, 80);
 BML_RECORD(BML_ModInfo, 32, 40);
-BML_RECORD(BML_ModCallbacks, 20, 40);
-BML_RECORD(BML_ModInterface, 28, 56);
+BML_RECORD(BML_ModCallbacksV2, 20, 40);
+BML_RECORD(BML_ModInterfaceV2, 28, 56);
 BML_RECORD(BML_ModContextInterface, 48, 96);
 BML_RECORD(BML_GameEventPayload, 8, 16);
 BML_RECORD(BML_GameEventSubscription, 20, 40);
@@ -60,17 +60,17 @@ BML_RECORD(BML_ImGuiDeferredDrawCommand, 16, 32);
 BML_RECORD(BML_ImGuiInterface, 32, 64);
 BML_RECORD(BML_UIHUDState, 12, 16);
 BML_RECORD(BML_UIInputCapture, 12, 16);
-BML_RECORD(BML_UIInterface, 44, 88);
-BML_RECORD(BML_SpeedrunInterface, 36, 72);
+BML_RECORD(BML_UIInterfaceV2, 44, 88);
+BML_RECORD(BML_SpeedrunInterfaceV2, 36, 72);
 BML_RECORD(BML_SceneInterface, 48, 96);
 BML_RECORD(BML_ModMenuPageFrame, 272, 280);
-BML_RECORD(BML_ModMenuInterface, 36, 72);
+BML_RECORD(BML_ModMenuInterfaceV2, 36, 72);
 _Static_assert(BML_TIMER_EVENT_1_0_SIZE == BML_ABI_SIZE(52, 60), "timer prefix excludes padding");
 static int BML_CDECL Notify(void *data, BML_ModContextHandle context) {
     (void)data;
     (void)context;
     return BML_OK;
 }
-static const BML_ModCallbacks Callbacks = {.StructSize = sizeof(BML_ModCallbacks),
+static const BML_ModCallbacksV2 Callbacks = {.StructSize = sizeof(BML_ModCallbacksV2),
                                            .OnLoad = Notify};
-const BML_ModCallbacks *BML_TestNativeCallingConvention(void) { return &Callbacks; }
+const BML_ModCallbacksV2 *BML_TestNativeCallingConvention(void) { return &Callbacks; }

@@ -16,7 +16,7 @@ template <class Body> int Register(BML_ModContextHandle h, Body &&body) {
         if (const auto *native = ctx.GetModLoader().FindNativeMod(&owner);
             native && !native->IsLoading())
             return BML_ERROR_FROZEN;
-        body(ctx);
+        body(ctx, owner);
         return BML_OK;
     });
 }
@@ -46,8 +46,8 @@ int BML_CDECL RegisterBallType(BML_ModContextHandle h, const BML_BallTypeDefinit
         !Finite(d->Friction, d->Elasticity, d->Mass, d->LinearDamp, d->RotDamp, d->Force,
                 d->Radius))
         return BML_ERROR_INVALID_PARAMETER;
-    return Register(h, [&](ModContext &ctx) {
-        ctx.RegisterBallType(d->BallFile, d->BallId, d->BallName, d->ObjectName, d->Friction,
+    return Register(h, [&](ModContext &ctx, const ModRecord &owner) {
+        ctx.RegisterBallType(owner, d->BallFile, d->BallId, d->BallName, d->ObjectName, d->Friction,
                              d->Elasticity, d->Mass, d->CollisionGroup, d->LinearDamp, d->RotDamp,
                              d->Force, d->Radius);
     });
@@ -58,8 +58,8 @@ int BML_CDECL RegisterFloorType(BML_ModContextHandle h, const BML_FloorTypeDefin
         !d->CollisionGroup || d->EnableCollision > 1 ||
         !Finite(d->Friction, d->Elasticity, d->Mass))
         return BML_ERROR_INVALID_PARAMETER;
-    return Register(h, [&](ModContext &ctx) {
-        ctx.RegisterFloorType(d->Name, d->Friction, d->Elasticity, d->Mass, d->CollisionGroup,
+    return Register(h, [&](ModContext &ctx, const ModRecord &owner) {
+        ctx.RegisterFloorType(owner, d->Name, d->Friction, d->Elasticity, d->Mass, d->CollisionGroup,
                               d->EnableCollision != 0);
     });
 }
@@ -70,8 +70,8 @@ int BML_CDECL RegisterModulBall(BML_ModContextHandle h, const BML_ModulBallDefin
         d->CalcMassCenter > 1 ||
         !Finite(d->Friction, d->Elasticity, d->Mass, d->LinearDamp, d->RotDamp, d->Radius))
         return BML_ERROR_INVALID_PARAMETER;
-    return Register(h, [&](ModContext &ctx) {
-        ctx.RegisterModulBall(d->Name, d->Fixed != 0, d->Friction, d->Elasticity, d->Mass,
+    return Register(h, [&](ModContext &ctx, const ModRecord &owner) {
+        ctx.RegisterModulBall(owner, d->Name, d->Fixed != 0, d->Friction, d->Elasticity, d->Mass,
                               d->CollisionGroup, d->StartFrozen != 0, d->EnableCollision != 0,
                               d->CalcMassCenter != 0, d->LinearDamp, d->RotDamp, d->Radius);
     });
@@ -83,8 +83,8 @@ int BML_CDECL RegisterModulConvex(BML_ModContextHandle h, const BML_ModulConvexD
         d->CalcMassCenter > 1 ||
         !Finite(d->Friction, d->Elasticity, d->Mass, d->LinearDamp, d->RotDamp))
         return BML_ERROR_INVALID_PARAMETER;
-    return Register(h, [&](ModContext &ctx) {
-        ctx.RegisterModulConvex(d->Name, d->Fixed != 0, d->Friction, d->Elasticity, d->Mass,
+    return Register(h, [&](ModContext &ctx, const ModRecord &owner) {
+        ctx.RegisterModulConvex(owner, d->Name, d->Fixed != 0, d->Friction, d->Elasticity, d->Mass,
                                 d->CollisionGroup, d->StartFrozen != 0, d->EnableCollision != 0,
                                 d->CalcMassCenter != 0, d->LinearDamp, d->RotDamp);
     });
@@ -93,13 +93,13 @@ int BML_CDECL RegisterModulConvex(BML_ModContextHandle h, const BML_ModulConvexD
 int BML_CDECL RegisterTrafo(BML_ModContextHandle h, const BML_TrafoDefinition *d) {
     if (!d || d->StructSize < BML_TRAFO_DEFINITION_1_0_SIZE || !d->Name || !*d->Name)
         return BML_ERROR_INVALID_PARAMETER;
-    return Register(h, [&](ModContext &ctx) { ctx.RegisterTrafo(d->Name); });
+    return Register(h, [&](ModContext &ctx, const ModRecord &owner) { ctx.RegisterTrafo(owner, d->Name); });
 }
 
 int BML_CDECL RegisterModul(BML_ModContextHandle h, const BML_ModulDefinition *d) {
     if (!d || d->StructSize < BML_MODUL_DEFINITION_1_0_SIZE || !d->Name || !*d->Name)
         return BML_ERROR_INVALID_PARAMETER;
-    return Register(h, [&](ModContext &ctx) { ctx.RegisterModul(d->Name); });
+    return Register(h, [&](ModContext &ctx, const ModRecord &owner) { ctx.RegisterModul(owner, d->Name); });
 }
 
 int BML_CDECL ReadGameplayState(BML_GameplayState *out) {

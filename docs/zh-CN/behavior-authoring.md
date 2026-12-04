@@ -1,6 +1,6 @@
 # Behavior 编写
 
-`BML/Behavior.hpp` 是 Native Mod 使用 Virtools Behavior 的稳定 C++ interface。它能创建和执行使用受支持参数类型的已注册 Building Block、从零创建顶层 Script graph、读取和修改 Behavior graph，也能对既有 live 节点和参数槽进行受检的运行期状态读取、激活和参数读写。`BML/Behavior.h` 暴露版本化的 `bml.behavior` C seam（当前 `2.1`，与 `2.0` 尾部二进制兼容）；一般 C++ 作者不需要直接操作其中的 wire DTO。Native Mod 必须使用匹配宿主平台与 ABI 的 SDL SDK。
+`BML/Behavior.hpp` 是 Native Mod 使用 Virtools Behavior 的稳定 C++ interface。它能创建和执行使用受支持参数类型的已注册 Building Block、从零创建顶层 Script graph、读取和修改 Behavior graph，也能对既有 live 节点和参数槽进行受检的运行期状态读取、激活和参数读写。`BML/Behavior.h` 暴露版本化的 `bml.behavior.v2` C seam（当前 `2.1`，与 `2.0` 尾部二进制兼容）；一般 C++ 作者不需要直接操作其中的 wire DTO。Native Mod 必须使用匹配宿主平台与 ABI 的 SDL SDK。
 
 `BML::Behavior` 中的领域类型和 `BML/Behavior.h` 中的版本化 C function table 是公开接口。`BML::Behavior::Detail` 只承载 header-only 实现；Mod 不应直接引用其中的名称，其源码兼容性不作保证。
 
@@ -13,15 +13,15 @@
 
 static void UseBehavior(BML_ModContextHandle ctx) {
     const void *found = NULL;
-    const BML_BehaviorInterface *behavior;
+    const BML_BehaviorInterfaceV2 *behavior;
     BML_BehaviorStatus status = {0};
     BML_BehaviorSession session = NULL;
 
     if (BML_GetInterface(BML_BEHAVIOR_INTERFACE_ID,
                          BML_BEHAVIOR_INTERFACE_MAJOR, &found) != BML_OK)
         return;
-    behavior = (const BML_BehaviorInterface *) found;
-    if (!BML_IFACE_HAS(behavior, BML_BehaviorInterface, CloseSession))
+    behavior = (const BML_BehaviorInterfaceV2 *) found;
+    if (!BML_IFACE_HAS(behavior, BML_BehaviorInterfaceV2, CloseSession))
         return;
 
     status.StructSize = sizeof(status);
@@ -33,7 +33,7 @@ static void UseBehavior(BML_ModContextHandle ctx) {
 }
 ```
 
-每个带 `StructSize` 的结构都应先填写该字段。1.0 的数据结构布局不再改变；后续次版本可以在 `BML_BehaviorInterface` 末尾追加函数指针，需要更多数据时则新增结构类型，不扩展现有结构。
+每个带 `StructSize` 的结构都应先填写该字段。1.0 的数据结构布局不再改变；后续次版本可以在 `BML_BehaviorInterfaceV2` 末尾追加函数指针，需要更多数据时则新增结构类型，不扩展现有结构。
 
 输入字符串和数组只在调用期间借用。Frame、Graph 和 Layout 的变长读取要么写入完整结果，要么只报告所需缓冲区大小。完整 1.0 API 使用 `BML_BEHAVIOR_HAS_1_0` 检查，后续新增成员使用 `BML_IFACE_HAS`。
 
@@ -147,7 +147,7 @@ if (!opened) {
 m_Behavior = std::move(opened).Value();
 ```
 
-Loader 会校验显式传入的 `ctx` 能力句柄，并把 Session 绑定到当前 Mod generation。Session 跨 world reset 保持有效；run、Script、Watch 和 Patch 等 world-bound 对象不会。Mod 卸载时，Loader 会先停止新 admission，并在模块释放前完成 callback 和 native Behavior 的退役。
+Loader 会校验显式传入的 `ctx` 能力句柄，并把 Session 绑定到当前 Mod generation。Session 跨 world reset 保持有效。绑定到旧 world 的 Run、Script、Watch 和 Patch 会失效。替换宿主会使旧宿主的 Session 失效。同一进程内，Session、Run 和 Watch 句柄均不会复用。Mod 卸载时，Loader 会先停止新 admission，并在模块释放前完成 callback 和 native Behavior 的退役。
 
 `Behavior::Result<T>` 是共用 `BML::Result<T, Behavior::Status>` 的别名，只有诊断信息属于 Behavior。对具名 Result 调用 `Result<T>::Value()` 会借用其中的值；对临时 Result 调用 `.Value()` 或对具名 Result 调用 `std::move(result).Value()` 会把 move-only 领域对象的所有权移出，同时清空 Result 中保存的值并保留 `Code()` 与 `GetStatus()` 供诊断读取。
 
@@ -379,7 +379,7 @@ graph owner 和 object identity。Port 保留所属 Node 的 layout generation�
 
 ### 受检的运行期节点与参数槽访问
 
-`Graph` 快照不可变，只反映检查时刻的值。如果 Mod 需要每帧查询节点激活状态、命令式激活输入或读写运行期参数值（由 `bml.behavior 2.1` 提供，C 端通过 `BML_BEHAVIOR_HAS_2_1` 检测），可从快照获取轻量句柄：
+`Graph` 快照不可变，只反映检查时刻的值。如果 Mod 需要每帧查询节点激活状态、命令式激活输入或读写运行期参数值（由 `bml.behavior.v2 2.1` 提供，C 端通过 `BML_BEHAVIOR_HAS_2_1` 检测），可从快照获取轻量句柄：
 
 ```cpp
 auto node = graph->FindFirst("TT Set Dynamic Position");
@@ -389,13 +389,24 @@ auto sectorSlot = nextNode->Pout(0).Destination(0); // BML::Behavior::LiveSlot
 if (auto state = liveDynPos.ReadState(session, SlotKind::Out, 1); state && state->Active) {
     // state->QuerySlotActive 给出 Out(1) 的精确激活状态（支持超过 64 个端口）。
 }
-(void)liveDynPos.ActivateInput(session, 0, /*activateNode=*/true, /*activateParent=*/false);
-if (auto sector = sectorSlot.ReadAs<std::int32_t>(session))
-    (void)sectorSlot.Write(session, sector.Value() + 1);
+auto sector = sectorSlot.ReadAs<std::int32_t>(session);
+if (!sector)
+    return;
+auto written = sectorSlot.Write(session, sector.Value() + 1);
+if (!written)
+    return;
+auto activated = liveDynPos.ActivateInput(session, 0, /*activateNode=*/true);
+if (!activated) {
+    if (auto restored = sectorSlot.Write(session, sector.Value()); !restored)
+        ctx.Log().Warn("Could not restore the previous sector.");
+    return;
+}
 ```
 
 - `LiveNode`（由 `Node::Live()`、`LiveNode::FromNode(ref, layoutGen)` 或 `LiveNode::FromScript(ref)` 构造）提供 `ReadState(session)`（读取整节点状态，兼容 `FromScript`）、`ReadState(session, queryKind, queryIndex)`（按索引查询 `In`/`Out` 端口，要求非零 `LayoutGeneration`）、`IsActive`、`IsInputActive`、`IsOutputActive`、`Activate`、`ActivateInput(session, index, activateNode, activateParent)` 和 `ActivateSceneReset`（用于顶层脚本）。每次调用都会校验游戏线程、对象存活、layout generation 和端口边界。
 - `LiveSlot`（由 `Port::Live(SlotSource)` 或 `Port::Destination(index)` 构造）提供 `Read`、`ReadAs<T>` 与 `Write(session, value, propagate)`。`SlotSource` 显式区分 `Real`（默认）、`Direct`、`Shared` 与 `Destination`（`Pout` 目标参数）。对 `CKParameterOperation` 输出的直接写入会被 `SourceConflict` 拒绝；`Pout` 写入默认 `propagate = false`（仅更新该 `Pout` 自身），显式传入 `propagate = true` 时才向目标传播。
+
+在修改游戏状态前检查每次 live 操作的结果。修改场景对象或记录存档点之前，先读取并校验参数。如果写入和激活共同完成一个操作，请保存原值，以便在激活失败时恢复。
 
 Watch 每个 game frame 采样一次 graph、layout 或 value。callback 或观察失败后，Watch 保留第一条 `Status`，进入 `Failed` 并停止后续 callback。被观察的 graph 或 Node 被删除时，Watch 同样失败，不会跟随之后复用该 CK_ID 的对象。采样值按存储的 bit 比较，NaN 不会被每帧报告为变化。
 
@@ -754,7 +765,7 @@ if (made) {
 
 所有 Behavior 操作都要求 game thread，Close 也一样。在其他线程调用会返回 `BML_ERROR_WRONG_THREAD`，不做任何改动。facade 值也应在 game thread 销毁：在其他线程运行的析构函数关不掉它持有的资源，Loader 要等 Mod retire 时才回收。所有 `Result<T>` 都同时包含稳定错误类别和 `Status`；控制流只应判断 error/phase，不应解析 message 文本。
 
-作为 graph、Node 或 owner 传入的 `ObjectRef` 已失效或指向错误种类的对象时，返回 `BML_ERROR_OBJECT_INVALID`。Block、值写入或 edit program 中失效的 Target 或 object 值同样返回 `BML_ERROR_OBJECT_INVALID`，`Status` 以 `TargetInvalid` 或 `SourceInvalid` 指出出错的字段。object Target 完全没有给出引用时，Block 格式错误，返回 `BML_ERROR_INVALID_PARAMETER`。已关闭的 Session、run、Watch、Patch、Plan 或 Script handle 返回 `BML_ERROR_INVALID_HANDLE`。
+作为 graph、Node 或 owner 传入的 `ObjectRef` 已失效或指向错误种类的对象时，返回 `BML_ERROR_OBJECT_INVALID`。Block、值写入或 edit program 中失效的 Target 或 object 值同样返回 `BML_ERROR_OBJECT_INVALID`，`Status` 以 `TargetInvalid` 或 `SourceInvalid` 指出出错的字段。object Target 完全没有给出引用时，Block 格式错误，返回 `BML_ERROR_INVALID_PARAMETER`。Session、Run、Watch、Patch、Plan 或 Script 句柄为空或已失效时，返回 `BML_ERROR_INVALID_HANDLE`。对已失效的非空句柄重复调用 `CloseSession`、`CloseRun` 或 `CloseWatch` 是安全的。C 接口在失败时会清零输出句柄、计数与固定结构体字段，并保留调用方提供的 `StructSize`。缓冲区太小时，接口仍会报告所需的条目数和字节数。
 
 高频路径应复用 `Block`、`Frames` 和已有 graph snapshot。Block 会共享已编译的 C descriptor；`TakeFrames(Frames&)` 在容量足够时避免额外分配；Node、Port、Link、ParameterOperation、LinkRange 和 Frame 都是 view，不复制 record 或 string，两个方向的 LinkRange 都使用 snapshot 自带的索引。Plan 只处理 Loader 报告为已变化的 Script 名称；disabled definition 和 Replace 中未变化的前缀不会重建 native graph。
 
@@ -762,4 +773,4 @@ if (made) {
 `LastStatus` 表示调和失败时才读取详细错误。Plan 已稳定且 Script 集合没有变化时，
 每帧不扫描 Script、不解析 Edit、不触发 native 安装，也不分配内存。
 
-当前公开 interface 直接暴露 native Parameter Operation，但不在其上另造一套 expression language。`bml.behavior 1.0` 不包含第三方 parameter format registration、active Node replacement 或精确的 DataChanged observer。缺少这些能力时会明确返回 unavailable/unsupported，不会把未知 Virtools parameter 当作任意 bytes 复制。这些是 1.0 的范围边界，不是对相邻能力已经实现的暗示。
+当前公开 interface 直接暴露 native Parameter Operation，但不在其上另造一套 expression language。`bml.behavior.v2 2.1` 不包含第三方 parameter format registration、active Node replacement 或精确的 DataChanged observer。缺少这些能力时会明确返回 unavailable/unsupported，不会把未知 Virtools parameter 当作任意 bytes 复制。

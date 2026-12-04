@@ -43,15 +43,20 @@ BML::Engine::ObjectRef<T> ToRef(const BML::Context &ctx, T *ptr) {
     return r ? BML::Engine::ObjectRef<T>(r.Value()) : BML::Engine::ObjectRef<T>{};
 }
 
-void RunPhysics(BML::Behavior::Session &s, const BML::Context &c,
+bool RunPhysics(BML::Behavior::Session &s, const BML::Context &c,
                 BML::Behavior::Blocks::Physicalize::Options o, int input = 0) {
-    if (!s)
-        s = BML::Behavior::Session::Open(c).Value();
-    auto block = BML::Behavior::Blocks::Physicalize::Make(s, std::move(o)).Value();
-    (void)block.Call(BML::Behavior::Selector::At(input), BML::Behavior::Ignore()).Value();
+    if (!s) {
+        auto opened = BML::Behavior::Session::Open(c);
+        if (!opened)
+            return false;
+        s = std::move(opened).Value();
+    }
+    const auto block = BML::Behavior::Blocks::Physicalize::Make(s, std::move(o));
+    return block && block.Value().Call(
+        BML::Behavior::Selector::At(input), BML::Behavior::Ignore());
 }
 
-void Unphysicalize(BML::Behavior::Session &s, const BML::Context &c, CK3dEntity *target) {
+bool Unphysicalize(BML::Behavior::Session &s, const BML::Context &c, CK3dEntity *target) {
     BML::Behavior::Blocks::Physicalize::Options o;
     o.Target = target;
     o.Fixed = false;
@@ -63,10 +68,10 @@ void Unphysicalize(BML::Behavior::Session &s, const BML::Context &c, CK3dEntity 
     o.CalculateMassCenter = false;
     o.LinearDamping = .1f;
     o.RotationalDamping = .1f;
-    RunPhysics(s, c, std::move(o), 1);
+    return target && RunPhysics(s, c, std::move(o), 1);
 }
 
-void PhysicalizeBall(BML::Behavior::Session &s, const BML::Context &c, CK3dEntity *target,
+bool PhysicalizeBall(BML::Behavior::Session &s, const BML::Context &c, CK3dEntity *target,
                      float friction, float elasticity, float mass, float linear, float rotational,
                      const char *surface) {
     BML::Behavior::Blocks::Physicalize::Options o;
@@ -83,7 +88,7 @@ void PhysicalizeBall(BML::Behavior::Session &s, const BML::Context &c, CK3dEntit
     o.CollisionSurface = surface ? surface : "";
     o.Geometry = BML::Behavior::Blocks::Physicalize::Shape::Ball;
     o.Radius = 2.0f;
-    RunPhysics(s, c, std::move(o));
+    return target && RunPhysics(s, c, std::move(o));
 }
 } // namespace
 
@@ -105,11 +110,11 @@ void DualBallControl::OnLoad(const BML::Context &ctx) {
     (void)events.OnLoadObject(
         [this](const BML::Context &c, const BML::Mod::LoadObjectEvent &event) {
             if (event.IsMap) {
-                m_DualActive = false;
+                ReleaseLevel();
                 CK3dObject *ps = BML::Engine::TryFind<CK3dObject>(c, "PS_FourFlames_01_Dual");
                 CKGroup *pcs = BML::Engine::TryFind<CKGroup>(c, "PC_Checkpoints");
                 CKGroup *prs = BML::Engine::TryFind<CKGroup>(c, "PR_Resetpoints");
-                if (ps != nullptr && pcs != nullptr && prs != nullptr) {
+                if (m_DualBalls.size() >= 3 && ps && pcs && prs) {
                     m_DualFlames.push_back(ps);
                     for (int i = 1; i <= pcs->GetObjectCount(); i++) {
                         std::string pcname = "PC_TwoFlames_0" + std::to_string(i) + "_Dual";
@@ -140,16 +145,37 @@ void DualBallControl::OnLoad(const BML::Context &ctx) {
             }
 
             if (ResourceIs(event.Filename, "3D Entities\\Balls.nmo")) {
-                auto *engine = BML::Engine::BorrowContext(c).Value();
-                CKDataArray *physBall =
-                    BML::Engine::TryFind<CKDataArray>(c, "Physicalize_GameBall");
+                auto *engine = BML::Engine::BorrowContext(c).ValueOr(nullptr);
+                auto *physBall = BML::Engine::TryFind<CKDataArray>(c, "Physicalize_GameBall");
+                if (!engine || !physBall)
+                    return;
+
+                std::vector<CK3dObject *> balls;
+                std::vector<CK3dObject *> copies;
+                std::vector<PhysicsBall> physics;
+                std::vector<std::string> trafos;
+                struct DeleteCopies {
+                    CKContext *Engine;
+                    std::vector<CK3dObject *> &Copies;
+                    bool Keep = false;
+                    ~DeleteCopies() {
+                        if (!Keep) {
+                            for (auto *copy : Copies)
+                                Engine->DestroyObject(copy);
+                        }
+                    }
+                } cleanup{engine, copies};
+                copies.reserve(physBall->GetRowCount());
                 for (int i = 0; i < physBall->GetRowCount(); i++) {
                     const char *name = StringCell(*physBall, i, 0);
                     if (!name || !*name)
                         continue;
                     const std::string ballName(name);
-                    CK3dObject *ballObj = BML::Engine::TryFind<CK3dObject>(c, name);
-                    m_Balls.push_back(ballObj);
+                    auto *ball = BML::Engine::TryFind<CK3dObject>(c, name);
+                    if (!ball || ballName.size() < 5) {
+                        c.Log().Warn("Could not find a ball for DualBallControl.");
+                        return;
+                    }
 
                     CKDependencies dep;
                     dep.Resize(40);
@@ -158,26 +184,40 @@ void DualBallControl::OnLoad(const BML::Context &ctx) {
                     dep[CKCID_OBJECT] =
                         CK_DEPENDENCIES_COPY_OBJECT_NAME | CK_DEPENDENCIES_COPY_OBJECT_UNIQUENAME;
                     dep[CKCID_SCENEOBJECT] = CK_DEPENDENCIES_COPY_SCENEOBJECT_SCENES;
-                    ballObj = static_cast<CK3dObject *>(engine->CopyObject(ballObj, &dep, "_Dual"));
-                    m_DualBalls.push_back(ballObj);
+                    auto *copy = static_cast<CK3dObject *>(engine->CopyObject(ball, &dep, "_Dual"));
+                    if (!copy) {
+                        c.Log().Warn("Could not copy a ball for DualBallControl.");
+                        return;
+                    }
+                    copies.push_back(copy);
+                    balls.push_back(ball);
 
-                    PhysicsBall phys;
+                    PhysicsBall phys{};
                     phys.surface = ballName + "_Dual_Mesh";
                     physBall->GetElementValue(i, 1, &phys.friction);
                     physBall->GetElementValue(i, 2, &phys.elasticity);
                     physBall->GetElementValue(i, 3, &phys.mass);
                     physBall->GetElementValue(i, 5, &phys.linearDamp);
                     physBall->GetElementValue(i, 6, &phys.rotDamp);
-                    m_PhysicsBalls.push_back(phys);
+                    physics.push_back(std::move(phys));
 
                     std::string trafoName = ballName.substr(5);
                     std::transform(trafoName.begin(), trafoName.end(), trafoName.begin(),
                                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-                    m_TrafoTypes.push_back(trafoName);
+                    trafos.push_back(std::move(trafoName));
                 }
 
-                (void)BML::Engine::SetAttributeInt(*engine, m_DualBalls[1], "Coll Detection ID", 1);
-                (void)BML::Engine::SetAttributeInt(*engine, m_DualBalls[2], "Coll Detection ID", 2);
+                if (copies.size() < 3 ||
+                    !BML::Engine::SetAttributeInt(*engine, copies[1], "Coll Detection ID", 1) ||
+                    !BML::Engine::SetAttributeInt(*engine, copies[2], "Coll Detection ID", 2)) {
+                    c.Log().Warn("Could not set collision detection IDs for DualBallControl.");
+                    return;
+                }
+                cleanup.Keep = true;
+                m_Balls = std::move(balls);
+                m_DualBalls = std::move(copies);
+                m_PhysicsBalls = std::move(physics);
+                m_TrafoTypes = std::move(trafos);
 
                 c.Log().Info("Created Dual Balls");
             }
@@ -209,9 +249,9 @@ void DualBallControl::OnLoad(const BML::Context &ctx) {
     (void)events.OnPostLoadLevel([this](const BML::Context &c) { HandlePostLoadLevel(c); });
     (void)events.OnStartLevel([this](const BML::Context &c) {
         if (m_DualActive) {
-            (void)c.Timers().AfterTicks(1, [this](const BML::Context &tickCtx) {
-                ResetDualBallMatrix(tickCtx);
-                PhysicalizeDualBall(tickCtx);
+            (void)c.Timers().AfterTicks(1, [this, level = m_LevelGeneration](const BML::Context &tickCtx) {
+                if (level == m_LevelGeneration && m_DualActive && ResetDualBallMatrix(tickCtx))
+                    PhysicalizeDualBall(tickCtx);
             });
         }
     });
@@ -220,6 +260,7 @@ void DualBallControl::OnLoad(const BML::Context &ctx) {
     (void)events.OnBallNavInactive([this] { m_BallNavActive = false; });
 
     (void)events.OnPostResetLevel([this](const BML::Context &c) {
+        ++m_LevelGeneration;
         m_SwitchProgress = 0.0f;
         if (m_DualActive) {
             ReleaseDualBall(c);
@@ -244,18 +285,19 @@ void DualBallControl::OnLoad(const BML::Context &ctx) {
             return;
         int lifes = 0;
         energy->GetElementValue(0, 1, &lifes);
-        (void)c.Timers().After(1000ms, [this, lifes](const BML::Context &tc) {
+        (void)c.Timers().After(1000ms, [this, lifes, level = m_LevelGeneration](const BML::Context &tc) {
+            if (level != m_LevelGeneration || !m_DualActive)
+                return;
             ReleaseDualBall(tc);
-            if (lifes > 0) {
-                ResetDualBallMatrix(tc);
+            if (lifes > 0 && ResetDualBallMatrix(tc))
                 PhysicalizeDualBall(tc);
-            }
         });
     });
 }
 
 void DualBallControl::OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBehavior *script) {
     m_DynamicPos.Reset();
+    m_PhysicsNewBall.Reset();
     m_DeactivateBall.Reset();
     m_SetNewBall.Reset();
     m_CurTrafo.Reset();
@@ -284,6 +326,12 @@ void DualBallControl::OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBe
         if (auto dyn = graph->FindNext(*ballMgr, "TT Set Dynamic Position"))
             m_DynamicPos = dyn->Live();
         if (auto bmGraph = graph->Inspect(*ballMgr)) {
+            if (auto newBall = bmGraph->FindFirst("New Ball")) {
+                if (auto nbGraph = bmGraph->Inspect(*newBall)) {
+                    if (auto physics = nbGraph->FindFirst("physicalize new Ball"))
+                        m_PhysicsNewBall = physics->Live();
+                }
+            }
             if (auto deact = bmGraph->FindFirst("Deactivate Ball"))
                 m_DeactivateBall = deact->Live();
         }
@@ -309,21 +357,27 @@ void DualBallControl::OnProcess(const BML::Context &ctx) {
         return;
 
     auto *depthTestCubes = BML::Engine::Borrow(ctx, m_DepthTestCubes).ValueOr(nullptr);
-    auto *engine = BML::Engine::BorrowContext(ctx).Value();
+    auto *engine = BML::Engine::BorrowContext(ctx).ValueOr(nullptr);
+    if (!engine)
+        return;
 
     if (m_Behaviors && m_NearestTrafo && m_DynamicPos && ctx.Input().IsKeyPressed(m_SwitchKey.Get()) &&
         m_SwitchProgress <= 0 && m_BallNavActive &&
         m_NearestTrafo.ReadAs<float>(m_Behaviors).ValueOr(0.0f) > 4.3f) {
-        auto t1 = ctx.Timers().AfterTicks(2, [this](const BML::Context &c2) {
+        auto t1 = ctx.Timers().AfterTicks(2, [this, level = m_LevelGeneration](const BML::Context &c2) {
+            if (level != m_LevelGeneration || !m_DualActive)
+                return;
             auto *curLevel = BML::Engine::Borrow(c2, m_CurLevel).ValueOr(nullptr);
             if (!curLevel || !m_Behaviors || !m_DynamicPos)
                 return;
-            auto *curBall = static_cast<CK3dEntity *>(curLevel->GetElementObject(0, 1));
+            auto *curBall = CK3dEntity::Cast(curLevel->GetElementObject(0, 1));
+            if (!curBall)
+                return;
 
             auto t2 = c2.Timers().AfterTicks(
-                1, [this, curBallRef = ToRef(c2, curBall)](const BML::Context &c3) {
-                    ReleaseDualBall(c3);
-
+                1, [this, level, curBallRef = ToRef(c2, curBall)](const BML::Context &c3) {
+                    if (level != m_LevelGeneration || !m_DualActive)
+                        return;
                     auto *ballPtr = BML::Engine::Borrow(c3, curBallRef).ValueOr(nullptr);
                     auto *inGameCam = BML::Engine::Borrow(c3, m_InGameCam).ValueOr(nullptr);
                     auto *camPos = BML::Engine::Borrow(c3, m_CamPos).ValueOr(nullptr);
@@ -335,27 +389,74 @@ void DualBallControl::OnProcess(const BML::Context &ctx) {
                         return;
                     }
 
+                    const int currentType = GetCurrentBallType(c3);
+                    if (currentType < 0 || m_DualBallType < 0 ||
+                        static_cast<std::size_t>(currentType) >= m_DualBalls.size() ||
+                        static_cast<std::size_t>(m_DualBallType) >= m_DualBalls.size() ||
+                        static_cast<std::size_t>(m_DualBallType) >= m_TrafoTypes.size() ||
+                        !m_PhysicsNewBall.ReadState(m_Behaviors, BML::Behavior::SlotKind::In, 0)) {
+                        (void)m_DynamicPos.ActivateInput(m_Behaviors, 0);
+                        return;
+                    }
+
+                    const auto previousTrafo = m_CurTrafo.ReadAs<std::string>(m_Behaviors);
+                    if (!previousTrafo || !m_CurTrafo.Write(m_Behaviors, m_TrafoTypes[m_DualBallType])) {
+                        (void)m_DynamicPos.ActivateInput(m_Behaviors, 0);
+                        c3.Log().Warn("Could not write the DualBallControl ball transformation.");
+                        return;
+                    }
+
                     CK3dEntity *dualBall = m_DualBalls[m_DualBallType];
                     VxMatrix dualMatrix = ballPtr->GetWorldMatrix();
                     VxMatrix matrix = dualBall->GetWorldMatrix();
-
                     VxVector position, dualPosition, camPosition;
                     ballPtr->GetPosition(&dualPosition);
                     dualBall->GetPosition(&position);
                     inGameCam->GetPosition(&camPosition, camPos);
 
+                    const auto restoreBall = [&] {
+                        const auto restored = m_CurTrafo.Write(m_Behaviors, previousTrafo.Value());
+                        const auto physicalized =
+                            m_PhysicsNewBall.ActivateInput(m_Behaviors, 0, true, true);
+                        (void)m_DynamicPos.ActivateInput(m_Behaviors, 0);
+                        return restored && physicalized;
+                    };
+                    if (!Unphysicalize(m_Behaviors, c3, ballPtr) || !ReleaseDualBall(c3)) {
+                        if (!restoreBall())
+                            c3.Log().Warn("Could not fully restore the original DualBallControl balls.");
+                        else
+                            c3.Log().Warn("Could not release both balls for the DualBallControl switch.");
+                        return;
+                    }
                     ballPtr->SetWorldMatrix(matrix);
-                    (void)m_CurTrafo.Write(m_Behaviors, m_TrafoTypes[m_DualBallType]);
-                    (void)m_SetNewBall.ActivateInput(m_Behaviors, 0);
+                    if (!m_SetNewBall.ActivateInput(m_Behaviors, 0)) {
+                        ballPtr->SetWorldMatrix(dualMatrix);
+                        const bool dualRestored = PhysicalizeDualBall(c3);
+                        if (!restoreBall() || !dualRestored)
+                            c3.Log().Warn("Could not fully restore the original DualBallControl balls.");
+                        else
+                            c3.Log().Warn("Could not activate the DualBallControl ball transformation.");
+                        return;
+                    }
 
-                    m_DualBallType = GetCurrentBallType(c3);
-                    CK3dEntity *newDualBall = m_DualBalls[GetCurrentBallType(c3)];
-                    newDualBall->SetWorldMatrix(dualMatrix);
+                    if (auto *engine = BML::Engine::BorrowContext(c3).ValueOr(nullptr)) {
+                        if (auto *messages = engine->GetMessageManager()) {
+                            const auto deactivate = messages->AddMessageType("BallNav deactivate");
+                            messages->SendMessageSingle(
+                                deactivate, BML::Engine::TryFind<CKGroup>(c3, "All_Gameplay"));
+                            messages->SendMessageSingle(
+                                deactivate, BML::Engine::TryFind<CKGroup>(c3, "All_Sound"));
+                        }
+                    }
+                    m_DualBallType = currentType;
+                    m_DualBalls[currentType]->SetWorldMatrix(dualMatrix);
                     PhysicalizeDualBall(c3);
                     m_SwitchProgress = 1.0f;
 
                     auto t3 = c3.Timers().EveryTicks(
-                        1, [this, position, dualPosition, camPosition](const BML::Context &c4) {
+                        1, [this, level, position, dualPosition, camPosition](const BML::Context &c4) {
+                            if (level != m_LevelGeneration || !m_DualActive)
+                                return false;
                             auto *camTarget = BML::Engine::Borrow(c4, m_CamTarget).ValueOr(nullptr);
                             auto *cam = BML::Engine::Borrow(c4, m_InGameCam).ValueOr(nullptr);
                             auto *cPos = BML::Engine::Borrow(c4, m_CamPos).ValueOr(nullptr);
@@ -398,18 +499,12 @@ void DualBallControl::OnProcess(const BML::Context &ctx) {
                               std::string(t2.Error().Text()));
                 return;
             }
-            Unphysicalize(m_Behaviors, c2, curBall);
-            (void)m_DynamicPos.ActivateInput(m_Behaviors, 1);
+            if (!m_DynamicPos.ActivateInput(m_Behaviors, 1))
+                (void)t2.Value().Cancel();
         });
         if (!t1) {
             ctx.Log().Warn(std::string("Failed to schedule ball switch timer: ") +
                            std::string(t1.Error().Text()));
-        } else {
-            CKMessageManager *mm = engine->GetMessageManager();
-            CKMessageType ballDeact = mm->AddMessageType("BallNav deactivate");
-
-            mm->SendMessageSingle(ballDeact, BML::Engine::TryFind<CKGroup>(ctx, "All_Gameplay"));
-            mm->SendMessageSingle(ballDeact, BML::Engine::TryFind<CKGroup>(ctx, "All_Sound"));
         }
     }
 
@@ -444,27 +539,40 @@ int DualBallControl::GetCurrentBallType(const BML::Context &ctx) {
     return -1;
 }
 
-void DualBallControl::ReleaseDualBall(const BML::Context &ctx) {
+bool DualBallControl::ReleaseDualBall(const BML::Context &ctx) {
     CK3dObject *ball = m_DualBalls[m_DualBallType];
+    if (!Unphysicalize(m_Behaviors, ctx, ball))
+        return false;
     ball->Show(CKHIDE);
-    Unphysicalize(m_Behaviors, ctx, ball);
+    return true;
 }
 
-void DualBallControl::PhysicalizeDualBall(const BML::Context &ctx) {
+bool DualBallControl::PhysicalizeDualBall(const BML::Context &ctx) {
     CK3dObject *ball = m_DualBalls[m_DualBallType];
-    ball->Show();
     PhysicsBall &phys = m_PhysicsBalls[m_DualBallType];
-    PhysicalizeBall(m_Behaviors, ctx, ball, phys.friction, phys.elasticity, phys.mass,
-                    phys.linearDamp, phys.rotDamp, phys.surface.c_str());
+    if (!PhysicalizeBall(m_Behaviors, ctx, ball, phys.friction, phys.elasticity, phys.mass,
+                         phys.linearDamp, phys.rotDamp, phys.surface.c_str()))
+        return false;
+    ball->Show();
+    return true;
 }
 
-void DualBallControl::ResetDualBallMatrix(const BML::Context &ctx) {
-    CK3dObject *pr = m_DualResets[GetCurrentSector(ctx) - 1];
+bool DualBallControl::ResetDualBallMatrix(const BML::Context &ctx) {
+    const int sector = GetCurrentSector(ctx);
+    if (sector < 1 || static_cast<std::size_t>(sector) > m_DualResets.size() ||
+        m_DualBallType < 0 || static_cast<std::size_t>(m_DualBallType) >= m_DualBalls.size())
+        return false;
+    CK3dObject *reset = m_DualResets[sector - 1];
     CK3dObject *ball = m_DualBalls[m_DualBallType];
-    ball->SetWorldMatrix(pr->GetWorldMatrix());
+    if (!reset || !ball)
+        return false;
+    ball->SetWorldMatrix(reset->GetWorldMatrix());
+    return true;
 }
 
 void DualBallControl::ReleaseLevel() {
+    ++m_LevelGeneration;
+    m_DualActive = false;
     m_SwitchProgress = 0.0f;
     m_DualResets.clear();
     m_DualFlames.clear();

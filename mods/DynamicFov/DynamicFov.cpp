@@ -36,15 +36,27 @@ void DynamicFov::OnLoad(const BML::Context &ctx) {
     (void)cfg.SetCategoryComment("Misc", "Miscellaneous");
     m_Enabled = cfg.Bool("Misc", "Enable", false, "Enable Dynamic Fov");
 
-    (void)ctx.Events().OnLoadObject(
+    auto events = ctx.Events();
+    const auto leaveLevel = [this](const BML::Context &c) { RestoreFov(c); };
+    (void)events.OnPreResetLevel(leaveLevel);
+    (void)events.OnPreExitLevel(leaveLevel);
+    (void)events.OnPreNextLevel(leaveLevel);
+    (void)events.OnPreEndLevel(leaveLevel);
+    (void)events.OnDead(leaveLevel);
+
+    (void)events.OnLoadObject(
         [this](const BML::Context &c, const BML::Mod::LoadObjectEvent &event) {
-            if (ResourceIs(event.Filename, "3D Entities\\Camera.nmo"))
+            if (ResourceIs(event.Filename, "3D Entities\\Camera.nmo")) {
+                RestoreFov(c);
                 m_InGameCam = BML::Engine::FindRef<CKTargetCamera>(c, "InGameCam").ValueOr({});
-            if (ResourceIs(event.Filename, "3D Entities\\Gameplay.nmo"))
+            }
+            if (ResourceIs(event.Filename, "3D Entities\\Gameplay.nmo")) {
+                RestoreFov(c);
                 m_CurLevel = BML::Engine::FindRef<CKDataArray>(c, "CurrentLevel").ValueOr({});
+            }
         });
 
-    (void)ctx.Events().OnLoadScript(
+    (void)events.OnLoadScript(
         [this](const BML::Context &c, const BML::Mod::LoadScriptEvent &event) {
             auto borrowed = BML::Engine::BorrowObject<CKBehavior>(c, event.Script);
             if (!borrowed)
@@ -63,6 +75,7 @@ void DynamicFov::OnLoad(const BML::Context &ctx) {
                 m_Behaviors = std::move(opened).Value();
             }
 
+            RestoreFov(c);
             m_BallMgrTap = {};
             m_IngameNode.Reset();
             m_DynamicPosNode.Reset();
@@ -101,32 +114,46 @@ void DynamicFov::OnLoad(const BML::Context &ctx) {
             }
         });
 
-    (void)ctx.Events().OnConfigChanged(
+    (void)events.OnConfigChanged(
         [this](const BML::Context &c, const BML::Mod::ConfigEvent &event) {
-            if (event.Category == "Misc" && event.Key == "Enable" && !m_Enabled.Get()) {
-                auto *cam = BML::Engine::Borrow(c, m_InGameCam).ValueOr(nullptr);
-                auto rc = BML::Engine::BorrowRenderContext(c);
-                if (cam && rc && rc.Value()->GetHeight() > 0)
-                    cam->SetFov(0.75f * rc.Value()->GetWidth() / rc.Value()->GetHeight());
-                m_IsActive = false;
-            }
+            if (event.Category == "Misc" && event.Key == "Enable" && !m_Enabled.Get())
+                RestoreFov(c);
         });
+}
+
+void DynamicFov::RestoreFov(const BML::Context &ctx) {
+    if (m_AdjustedFov) {
+        if (auto *cam = BML::Engine::Borrow(ctx, m_InGameCam).ValueOr(nullptr)) {
+            const auto rc = BML::Engine::BorrowRenderContext(ctx);
+            if (rc && rc.Value()->GetHeight() > 0)
+                m_BaselineFov = 0.75f * rc.Value()->GetWidth() / rc.Value()->GetHeight();
+            cam->SetFov(m_BaselineFov);
+        }
+    }
+    m_AdjustedFov = false;
+    m_IsActive = false;
+    m_WasPaused = false;
 }
 
 void DynamicFov::OnProcess(const BML::Context &ctx) {
     auto *inGameCam = BML::Engine::Borrow(ctx, m_InGameCam).ValueOr(nullptr);
     auto *curLevel = BML::Engine::Borrow(ctx, m_CurLevel).ValueOr(nullptr);
     if (!m_Behaviors || !m_IngameNode || !m_DynamicPosNode || !inGameCam || !curLevel ||
-        !m_Enabled.Get())
+        !m_Enabled.Get() ||
+        BML::Engine::TryFind<CK3dObject>(ctx, "PS_FourFlames_01_Dual")) {
+        RestoreFov(ctx);
         return;
-    if (BML::Engine::TryFind<CK3dObject>(ctx, "PS_FourFlames_01_Dual") != nullptr)
-        return;
+    }
 
-    const bool ingameActive = m_IngameNode.IsActive(m_Behaviors).ValueOr(false);
+    const auto ingameActive = m_IngameNode.IsActive(m_Behaviors);
     const auto dynState = m_DynamicPosNode.ReadState(
         m_Behaviors, BML::Behavior::SlotKind::Out, 1);
-    if (ingameActive && dynState && dynState->Active && !dynState->QuerySlotActive) {
-        auto *ball = static_cast<CK3dObject *>(curLevel->GetElementObject(0, 1));
+    if (!ingameActive || !dynState) {
+        RestoreFov(ctx);
+        return;
+    }
+    if (ingameActive.Value() && dynState->Active && !dynState->QuerySlotActive) {
+        auto *ball = CK3dObject::Cast(curLevel->GetElementObject(0, 1));
         if (ball != nullptr) {
             auto rcResult = BML::Engine::BorrowRenderContext(ctx);
             if (!rcResult || rcResult.Value()->GetHeight() <= 0)
@@ -134,13 +161,15 @@ void DynamicFov::OnProcess(const BML::Context &ctx) {
             VxVector position;
             ball->GetPosition(&position);
             CKRenderContext *rc = rcResult.Value();
+            m_BaselineFov = 0.75f * rc->GetWidth() / rc->GetHeight();
 
             if (!m_IsActive) {
                 m_LastPos = position;
-                inGameCam->SetFov(0.75f * rc->GetWidth() / rc->GetHeight());
+                inGameCam->SetFov(m_BaselineFov);
             } else {
-                CKContext *engine = BML::Engine::BorrowContext(ctx).Value();
-                float delta = engine->GetTimeManager()->GetLastDeltaTime();
+                auto *engine = BML::Engine::BorrowContext(ctx).ValueOr(nullptr);
+                auto *time = engine ? engine->GetTimeManager() : nullptr;
+                float delta = time ? time->GetLastDeltaTime() : 0.0f;
                 if (delta > 0.0f) {
                     float speed = (position - m_LastPos).Magnitude() / delta * 6;
                     float newfov = (0.75f + speed) * rc->GetWidth() / rc->GetHeight();
@@ -151,8 +180,11 @@ void DynamicFov::OnProcess(const BML::Context &ctx) {
                 }
             }
 
+            m_AdjustedFov = true;
             m_IsActive = true;
             m_LastPos = position;
+        } else {
+            m_IsActive = false;
         }
     } else if (!m_WasPaused) {
         m_IsActive = false;

@@ -603,6 +603,8 @@ public:
             flags |= BML_DATASHARE_WATCH_FLAG_EMIT_INITIAL;
         if (options.CoalesceLatest)
             flags |= BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST;
+        else
+            flags |= BML_DATASHARE_WATCH_FLAG_DELIVER_ALL;
 
         Handle handle;
         RequestOutcome outcome = RequestOutcome::Queued;

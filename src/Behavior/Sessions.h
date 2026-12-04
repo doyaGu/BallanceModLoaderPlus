@@ -224,7 +224,6 @@ private:
     PrototypeCatalog *m_Catalog = nullptr;
     std::unique_ptr<GraphSource> m_Graph;
     std::thread::id m_Thread;
-    std::uintptr_t m_NextId = 1;
     std::uint64_t m_NextOwnerGeneration = 1;
     std::unordered_map<std::string, Owner> m_Owners;
     std::unordered_map<std::uintptr_t, Session> m_Sessions;

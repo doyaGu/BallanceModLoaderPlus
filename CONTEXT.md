@@ -51,7 +51,7 @@ it does not access Context-owned registries or locks directly.
 
 **Event Registry** — The unified host event service behind the versioned
 `bml.event` C interface (`include/BML/Events.h`), `BML::Events` C++ SDK
-(`include/BML/Events.hpp`), and AngelScript `ScriptEventService`. `BML_ModCallbacks`
+(`include/BML/Events.hpp`), and AngelScript `ScriptEventService`. `BML_ModCallbacksV2`
 retains only lifecycle and frame entry points (`OnLoad`, `OnUnload`, `OnProcess`,
 `OnRender`); all game, cheat, object/script load, command, config, physics, and
 UI draw (`OnGUI`) notifications dispatch once from the host through
@@ -68,7 +68,7 @@ processing finishes, Overlay opens a single ImGui frame, draws built-in UI
 `OnGUI` with a listener-scoped frame token (`BML_UiFrame` / `BML::Bui::Frame&`
 / `BML::UiFrame`). Both C++ `Mod::Instance::OnGUI` and public AngelScript entry
 `OnGUI` auto-subscribe onto the host `bml.event` `OnGUI` channel without adding
-a C `BML_ModCallbacks` slot. Nested ordinary callbacks suspend any enclosing draw
+a C `BML_ModCallbacksV2` slot. Nested ordinary callbacks suspend any enclosing draw
 capability until they return. Optional `BML::ImGui::BorrowContext` validates
 thread, active frame, owner, and listener token; deferred draw callbacks register
 through the host trampoline and pin owner leases until the published frame is
@@ -149,7 +149,7 @@ capture. While the command session is open, the message board is a read-only
 selectable scrollback surface; Console owns mouse interaction across both
 surfaces.
 
-**Command Authoring** — The public versioned `bml.command` C Interface and its
+**Command Authoring** — The public versioned `bml.command.v2` C Interface and its
 header-only C++ facade. A registration copies descriptive metadata, retains
 owner callbacks behind a checked handle, and supplies execution with explicit
 arguments, pipeline input, output, and shell status. Console and script
@@ -379,7 +379,7 @@ in-place edits, never inline SDK mutators that reallocate it in BML's CRT.
 immutable snapshot; Edit describes symbolic changes; LiveNode and LiveSlot
 provide checked game-thread live state, activation, and parameter slot access
 (`ReadNodeState`, `ActivateNode`, `ReadSlotValue`, `WriteSlotValue` on
-`bml.behavior` 2.1). Patch applies one exact
+`bml.behavior.v2` 2.1). Patch applies one exact
 world, while Plan resolves rules across later worlds; both are one
 installation aggregate that differs only in how its rules select graphs.
 During `OnLoadScript`, an exact Patch targeting the newly loaded script's

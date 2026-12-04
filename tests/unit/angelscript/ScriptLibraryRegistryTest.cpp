@@ -57,7 +57,7 @@ TEST_F(ScriptLibraryRegistryTest, ScansAndResolvesExactPackage) {
     const std::wstring packageRoot = utils::CombinePathW(Root, L"com.example.score\\1.2.0");
     Write(utils::CombinePathW(packageRoot, L"api.as"), "namespace ScoreApi {}\n");
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     ASSERT_TRUE(registry.Scan(diagnostic)) << diagnostic;
     ASSERT_EQ(1u, registry.GetPackages().size());
@@ -89,7 +89,7 @@ TEST_F(ScriptLibraryRegistryTest, ResolveIncludeRejectsSymlinkEscapingPackageRoo
     if (ec)
         GTEST_SKIP() << "file symlink unavailable: " << ec.message();
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     ASSERT_TRUE(registry.Scan(diagnostic)) << diagnostic;
 
@@ -109,7 +109,7 @@ TEST_F(ScriptLibraryRegistryTest, ScanOrdersPackagesByIdAndNumericVersion) {
     Write(utils::CombinePathW(Root, L"com.example.a\\1.10.0\\api.as"), "namespace A10 {}\n");
     Write(utils::CombinePathW(Root, L"com.example.a\\1.2.0\\api.as"), "namespace A2 {}\n");
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     ASSERT_TRUE(registry.Scan(diagnostic)) << diagnostic;
 
@@ -136,7 +136,7 @@ TEST_F(ScriptLibraryRegistryTest, CompareVersionLessOrdersNumerically) {
 TEST_F(ScriptLibraryRegistryTest, RejectsInvalidPackageDirectories) {
     Write(utils::CombinePathW(Root, L"Com.Example\\1.2.0\\api.as"), "namespace Bad {}\n");
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     EXPECT_FALSE(registry.Scan(diagnostic));
     EXPECT_NE(std::string::npos, diagnostic.find("Invalid script library id"));
@@ -145,7 +145,7 @@ TEST_F(ScriptLibraryRegistryTest, RejectsInvalidPackageDirectories) {
 TEST_F(ScriptLibraryRegistryTest, RejectsInvalidVersionDirectories) {
     Write(utils::CombinePathW(Root, L"com.example\\latest\\api.as"), "namespace Bad {}\n");
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     EXPECT_FALSE(registry.Scan(diagnostic));
     EXPECT_NE(std::string::npos, diagnostic.find("Invalid script library version"));
@@ -183,7 +183,7 @@ TEST_F(ScriptLibraryRegistryTest, ValidatorAcceptsPackageWithRelativeInclude) {
     Write(utils::CombinePathW(packageRoot, L"client.as"), "#include \"api.as\"\nnamespace ScoreApi {}\n");
     Write(utils::CombinePathW(packageRoot, L"api.as"), "namespace ScoreApi { const int Version = 12; }\n");
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     ASSERT_TRUE(registry.Scan(diagnostic)) << diagnostic;
 
@@ -199,7 +199,7 @@ TEST_F(ScriptLibraryRegistryTest, ToolReportRecordsHashesAndIncludeEdges) {
     Write(utils::CombinePathW(packageRoot, L"client.as"), "#include \"api.as\"\nnamespace ScoreApi {}\n");
     Write(utils::CombinePathW(packageRoot, L"api.as"), "namespace ScoreApi { const int Version = 12; }\n");
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     ASSERT_TRUE(registry.Scan(diagnostic)) << diagnostic;
 
@@ -240,7 +240,7 @@ TEST_F(ScriptLibraryRegistryTest, ToolReportMatchesScriptExtensionsCaseInsensiti
     const std::wstring packageRoot = utils::CombinePathW(Root, L"com.example.score\\1.2.0");
     Write(utils::CombinePathW(packageRoot, L"API.AS"), "namespace ScoreApi { const int Version = 12; }\n");
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     ASSERT_TRUE(registry.Scan(diagnostic)) << diagnostic;
 
@@ -268,7 +268,7 @@ TEST_F(ScriptLibraryRegistryTest, ToolReportRejectsSymlinkEscapingPackageRoot) {
     if (ec)
         GTEST_SKIP() << "file symlink unavailable: " << ec.message();
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     ASSERT_TRUE(registry.Scan(diagnostic)) << diagnostic;
 
@@ -315,7 +315,7 @@ TEST_F(ScriptLibraryRegistryTest, ToolReportSelectsCompileRootsFromIncludeGraph)
     Write(utils::CombinePathW(packageRoot, L"api.as"), "#include \"detail.as\"\nnamespace ScoreApi {}\n");
     Write(utils::CombinePathW(packageRoot, L"detail.as"), "namespace ScoreApi { void Detail() {} }\n");
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     ASSERT_TRUE(registry.Scan(diagnostic)) << diagnostic;
 
@@ -335,7 +335,7 @@ TEST_F(ScriptLibraryRegistryTest, ToolReportOrdersFilesAndCompileRootsDeterminis
     Write(utils::CombinePathW(packageRoot, L"shared.as"), "namespace ScoreShared {}\n");
     Write(utils::CombinePathW(packageRoot, L"a.as"), "#include \"shared.as\"\nnamespace ScoreA {}\n");
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     ASSERT_TRUE(registry.Scan(diagnostic)) << diagnostic;
 
@@ -364,7 +364,7 @@ TEST_F(ScriptLibraryRegistryTest, ToolReportRejectsMissingIncludeDespiteCatalogF
     Write(utils::CombinePathW(packageRoot, L"api.as"), "#include \"missing.as\"\nnamespace ScoreApi {}\n");
     Write(utils::CombinePathW(packageRoot, L"catalog.json"), "{\"files\":[\"missing.as\"]}\n");
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     ASSERT_TRUE(registry.Scan(diagnostic)) << diagnostic;
 
@@ -384,7 +384,7 @@ TEST_F(ScriptLibraryRegistryTest, ValidatorRejectsBmlMetadata) {
     Write(utils::CombinePathW(packageRoot, L"api.as"),
           "[bml.mod id=\"bad\" name=\"Bad\" version=\"1.0.0\"]\nclass Bad {}\n");
 
-    ScriptLibraryRegistry registry(Root);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(Root));
     std::string diagnostic;
     ASSERT_TRUE(registry.Scan(diagnostic)) << diagnostic;
 

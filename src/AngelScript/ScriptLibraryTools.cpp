@@ -55,14 +55,15 @@ bool BuildScriptLibraryPackageCheckReport(const ScriptLibraryRegistry &registry,
     report = ScriptLibraryPackageCheckReport();
     report.Package = package;
 
+    const auto packageRoot = utils::Utf8ToUtf16(package.RootDirectory);
     std::wstring finalPackageRoot;
-    if (!utils::TryGetFinalPathW(package.RootDirectory, finalPackageRoot)) {
+    if (!utils::TryGetFinalPathW(packageRoot, finalPackageRoot)) {
         AddError(report, "failed to resolve package root: " + PackageKey(package));
         return false;
     }
 
     std::vector<std::wstring> packageFiles;
-    if (!utils::ListFilePathsRecursiveW(package.RootDirectory, packageFiles)) {
+    if (!utils::ListFilePathsRecursiveW(packageRoot, packageFiles)) {
         AddError(report, "failed to enumerate package source.");
         return false;
     }
@@ -93,7 +94,7 @@ bool BuildScriptLibraryPackageCheckReport(const ScriptLibraryRegistry &registry,
             return false;
         }
 
-        const std::wstring relativeW = utils::MakeRelativePathW(path, package.RootDirectory);
+        const std::wstring relativeW = utils::MakeRelativePathW(path, packageRoot);
         const std::string relative = RelativePathToVirtualPath(relativeW);
         const std::string section = package.VirtualRoot + relative;
         const std::string sectionKey = FoldVirtualSectionKey(section);

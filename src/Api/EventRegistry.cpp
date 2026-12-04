@@ -286,7 +286,7 @@ bool EventRegistry::MatchesFilter(const Entry &entry, const void *payload) noexc
     }
 }
 
-int EventRegistry::InvokeEntry(const Entry &entry, const void *payload) noexcept {
+int EventRegistry::InvokeEntry(const Entry &entry, const void *payload) {
     if (entry.IsScript) {
         return entry.Script ? entry.Script(entry.UserData, entry.OwnerContext, payload)
                             : BML_ERROR_INVALID_HANDLE;

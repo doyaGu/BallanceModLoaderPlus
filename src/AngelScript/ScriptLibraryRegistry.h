@@ -12,7 +12,7 @@ namespace BML {
 struct ScriptLibraryPackage {
     std::string Id;
     std::string Version;
-    std::wstring RootDirectory;
+    std::string RootDirectory;
     std::string VirtualRoot;
 };
 
@@ -26,10 +26,10 @@ struct ScriptLibraryInclude {
 class ScriptLibraryRegistry {
 public:
     ScriptLibraryRegistry() = default;
-    explicit ScriptLibraryRegistry(std::wstring rootDirectory);
+    explicit ScriptLibraryRegistry(std::string rootDirectory);
 
-    void SetRootDirectory(std::wstring rootDirectory);
-    const std::wstring &GetRootDirectory() const { return m_RootDirectory; }
+    void SetRootDirectory(std::string rootDirectory);
+    const std::string &GetRootDirectory() const { return m_RootDirectory; }
 
     bool Scan(std::string &diagnostic);
     bool FindPackage(const std::string &id,
@@ -57,7 +57,7 @@ private:
     static std::string MakePackageKey(const std::string &id, const std::string &version);
     void RebuildIndex();
 
-    std::wstring m_RootDirectory;
+    std::string m_RootDirectory;
     std::vector<ScriptLibraryPackage> m_Packages;
     std::unordered_map<std::string, size_t> m_Index;
 };

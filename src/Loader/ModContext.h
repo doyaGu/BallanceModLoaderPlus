@@ -459,20 +459,20 @@ public:
             m_HostTickSequence = 1;
     }
 
-    void RegisterBallType(const char *ballFile, const char *ballId, const char *ballName,
+    void RegisterBallType(const ModRecord &owner, const char *ballFile, const char *ballId, const char *ballName,
                           const char *objName, float friction, float elasticity, float mass,
                           const char *collGroup, float linearDamp, float rotDamp, float force,
                           float radius);
-    void RegisterFloorType(const char *floorName, float friction, float elasticity, float mass,
+    void RegisterFloorType(const ModRecord &owner, const char *floorName, float friction, float elasticity, float mass,
                            const char *collGroup, bool enableColl);
-    void RegisterModulBall(const char *modulName, bool fixed, float friction, float elasticity,
+    void RegisterModulBall(const ModRecord &owner, const char *modulName, bool fixed, float friction, float elasticity,
                            float mass, const char *collGroup, bool frozen, bool enableColl,
                            bool calcMassCenter, float linearDamp, float rotDamp, float radius);
-    void RegisterModulConvex(const char *modulName, bool fixed, float friction, float elasticity,
+    void RegisterModulConvex(const ModRecord &owner, const char *modulName, bool fixed, float friction, float elasticity,
                              float mass, const char *collGroup, bool frozen, bool enableColl,
                              bool calcMassCenter, float linearDamp, float rotDamp);
-    void RegisterTrafo(const char *modulName);
-    void RegisterModul(const char *modulName);
+    void RegisterTrafo(const ModRecord &owner, const char *modulName);
+    void RegisterModul(const ModRecord &owner, const char *modulName);
 
 
 
@@ -552,7 +552,7 @@ private:
         bool ImGuiPlatform = false;
     };
 
-    void RollbackInit() noexcept;
+    bool RollbackInit() noexcept;
     void ClearManagers() noexcept;
     void Abandon() noexcept;
     bool CloseApiAccess() noexcept;
@@ -587,6 +587,7 @@ private:
     bool m_Inited = false;
     bool m_ApiAccessClosed = false;
     InitStages m_InitStages{};
+    bool m_InitRollbackPending = false;
     LifecycleFaultPoint m_FaultPoint = LifecycleFaultPoint::None;
     int m_FaultRemaining = 0;
     enum class GamePhase { FrontEnd, Transitioning, ActiveLevel, PausedLevel };

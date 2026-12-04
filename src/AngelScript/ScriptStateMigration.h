@@ -42,22 +42,19 @@ public:
                             bool &available,
                             ScriptDiagnostic &diagnostic);
 
-    static bool HasRestoreState(CKContext *context,
-                                ScriptModRuntime &runtime,
-                                bool &available,
-                                ScriptDiagnostic &diagnostic);
+    struct HookDeclarations {
+        bool Save = false;
+        bool Migrate = false;
+        bool Restore = false;
+    };
 
-    static bool HasRestoreHook(CKContext *context,
-                               ScriptModRuntime &runtime,
-                               bool &available,
-                               ScriptDiagnostic &diagnostic);
-
-    static bool HasRestoreHookOnType(CKContext *context,
-                                     ScriptModRuntime &runtime,
-                                     const std::string &classNamespace,
-                                     const std::string &className,
-                                     bool &available,
-                                     ScriptDiagnostic &diagnostic);
+    static bool InspectHookDeclarations(CKContext *context,
+                                        ScriptModRuntime &runtime,
+                                        const std::string &classNamespace,
+                                        const std::string &className,
+                                        bool strict,
+                                        HookDeclarations &hooks,
+                                        ScriptDiagnostic &diagnostic);
 };
 
 } // namespace BML

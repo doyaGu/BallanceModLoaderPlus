@@ -7,6 +7,7 @@
 #include "CKAll.h"
 #include "CKPathManager.h"
 
+#include "CustomMaps/CustomMapLoad.h"
 #include "CustomMaps/MapStaging.h"
 #include "Engine/Text.h"
 #include "PathUtils.h"
@@ -273,6 +274,32 @@ TEST_F(MapStagingTest, ShutdownRemovesOnlyManagedFilesAndLeavesUnrelatedFilesUnt
     EXPECT_EQ(ReadBytes(rootUnmanaged), "do not delete root");
     EXPECT_TRUE(fs::exists(sessionUnmanaged));
     EXPECT_EQ(ReadBytes(sessionUnmanaged), "do not delete session");
+}
+
+TEST_F(MapStagingTest, LeavesPreexistingFallbackDirectoryAndFileIntact) {
+    const auto temp = m_Root / "fallback";
+    const auto maps = temp / "Maps";
+    WriteBytes(maps, "ordinary file");
+    CustomMap::MapStaging staging;
+    staging.InitializeWithStagingBaseForTest({}, PathToUtf8(temp));
+    staging.Shutdown();
+    ASSERT_EQ(ReadBytes(maps), "ordinary file");
+
+    ASSERT_TRUE(fs::remove(maps));
+    ASSERT_TRUE(fs::create_directory(maps));
+    const auto source = PathToUtf8(m_SourceMap);
+    const auto name = CustomMapLoad::MakeTempFileNameUtf8(utils::ResolvePathUtf8(source), ".nmo", 1);
+    const auto existing = maps / Utf8ToPath(name);
+    WriteBytes(existing, "previous file");
+    staging.InitializeWithStagingBaseForTest({}, PathToUtf8(temp));
+
+    CustomMap::StagedMap staged;
+    std::string error;
+    EXPECT_FALSE(staging.Prepare(source, 1, m_PathManager, staged, error));
+    EXPECT_EQ(ReadBytes(existing), "previous file");
+    ASSERT_TRUE(fs::remove(existing));
+    staging.Shutdown();
+    EXPECT_TRUE(fs::is_directory(maps));
 }
 
 } // namespace

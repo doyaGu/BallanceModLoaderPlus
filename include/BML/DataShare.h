@@ -66,7 +66,9 @@ typedef enum BML_DataShareExecution {
 typedef enum BML_DataShareWatchFlags {
     BML_DATASHARE_WATCH_FLAG_NONE = 0,
     BML_DATASHARE_WATCH_FLAG_EMIT_INITIAL = 1u << 0,
+    // Continuous watches coalesce pending updates by default.
     BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST = 1u << 1,
+    BML_DATASHARE_WATCH_FLAG_DELIVER_ALL = 1u << 2,
 } BML_DataShareWatchFlags;
 
 typedef enum BML_DataShareWatchOutcome {

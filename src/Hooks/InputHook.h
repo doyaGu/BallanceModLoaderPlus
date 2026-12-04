@@ -168,7 +168,8 @@ public:
     // when deviceMask names no known device, and ReleaseBlock ignores 0, so an
     // unchecked failure leaves the state alone. Bits outside INPUT_BLOCK_ALL are
     // dropped. The loader uses this for its own command bar.
-    uint64_t AcquireBlock(uint32_t deviceMask);
+    uint64_t AcquireBlock(uint32_t deviceMask, bool staged = false);
+    bool PublishBlock(uint64_t token);
     void ReleaseBlock(uint64_t token);
 
     // Loader-internal. Completes the manager's deferred per-frame work and takes

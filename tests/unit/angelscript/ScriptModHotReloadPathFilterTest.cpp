@@ -31,26 +31,26 @@ ScriptFileWatcher::Event MakeOverflow(const wchar_t *root, bool recursive = true
 ScriptModEntry MakeDirectoryEntry() {
     ScriptModEntry entry;
     entry.SourceKind = ScriptModEntrySourceKind::Directory;
-    entry.RootDirectory = L"C:\\Mods\\Hello";
-    entry.EntryPath = L"C:\\Mods\\Hello\\Hello.mod.as";
+    entry.RootDirectory = "C:\\Mods\\Hello";
+    entry.EntryPath = "C:\\Mods\\Hello\\Hello.mod.as";
     return entry;
 }
 
 ScriptModEntry MakeSingleFileEntry() {
     ScriptModEntry entry;
     entry.SourceKind = ScriptModEntrySourceKind::SingleFile;
-    entry.SourcePath = L"C:\\Mods\\Hello.mod.as";
-    entry.EntryPath = L"C:\\Mods\\Hello.mod.as";
-    entry.ResourceRootDirectory = L"C:\\Mods\\Hello";
+    entry.SourcePath = "C:\\Mods\\Hello.mod.as";
+    entry.EntryPath = "C:\\Mods\\Hello.mod.as";
+    entry.ResourceRootDirectory = "C:\\Mods\\Hello";
     return entry;
 }
 
 ScriptModEntry MakeZipEntry() {
     ScriptModEntry entry;
     entry.SourceKind = ScriptModEntrySourceKind::ZipPackage;
-    entry.SourcePath = L"C:\\Mods\\Hello.zip";
-    entry.RootDirectory = L"C:\\Mods\\Hello.reload.1";
-    entry.EntryPath = L"C:\\Mods\\Hello.reload.1\\Hello.mod.as";
+    entry.SourcePath = "C:\\Mods\\Hello.zip";
+    entry.RootDirectory = "C:\\Mods\\Hello.reload.1";
+    entry.EntryPath = "C:\\Mods\\Hello.reload.1\\Hello.mod.as";
     return entry;
 }
 
@@ -58,7 +58,7 @@ ScriptLibraryUse MakeLibraryUse() {
     ScriptLibraryUse library;
     library.Id = "com.example.score";
     library.Version = "1.2.0";
-    library.RootDirectory = L"C:\\ModLoader\\ScriptLibs\\com.example.score\\1.2.0";
+    library.RootDirectory = "C:\\ModLoader\\ScriptLibs\\com.example.score\\1.2.0";
     library.VirtualRoot = "/bml/libs/com.example.score@1.2.0/";
     return library;
 }

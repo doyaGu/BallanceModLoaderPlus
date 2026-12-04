@@ -76,8 +76,8 @@ class MenuExampleMod {
 
 ## 声明基线
 
-当前合并声明于 2026-11-06 从 macOS ARM64 SDL 动态宿主导出，AngelScript 为
-2.38.0，DynCall 关闭，再追加 BML+ 与 ImGui 声明。已同步 BehaviorFrame/Scene
+合并声明的参考环境为 macOS arm64 SDL 动态 Player、AngelScript 2.39.0 和关闭的 DynCall。
+编辑器文件合并该宿主的 CKAngelScript 声明、BML+ 反射结果与生成的 ImGui 声明。已同步 BehaviorFrame/Scene
 签名及 64 位指针大小别名。CKAS 平台别名与可选 FFI 接口随宿主配置变化；
 这是一份编辑器快照，不是通用 ABI 定义。更新或校验 BML 声明时，可通过 `BML_TEST_DUMP_API_OUT=<export> ./ScriptExtensionLifecycleTest`
 导出实时 VM 注册表（CTest 中的 `ScriptApiZeroDriftTest` 会自动校验零漂移），再运行

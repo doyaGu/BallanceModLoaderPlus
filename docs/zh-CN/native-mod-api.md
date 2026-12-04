@@ -53,7 +53,7 @@ Id、Name、Version 必填，Author、Description 可为空。Mod 版本与依�
 最低版本为空表示没有版本下限。不要在 OnProcess 中补注册依赖，SDK 也不会自动提高最低 Loader 版本。
 
 在 `Mod::Instance` 上按需重写 4 个生命周期与帧钩子（`OnLoad`、`OnUnload`、`OnProcess`、`OnRender`），
-C 侧 `BML_ModCallbacks` 表也仅保留这 4 个入口；其余游戏、引擎、配置、作弊与命令通知统一通过版本化的
+C 侧 `BML_ModCallbacksV2` 表也仅保留这 4 个入口；其余游戏、引擎、配置、作弊与命令通知统一通过版本化的
 `bml.event` C 表（`Events.h`）或 `ctx.Events()`（`Events.hpp`）动态订阅：
 
 - `OnLoadObject`、`OnLoadScript`、`OnPhysicalize`、`OnUnphysicalize`；

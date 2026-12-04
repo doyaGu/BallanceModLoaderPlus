@@ -10,8 +10,7 @@ namespace BML {
 
 struct ScriptReloadStateValidation {
     bool CurrentSavesState = false;
-    bool DryRunStateHooksExecuted = false;
-    int DryRunStateKeyCount = 0;
+    bool CheckedSignatures = false;
 };
 
 class ScriptReloadStateValidator final {
@@ -24,10 +23,9 @@ public:
     };
 
     ScriptReloadStateValidator(ScriptMod &mod,
-                               ScriptModReloadCandidate::State &state,
-                               const ScriptModReloadOptions &options);
+                               ScriptModReloadCandidate::State &state);
 
-    bool Validate(ScriptReloadStateValidation &validation, Failure &failure);
+    bool Validate(bool strict, ScriptReloadStateValidation &validation, Failure &failure);
 
 private:
     bool FailWithDiagnostic(ScriptDiagnostic diagnostic,
@@ -37,12 +35,9 @@ private:
     bool FailWithMessage(const ScriptDiagnostic &diagnostic,
                          std::vector<ScriptModReloadDiagnosticField> fields,
                          Failure &failure);
-    bool ValidateDeclarations(ScriptReloadStateValidation &validation, Failure &failure);
-    bool ExecuteDryRunHooks(ScriptReloadStateValidation &validation, Failure &failure);
 
     ScriptMod &m_Mod;
     ScriptModReloadCandidate::State &m_State;
-    const ScriptModReloadOptions &m_Options;
 };
 
 } // namespace BML

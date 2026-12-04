@@ -21,7 +21,7 @@ C11 作者直接使用同一份 .h 表。原生和脚本共享同一份 Loader �
 | 消息、HUD、临时覆盖与输入捕获快照 | `HUD.hpp`（`ctx.HUD()`）或纯 C `UI.h` |
 | 内建菜单开闭与 Mod 详情自定义页面 | `Menu.hpp`（`ctx.Menu()`）或纯 C `ModMenu.h` |
 | Ballance 风格即时 UI（在 `OnGUI` / 菜单绘制中） | `Bui.hpp`（`BML::Bui`）、`BML::Bui::Frame&` 与本地 Window/Page/Menu |
-| 原型、Block、执行、图编辑与运行期节点/参数槽访问 | `Behavior.hpp`（`bml.behavior 2.1`）、`Behavior/Blocks` |
+| 原型、Block、执行、图编辑与运行期节点/参数槽访问 | `Behavior.hpp`（`bml.behavior.v2 2.1`）、`Behavior/Blocks` |
 | 直接 CK 对象/管理器与实体属性 | `Engine.hpp`（`BML::Engine::SetAttributeInt`）+ `BML::Engine`，然后复用现有 CK2 API |
 | 直接使用宿主 ImGui | ImGui.hpp + BML::ImGui |
 | 高级控件 flags/callback | Bui/ImGui.hpp，依赖 Engine + ImGui |

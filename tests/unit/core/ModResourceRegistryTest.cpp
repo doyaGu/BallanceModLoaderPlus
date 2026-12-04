@@ -124,6 +124,47 @@ TEST(ModResourceRegistryTest, ActivationHandlesAreFreshAndNeverAliasAfterRetire)
     EXPECT_EQ(registry.FindActiveMod(h2), fakeMod);
 }
 
+TEST(ModResourceRegistryTest, SuccessiveRegistriesIssueDistinctOwnerHandles) {
+    BML_ModContextHandle oldOwner = 0;
+    {
+        BML::ModResourceRegistry previous;
+        ASSERT_EQ(previous.IssueOwner("BML", nullptr, nullptr, 1,
+                                     BML::OwnerKind::SystemBml, oldOwner), BML_OK);
+    }
+
+    BML::ModResourceRegistry current;
+    BML_ModContextHandle newOwner = 0;
+    ASSERT_EQ(current.IssueOwner("BML", nullptr, nullptr, 1,
+                                BML::OwnerKind::SystemBml, newOwner), BML_OK);
+    EXPECT_NE(oldOwner, newOwner);
+    BML::ModResourceRegistry::OwnerLease lease;
+    EXPECT_EQ(current.TryAcquireOwnerLease(oldOwner, false, lease), BML_ERROR_INVALID_HANDLE);
+    EXPECT_EQ(current.TryAcquireOwnerLease(newOwner, false, lease), BML_OK);
+}
+
+TEST(ModResourceRegistryTest, CancelledStagingRegistrationReleasesBeforePublication) {
+    BML::ModResourceRegistry registry;
+    int fakeModStorage = 0;
+    auto *fakeMod = reinterpret_cast<ModRecord *>(&fakeModStorage);
+    BML_ModContextHandle owner = 0;
+    ASSERT_EQ(registry.IssueOwner("mod.staging", fakeMod, nullptr, 1, BML::OwnerKind::Script,
+                                  owner, BML::OwnerAdmission::Staging), BML_OK);
+
+    BML::ModResourceRegistry::RegistrationToken token = 0;
+    int releases = 0;
+    ASSERT_EQ(registry.Register(owner, [&] {
+        ++releases;
+        EXPECT_FALSE(registry.IsOwnerPublished(owner));
+        EXPECT_TRUE(registry.HasActiveLeases(owner));
+    }, token), BML_OK);
+
+    EXPECT_EQ(registry.LogicalCancel(token, owner), BML_OK);
+    EXPECT_EQ(registry.PumpFinalReleases(), 1u);
+    EXPECT_EQ(releases, 1);
+    EXPECT_EQ(registry.PumpFinalReleases(), 0u);
+    EXPECT_EQ(registry.TryRetireOwner(owner), BML_OK);
+}
+
 TEST(ModResourceRegistryTest, ConcurrentCancelClosesAdmissionImmediatelyAndDefersFinalRelease) {
     BML::ModResourceRegistry registry;
     int fakeModStorage = 0;

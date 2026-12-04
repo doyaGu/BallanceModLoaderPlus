@@ -2,12 +2,14 @@
 #include "Behavior/Graph.h"
 #include "Behavior/Install/Installations.h"
 #include "Behavior/Sessions.h"
+#include "Engine/Text.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -732,13 +734,69 @@ TEST_F(BehaviorLiveAccessTest, ScopedLoadWindowSupportsNestedScopeAndHandlesDest
     EXPECT_EQ(subGraph->GetLocalParameterCount(), 0);
 }
 
-TEST_F(BehaviorLiveAccessTest, EngineSetAttributeIntValidatesPresenceAndSize) {
+TEST_F(BehaviorLiveAccessTest, LayoutDiagnosticsDecodeNativeSlotNames) {
+    std::string display = "\xc3\xa9";
+    std::string native;
+    if (!BML::CKText::EncodeNativeText(display, native)) {
+        display = "\xe6\xb5\x8b";
+        if (!BML::CKText::EncodeNativeText(display, native))
+            GTEST_SKIP() << "Test names are unavailable under the active engine encoding.";
+    }
+    auto *node = MakeFunction("Worker");
+    ASSERT_NE(node, nullptr);
+    ASSERT_NE(node->CreateOutputParameter(native.data(), CKPGUID_FLOAT), nullptr);
+
+    LiveLayout live(context, node, node->GetPrototypeGuid(), nullptr);
+    SlotInfo info;
+    auto named = Slot::Named(SlotKind::OutputParameter, native, CKPGUID_STRING);
+    const auto mismatch = live.Resolve(named, info);
+    ASSERT_EQ(mismatch.Code, Error::TypeMismatch);
+    EXPECT_NE(mismatch.Message.find(display), std::string::npos);
+
+    const auto missing = live.Resolve(Slot::At(SlotKind::OutputParameter, 3), info);
+    ASSERT_EQ(missing.Code, Error::SlotNotFound);
+    EXPECT_NE(missing.Message.find(display), std::string::npos);
+}
+
+TEST_F(BehaviorLiveAccessTest, NonPropagatingWritePreservesDestinationsWhenCopyThrows) {
+    auto *node = MakeFunction("Worker");
+    ASSERT_NE(node, nullptr);
+    auto *output = node->CreateOutputParameter("Out", CKPGUID_INT);
+    auto *first = node->CreateLocalParameter("First", CKPGUID_INT);
+    auto *second = node->CreateLocalParameter("Second", CKPGUID_INT);
+    ASSERT_NE(output, nullptr);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_EQ(output->AddDestination(first, FALSE), CK_OK);
+    ASSERT_EQ(output->AddDestination(second, FALSE), CK_OK);
+    const SlotTarget slot{CurrentLayout(node),
+        Slot::At(SlotKind::OutputParameter, 0), SlotSource::Real, -1};
+
+    auto *type = context->GetParameterManager()->GetParameterTypeDescription(CKPGUID_INT);
+    ASSERT_NE(type, nullptr);
+    const auto originalCopy = type->CopyFunction;
+    type->CopyFunction = [](CKParameter *, CKParameter *) {
+        throw std::runtime_error("provider copy failure");
+    };
+    EXPECT_THROW(sessions->WriteSlotValue(sessionId, node, slot, false,
+                                        Parameter::Binding::Copy(first)),
+                 std::runtime_error);
+    type->CopyFunction = originalCopy;
+    ASSERT_EQ(output->GetDestinationCount(), 2);
+    EXPECT_EQ(output->GetDestination(0), first);
+    EXPECT_EQ(output->GetDestination(1), second);
+}
+
+TEST_F(BehaviorLiveAccessTest, EngineSetAttributeIntValidatesActualGuidBeforeMutation) {
     CKAttributeManager *am = context->GetAttributeManager();
     ASSERT_NE(am, nullptr);
     const CKAttributeType intAttr = am->RegisterNewAttributeType(
         const_cast<char *>("Coll Detection ID"), CKPGUID_INT);
     const CKAttributeType vecAttr = am->RegisterNewAttributeType(
         const_cast<char *>("Vector Attr"), CKPGUID_VECTOR);
+    const CKAttributeType floatAttr = am->RegisterNewAttributeType(
+        const_cast<char *>("Scalar Attr"), CKPGUID_FLOAT);
+    ASSERT_GE(floatAttr, 0);
     ASSERT_GE(intAttr, 0);
     ASSERT_GE(vecAttr, 0);
 
@@ -762,6 +820,13 @@ TEST_F(BehaviorLiveAccessTest, EngineSetAttributeIntValidatesPresenceAndSize) {
     ASSERT_TRUE(BML::Engine::SetAttributeInt(obj, intAttr, 5));
     ASSERT_EQ(obj->GetAttributeParameter(intAttr)->GetValue(&stored), CK_OK);
     EXPECT_EQ(stored, 5);
+
+    EXPECT_EQ(BML::Engine::SetAttributeInt(obj, floatAttr, 42).Code(),
+              BML_ERROR_TYPE_MISMATCH);
+    EXPECT_FALSE(obj->HasAttribute(floatAttr));
+    obj->GetAttributeParameter(intAttr)->SetGUID(CKPGUID_FLOAT);
+    EXPECT_EQ(BML::Engine::SetAttributeInt(obj, intAttr, 42).Code(),
+              BML_ERROR_TYPE_MISMATCH);
 
     // Non-int attribute size is rejected without overwriting stored vector data.
     ASSERT_TRUE(obj->SetAttribute(vecAttr));

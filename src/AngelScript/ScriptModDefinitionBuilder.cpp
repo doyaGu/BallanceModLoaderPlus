@@ -89,7 +89,7 @@ bool ScriptModDefinitionBuilder::Build(CKContext *context,
     if (!runtime.IsModuleLoaded()) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Compile,
                                           "Script runtime must be loaded before metadata reflection.");
-        diagnostic.EntryPath = utils::Utf16ToUtf8(entry.EntryPath);
+        diagnostic.EntryPath = entry.EntryPath;
         return false;
     }
 
@@ -208,7 +208,7 @@ bool ScriptModDefinitionBuilder::Build(CKContext *context,
         for (const std::string &item : diagnostics)
             message << " " << item;
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Metadata, message.str());
-        diagnostic.EntryPath = utils::Utf16ToUtf8(entry.EntryPath);
+        diagnostic.EntryPath = entry.EntryPath;
         return false;
     }
 

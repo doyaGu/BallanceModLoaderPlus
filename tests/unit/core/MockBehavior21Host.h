@@ -387,6 +387,11 @@ inline int BML_BEHAVIOR_CALL ReadSlotValueImpl(BML_BehaviorSession,
     return BML_OK;
 }
 
+inline bool &FailSlotWrite() {
+    static bool fail = false;
+    return fail;
+}
+
 inline int BML_BEHAVIOR_CALL WriteSlotValueImpl(BML_BehaviorSession,
                                                 const BML_BehaviorSlotTarget *target,
                                                 const BML_BehaviorValue *value,
@@ -395,6 +400,8 @@ inline int BML_BEHAVIOR_CALL WriteSlotValueImpl(BML_BehaviorSession,
         status->Error = BML_BEHAVIOR_ERROR_NONE;
     if (!target || !value)
         return BML_ERROR_INVALID_PARAMETER;
+    if (FailSlotWrite())
+        return BML_ERROR_FAIL;
     CKBehavior *beh = ResolveBehavior(target->Node);
     CKParameter *param = ResolveParameter(beh, *target);
     if (!param)
@@ -417,9 +424,9 @@ inline int BML_BEHAVIOR_CALL WriteSlotValueImpl(BML_BehaviorSession,
     return BML_ERROR_TYPE_MISMATCH;
 }
 
-inline const BML_BehaviorInterface &Api() {
-    static const BML_BehaviorInterface table{
-        .Header = BML_IFACE_HEADER(BML_BehaviorInterface, BML_BEHAVIOR_INTERFACE_ID,
+inline const BML_BehaviorInterfaceV2 &Api() {
+    static const BML_BehaviorInterfaceV2 table{
+        .Header = BML_IFACE_HEADER(BML_BehaviorInterfaceV2, BML_BEHAVIOR_INTERFACE_ID,
                                    BML_BEHAVIOR_INTERFACE_MAJOR, BML_BEHAVIOR_INTERFACE_MINOR),
         .OpenSession = BML::Detail::Cdecl<[](BML_ModContextHandle, BML_BehaviorSession *outSession,
                                               BML_BehaviorStatus *) -> int {

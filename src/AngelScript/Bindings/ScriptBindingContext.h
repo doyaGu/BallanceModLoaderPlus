@@ -29,14 +29,13 @@ struct ScriptExtensionState final
     ScriptAvailabilityLogLimiter LogLimiter;
     CKDWORD NextRegistrationAttemptTick = 0;
 
+    int RegisteredContextTypeId = -1;
     bool ExtensionRegistered = false;
     bool BindingsActive = false;
     bool LoggedBuiOutsideFrame = false;
     bool LoggedImGuiOutsideFrame = false;
     std::vector<const char *> CompletedSteps;
-#ifdef BML_TEST
     const char *FailAtStepForTest = nullptr;
-#endif
 
     [[nodiscard]] static ScriptExtensionState *FromEngine(asIScriptEngine *engine) noexcept;
     [[nodiscard]] static std::shared_ptr<ScriptExtensionState> SharedFromEngine(

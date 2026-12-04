@@ -175,7 +175,8 @@ bool TeardownExtensionLocked(ModContext *context,
     bool unregistered = (status == CKAS_OK || status == CKAS_NOTFOUND);
     if (unregistered && engine) {
         CollectGarbage(engine);
-        if (engine->GetTypeInfoByDecl("BML::Context") != nullptr) {
+        if (state.RegisteredContextTypeId >= 0 &&
+            engine->GetTypeInfoById(state.RegisteredContextTypeId)) {
             unregistered = false;
             if (context->GetLogger()) {
                 context->GetLogger()->Warn(
@@ -198,6 +199,7 @@ bool TeardownExtensionLocked(ModContext *context,
     if (engine)
         engine->SetUserData(nullptr, BML::ScriptExtensionState::kEngineUserDataType);
     if (isRollback) {
+        state.RegisteredContextTypeId = -1;
         state.ExtensionRegistered = false;
         state.BindingsActive = false;
         state.Engine = nullptr;
@@ -239,6 +241,7 @@ int RegisterBMLAngelScript(asIScriptEngine *engine,
     BML::ScriptExtensionState &state = context->EnsureScriptExtensionState();
     state.LastError.clear();
     state.CompletedSteps.clear();
+    state.RegisteredContextTypeId = -1;
     state.BindingsActive = false;
     state.Engine = engine;
     state.AngelScript = angelScript;

@@ -197,7 +197,8 @@ void InputHook::EnableKeyboardRepetition(CKBOOL) {}
 int InputHook::IsBlocked(CK_INPUT_DEVICE device) {
     return device == CK_INPUT_DEVICE_KEYBOARD ? g_KeyboardState.BlockedKeyboardCount : 0;
 }
-uint64_t InputHook::AcquireBlock(uint32_t) { return 0; }
+uint64_t InputHook::AcquireBlock(uint32_t, bool) { return 0; }
+bool InputHook::PublishBlock(uint64_t) { return false; }
 void InputHook::ReleaseBlock(uint64_t) {}
 void InputHook::Pause(CKBOOL) {}
 CKBOOL InputHook::GetCursorVisibility() { return TRUE; }

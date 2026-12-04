@@ -28,8 +28,8 @@ struct Fixture {
     BML_ModDefinition Definition{
         sizeof(Definition), Id.c_str(), Name.c_str(), "2.3.4", "author", "", "", &Dep, 1,
         sizeof(Dep)};
-    BML_ModCallbacks Callbacks{sizeof(Callbacks), Load, Unload};
-    BML_ModInterface Api{BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID,
+    BML_ModCallbacksV2 Callbacks{sizeof(Callbacks), Load, Unload};
+    BML_ModInterfaceV2 Api{BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID,
                                           BML_MOD_INTERFACE_MAJOR, 0),
                          &Definition, &Callbacks, Create, Destroy};
     Fixture() {
@@ -39,7 +39,7 @@ struct Fixture {
 };
 TEST(NativeMod, QueryCopiesMetadataWithoutConstructingAndAcceptsShortCallbacks) {
     Fixture fixture;
-    fixture.Callbacks.StructSize = offsetof(BML_ModCallbacks, OnProcess);
+    fixture.Callbacks.StructSize = offsetof(BML_ModCallbacksV2, OnProcess);
     std::string diagnostic;
     auto mod = NativeMod::Query(nullptr, &fixture.Api, diagnostic);
     ASSERT_TRUE(mod) << diagnostic;
@@ -166,6 +166,9 @@ TEST(NativeMod, MalformedMetadataIsRejectedBeforeCreate) {
     EXPECT_FALSE(NativeMod::Query(nullptr, &fixture.Api, diagnostic));
     fixture.Definition.Version = "1.0.0";
     fixture.Api.Header.MajorVersion = 1;
+    EXPECT_FALSE(NativeMod::Query(nullptr, &fixture.Api, diagnostic));
+    fixture.Api.Header.MajorVersion = 2;
+    fixture.Api.Header.InterfaceId = "bml.mod";
     EXPECT_FALSE(NativeMod::Query(nullptr, &fixture.Api, diagnostic));
     EXPECT_EQ(creates, 0);
 }

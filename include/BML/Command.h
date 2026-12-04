@@ -16,7 +16,7 @@ BML_BEGIN_CDECLS
 
 #pragma pack(push, 8)
 
-#define BML_COMMAND_INTERFACE_ID "bml.command"
+#define BML_COMMAND_INTERFACE_ID "bml.command.v2"
 #define BML_COMMAND_INTERFACE_MAJOR 2
 #define BML_COMMAND_INTERFACE_MINOR 0
 
@@ -177,7 +177,7 @@ typedef struct BML_CommandInfo {
 typedef int (BML_CDECL *BML_CommandVisitor)(
     void *userData, const BML_CommandInfo *info);
 
-typedef struct BML_CommandInterface {
+typedef struct BML_CommandInterfaceV2 {
     BML_InterfaceHeader Header;
 
     // All functions must be called on the game thread. Callbacks run
@@ -212,7 +212,7 @@ typedef struct BML_CommandInterface {
     // pipelines, and conditional operators. API success is returned separately
     // from the command's shell status.
     int (BML_CDECL *ExecuteLine)(const char *line, int *outStatus);
-} BML_CommandInterface;
+} BML_CommandInterfaceV2;
 
 #pragma pack(pop)
 

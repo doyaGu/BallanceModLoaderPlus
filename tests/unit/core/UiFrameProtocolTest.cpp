@@ -164,7 +164,7 @@ public:
     InstalledNative InstallNativeMod(const char *id, const char *name) {
         return InstallNativeWithCallbacks(
             id, name, "UI protocol test mod",
-            BML_ModCallbacks{sizeof(BML_ModCallbacks), nullptr, nullptr, nullptr, nullptr},
+            BML_ModCallbacksV2{sizeof(BML_ModCallbacksV2), nullptr, nullptr, nullptr, nullptr},
             &CreateDummyInstance, &DestroyDummyInstance);
     }
 
@@ -179,7 +179,7 @@ public:
     InstalledNative InstallNativeWithCallbacks(const char *id,
                                                const char *name,
                                                const char *description,
-                                               BML_ModCallbacks callbacks,
+                                               BML_ModCallbacksV2 callbacks,
                                                int(BML_CDECL *createFn)(BML_ModContextHandle,
                                                                         void **),
                                                void(BML_CDECL *destroyFn)(void *)) {
@@ -198,7 +198,7 @@ public:
                       0};
         state->Callbacks = callbacks;
         state->Interface = {
-            BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+            BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
             &state->Def,
             &state->Callbacks,
             createFn,
@@ -252,8 +252,8 @@ private:
         std::string Id;
         std::string Name;
         BML_ModDefinition Def{};
-        BML_ModCallbacks Callbacks{};
-        BML_ModInterface Interface{};
+        BML_ModCallbacksV2 Callbacks{};
+        BML_ModInterfaceV2 Interface{};
     };
 
     CKContext *m_CK = nullptr;
@@ -322,7 +322,12 @@ TEST(UiFrameProtocolTest, BorrowContextEnforcesThreadFrameOwnershipAndNesting) {
         int ResumedBorrowCode = BML_ERROR_FAIL;
         int ListenerACalls = 0;
         int ListenerBCalls = 0;
+        const BML_EventInterface *Events = nullptr;
+        BML_EventHandle NestedHandle = BML_EVENT_INVALID_HANDLE;
+        int NestedReleaseCalls = 0;
+        bool ReleaseContextCleared = false;
     } state{&harness, imgui, bui, modA.Context, modB.Context};
+    state.Events = events;
 
     BML_GameEventSubscription nestedSub = BML_GAME_EVENT_SUBSCRIPTION_INIT;
     nestedSub.Event = BML_GAME_EVENT_START_LEVEL;
@@ -337,8 +342,12 @@ TEST(UiFrameProtocolTest, BorrowContextEnforcesThreadFrameOwnershipAndNesting) {
         s.NestedCurrentContextCleared = (ImGui::GetCurrentContext() == nullptr);
         return BML_OK;
     };
-    BML_EventHandle nestedHandle = BML_EVENT_INVALID_HANDLE;
-    ASSERT_EQ(BML_OK, events->SubscribeGame(modA.Context, &nestedSub, &nestedHandle));
+    nestedSub.Release = [](void *ud) {
+        auto &s = *static_cast<State *>(ud);
+        ++s.NestedReleaseCalls;
+        s.ReleaseContextCleared = ImGui::GetCurrentContext() == nullptr;
+    };
+    ASSERT_EQ(BML_OK, events->SubscribeGame(modA.Context, &nestedSub, &state.NestedHandle));
 
     BML_GUIEventSubscription drawSubA = BML_GUI_EVENT_SUBSCRIPTION_INIT;
     drawSubA.UserData = &state;
@@ -370,8 +379,9 @@ TEST(UiFrameProtocolTest, BorrowContextEnforcesThreadFrameOwnershipAndNesting) {
 
         // Dispatching a nested ordinary event suspends outer draw capability and clears context.
         s.Harness->Host().OnStartLevel();
+        EXPECT_EQ(BML_OK, s.Events->Unsubscribe(ctx, s.NestedHandle));
 
-        // Outer draw capability is restored after nested ordinary event returns.
+        // Outer draw capability is restored after the nested event and release.
         void *pAfter = nullptr;
         s.ResumedBorrowCode = s.ImGuiApi->BorrowContextForFrame(ctx, ev->Frame, &pAfter);
         EXPECT_EQ(p1, pAfter);
@@ -425,12 +435,13 @@ TEST(UiFrameProtocolTest, BorrowContextEnforcesThreadFrameOwnershipAndNesting) {
     EXPECT_EQ(BML_ERROR_FROZEN, state.NestedBorrowCompatCode);
     EXPECT_EQ(BML_ERROR_FROZEN, state.NestedBorrowFrameCode);
     EXPECT_TRUE(state.NestedCurrentContextCleared);
+    EXPECT_EQ(1, state.NestedReleaseCalls);
+    EXPECT_TRUE(state.ReleaseContextCleared);
     EXPECT_EQ(BML_ERROR_INVALID_HANDLE, state.WrongOwnerCode);
     EXPECT_EQ(BML_ERROR_WRONG_THREAD, state.WrongThreadInsideCode);
     EXPECT_EQ(BML_ERROR_INVALID_HANDLE, state.CrossListenerTokenCode);
     EXPECT_EQ(BML_OK, state.ResumedBorrowCode);
 
-    EXPECT_EQ(BML_OK, events->Unsubscribe(modA.Context, nestedHandle));
     EXPECT_EQ(BML_OK, events->Unsubscribe(modA.Context, drawHandleA));
     EXPECT_EQ(BML_OK, events->Unsubscribe(modB.Context, drawHandleB));
     harness.UnloadNativeMod(modB);
@@ -444,7 +455,7 @@ TEST(UiFrameProtocolTest, UiDrawAndMenuPageShareFrameWithDistinctCapabilities) {
 
     const auto *events = GetBuiltinInterface<BML_EventInterface>(BML_EVENT_INTERFACE_ID,
                                                                  BML_EVENT_INTERFACE_MAJOR);
-    const auto *menu = GetBuiltinInterface<BML_ModMenuInterface>(BML_MOD_MENU_INTERFACE_ID,
+    const auto *menu = GetBuiltinInterface<BML_ModMenuInterfaceV2>(BML_MOD_MENU_INTERFACE_ID,
                                                                  BML_MOD_MENU_INTERFACE_MAJOR);
     const auto *imgui = GetBuiltinInterface<BML_ImGuiInterface>(BML_IMGUI_INTERFACE_ID,
                                                                 BML_IMGUI_INTERFACE_MAJOR);
@@ -783,7 +794,7 @@ TEST(UiFrameProtocolTest, PublishedCaptureSnapshotInitializesAndResetsOnDiscardA
     HeadlessUiHost harness;
     harness.SetUp();
     const auto *ui =
-        GetBuiltinInterface<BML_UIInterface>(BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR);
+        GetBuiltinInterface<BML_UIInterfaceV2>(BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR);
     ASSERT_NE(ui, nullptr);
 
     BML_UIInputCapture cap = BML_UI_INPUT_CAPTURE_INIT;
@@ -831,10 +842,10 @@ TEST(UiFrameProtocolTest, HudOverridesAndMenuSceneResponsibilitiesFollowContract
     auto modB = harness.InstallNativeMod("test.hud.owner_b", "HudOwnerB");
 
     const auto *ui =
-        GetBuiltinInterface<BML_UIInterface>(BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR);
-    const auto *speedrun = GetBuiltinInterface<BML_SpeedrunInterface>(
+        GetBuiltinInterface<BML_UIInterfaceV2>(BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR);
+    const auto *speedrun = GetBuiltinInterface<BML_SpeedrunInterfaceV2>(
         BML_SPEEDRUN_INTERFACE_ID, BML_SPEEDRUN_INTERFACE_MAJOR);
-    const auto *menu = GetBuiltinInterface<BML_ModMenuInterface>(BML_MOD_MENU_INTERFACE_ID,
+    const auto *menu = GetBuiltinInterface<BML_ModMenuInterfaceV2>(BML_MOD_MENU_INTERFACE_ID,
                                                                  BML_MOD_MENU_INTERFACE_MAJOR);
     const auto *scene = GetBuiltinInterface<BML_SceneInterface>(BML_SCENE_INTERFACE_ID,
                                                                 BML_SCENE_INTERFACE_MAJOR);
@@ -903,7 +914,7 @@ TEST(UiFrameProtocolTest, HudOverridesAndMenuSceneResponsibilitiesFollowContract
               ui->SetHUDElementOverride(modB.Context, BML_UI_HUD_TITLE, 2u));
     EXPECT_EQ(BML_ERROR_INVALID_PARAMETER, ui->SetHUDMode(modB.Context, 0x100));
 
-    // 8. Menu open/close lives on bml.mod-menu and defers opening to the next host tick.
+    // 8. Menu open/close lives on bml.mod-menu.v2 and defers opening to the next host tick.
     EXPECT_EQ(BML_OK, menu->OpenModsMenu(modB.Context));
     EXPECT_EQ(BML_OK, menu->CloseModsMenu(modB.Context));
     EXPECT_EQ(BML_OK, menu->OpenMapMenu(modB.Context));
@@ -1131,8 +1142,8 @@ class UiGuardMod {
     def.ClassName = "UiGuardMod";
 
     BML::ScriptModEntry entry;
-    entry.RootDirectory = utils::Utf8ToUtf16(scriptDir.string());
-    entry.EntryPath = utils::Utf8ToUtf16(scriptFile.string());
+    entry.RootDirectory = scriptDir.string();
+    entry.EntryPath = scriptFile.string();
 
     BML::ScriptModRuntime runtime("test.ui.guard.as");
     BML::ScriptDiagnostic diag;
@@ -1236,8 +1247,8 @@ TEST(UiFrameProtocolTest, ScriptEntryOnGuiAutoBindsAvoidsDuplicatesAndRejectsAmb
         def.ClassName = className;
 
         BML::ScriptModEntry entry;
-        entry.RootDirectory = utils::Utf8ToUtf16(dir.string());
-        entry.EntryPath = utils::Utf8ToUtf16(file.string());
+        entry.RootDirectory = dir.string();
+        entry.EntryPath = file.string();
 
         BML::ScriptModRuntime runtime(id);
         BML::ScriptDiagnostic diag;

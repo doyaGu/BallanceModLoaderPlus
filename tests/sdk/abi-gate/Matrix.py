@@ -103,6 +103,14 @@ def check_sample(cli, args, profile, sdk, host, abi, module, expected):
     if module.stem in ("AbiGateOld", "AbiGateNext") and not accept:
         for diagnostic in (pack.stderr, installer_loose, installer_zip, loaded.stderr):
             assert "mod_api_major" in diagnostic, (module, diagnostic)
+    if module.stem == "AbiGateOtherRuntime" and major == 2:
+        for field in ("mod_api_major", "platform", "architecture", "host_linkage"):
+            assert descriptor[field] == abi[field], (module, field)
+        assert descriptor["runtime"] != abi["runtime"]
+        assert "ABI mismatch for runtime" in loaded.stderr, (module, loaded.stderr)
+    if module.stem == "AbiGateWrongExtension" and major == 2:
+        for diagnostic in (pack.stderr, installer_loose, installer_zip, installer_nested, loaded.stderr):
+            assert "extension" in diagnostic.lower() and "imgui" in diagnostic.lower(), (module, diagnostic)
     pack_error = pack.stderr.strip().splitlines()[-1] if pack.stderr.strip() else ""
     return dict(sample=module.name, sha256=hashlib.sha256(binary).hexdigest(), descriptor=descriptor,
                 embedded_json=raw.decode("utf-8") if raw else None,

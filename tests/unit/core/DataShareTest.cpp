@@ -670,8 +670,8 @@ TEST_F(DataShareTest, ContinuousEmitInitialCallerThreadOrdersInitialBeforeConcur
     BML_DataShare *share = BML_GetDataShare("initial-caller-order");
     ASSERT_NE(nullptr, share);
 
-    for (uint32_t extraFlags : {0u, static_cast<uint32_t>(BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST)}) {
-        const std::string key = extraFlags ? "order-coalesced" : "order-fifo";
+    for (uint32_t extraFlags : {0u, static_cast<uint32_t>(BML_DATASHARE_WATCH_FLAG_DELIVER_ALL)}) {
+        const std::string key = extraFlags ? "order-fifo" : "order-coalesced";
         ASSERT_EQ(1, BML_DataShare_Set(share, key.c_str(), "v1", 3));
 
         struct OrderProbe {
@@ -719,7 +719,7 @@ TEST_F(DataShareTest, ContinuousEmitInitialCallerThreadOrdersInitialBeforeConcur
         EXPECT_NE(0u, probe.Flags[0] & BML_DATASHARE_EVENT_INITIAL);
         for (size_t i = 1; i < probe.Versions.size(); ++i)
             EXPECT_LT(probe.Versions[i - 1], probe.Versions[i]);
-        if (extraFlags == 0u) {
+        if (extraFlags != 0u) {
             EXPECT_EQ(3u, probe.Versions.size());
         } else {
             EXPECT_EQ(2u, probe.Versions.size());
@@ -733,18 +733,17 @@ TEST_F(DataShareTest, ContinuousEmitInitialCallerThreadOrdersInitialBeforeConcur
     BML_DataShare_Release(share);
 }
 
-TEST_F(DataShareTest, CoalesceLatestFlagControlsQueueCoalescingVsFifo) {
+TEST_F(DataShareTest, ContinuousWatchesCoalesceByDefaultAndHonorFifoOptOut) {
     BML_DataShare *share = BML_GetDataShare("coalesce-flag-behavior");
     ASSERT_NE(nullptr, share);
 
-    // Without COALESCE_LATEST: all 5 updates are delivered FIFO and all QueuedRefs release.
     WatchProbe fifoProbe;
     BML_DataShareWatchDesc fifoDesc{
         sizeof(fifoDesc),
         "fifo-key",
         BML_DATASHARE_WATCH_CONTINUOUS,
         BML_DATASHARE_EXEC_GAME_THREAD,
-        BML_DATASHARE_WATCH_FLAG_NONE,
+        BML_DATASHARE_WATCH_FLAG_DELIVER_ALL,
         0,
         RecordWatchEvent,
         RecordWatchRelease,
@@ -759,7 +758,7 @@ TEST_F(DataShareTest, CoalesceLatestFlagControlsQueueCoalescingVsFifo) {
         "coalesced-key",
         BML_DATASHARE_WATCH_CONTINUOUS,
         BML_DATASHARE_EXEC_GAME_THREAD,
-        BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST,
+        BML_DATASHARE_WATCH_FLAG_NONE,
         0,
         RecordWatchEvent,
         RecordWatchRelease,

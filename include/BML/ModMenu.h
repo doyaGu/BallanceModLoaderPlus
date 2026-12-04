@@ -24,7 +24,7 @@ BML_BEGIN_CDECLS
 
 #pragma pack(push, 8)
 
-#define BML_MOD_MENU_INTERFACE_ID "bml.mod-menu"
+#define BML_MOD_MENU_INTERFACE_ID "bml.mod-menu.v2"
 #define BML_MOD_MENU_INTERFACE_MAJOR 2
 #define BML_MOD_MENU_INTERFACE_MINOR 1
 #define BML_MOD_MENU_PAGE_ID_CAPACITY 256
@@ -103,7 +103,7 @@ typedef struct BML_ModMenuPage {
     (offsetof(BML_ModMenuPage, Flags) +                                      \
      sizeof(((BML_ModMenuPage *) 0)->Flags))
 
-typedef struct BML_ModMenuInterface {
+typedef struct BML_ModMenuInterfaceV2 {
     BML_InterfaceHeader Header;
 
     // ctx must be an active native or script Mod context handle. Page ids are
@@ -117,7 +117,7 @@ typedef struct BML_ModMenuInterface {
     int (BML_CDECL *CloseModsMenu)(BML_ModContextHandle ctx);
     int (BML_CDECL *OpenMapMenu)(BML_ModContextHandle ctx);
     int (BML_CDECL *CloseMapMenu)(BML_ModContextHandle ctx);
-} BML_ModMenuInterface;
+} BML_ModMenuInterfaceV2;
 
 #pragma pack(pop)
 

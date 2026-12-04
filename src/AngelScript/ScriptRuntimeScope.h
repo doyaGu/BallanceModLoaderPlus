@@ -2,6 +2,7 @@
 #define BML_SCRIPT_RUNTIME_SCOPE_H
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "Loader/ModContext.h"
@@ -101,6 +102,7 @@ struct ScriptRuntimeScope {
     ScriptViewHolder<ScriptTextView> Text;
     ScriptViewHolder<ScriptBehaviorView> Behavior;
     std::vector<ScriptView *> OwnedViews;
+    std::optional<bool> KeyboardRepetition;
     std::vector<std::pair<BML_InputBlockHandle, std::shared_ptr<ScriptControlTicket>>> Blocks;
 };
 

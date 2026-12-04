@@ -27,11 +27,7 @@ inline std::string DumpBmlScriptApiFromEngine(asIScriptEngine *engine) {
         std::ostringstream text;
         text << "enum " << type->GetName() << " {\n";
         for (asUINT n = 0; n < type->GetEnumValueCount(); ++n) {
-#if ANGELSCRIPT_VERSION >= 23900
             asINT64 value = 0;
-#else
-            int value = 0;
-#endif
             const auto *name = type->GetEnumValueByIndex(n, &value);
             text << "    " << name << " = " << value << ",\n";
         }
@@ -144,13 +140,18 @@ inline std::string DumpBmlScriptApi(const BML::Context &context) {
         reinterpret_cast<decltype(&CKGetAngelScript)>(SDL_LoadFunction(module, "CKGetAngelScript"));
     const auto borrow = reinterpret_cast<decltype(&CKAngelScriptBorrowEngine)>(
         SDL_LoadFunction(module, "CKAngelScriptBorrowEngine"));
-    if (!get || !borrow)
+    const auto getVersion = reinterpret_cast<decltype(&CKAngelScriptGetVersion)>(
+        SDL_LoadFunction(module, "CKAngelScriptGetVersion"));
+    if (!get || !borrow || !getVersion)
         throw std::runtime_error("CKAngelScript reflection API unavailable");
+    auto *manager = get(BML::Engine::BorrowContext(context).Value());
+    const char *version = manager ? getVersion(manager) : nullptr;
+    if (!version || std::string_view(version) != ANGELSCRIPT_VERSION_STRING)
+        throw std::runtime_error("Player probe requires AngelScript " ANGELSCRIPT_VERSION_STRING);
     asIScriptEngine *engine = nullptr;
     CKAngelScriptResult result{};
     result.Size = sizeof(result);
-    if (borrow(get(BML::Engine::BorrowContext(context).Value()), &engine, &result) != CKAS_OK ||
-        !engine)
+    if (borrow(manager, &engine, &result) != CKAS_OK || !engine)
         throw std::runtime_error("Cannot borrow script engine");
     return DumpBmlScriptApiFromEngine(engine);
 }

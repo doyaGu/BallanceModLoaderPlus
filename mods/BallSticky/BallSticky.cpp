@@ -1,6 +1,8 @@
 #include "BallSticky.h"
 
+#include <algorithm>
 #include <cstring>
+#include <iterator>
 
 BML_DEFINE_MOD(BallSticky, {
     .Id = "BallSticky",
@@ -59,8 +61,15 @@ void BallSticky::OnProcess(const BML::Context &ctx) {
 
         const bool isSticky = curBall->GetName() && !std::strcmp(curBall->GetName(), "Ball_Sticky");
         if (!m_HasLastSticky || m_LastSticky != isSticky) {
-            (void)m_BallNavEdit.SetInput(m_StickyForcePort[0], isSticky ? m_StickyImpulse : 0.0f);
-            (void)m_BallNavEdit.SetInput(m_StickyForcePort[1], isSticky ? -m_StickyImpulse : 0.0f);
+            const float force = isSticky ? m_StickyImpulse : 0.0f;
+            if (!m_BallNavEdit.SetInput(m_StickyForcePort[0], force))
+                return;
+            if (!m_BallNavEdit.SetInput(m_StickyForcePort[1], -force)) {
+                const float previous = !m_HasLastSticky || m_LastSticky ? m_StickyImpulse : 0.0f;
+                if (!m_BallNavEdit.SetInput(m_StickyForcePort[0], previous))
+                    ctx.Log().Warn("Could not restore the previous BallSticky force.");
+                return;
+            }
             m_HasLastSticky = true;
             m_LastSticky = isSticky;
         }
@@ -93,48 +102,52 @@ void BallSticky::OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBehavio
                        ingameGraph.GetStatus().Message);
         return;
     }
-    auto ballNavNode = ingameGraph->FindFirst("Ball Navigation");
-    if (!ballNavNode)
+    const auto ballNavNodes = ingameGraph->FindAll("Ball Navigation");
+    if (ballNavNodes.size() != 1)
         return;
-    auto ballNavGraph = ingameGraph->Inspect(*ballNavNode);
+    auto ballNavGraph = ingameGraph->Inspect(ballNavNodes.front());
     if (!ballNavGraph) {
         ctx.Log().Warn("Failed to inspect Ball Navigation for BallSticky: " +
                        ballNavGraph.GetStatus().Message);
         return;
     }
-    auto oForceNode = ballNavGraph->FindFirst("SetPhysicsForce");
-    if (!oForceNode)
-        return;
-
+    const auto forceNodes = ballNavGraph->FindAll("SetPhysicsForce");
     BML::Behavior::Node matchedNodes[4];
-    int matchedCount = 0;
-    for (const BML::Behavior::Node &node : ballNavGraph->FindAll("SetPhysicsForce")) {
-        auto observed = ballNavGraph->Read(node.Pin(2));
-        if (!observed)
-            continue;
-        auto dirRes = observed->As<VxVector>();
-        if (!dirRes)
-            continue;
-        const VxVector &dir = dirRes.Value();
-        int slot = -1;
-        if (dir.x == 1.0f)
-            slot = 0;
-        if (dir.x == -1.0f)
-            slot = 1;
-        if (dir.z == 1.0f)
-            slot = 2;
-        if (dir.z == -1.0f)
-            slot = 3;
-        if (slot >= 0) {
-            matchedNodes[slot] = node;
-            if (++matchedCount >= 4)
-                break;
+    for (const auto &node : forceNodes) {
+        const auto observed = ballNavGraph->Read(node.Pin(2));
+        if (!observed) {
+            ctx.Log().Warn("Could not read a BallSticky force direction.");
+            return;
         }
+        const auto dir = observed->As<VxVector>();
+        if (!dir) {
+            ctx.Log().Warn("Could not read a BallSticky force direction.");
+            return;
+        }
+
+        const VxVector &value = dir.Value();
+        int slot = -1;
+        if (value.y == 0.0f && value.z == 0.0f)
+            slot = value.x == 1.0f ? 0 : value.x == -1.0f ? 1 : -1;
+        if (value.y == 0.0f && value.x == 0.0f)
+            slot = value.z == 1.0f ? 2 : value.z == -1.0f ? 3 : -1;
+        if (slot < 0)
+            continue;
+        if (matchedNodes[slot]) {
+            ctx.Log().Warn("BallSticky found multiple forces in the same direction.");
+            return;
+        }
+        matchedNodes[slot] = node;
+    }
+    if (std::any_of(std::begin(matchedNodes), std::end(matchedNodes),
+                    [](const auto &node) { return !node; })) {
+        ctx.Log().Warn("BallSticky needs a force for each horizontal direction.");
+        return;
     }
 
     BML::Behavior::Edit edit;
     auto root = edit.Root();
-    auto oForce = root.Use(*oForceNode);
+    auto oForce = root.Use(forceNodes.front());
 
     BML::Behavior::Edit::Port forcePorts[2] = {
         root.AppendLocal("Force", CKPGUID_FLOAT),
@@ -175,8 +188,6 @@ void BallSticky::OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBehavio
     }
 
     for (int slot = 0; slot < 4; ++slot) {
-        if (!matchedNodes[slot])
-            continue;
         auto beh = root.Use(matchedNodes[slot]);
         const int base = slot * 2;
         for (int i = base; i < base + 2; ++i) {

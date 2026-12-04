@@ -66,7 +66,6 @@ public:
 
     std::vector<ModDependency> ReadDependencies(const ModRecord *) const;
     std::optional<ModDependency> ReadDependency(const ModRecord *, int index) const;
-    std::string InvokedOwnerId() const;
     bool CanDispatchOwner(const ModRecord *) const;
     bool AcceptsOwnerWork(const ModRecord *) const;
     void FailOwner(ModRecord *, int code, const char *operation);
@@ -136,6 +135,8 @@ public:
     bool PromoteFailedScriptModPlaceholder(BML::ScriptMod *mod, const std::string &oldId,
                                            const BML::ScriptModDefinition &candidate,
                                            std::string &diagnostic);
+    bool PublishFailedScriptModPlaceholder(BML::ScriptMod *mod,
+                                           const BML::ScriptModDefinition &candidate);
     bool RestoreFailedScriptModPlaceholder(BML::ScriptMod *mod, const std::string &currentId,
                                            const BML::ScriptModDefinition &oldDefinition);
     void EnsureScriptModDispatchable(ModRecord *mod);
@@ -283,6 +284,9 @@ private:
     std::vector<ModRecord *> m_ActiveMods;
     std::vector<ModRecord *> m_UnloadedMods;
     std::unordered_map<std::string, std::size_t> m_ModIndex;
+#if BML_ENABLE_ANGELSCRIPT
+    std::unordered_map<std::string, ModRecord *> m_StagedScriptIds;
+#endif
     std::unordered_map<const ModRecord *, std::uint64_t> m_ModGenerations;
     std::uint64_t m_NextModGeneration = 2;
     std::uint64_t m_ModRegistryRevision = 0;

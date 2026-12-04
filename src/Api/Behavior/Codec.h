@@ -15,7 +15,7 @@
 
 class ModContext;
 
-// Conversions between the bml.behavior wire records and the Behavior
+// Conversions between the bml.behavior.v2 wire records and the Behavior
 // internals. Table entries check their pointers, make one Sessions call and
 // hand the result to one of these readers or writers; nothing here takes the
 // ModContext lease or checks the thread.

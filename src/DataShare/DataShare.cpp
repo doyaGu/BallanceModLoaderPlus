@@ -8,6 +8,7 @@
 #include <optional>
 #include <utility>
 
+#include "Api/HandleSequence.h"
 #include "Loader/ModCallFrame.h"
 
 namespace BML {
@@ -67,11 +68,15 @@ namespace BML {
         bool AreValidFlags(std::uint32_t mode, std::uint32_t flags) noexcept {
             constexpr std::uint32_t kAllowed =
                 BML_DATASHARE_WATCH_FLAG_EMIT_INITIAL |
-                BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST;
-            if ((flags & ~kAllowed) != 0)
+                BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST |
+                BML_DATASHARE_WATCH_FLAG_DELIVER_ALL;
+            if ((flags & ~kAllowed) != 0 ||
+                ((flags & BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST) != 0 &&
+                 (flags & BML_DATASHARE_WATCH_FLAG_DELIVER_ALL) != 0))
                 return false;
             if (mode == BML_DATASHARE_WATCH_ONCE &&
-                (flags & BML_DATASHARE_WATCH_FLAG_EMIT_INITIAL) != 0) {
+                (flags & (BML_DATASHARE_WATCH_FLAG_EMIT_INITIAL |
+                          BML_DATASHARE_WATCH_FLAG_DELIVER_ALL)) != 0) {
                 return false;
             }
             return true;
@@ -83,7 +88,8 @@ namespace BML {
     std::mutex DataShareStore::s_RegistryMutex;
     std::unordered_map<std::string, DataShareStore *> DataShareStore::s_Registry;
     std::atomic<BML_DataShareWatch> DataShareStore::s_NextWatch{1};
-    std::atomic<ModResourceRegistry *> DataShareStore::s_ResourceRegistry{nullptr};
+    std::mutex DataShareStore::s_HostRegistryMutex;
+    ModResourceRegistry *DataShareStore::s_ResourceRegistry = nullptr;
     std::atomic<ModCallFrame *> DataShareStore::s_CallFrame{nullptr};
     std::atomic<DataShareStore::AddressValidator> DataShareStore::s_AddressValidator{nullptr};
 
@@ -184,7 +190,8 @@ namespace BML {
     }
 
     void DataShareStore::SetResourceRegistry(ModResourceRegistry *registry) noexcept {
-        s_ResourceRegistry.store(registry, std::memory_order_release);
+        std::lock_guard lock(s_HostRegistryMutex);
+        s_ResourceRegistry = registry;
     }
 
     void DataShareStore::SetCallFrame(ModCallFrame *frame) noexcept {
@@ -360,7 +367,7 @@ namespace BML {
             event.Data = *data;
 
         if (!watch->Registry->TryAcquireQueuedRef(watch->RegistryToken)) {
-            RemoveWatchFromIndexLocked(watch);
+            // The caller rebuilds the key bucket after visiting every watch.
             m_Watches.erase(watch->WatchId);
             return;
         }
@@ -566,7 +573,13 @@ namespace BML {
                         outSnapshot->clear();
                     copiedSnapshot = true;
                 }
-                inlineDispatches.push_back(InlineDispatch{watch});
+                ModResourceRegistry::OwnerLease ownerLease;
+                if (watch->Registry->TryAcquireOwnerLease(watch->OwnerHandle, false,
+                                                           ownerLease) != BML_OK) {
+                    m_Watches.erase(watch->WatchId);
+                    continue;
+                }
+                inlineDispatches.push_back(InlineDispatch{watch, std::move(ownerLease)});
                 if (watch->Mode == BML_DATASHARE_WATCH_CONTINUOUS)
                     survivors.push_back(watch);
             }
@@ -750,6 +763,15 @@ namespace BML {
 
     // ----------------------- Async Watch / Cancel / Pump -------------------------
 
+    int DataShareStore::AcquireHostOwnerLease(BML_ModContextHandle ctx, bool allowFrozen,
+                                               ModResourceRegistry *&registry,
+                                               ModResourceRegistry::OwnerLease &lease) noexcept {
+        std::lock_guard lock(s_HostRegistryMutex);
+        registry = s_ResourceRegistry;
+        return registry ? registry->TryAcquireOwnerLease(ctx, allowFrozen, lease)
+                        : BML_ERROR_UNAVAILABLE;
+    }
+
     int DataShareStore::Watch(BML_ModContextHandle ctx,
                               const BML_DataShareWatchDesc *desc,
                               BML_DataShareWatch *outWatch,
@@ -771,12 +793,9 @@ namespace BML {
         if (!ctx)
             return BML_ERROR_INVALID_HANDLE;
 
-        ModResourceRegistry *registry = s_ResourceRegistry.load(std::memory_order_acquire);
-        if (!registry)
-            return BML_ERROR_UNAVAILABLE;
-
+        ModResourceRegistry *registry = nullptr;
         ModResourceRegistry::OwnerLease ownerLease;
-        const int leaseStatus = registry->TryAcquireOwnerLease(ctx, false, ownerLease);
+        const int leaseStatus = AcquireHostOwnerLease(ctx, false, registry, ownerLease);
         if (leaseStatus != BML_OK)
             return leaseStatus;
         if (ownerLease.Kind() == OwnerKind::SystemBml || !ownerLease.Mod())
@@ -802,6 +821,10 @@ namespace BML {
             record->Mode = desc->Mode;
             record->Execution = desc->Execution;
             record->Flags = desc->Flags;
+            if (record->Mode == BML_DATASHARE_WATCH_CONTINUOUS &&
+                (record->Flags & BML_DATASHARE_WATCH_FLAG_DELIVER_ALL) == 0) {
+                record->Flags |= BML_DATASHARE_WATCH_FLAG_COALESCE_LATEST;
+            }
             record->Callback = desc->Callback;
             record->Release = desc->Release;
             record->UserData = desc->UserData;
@@ -828,9 +851,7 @@ namespace BML {
 
         record->RegistryToken = token;
 
-        BML_DataShareWatch watchId = s_NextWatch.fetch_add(1, std::memory_order_relaxed);
-        if (watchId == BML_DATASHARE_INVALID_WATCH)
-            watchId = s_NextWatch.fetch_add(1, std::memory_order_relaxed);
+        const BML_DataShareWatch watchId = Api::NextHandle(s_NextWatch);
         if (watchId == BML_DATASHARE_INVALID_WATCH) {
             (void) registry->LogicalCancel(token, ctx);
             return BML_ERROR_OUT_OF_MEMORY;
@@ -1056,9 +1077,11 @@ namespace BML {
         if (!ctx || watch == BML_DATASHARE_INVALID_WATCH)
             return BML_ERROR_INVALID_HANDLE;
 
-        ModResourceRegistry *registry = s_ResourceRegistry.load(std::memory_order_acquire);
-        if (!registry)
-            return BML_ERROR_UNAVAILABLE;
+        ModResourceRegistry *registry = nullptr;
+        ModResourceRegistry::OwnerLease ownerLease;
+        const int leaseStatus = AcquireHostOwnerLease(ctx, true, registry, ownerLease);
+        if (leaseStatus != BML_OK)
+            return leaseStatus;
 
         std::shared_ptr<WatchRecord> record;
         std::list<QueuedEvent> droppedEvents;
@@ -1068,7 +1091,7 @@ namespace BML {
             if (found == m_Watches.end() || !found->second)
                 return BML_ERROR_INVALID_HANDLE;
             record = found->second;
-            if (record->OwnerHandle != ctx)
+            if (record->Registry != registry || record->OwnerHandle != ctx)
                 return BML_ERROR_ACCESS_DENIED;
             RemoveWatchAndQueueLocked(record, droppedEvents);
         }

@@ -159,8 +159,8 @@ int BML_CDECL ExecuteLine(const char *, int *outStatus) {
     return BML_OK;
 }
 
-const BML_CommandInterface CommandInterface = {
-    BML_IFACE_HEADER(BML_CommandInterface, BML_COMMAND_INTERFACE_ID, BML_COMMAND_INTERFACE_MAJOR,
+const BML_CommandInterfaceV2 CommandInterface = {
+    BML_IFACE_HEADER(BML_CommandInterfaceV2, BML_COMMAND_INTERFACE_ID, BML_COMMAND_INTERFACE_MAJOR,
                      BML_COMMAND_INTERFACE_MINOR),
     &RegisterCommand,
     &UnregisterCommand,

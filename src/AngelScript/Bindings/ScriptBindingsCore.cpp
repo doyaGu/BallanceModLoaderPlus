@@ -188,7 +188,7 @@ int StateBagGetCount(const ScriptStateBag *bag) {
     return AuthorizeStateBagAccess(bag) ? bag->GetCount() : 0;
 }
 bool StateBagIsReloadState(const ScriptStateBag *bag) {
-    return bag ? bag->IsReloadState() : false;
+    return AuthorizeStateBagAccess(bag) && bag->IsReloadState();
 }
 std::string StateBagGetKey(const ScriptStateBag *bag, int index) {
     return AuthorizeStateBagAccess(bag) ? bag->GetKey(index) : std::string();
@@ -629,8 +629,10 @@ int RegisterScriptCoreTypes(ScriptRegistrationContext &reg) try {
                        entry.DiagnosticName);
     }
 
-    BML_AS_REQUIRE(reg, engine->RegisterObjectType("Context", 0, asOBJ_REF | asOBJ_SCOPED),
-                   "class Context");
+    const int contextType = engine->RegisterObjectType("Context", 0, asOBJ_REF | asOBJ_SCOPED);
+    if (!reg.Check(contextType, "class Context"))
+        return contextType;
+    reg.State().RegisteredContextTypeId = contextType;
     BML_AS_REQUIRE(reg, engine->RegisterObjectType("StateBag", 0, asOBJ_REF), "class StateBag");
     BML_AS_REQUIRE(reg, engine->RegisterObjectType("Log", 0, asOBJ_REF), "class Log");
     BML_AS_REQUIRE(reg, engine->RegisterObjectType("Mods", 0, asOBJ_REF), "class Mods");

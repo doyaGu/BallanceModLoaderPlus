@@ -22,7 +22,7 @@ BML_BEGIN_CDECLS
 
 #pragma pack(push, 8)
 
-#define BML_SPEEDRUN_INTERFACE_ID "bml.speedrun"
+#define BML_SPEEDRUN_INTERFACE_ID "bml.speedrun.v2"
 #define BML_SPEEDRUN_INTERFACE_MAJOR 2
 #define BML_SPEEDRUN_INTERFACE_MINOR 0
 
@@ -32,7 +32,7 @@ typedef struct BML_SpeedrunTimerState {
     float ElapsedTime;
 } BML_SpeedrunTimerState;
 
-typedef struct BML_SpeedrunInterface {
+typedef struct BML_SpeedrunInterfaceV2 {
     BML_InterfaceHeader Header;
 
     // Answers BML_ERROR_INVALID_PARAMETER for a null out and BML_ERROR_FAIL
@@ -56,10 +56,10 @@ typedef struct BML_SpeedrunInterface {
 
     // Zeroes the elapsed time and leaves the timer stopped.
     int (BML_CDECL *ResetTimer)(void);
-} BML_SpeedrunInterface;
+} BML_SpeedrunInterfaceV2;
 
 #define BML_SPEEDRUN_INTERFACE_2_0_SIZE                                                            \
-    (offsetof(BML_SpeedrunInterface, ResetTimer) + sizeof(((BML_SpeedrunInterface *)0)->ResetTimer))
+    (offsetof(BML_SpeedrunInterfaceV2, ResetTimer) + sizeof(((BML_SpeedrunInterfaceV2 *)0)->ResetTimer))
 
 #pragma pack(pop)
 

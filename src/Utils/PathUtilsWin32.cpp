@@ -325,52 +325,11 @@ namespace utils {
     }
 
     bool CreateFileTreeW(const std::wstring &path) {
-        if (path.empty())
+        if (path.empty() || path.find(L'\0') != std::wstring::npos)
             return false;
-
-        std::wstring normalizedPath = path;
-        std::replace(normalizedPath.begin(), normalizedPath.end(), L'/', L'\\');
-
-        size_t startPos = 0;
-
-        // Handle drive letter (e.g., "C:")
-        std::wstring drivePart;
-        if (normalizedPath.size() > 2 && normalizedPath[1] == L':') {
-            drivePart = normalizedPath.substr(0, 2);
-            startPos = 2;
-            if (normalizedPath.size() > 2 && normalizedPath[2] == L'\\')
-                startPos = 3;
-        }
-
-        // Split by backslashes
-        std::wstring currentPath = drivePart;
-        size_t pos;
-
-        while ((pos = normalizedPath.find(L'\\', startPos)) != std::wstring::npos) {
-            if (pos > startPos) {
-                std::wstring segment = normalizedPath.substr(startPos, pos - startPos);
-                currentPath += L"\\" + segment;
-
-                if (!DirectoryExistsW(currentPath)) {
-                    if (!CreateDirectoryW(currentPath))
-                        return false;
-                }
-            }
-            startPos = pos + 1;
-        }
-
-        // Handle the last segment
-        if (startPos < normalizedPath.size()) {
-            std::wstring segment = normalizedPath.substr(startPos);
-            currentPath += L"\\" + segment;
-
-            if (!DirectoryExistsW(currentPath)) {
-                if (!CreateDirectoryW(currentPath))
-                    return false;
-            }
-        }
-
-        return true;
+        std::error_code error;
+        std::filesystem::create_directories(std::filesystem::path(path), error);
+        return !error;
     }
 
     bool CreateFileTreeUtf8(const std::string &path) {

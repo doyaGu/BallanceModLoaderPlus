@@ -211,16 +211,30 @@ template <class T>
                                                   int value) noexcept {
     if (!object || attributeType < 0)
         return BML::Detail::ToResult(BML_ERROR_INVALID_PARAMETER);
-    if (!object->HasAttribute(attributeType) && !object->SetAttribute(attributeType))
+    CKContext *context = object->GetCKContext();
+    CKAttributeManager *manager = context ? context->GetAttributeManager() : nullptr;
+    if (!manager)
+        return BML::Detail::ToResult(BML_ERROR_UNAVAILABLE);
+    if (!manager->IsAttributeIndexValid(attributeType))
+        return BML::Detail::ToResult(BML_ERROR_NOT_FOUND);
+    if (manager->GetAttributeParameterGUID(attributeType) != CKPGUID_INT)
+        return BML::Detail::ToResult(BML_ERROR_TYPE_MISMATCH);
+    const bool added = !object->HasAttribute(attributeType);
+    if (added && !object->SetAttribute(attributeType))
         return BML::Detail::ToResult(BML_ERROR_FAIL);
     CKParameterOut *param = object->GetAttributeParameter(attributeType);
-    if (!param)
-        return BML::Detail::ToResult(BML_ERROR_NOT_FOUND);
-    if (param->GetDataSize() != static_cast<int>(sizeof(int)))
-        return BML::Detail::ToResult(BML_ERROR_TYPE_MISMATCH);
-    return param->SetValue(&value, sizeof(value)) == CK_OK
-               ? Result<void>::Success()
-               : BML::Detail::ToResult(BML_ERROR_FAIL);
+    if (!param || param->GetGUID() != CKPGUID_INT ||
+        param->GetDataSize() != static_cast<int>(sizeof(value))) {
+        if (added)
+            object->RemoveAttribute(attributeType);
+        return BML::Detail::ToResult(param ? BML_ERROR_TYPE_MISMATCH : BML_ERROR_NOT_FOUND);
+    }
+    if (param->SetValue(&value, sizeof(value)) == CK_OK)
+        return Result<void>::Success();
+    if (added)
+        object->RemoveAttribute(attributeType);
+    return BML::Detail::ToResult(BML_ERROR_FAIL);
+
 }
 
 [[nodiscard]] inline Result<void> SetAttributeInt(CKContext &context,
@@ -228,6 +242,8 @@ template <class T>
                                                   std::string_view attributeName,
                                                   int value) try {
     if (!object || !BML::Detail::IsText(attributeName) || attributeName.empty())
+        return BML::Detail::ToResult(BML_ERROR_INVALID_PARAMETER);
+    if (object->GetCKContext() != &context)
         return BML::Detail::ToResult(BML_ERROR_INVALID_PARAMETER);
     CKAttributeManager *manager = context.GetAttributeManager();
     if (!manager)

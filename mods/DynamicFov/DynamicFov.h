@@ -11,6 +11,8 @@ public:
     void OnProcess(const BML::Context &ctx) override;
 
 private:
+    void RestoreFov(const BML::Context &ctx);
+
     void SetInactive(const BML::Context &ctx) {
         if (auto res = ctx.Timers().AfterTicks(1, [this]() { m_IsActive = false; }); !res) {
             m_IsActive = false;
@@ -26,6 +28,8 @@ private:
     BML::Engine::ObjectRef<CKTargetCamera> m_InGameCam;
     BML::Engine::ObjectRef<CKDataArray> m_CurLevel;
 
+    float m_BaselineFov = 0.0f;
+    bool m_AdjustedFov = false;
     bool m_IsActive = false;
     bool m_WasPaused = false;
     VxVector m_LastPos{};

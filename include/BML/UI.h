@@ -16,7 +16,7 @@ BML_BEGIN_CDECLS
 
 #pragma pack(push, 8)
 
-#define BML_UI_INTERFACE_ID "bml.ui"
+#define BML_UI_INTERFACE_ID "bml.ui.v2"
 #define BML_UI_INTERFACE_MAJOR 2
 #define BML_UI_INTERFACE_MINOR 0
 
@@ -56,7 +56,7 @@ typedef struct BML_UIInputCapture {
      sizeof(((BML_UIInputCapture *)0)->WantCaptureKeyboard))
 #define BML_UI_INPUT_CAPTURE_INIT {.StructSize = sizeof(BML_UIInputCapture)}
 
-typedef struct BML_UIInterface {
+typedef struct BML_UIInterfaceV2 {
     BML_InterfaceHeader Header;
 
     // Reads both configured and effective HUD bitmasks.
@@ -83,11 +83,11 @@ typedef struct BML_UIInterface {
 
     // Reads the latest published UI overlay input capture snapshot.
     int (BML_CDECL *ReadInputCapture)(BML_UIInputCapture *out);
-} BML_UIInterface;
+} BML_UIInterfaceV2;
 
 #define BML_UI_INTERFACE_2_0_SIZE                                                                  \
-    (offsetof(BML_UIInterface, ReadInputCapture) +                                                 \
-     sizeof(((BML_UIInterface *)0)->ReadInputCapture))
+    (offsetof(BML_UIInterfaceV2, ReadInputCapture) +                                                 \
+     sizeof(((BML_UIInterfaceV2 *)0)->ReadInputCapture))
 
 #pragma pack(pop)
 

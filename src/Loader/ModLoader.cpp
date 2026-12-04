@@ -76,7 +76,7 @@ namespace {
 
 }
 
-ModLoader::ModLoader(ModContext &context) : m_Context(context) {
+ModLoader::ModLoader(ModContext &context) : m_Context(context), m_Resources(&m_CallFrame) {
 #if BML_ENABLE_ANGELSCRIPT
     m_ScriptDevTools = std::make_unique<BML::ScriptDevToolsService>(&m_Context);
     m_ScriptHotReload = std::make_unique<BML::ScriptModHotReloadService>(&m_Context, *m_ScriptDevTools);
@@ -187,15 +187,19 @@ void ModLoader::LogMessage(const char *message) const {
 }
 
 NativeMod *ModLoader::FindNativeMod(const ModRecord *mod) const {
-    const auto it = m_CNativeMods.find(const_cast<ModRecord *>(mod));
-    return it == m_CNativeMods.end() ? nullptr : it->second.get();
+    return mod ? mod->Native : nullptr;
 }
 
 BML_ModContextHandle ModLoader::IssueModContext(ModRecord *mod,
                                                 BML::OwnerAdmission initialAdmission) {
     if (!mod)
         throw std::invalid_argument("Cannot issue capability handle for null Mod");
-    const std::string ownerId = mod->GetID() ? mod->GetID() : "";
+    const char *id = mod->GetID();
+#if BML_ENABLE_ANGELSCRIPT
+    if (initialAdmission == BML::OwnerAdmission::Staging && mod->Script)
+        id = mod->Script->GetID();
+#endif
+    const std::string ownerId = id ? id : "";
     std::shared_ptr<void> dll;
     std::uint64_t generation = 0;
     {
@@ -252,16 +256,6 @@ std::optional<ModDependency> ModLoader::ReadDependency(const ModRecord *mod, int
     if (it == m_ModDependencies.end() || static_cast<std::size_t>(index) >= it->second.size())
         return std::nullopt;
     return it->second[static_cast<std::size_t>(index)];
-}
-
-std::string ModLoader::InvokedOwnerId() const {
-    ModRecord *owner = ModInvocation::Current(this);
-#if BML_ENABLE_ANGELSCRIPT
-    if (!owner)
-        if (auto *script = BML::ScriptModRuntime::GetCurrentScriptMod())
-            owner = &script->Registration();
-#endif
-    return owner ? owner->GetID() : "BML";
 }
 
 bool ModLoader::CanDispatchOwner(const ModRecord *mod) const {
@@ -488,7 +482,7 @@ std::wstring ModLoader::GetModRootDirectory(const char *modId) const {
 #if BML_ENABLE_ANGELSCRIPT
     for (const auto &scriptMod : m_ScriptMods) {
         if (&scriptMod->Registration() == mod)
-            return scriptMod->GetEntry().RootDirectory;
+            return utils::Utf8ToUtf16(scriptMod->GetEntry().RootDirectory);
     }
 #endif
 
@@ -703,6 +697,7 @@ bool ModLoader::InitMods() {
                     if (mod->Script && (mod->Script->IsFailed() || !mod->Script->IsLoaded())) {
                         RemoveDispatchableOwner(mod);
                         (void)m_Context.GetEventApi().CleanupOwner(mod);
+                        continue;
                     }
 #endif
                 }
@@ -1311,7 +1306,7 @@ ModRecord *ModLoader::LoadMod(const std::wstring &path) {
     auto dllHandle = LoadLib(path.c_str());
     if (!dllHandle)
         return nullptr;
-    using Query = int(BML_CDECL *)(uint16_t, const BML_ModInterface **);
+    using Query = int(BML_CDECL *)(uint16_t, const BML_ModInterfaceV2 **);
     auto query =
         reinterpret_cast<Query>(BML::Platform::ModuleSymbol(dllHandle, "BML_GetModInterface"));
     if (!query || ModuleFromAddress(reinterpret_cast<const void *>(query)) != dllHandle.get()) {
@@ -1320,14 +1315,14 @@ ModRecord *ModLoader::LoadMod(const std::wstring &path) {
             modPath.c_str());
         return nullptr;
     }
-    const BML_ModInterface *api = nullptr;
+    const BML_ModInterfaceV2 *api = nullptr;
     const int code = query(BML_MOD_INTERFACE_MAJOR, &api);
     std::string diagnostic;
     std::unique_ptr<NativeMod> native;
     if (code == BML_OK)
         native = NativeMod::Query(&m_Context, api, diagnostic);
     if (!native) {
-        m_Context.GetLogger()->Error("Cannot query Native Mod %s: requested bml.mod major %u, status=%d %s",
+        m_Context.GetLogger()->Error("Cannot query Native Mod %s: requested bml.mod.v2 major %u, status=%d %s",
                                      modPath.c_str(), unsigned(BML_MOD_INTERFACE_MAJOR), code, diagnostic.c_str());
         return nullptr;
     }
@@ -1636,132 +1631,109 @@ bool ModLoader::PromoteFailedScriptModPlaceholder(BML::ScriptMod *mod,
     if (!ValidateScriptModReloadDependencies(mod, candidate, diagnostic, nullptr))
         return false;
 
-    const bool changedId = candidate.Id != oldId;
-    {
-        std::shared_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
-        const auto oldIt = m_ModIndex.find(oldId);
-        if (oldIt == m_ModIndex.end() || oldIt->second >= m_Mods.size() ||
-            m_Mods[oldIt->second] != &mod->Registration()) {
-            diagnostic = "Script mod failed-load recovery lost its placeholder registration.";
-            return false;
-        }
-        if (changedId && m_ModIndex.find(candidate.Id) != m_ModIndex.end()) {
-            diagnostic = "Script mod failed-load recovery id '" + candidate.Id + "' conflicts with an already registered mod.";
-            return false;
-        }
-    }
-    if (changedId && !m_Context.RegisterModOwner(candidate.Id)) {
-        diagnostic = "Script mod failed-load recovery could not register its new owner.";
-        return false;
-    }
-
-    bool promoted = false;
     try {
         std::unique_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
-        const auto oldIt = m_ModIndex.find(oldId);
-        const auto newIt = m_ModIndex.find(candidate.Id);
-        if (oldIt == m_ModIndex.end() || oldIt->second >= m_Mods.size() ||
-            m_Mods[oldIt->second] != &mod->Registration()) {
+        const auto placeholder = m_ModIndex.find(oldId);
+        if (placeholder == m_ModIndex.end() || placeholder->second >= m_Mods.size() ||
+            m_Mods[placeholder->second] != &mod->Registration()) {
             diagnostic = "Script mod failed-load recovery lost its placeholder registration.";
-        } else if (changedId && newIt != m_ModIndex.end()) {
-            diagnostic = "Script mod failed-load recovery id '" + candidate.Id + "' conflicts with an already registered mod.";
-        } else {
-            if (changedId) {
-                const std::size_t index = oldIt->second;
-                m_ModIndex.emplace(candidate.Id, index);
-                m_ModIndex.erase(oldId);
-                ++m_ModRegistryRevision;
-            }
-            promoted = true;
+            return false;
         }
-    } catch (const std::exception &e) {
-        diagnostic = std::string("Script mod failed-load recovery could not update its registration: ") + e.what();
+        if (candidate.Id == oldId)
+            return true;
+        if (m_ModIndex.count(candidate.Id) || m_StagedScriptIds.count(candidate.Id)) {
+            diagnostic = "Script mod failed-load recovery id '" + candidate.Id +
+                         "' conflicts with an already registered or staged mod.";
+            return false;
+        }
+        m_StagedScriptIds.emplace(candidate.Id, &mod->Registration());
+        return true;
     } catch (...) {
-        diagnostic = "Script mod failed-load recovery could not update its registration.";
-    }
-    if (!promoted) {
-        if (changedId)
-            m_Context.RetireFailedModOwner(candidate.Id);
+        diagnostic = "Script mod failed-load recovery could not reserve its registration.";
         return false;
     }
+}
 
-    if (changedId)
-        m_Context.RetireFailedModOwner(oldId);
+bool ModLoader::PublishFailedScriptModPlaceholder(BML::ScriptMod *mod,
+                                                   const BML::ScriptModDefinition &candidate) {
+    auto &record = mod->Registration();
+    const std::string oldId = record.GetID();
+    if (oldId == candidate.Id)
+        return true;
 
+    {
+        std::unique_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
+        const auto placeholder = m_ModIndex.find(oldId);
+        const auto reservation = m_StagedScriptIds.find(candidate.Id);
+        if (placeholder == m_ModIndex.end() || reservation == m_StagedScriptIds.end() ||
+            reservation->second != &record)
+            return false;
+        try {
+            if (!m_ModIndex.emplace(candidate.Id, placeholder->second).second)
+                return false;
+            try {
+                mod->RefreshPublishedMetadata(candidate);
+            } catch (...) {
+                m_ModIndex.erase(candidate.Id);
+                return false;
+            }
+        } catch (...) {
+            return false;
+        }
+        m_ModIndex.erase(oldId);
+        m_StagedScriptIds.erase(reservation);
+        ++m_ModRegistryRevision;
+    }
+    m_Context.RetireFailedModOwner(oldId);
     return true;
 }
-#endif
 
-#if BML_ENABLE_ANGELSCRIPT
 bool ModLoader::RestoreFailedScriptModPlaceholder(BML::ScriptMod *mod,
-                                                  const std::string &currentId,
+                                                  const std::string &candidateId,
                                                   const BML::ScriptModDefinition &oldDefinition) {
-    if (m_CallFrame.IsCallActiveOnCurrentThread()) {
-        if (m_Context.GetLogger())
-            m_Context.GetLogger()->Error("Script mod failed-load recovery cannot restore owners during a Mod callback.");
+    if (!mod || m_CallFrame.IsCallActiveOnCurrentThread())
         return false;
-    }
-    if (!mod)
+    auto &record = mod->Registration();
+    const bool wasPublished = oldDefinition.Id != record.GetID();
+    if (wasPublished && !m_Context.RegisterModOwner(oldDefinition.Id))
         return false;
 
-    const bool changedId = currentId != oldDefinition.Id;
     {
-        std::shared_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
-        const auto current = m_ModIndex.find(currentId);
-        if (current == m_ModIndex.end() || current->second >= m_Mods.size() ||
-            m_Mods[current->second] != &mod->Registration())
-            return false;
-        const auto old = m_ModIndex.find(oldDefinition.Id);
-        if (changedId && old != m_ModIndex.end())
-            return false;
-    }
-    if (changedId && !m_Context.RegisterModOwner(oldDefinition.Id)) {
-        if (m_Context.GetLogger())
-            m_Context.GetLogger()->Error("Script mod failed-load recovery could not restore owner %s.",
-                                      oldDefinition.Id.c_str());
-        return false;
-    }
-
-    bool restored = false;
-    try {
         std::unique_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
-        const auto current = m_ModIndex.find(currentId);
-        if (current != m_ModIndex.end() && current->second < m_Mods.size() &&
-            m_Mods[current->second] == &mod->Registration()) {
-            if (changedId) {
-                const std::size_t index = current->second;
-                const auto inserted = m_ModIndex.emplace(oldDefinition.Id, index);
-                if (inserted.second) {
-                    m_ModIndex.erase(currentId);
-                    ++m_ModRegistryRevision;
-                    restored = true;
+        const auto reservation = m_StagedScriptIds.find(candidateId);
+        if (wasPublished) {
+            const auto current = m_ModIndex.find(candidateId);
+            if (current == m_ModIndex.end() || current->second >= m_Mods.size() ||
+                m_Mods[current->second] != &record)
+                return false;
+            try {
+                if (!m_ModIndex.emplace(oldDefinition.Id, current->second).second)
+                    return false;
+                try {
+                    mod->RefreshPublishedMetadata(oldDefinition);
+                } catch (...) {
+                    m_ModIndex.erase(oldDefinition.Id);
+                    return false;
                 }
-            } else {
-                restored = true;
+            } catch (...) {
+                return false;
+            }
+            m_ModIndex.erase(candidateId);
+            ++m_ModRegistryRevision;
+        } else {
+            try {
+                mod->RefreshPublishedMetadata(oldDefinition);
+            } catch (...) {
+                return false;
             }
         }
-    } catch (...) {
+        if (reservation != m_StagedScriptIds.end() && reservation->second == &record)
+            m_StagedScriptIds.erase(reservation);
+        m_ActiveMods.erase(std::remove(m_ActiveMods.begin(), m_ActiveMods.end(), &record),
+                           m_ActiveMods.end());
     }
-    if (!restored) {
-        if (changedId)
-            m_Context.RetireFailedModOwner(oldDefinition.Id);
-        if (m_Context.GetLogger())
-            m_Context.GetLogger()->Error("Script mod failed-load recovery could not restore its registration.");
-        return false;
-    }
-
-    if (changedId)
-        m_Context.RetireFailedModOwner(currentId);
-
-    {
-        std::unique_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
-        m_ActiveMods.erase(
-            std::remove(m_ActiveMods.begin(), m_ActiveMods.end(), &mod->Registration()),
-            m_ActiveMods.end());
-    }
-    RemoveDispatchableOwner(&mod->Registration());
-    ReplaceScriptModDependencies(&mod->Registration(), oldDefinition);
-    return true;
+    RemoveDispatchableOwner(&record);
+    return ReplaceScriptModDependencies(&record, oldDefinition);
 }
 
 void ModLoader::EnsureScriptModDispatchable(ModRecord *mod) {
@@ -1863,6 +1835,13 @@ bool ModLoader::RegisterMod(ModRecord *mod, const std::shared_ptr<void> &dllHand
         m_Context.GetLogger()->Error("Mod handles exhausted; cannot register %s.", modId.c_str());
         return false;
     }
+#if BML_ENABLE_ANGELSCRIPT
+    {
+        std::shared_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
+        if (m_StagedScriptIds.count(modId))
+            return false;
+    }
+#endif
     if (!m_Context.RegisterModOwner(modId))
         return false;
 
@@ -2005,8 +1984,10 @@ bool ModLoader::UnregisterMod(ModRecord *mod) {
             return false;
 #if BML_ENABLE_ANGELSCRIPT
         if (auto *scriptMod = mod->Script) {
-            if (scriptMod->IsPartiallyReleased())
+            if (scriptMod->IsPartiallyReleased()) {
                 (void)scriptMod->TryRetryPartialReleaseCleanup();
+                modIdCopy = mod->GetID();
+            }
             if (scriptMod->IsPartiallyReleased() || scriptMod->GetActiveScriptCallCount() > 0)
                 return false;
         }

@@ -76,12 +76,17 @@ namespace {
 #endif
     };
 
-    const BML_ModInterface *Query(const Library &lib) {
+    const BML_ModInterfaceV2 *Query(const Library &lib) {
         const auto query = lib.Get<decltype(&BML_GetModInterface)>("BML_GetModInterface");
-        const BML_ModInterface *interface = nullptr;
+        const BML_ModInterfaceV2 *interface = nullptr;
         Require(query(BML_MOD_INTERFACE_MAJOR, &interface) == 0 && interface && interface->Definition, "Missing Mod metadata");
         const auto *original = interface;
+        Require(original->Header.MajorVersion == 2 && original->Header.InterfaceId &&
+                    std::string_view(original->Header.InterfaceId) == "bml.mod.v2",
+                "Mod bootstrap header did not identify bml.mod.v2");
         Require(query(BML_MOD_INTERFACE_MAJOR, &interface) == 0 && interface == original, "Mod query reparsed its metadata");
+        Require(query(1, &interface) == BML_ERROR_VERSION_MISMATCH && !interface,
+                "Legacy Mod interface accepted");
         Require(query(0, &interface) < 0 && !interface, "Unsupported Mod interface accepted");
         return original;
     }
@@ -94,6 +99,23 @@ namespace {
         Require(text() == release, "SDK version string did not match Loader");
         Require(release == std::to_string(major) + "." + std::to_string(minor) + "." + std::to_string(patch),
                 "SDK numeric version did not match Loader");
+        const auto lookup = loader.Get<decltype(&BML_GetInterface)>("BML_GetInterface");
+        const void *table = nullptr;
+        for (const char *id : {"bml.behavior.v2", "bml.command.v2", "bml.mod-menu.v2",
+                               "bml.speedrun.v2", "bml.ui.v2"}) {
+            Require(lookup(id, 2, &table) == BML_OK && table, id);
+            const auto &header = *static_cast<const BML_InterfaceHeader *>(table);
+            Require(header.InterfaceId && std::string_view(header.InterfaceId) == id &&
+                        header.MajorVersion == 2,
+                    "Loader returned a mismatched interface header");
+            Require(lookup(id, 1, &table) == BML_ERROR_VERSION_MISMATCH && !table,
+                    "Loader accepted a legacy major for a v2 interface");
+        }
+        for (const char *id : {"bml.behavior", "bml.command", "bml.mod-menu",
+                               "bml.speedrun", "bml.ui", "bml.mod", "bml.mod.v2"}) {
+            Require(lookup(id, 1, &table) == BML_ERROR_NOT_FOUND && !table, id);
+            Require(lookup(id, 2, &table) == BML_ERROR_NOT_FOUND && !table, id);
+        }
         for (const char *name : {"CKGetPluginInfoCount", "CKGetPluginInfo", "RegisterBehaviorDeclarations",
                                  "BML_GetInterface", "BML_GetModInterfaceFor", "BML_FreeWStringArray",
                                  "BML_Utf8ToUtf16", "BML_Utf16ToUtf8", "BML_HashWString", "BML_StripAnsiCodes",

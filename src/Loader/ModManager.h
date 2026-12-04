@@ -66,6 +66,11 @@ protected:
     CKRenderContext *m_RenderContext = nullptr;
     std::uint64_t m_ReportedUiFontGeneration = 0;
     bool m_TickStartedInPreProcess = false;
+
+private:
+    enum class PendingStop { None, Reset, End };
+    CKERROR CompletePendingStop();
+    PendingStop m_PendingStop = PendingStop::None;
 };
 
 #endif // BML_MODMANAGER_H

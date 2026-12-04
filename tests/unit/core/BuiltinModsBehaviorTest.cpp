@@ -33,11 +33,11 @@
 #include <vector>
 
 extern "C" {
-int BML_CDECL BML_GetModInterface_DynamicFov(uint16_t major, const BML_ModInterface **out);
-int BML_CDECL BML_GetModInterface_DualBallControl(uint16_t major, const BML_ModInterface **out);
-int BML_CDECL BML_GetModInterface_NewSpawn(uint16_t major, const BML_ModInterface **out);
-int BML_CDECL BML_GetModInterface_BallSticky(uint16_t major, const BML_ModInterface **out);
-int BML_CDECL BML_GetModInterface_DebugUtilities(uint16_t major, const BML_ModInterface **out);
+int BML_CDECL BML_GetModInterface_DynamicFov(uint16_t major, const BML_ModInterfaceV2 **out);
+int BML_CDECL BML_GetModInterface_DualBallControl(uint16_t major, const BML_ModInterfaceV2 **out);
+int BML_CDECL BML_GetModInterface_NewSpawn(uint16_t major, const BML_ModInterfaceV2 **out);
+int BML_CDECL BML_GetModInterface_BallSticky(uint16_t major, const BML_ModInterfaceV2 **out);
+int BML_CDECL BML_GetModInterface_DebugUtilities(uint16_t major, const BML_ModInterfaceV2 **out);
 }
 
 namespace {
@@ -710,8 +710,8 @@ public:
         BML_ModContextHandle Context = 0;
     };
 
-    ActiveMod LoadBuiltinMod(int(BML_CDECL *entry)(uint16_t, const BML_ModInterface **)) {
-        const BML_ModInterface *api = nullptr;
+    ActiveMod LoadBuiltinMod(int(BML_CDECL *entry)(uint16_t, const BML_ModInterfaceV2 **)) {
+        const BML_ModInterfaceV2 *api = nullptr;
         EXPECT_EQ(entry(BML_MOD_INTERFACE_MAJOR, &api), BML_OK);
         EXPECT_NE(api, nullptr);
         std::string diag;
@@ -1010,7 +1010,7 @@ TEST(BuiltinModsBehavior, Behavior21ReadNodeStateEnforcesGenerationGuardAndStruc
     host.SetUp();
     auto mod = host.LoadBuiltinMod(&BML_GetModInterface_DynamicFov);
 
-    const BML_BehaviorInterface *iface = &BML::Api::BehaviorInterface();
+    const BML_BehaviorInterfaceV2 *iface = &BML::Api::BehaviorInterface();
     ASSERT_NE(iface, nullptr);
     ASSERT_TRUE(BML_BEHAVIOR_HAS_2_1(iface));
 
@@ -1178,7 +1178,25 @@ TEST(BuiltinModsBehavior, DynamicFovInstallsTapSynchronouslyAndRevertsCleanlyOnU
     host.Host().FlushConfigChanges(false, true);
     EXPECT_NEAR(cam->GetFov(), baselineFov, 1e-4f);
 
-    // Unloading DynamicFov reverts the HookBlock and tap link completely.
+    enableProp->SetBoolean(true);
+    host.Host().FlushConfigChanges(false, true);
+    invokeOnProcess();
+    woodBall->SetPosition3f(45.0f, 0.0f, 0.0f);
+    invokeOnProcess();
+    ASSERT_GT(cam->GetFov(), baselineFov + 1e-3f);
+
+    host.Host().OnPreExitLevel();
+    EXPECT_NEAR(cam->GetFov(), baselineFov, 1e-4f);
+
+    invokeOnProcess();
+    woodBall->SetPosition3f(60.0f, 0.0f, 0.0f);
+    invokeOnProcess();
+    ASSERT_GT(cam->GetFov(), baselineFov + 1e-3f);
+
+    ASSERT_NE(scripts.DynPos->CreateLocalParameter("Changed Layout", CKPGUID_INT), nullptr);
+    invokeOnProcess();
+    EXPECT_NEAR(cam->GetFov(), baselineFov, 1e-4f);
+
     host.UnloadMod(mod);
     EXPECT_EQ(scripts.Ingame->GetSubBehaviorCount(), baseNodes);
     EXPECT_EQ(scripts.Ingame->GetSubBehaviorLinkCount(), baseLinks);
@@ -1375,6 +1393,40 @@ TEST(BuiltinModsBehavior, BallStickyAndDebugUtilitiesCoexistStickyFirst) {
     VerifyBallStickyAndDebugUtilitiesCoexistence(false);
 }
 
+TEST(BuiltinModsBehavior, BallStickySkipsAnAmbiguousForceDirection) {
+    BuiltinModsHost host;
+    host.SetUp();
+    auto sticky = host.LoadBuiltinMod(&BML_GetModInterface_BallSticky);
+    const auto scripts = host.BuildGameplayScripts();
+
+    CKParameter *first = nullptr;
+    int changed = 0;
+    for (int index = 0; index < scripts.BallNav->GetSubBehaviorCount(); ++index) {
+        auto *node = scripts.BallNav->GetSubBehavior(index);
+        if (std::strcmp(node->GetName(), "SetPhysicsForce") != 0)
+            continue;
+        auto *source = node->GetInputParameter(2)->GetRealSource();
+        ASSERT_NE(source, nullptr);
+        if (first) {
+            ASSERT_NE(first, source);
+            ASSERT_EQ(source->CopyValue(first, FALSE), CK_OK);
+            ++changed;
+            break;
+        }
+        first = source;
+    }
+    ASSERT_EQ(changed, 1);
+    const int nodes = scripts.BallNav->GetSubBehaviorCount();
+    const int links = scripts.BallNav->GetSubBehaviorLinkCount();
+    const int locals = scripts.BallNav->GetLocalParameterCount();
+    host.Host().DispatchLoadScript("3D Entities\\Gameplay.nmo", scripts.Ingame);
+
+    EXPECT_EQ(scripts.BallNav->GetSubBehaviorCount(), nodes);
+    EXPECT_EQ(scripts.BallNav->GetSubBehaviorLinkCount(), links);
+    EXPECT_EQ(scripts.BallNav->GetLocalParameterCount(), locals);
+    host.UnloadMod(sticky);
+}
+
 TEST(BuiltinModsBehavior, NewSpawnAndDualBallControlBindLiveHandlesAcrossScripts) {
     BuiltinModsHost host;
     host.SetUp();
@@ -1463,6 +1515,12 @@ TEST(BuiltinModsBehavior, NewSpawnAndDualBallControlBindLiveHandlesAcrossScripts
         ingameParam->InsertColumn(-1, CKARRAYTYPE_INT, const_cast<char *>(colName.c_str()));
     }
     ingameParam->AddRow();
+
+    auto *resetpoints = CKDataArray::Cast(host.CK()->CreateObject(CKCID_DATAARRAY, "ResetPoints"));
+    ASSERT_NE(resetpoints, nullptr);
+    resetpoints->InsertColumn(-1, CKARRAYTYPE_PARAMETER, "Reset", CKPGUID_MATRIX);
+    for (int i = 0; i < 3; ++i)
+        resetpoints->AddRow();
 
     host.Host().OnPostStartMenu();
     host.Host().OnStartLevel();

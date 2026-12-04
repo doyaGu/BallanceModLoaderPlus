@@ -14,15 +14,15 @@ enum class ScriptModEntrySourceKind {
 
 struct ScriptModEntry {
     ScriptModEntrySourceKind SourceKind = ScriptModEntrySourceKind::Directory;
-    std::wstring SourcePath;
-    std::wstring RootDirectory;
-    std::wstring EntryPath;
-    std::wstring ResourceRootDirectory;
+    std::string SourcePath;
+    std::string RootDirectory;
+    std::string EntryPath;
+    std::string ResourceRootDirectory;
     std::string EntryFilename;
     std::string SyntheticId;
     // Empty for startup packages, whose extraction may also hold native DLLs.
     // A reload owns this whole staging directory, including any wrapper folder.
-    std::wstring ReloadStagingRoot;
+    std::string ReloadStagingRoot;
 };
 
 struct ScriptModLoadCandidate {

@@ -101,10 +101,10 @@ void NewSpawn::OnLoad(const BML::Context &ctx) {
                       CK3dEntity *camRef = BML::Engine::TryFind<CK3dEntity>(c, "Cam_OrientRef");
                       if (!camRef)
                           return;
-                      m_SpawnMatrix = camRef->GetWorldMatrix();
+                      VxMatrix spawnMatrix = camRef->GetWorldMatrix();
                       for (int i = 0; i < 4; i++) {
-                          std::swap(m_SpawnMatrix[0][i], m_SpawnMatrix[2][i]);
-                          m_SpawnMatrix[0][i] = -m_SpawnMatrix[0][i];
+                          std::swap(spawnMatrix[0][i], spawnMatrix[2][i]);
+                          spawnMatrix[0][i] = -spawnMatrix[0][i];
                       }
                       if (!m_curSector) {
                           if (CKBehavior *ev = BML::Engine::TryFind<CKBehavior>(c, "Gameplay_Events"))
@@ -112,15 +112,27 @@ void NewSpawn::OnLoad(const BML::Context &ctx) {
                       }
                       if (!EnsureSession(c) || !m_curSector)
                           return;
-                      auto sectorRead = m_curSector.ReadAs<std::int32_t>(m_Behaviors);
-                      if (!sectorRead)
+                      const auto sector = m_curSector.ReadAs<std::int32_t>(m_Behaviors);
+                      auto *resetpoints = BML::Engine::Borrow(c, m_resetpoints).ValueOr(nullptr);
+                      auto *ball = get_curBall(c);
+                      if (!sector || !resetpoints || sector.Value() < 1 ||
+                          sector.Value() > resetpoints->GetRowCount() ||
+                          !ball || !ball->GetName()) {
+                          c.HUD().ShowMessage("Could not save an NSpawn point for the current sector.");
                           return;
-                      m_SpawnSector = sectorRead.Value();
-                      if (CK3dEntity *curBall = get_curBall(c); curBall && curBall->GetName()) {
-                          if (auto it = kBallNameToId.find(curBall->GetName());
-                              it != kBallNameToId.end())
-                              m_SpawnBallType = it->second;
                       }
+                      const auto ballType = kBallNameToId.find(ball->GetName());
+                      if (ballType == kBallNameToId.end()) {
+                          c.HUD().ShowMessage("Could not save an NSpawn point for this ball type.");
+                          return;
+                      }
+
+                      std::string spawnMap = map_filename_curlevel;
+                      m_SpawnMatrix = spawnMatrix;
+                      m_SpawnSector = sector.Value();
+                      m_SpawnBallType = ballType->second;
+                      m_SpawnMapFilename = std::move(spawnMap);
+                      m_IsSpawned = true;
                       {
                           char msg[160];
                           std::snprintf(msg, sizeof(msg),
@@ -129,8 +141,6 @@ void NewSpawn::OnLoad(const BML::Context &ctx) {
                                         m_SpawnMatrix[3][2]);
                           c.HUD().ShowMessage(msg);
                       }
-                      m_SpawnMapFilename = map_filename_curlevel;
-                      m_IsSpawned = true;
                   })
         .Value();
 
@@ -218,10 +228,12 @@ void NewSpawn::OnLoad(const BML::Context &ctx) {
 
             if (!event.IsMap || event.Filename.empty())
                 return;
+            ++m_LevelGeneration;
             map_filename_curlevel.assign(event.Filename);
         });
 
     auto resetSpirit = [this](const BML::Context &c) {
+        ++m_LevelGeneration;
         StopRecording();
         StopPlaying(c);
         record_save_enable = false;
@@ -365,7 +377,9 @@ void NewSpawn::OnProcess(const BML::Context &ctx) {
     if (!(enabled && ctx.Gameplay().CheatEnabled().ValueOr(false) && ctx.Gameplay().IsPlaying()))
         return;
 
-    auto *engine = BML::Engine::BorrowContext(ctx).Value();
+    auto *engine = BML::Engine::BorrowContext(ctx).ValueOr(nullptr);
+    if (!engine)
+        return;
     auto *curLevel = BML::Engine::Borrow(ctx, m_curLevel).ValueOr(nullptr);
     auto *resetpoints = BML::Engine::Borrow(ctx, m_resetpoints).ValueOr(nullptr);
     auto *checkpoints = BML::Engine::Borrow(ctx, m_checkpoints).ValueOr(nullptr);
@@ -381,93 +395,135 @@ void NewSpawn::OnProcess(const BML::Context &ctx) {
             return;
         }
 
-        record_save_enable = true;
-        StopRecording();
-        StopPlaying(ctx);
-
         int set_sector = m_SpawnSector;
         if (!m_curSector) {
             if (CKBehavior *ev = BML::Engine::TryFind<CKBehavior>(ctx, "Gameplay_Events"))
                 OnEditScript_Gameplay_Events(ctx, ev);
         }
-        int cur_sector =
-            (EnsureSession(ctx) && m_curSector)
-                ? m_curSector.ReadAs<std::int32_t>(m_Behaviors).ValueOr(set_sector)
-                : set_sector;
-
-        if (curLevel && resetpoints && ingameParam && m_curSector && checkpoints) {
-            if (set_sector != cur_sector) {
-                VxMatrix matrix;
-                resetpoints->GetElementValue(set_sector - 1, 0, &matrix);
-                curLevel->SetElementValue(0, 3, &matrix);
-
-                ingameParam->SetElementValue(0, 1, &set_sector);
-                ingameParam->SetElementValue(0, 2, &cur_sector);
-                (void)m_curSector.Write(m_Behaviors, static_cast<std::int32_t>(set_sector));
-
-                BML::Behavior::LiveNode sectorMgr;
-                if (auto mgrRef = BML::Engine::FindRef<CKBehavior>(ctx, "Gameplay_SectorManager")) {
-                    sectorMgr = BML::Behavior::LiveNode::FromScript(mgrRef.Value().Raw());
-                    (void)sectorMgr.ActivateSceneReset(m_Behaviors);
-                }
-
-                (void)ctx.Timers().EveryTicks(
-                    1, [this, set_sector, sectorMgr](const BML::Context &tc) {
-                        if (m_Behaviors && sectorMgr &&
-                            sectorMgr.IsActive(m_Behaviors).ValueOr(false))
-                            return true;
-
-                        (void)tc.Timers().AfterTicks(2, [this, set_sector](const BML::Context &tc2) {
-                            auto *cLevel = BML::Engine::Borrow(tc2, m_curLevel).ValueOr(nullptr);
-                            auto *cCheckpoints =
-                                BML::Engine::Borrow(tc2, m_checkpoints).ValueOr(nullptr);
-                            auto *eng = BML::Engine::BorrowContext(tc2).Value();
-                            if (!cLevel || !cCheckpoints)
-                                return;
-                            CKBOOL active = false;
-                            cLevel->SetElementValue(0, 4, &active);
-
-                            CK_ID flameId = 0;
-                            cCheckpoints->GetElementValue(set_sector % 2, 1, &flameId);
-                            auto *flame = static_cast<CK3dEntity *>(eng->GetObject(flameId));
-                            eng->GetCurrentScene()->Activate(flame->GetScript(0), true);
-
-                            cCheckpoints->GetElementValue(set_sector - 1, 1, &flameId);
-                            flame = static_cast<CK3dEntity *>(eng->GetObject(flameId));
-                            eng->GetCurrentScene()->Activate(flame->GetScript(0), true);
-
-                            if (set_sector > cCheckpoints->GetRowCount()) {
-                                CKMessageManager *mm = eng->GetMessageManager();
-                                CKMessageType msg = mm->AddMessageType("last Checkpoint reached");
-                                mm->SendMessageSingle(
-                                    msg, BML::Engine::TryFind<CKGroup>(tc2, "All_Sound"));
-                            } else {
-                                (void)tc2.Timers().AfterTicks(
-                                    2, [this, set_sector, flameRef = ToRef(tc2, flame)](
-                                           const BML::Context &tc3) {
-                                        auto *f = BML::Engine::Borrow(tc3, flameRef).ValueOr(nullptr);
-                                        auto *cLevel3 =
-                                            BML::Engine::Borrow(tc3, m_curLevel).ValueOr(nullptr);
-                                        auto *cCheckpoints3 =
-                                            BML::Engine::Borrow(tc3, m_checkpoints).ValueOr(nullptr);
-                                        auto *eng3 = BML::Engine::BorrowContext(tc3).Value();
-                                        if (!f || !cLevel3 || !cCheckpoints3)
-                                            return;
-                                        VxMatrix matrix;
-                                        cCheckpoints3->GetElementValue(set_sector - 1, 0, &matrix);
-                                        f->SetWorldMatrix(matrix);
-                                        CKBOOL active3 = true;
-                                        cLevel3->SetElementValue(0, 4, &active3);
-                                        eng3->GetCurrentScene()->Activate(f->GetScript(0), true);
-                                        (void)BML::Engine::Show(tc3, f, BML::ShowOption::Show, true);
-                                    });
-                            }
-                        });
-
-                        return false;
-                    });
-            }
+        if (!EnsureSession(ctx) || !m_curSector || !curLevel || !resetpoints ||
+            !ingameParam || !checkpoints)
+            return;
+        const auto observedSector = m_curSector.ReadAs<std::int32_t>(m_Behaviors);
+        if (!observedSector || observedSector.Value() < 1 ||
+            observedSector.Value() > resetpoints->GetRowCount() ||
+            set_sector < 1 || set_sector > resetpoints->GetRowCount()) {
+            ctx.HUD().ShowMessage("Could not restore the NSpawn point for this sector.");
+            return;
         }
+        int cur_sector = observedSector.Value();
+
+        if (set_sector != cur_sector) {
+            const auto mgrRef = BML::Engine::FindRef<CKBehavior>(ctx, "Gameplay_SectorManager");
+            VxMatrix matrix, oldMatrix;
+            int oldSector = 0, oldPreviousSector = 0;
+            if (!mgrRef ||
+                resetpoints->GetColumnType(0) != CKARRAYTYPE_PARAMETER ||
+                resetpoints->GetColumnParameterGuid(0) != CKPGUID_MATRIX ||
+                curLevel->GetColumnType(3) != CKARRAYTYPE_PARAMETER ||
+                curLevel->GetColumnParameterGuid(3) != CKPGUID_MATRIX ||
+                ingameParam->GetColumnType(1) != CKARRAYTYPE_INT ||
+                ingameParam->GetColumnType(2) != CKARRAYTYPE_INT ||
+                !resetpoints->GetElementValue(set_sector - 1, 0, &matrix) ||
+                !curLevel->GetElementValue(0, 3, &oldMatrix) ||
+                !ingameParam->GetElementValue(0, 1, &oldSector) ||
+                !ingameParam->GetElementValue(0, 2, &oldPreviousSector)) {
+                ctx.HUD().ShowMessage("Could not prepare the NSpawn sector change.");
+                return;
+            }
+
+            const auto sectorMgr = BML::Behavior::LiveNode::FromScript(mgrRef.Value().Raw());
+            if (!m_curSector.Write(m_Behaviors, static_cast<std::int32_t>(set_sector))) {
+                ctx.HUD().ShowMessage("Could not write the NSpawn sector.");
+                return;
+            }
+            if (!curLevel->SetElementValue(0, 3, &matrix) ||
+                !ingameParam->SetElementValue(0, 1, &set_sector) ||
+                !ingameParam->SetElementValue(0, 2, &cur_sector) ||
+                !sectorMgr.ActivateSceneReset(m_Behaviors)) {
+                const bool matrixRestored = curLevel->SetElementValue(0, 3, &oldMatrix);
+                const bool sectorRestored = ingameParam->SetElementValue(0, 1, &oldSector);
+                const bool previousRestored = ingameParam->SetElementValue(0, 2, &oldPreviousSector);
+                const auto graphRestored =
+                    m_curSector.Write(m_Behaviors, static_cast<std::int32_t>(cur_sector));
+                if (!matrixRestored || !sectorRestored || !previousRestored || !graphRestored)
+                    ctx.Log().Warn("Could not fully restore the previous NSpawn sector.");
+                ctx.HUD().ShowMessage("Could not activate the NSpawn sector.");
+                return;
+            }
+
+            (void)ctx.Timers().EveryTicks(
+                1, [this, set_sector, sectorMgr, level = m_LevelGeneration](const BML::Context &tc) {
+                    if (level != m_LevelGeneration)
+                        return false;
+                    const auto active = sectorMgr.IsActive(m_Behaviors);
+                    if (!active)
+                        return false;
+                    if (active.Value())
+                        return true;
+
+                    (void)tc.Timers().AfterTicks(2, [this, set_sector, level](const BML::Context &tc2) {
+                        if (level != m_LevelGeneration)
+                            return;
+                        auto *cLevel = BML::Engine::Borrow(tc2, m_curLevel).ValueOr(nullptr);
+                        auto *cCheckpoints =
+                            BML::Engine::Borrow(tc2, m_checkpoints).ValueOr(nullptr);
+                        auto *eng = BML::Engine::BorrowContext(tc2).ValueOr(nullptr);
+                        if (!cLevel || !cCheckpoints || !eng || !eng->GetCurrentScene())
+                            return;
+                        CKBOOL active = false;
+                        cLevel->SetElementValue(0, 4, &active);
+
+                        CK_ID flameId = 0;
+                        cCheckpoints->GetElementValue(set_sector % 2, 1, &flameId);
+                        auto *flame = static_cast<CK3dEntity *>(eng->GetObject(flameId));
+                        if (flame && flame->GetScript(0))
+                            eng->GetCurrentScene()->Activate(flame->GetScript(0), true);
+
+                        flameId = 0;
+                        cCheckpoints->GetElementValue(set_sector - 1, 1, &flameId);
+                        flame = static_cast<CK3dEntity *>(eng->GetObject(flameId));
+                        if (flame && flame->GetScript(0))
+                            eng->GetCurrentScene()->Activate(flame->GetScript(0), true);
+
+                        if (set_sector > cCheckpoints->GetRowCount()) {
+                            CKMessageManager *mm = eng->GetMessageManager();
+                            CKMessageType msg = mm->AddMessageType("last Checkpoint reached");
+                            mm->SendMessageSingle(
+                                msg, BML::Engine::TryFind<CKGroup>(tc2, "All_Sound"));
+                        } else {
+                            (void)tc2.Timers().AfterTicks(
+                                2, [this, set_sector, level, flameRef = ToRef(tc2, flame)](
+                                       const BML::Context &tc3) {
+                                    if (level != m_LevelGeneration)
+                                        return;
+                                    auto *f = BML::Engine::Borrow(tc3, flameRef).ValueOr(nullptr);
+                                    auto *cLevel3 =
+                                        BML::Engine::Borrow(tc3, m_curLevel).ValueOr(nullptr);
+                                    auto *cCheckpoints3 =
+                                        BML::Engine::Borrow(tc3, m_checkpoints).ValueOr(nullptr);
+                                    auto *eng3 = BML::Engine::BorrowContext(tc3).ValueOr(nullptr);
+                                    if (!f || !cLevel3 || !cCheckpoints3 || !eng3 ||
+                                        !eng3->GetCurrentScene() || !f->GetScript(0))
+                                        return;
+                                    VxMatrix matrix;
+                                    if (!cCheckpoints3->GetElementValue(set_sector - 1, 0, &matrix))
+                                        return;
+                                    f->SetWorldMatrix(matrix);
+                                    CKBOOL active3 = true;
+                                    cLevel3->SetElementValue(0, 4, &active3);
+                                    eng3->GetCurrentScene()->Activate(f->GetScript(0), true);
+                                    (void)BML::Engine::Show(tc3, f, BML::ShowOption::Show, true);
+                                });
+                        }
+                    });
+
+                    return false;
+                });
+        }
+
+        record_save_enable = true;
+        StopRecording();
+        StopPlaying(ctx);
 
         if (CKDataArray *ph = BML::Engine::TryFind<CKDataArray>(ctx, "PH")) {
             for (int i = 0; i < ph->GetRowCount(); i++) {
@@ -498,21 +554,35 @@ void NewSpawn::OnProcess(const BML::Context &ctx) {
             (void)m_dynamicPos.ActivateInput(m_Behaviors, 1);
         auto *current_ball = get_curBall(ctx);
 
-        (void)ctx.Timers().AfterTicks(
-            2, [this, ballRef = ToRef(ctx, current_ball), ballDeact](const BML::Context &tc) {
-                auto *cBall = BML::Engine::Borrow(tc, ballRef).ValueOr(nullptr);
-                auto *eng = BML::Engine::BorrowContext(tc).Value();
-                if (!cBall || !m_Behaviors || !m_dynamicPos || !m_phyNewBall || !m_curTrafo ||
-                    !m_setNewBall)
+        const auto resetTimer = ctx.Timers().AfterTicks(
+            2, [this, ballRef = ToRef(ctx, current_ball), ballDeact, level = m_LevelGeneration,
+                spawnMatrix = m_SpawnMatrix, spawnBallType = m_SpawnBallType](const BML::Context &tc) {
+                if (level != m_LevelGeneration)
                     return;
+                auto *cBall = BML::Engine::Borrow(tc, ballRef).ValueOr(nullptr);
+                auto *eng = BML::Engine::BorrowContext(tc).ValueOr(nullptr);
+                if (!m_Behaviors || !m_dynamicPos)
+                    return;
+                if (!cBall || !eng || !m_phyNewBall || !m_curTrafo || !m_setNewBall) {
+                    (void)m_dynamicPos.ActivateInput(m_Behaviors, 0);
+                    return;
+                }
+
+                static constexpr const char *kTrafoTypes[3] = {"paper", "wood", "stone"};
+                const auto previous = m_curTrafo.ReadAs<std::string>(m_Behaviors);
+                if (!previous || !m_curTrafo.Write(m_Behaviors, kTrafoTypes[spawnBallType])) {
+                    (void)m_dynamicPos.ActivateInput(m_Behaviors, 0);
+                    tc.Log().Warn("Could not write the NSpawn ball transformation.");
+                    return;
+                }
 
                 Unphysicalize(m_Behaviors, tc, cBall);
 
-                cBall->SetWorldMatrix(m_SpawnMatrix);
+                cBall->SetWorldMatrix(spawnMatrix);
                 CK3dEntity *camMF = BML::Engine::TryFind<CK3dEntity>(tc, "Cam_MF");
                 if (camMF) {
                     (void)BML::Engine::RestoreIC(tc, camMF, true);
-                    camMF->SetWorldMatrix(m_SpawnMatrix);
+                    camMF->SetWorldMatrix(spawnMatrix);
                 }
 
                 (void)m_dynamicPos.ActivateInput(m_Behaviors, 0);
@@ -522,12 +592,23 @@ void NewSpawn::OnProcess(const BML::Context &ctx) {
                 mm2->SendMessageSingle(ballDeact, BML::Engine::TryFind<CKGroup>(tc, "All_Sound"));
 
                 CK3dEntity *curBall = get_curBall(tc);
-                Unphysicalize(m_Behaviors, tc, curBall);
-                static constexpr const char *kTrafoTypes[3] = {"paper", "wood", "stone"};
-                (void)m_curTrafo.Write(m_Behaviors, kTrafoTypes[m_SpawnBallType]);
-                (void)m_setNewBall.ActivateInput(m_Behaviors, 0);
+                if (curBall)
+                    Unphysicalize(m_Behaviors, tc, curBall);
+                if (!m_setNewBall.ActivateInput(m_Behaviors, 0)) {
+                    const auto restored = m_curTrafo.Write(m_Behaviors, previous.Value());
+                    if (!restored)
+                        tc.Log().Warn("Could not restore the previous NSpawn ball transformation.");
+                    tc.Log().Warn("Could not activate the NSpawn ball transformation.");
+                    return;
+                }
                 tc.Log().Info("NewSpawn Reset Ball");
             });
+        if (!resetTimer) {
+            if (m_Behaviors && m_dynamicPos)
+                (void)m_dynamicPos.ActivateInput(m_Behaviors, 0);
+            ctx.Log().Warn("Could not schedule the NSpawn ball reset.");
+            return;
+        }
 
         if (spiritEnabled) {
             StartRecording(ctx);

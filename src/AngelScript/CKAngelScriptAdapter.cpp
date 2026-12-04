@@ -4,6 +4,11 @@
 
 #include <cstring>
 #include <sstream>
+#include <string_view>
+
+static_assert(ANGELSCRIPT_VERSION == 23900 &&
+              std::string_view(ANGELSCRIPT_VERSION_STRING) == "2.39.0",
+              "BML requires AngelScript 2.39.0 headers");
 
 // BML's required public surface (module fingerprint/graph/bytecode, source
 // sections, object-handle args, ...) landed in CKAngelScript API 6. Current
@@ -113,15 +118,24 @@ bool CKAngelScriptAdapter::Refresh(CKContext *context) {
         }
     }
 
-    m_AngelScript = m_Api.GetAngelScript(context);
-    if (!m_AngelScript) {
+    CKAngelScript *angelScript = m_Api.GetAngelScript(context);
+    if (!angelScript) {
         SetUnavailable(State::MissingRuntime, "CKAngelScript manager is not available from this CK context.");
         return false;
     }
 
+    const char *version = m_Api.GetVersion(angelScript);
+    if (!version || std::strcmp(version, ANGELSCRIPT_VERSION_STRING) != 0) {
+        SetUnavailable(State::IncompatibleAngelScriptVersion,
+                       std::string("BML requires AngelScript " ANGELSCRIPT_VERSION_STRING
+                                   " but CKAngelScript reports ") +
+                           (version && *version ? version : "an unknown version") + ".");
+        return false;
+    }
     if (needsValidation && !ValidateFeatures())
         return false;
 
+    m_AngelScript = angelScript;
     m_State = State::Available;
     m_Diagnostic.clear();
     return true;
@@ -271,6 +285,7 @@ bool CKAngelScriptAdapter::ResolveRequiredExports(void *moduleHandle) {
     const bool ok =
         Resolve(module, "CKGetAngelScript", m_Api.GetAngelScript, missing) &&
         Resolve(module, "CKAngelScriptGetApiVersion", m_Api.GetApiVersion, missing) &&
+        Resolve(module, "CKAngelScriptGetVersion", m_Api.GetVersion, missing) &&
         Resolve(module, "CKAngelScriptHasFeature", m_Api.HasFeature, missing) &&
         Resolve(module, "CKAngelScriptInitResult", m_Api.InitResult, missing) &&
         Resolve(module, "CKAngelScriptInitLoadOptions", m_Api.InitLoadOptions, missing) &&

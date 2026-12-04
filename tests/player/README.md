@@ -71,6 +71,14 @@ original and staged binaries; they must match. It never patches binary
 relocations, signatures or load commands, and never changes the supplied runtime.
 Each run retains its verdict, Loader/Player logs and disposable runtime.
 
+Set `BML_SDL_ABI_GATE_SAMPLES` to the directory containing the built
+`AbiGateOld`, `AbiGateNext`, `AbiGateWrongExtension`, and `AbiGateOtherRuntime`
+modules to enable `BMLSdlNativeAbiAdmissionTest`. The major-2 Player must
+reject the old major, the ImGui fingerprint mismatch, and the other runtime
+before any of their constructors runs.
+For the old Player rollback run, use the archived SDK probe and the same
+old and current sample files.
+
 ## Additional Mods and performance
 
 Use the same runner with previously built Mods and explicit expected identities:

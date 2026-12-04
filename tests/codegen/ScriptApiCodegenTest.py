@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("script_api", ROOT / "tools/generate_script_api.py")
@@ -70,6 +71,16 @@ class ScriptApiCodegenTest(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, "Missing AngelScript binding source"):
                 api.annotations(Path(directory))
 
+    def test_unlisted_global_registration_in_header_is_detected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            header = root / "src/AngelScript/Bindings/Extra.h"
+            header.parent.mkdir(parents=True)
+            header.write_text('engine->RegisterGlobalFunction("void F()", fn, conv);', encoding="utf-8")
+            with patch.object(api, "BINDING_SOURCES", ()):
+                with self.assertRaisesRegex(ValueError, "Extra.h.*missing from BINDING_SOURCES"):
+                    api.annotations(root)
+
     def test_unmatched_auto_handle_annotation_fails_prepare(self):
         checked_in = (ROOT / "docs/api/bml-script-mod-api.as").read_text(encoding="utf-8")
         # Drop a single @+ method from the export and confirm 100% coverage fails loudly.
@@ -82,11 +93,28 @@ class ScriptApiCodegenTest(unittest.TestCase):
 
     def test_publishing_replaces_only_the_owned_editor_section_and_is_idempotent(self):
         source = "engine before\nnamespace BML {\nold\n} // namespace BML\nengine after\n"
-        first = api.combine(source, "namespace BML {\nnew\n}\n")
-        self.assertEqual(api.combine(first, "namespace BML {\nnew\n}\n"), first)
+        first = api.combine(source, "namespace BML {\nnew\n}\n", "imgui")
+        self.assertEqual(api.combine(first, "namespace BML {\nnew\n}\n", "imgui"), first)
         self.assertTrue(first.startswith("engine before\n"))
-        self.assertTrue(first.endswith("engine after\n"))
+        self.assertIn("engine after\n", first)
+        self.assertTrue(first.endswith("imgui\n"))
         self.assertNotIn("old", first)
+
+    def test_publishing_accepts_an_engine_only_baseline_and_preserves_bml_and_imgui(self):
+        bml = "namespace BML { class Context {} }"
+        imgui = "namespace ImGui { void End(); }"
+        original = api.combine(f"old engine\n{api.BEGIN}\n{api.END}\n", bml, imgui)
+        baseline = (f"{api.CKAS_HEADER}\n// AngelScript version: 2.39.0\n"
+                    "// Exported symbols: 1\n\ntypedef uint64 BITMAP_HANDLE;\n")
+        updated = api.combine(original, bml, imgui, engine_baseline=baseline)
+        self.assertIn("// AngelScript version: 2.39.0", updated)
+        self.assertIn("typedef uint64 BITMAP_HANDLE;\n", updated)
+        self.assertNotIn("Exported symbols:", updated)
+        self.assertNotIn("old engine", updated)
+        self.assertEqual(updated[updated.index(api.BEGIN):], original[original.index(api.BEGIN):])
+        self.assertEqual(api.combine(updated, bml, imgui, engine_baseline=baseline), updated)
+        with self.assertRaisesRegex(ValueError, "engine-only"):
+            api.combine(original, bml, imgui, engine_baseline=baseline + "// Appended from ImGui.as.")
 
     def test_stale_compatibility_exports_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "Obsolete"):
@@ -126,6 +154,7 @@ class ModRef { int CheckDependencies(bool &out satisfied) const; }
             root = Path(directory)
             assets = root / "docs/api"
             assets.mkdir(parents=True)
+            (assets / "bml-imgui-api.as").write_text("imgui declarations\n")
             editor = assets / "as.predefined"
             editor.write_text("engine before\nnamespace BML {\nold\n} // namespace BML\nengine after\n")
             source = root / "export.as"
@@ -133,6 +162,36 @@ class ModRef { int CheckDependencies(bool &out satisfied) const; }
             api.publish(root, source, check=False, require_sources=False)
             api.publish(root, source, check=True, require_sources=False)
             self.assertIn("engine before", editor.read_text())
+            version = root / "cmake/BMLScriptVersion.cmake"
+            version.parent.mkdir()
+            version.write_text('set(BML_ANGELSCRIPT_VERSION "2.39.0")\n')
+
+            with self.assertRaisesRegex(ValueError, "Expected one AngelScript version"):
+                api.publish(root, source, check=True, require_sources=False)
+
+            published = editor.read_text()
+            editor.write_text("// AngelScript version: 2.38.0\n" + published)
+            with self.assertRaisesRegex(ValueError, "requires AngelScript 2.39.0"):
+                api.publish(root, source, check=True, require_sources=False)
+
+            baseline = root / "engine.predefined"
+            for text, error in (
+                ("", "Expected one AngelScript version"),
+                ("// AngelScript version: 2.38.0\n", "requires AngelScript 2.39.0"),
+            ):
+                with self.subTest(baseline=text):
+                    baseline.write_text(api.CKAS_HEADER + "\n" + text)
+                    with self.assertRaisesRegex(ValueError, error):
+                        api.publish(root, source, check=False, require_sources=False,
+                                    engine_baseline=baseline)
+                    self.assertEqual(editor.read_text(),
+                                     "// AngelScript version: 2.38.0\n" + published)
+
+            baseline.write_text(api.CKAS_HEADER + "\n// AngelScript version: 2.39.0\n")
+            api.publish(root, source, check=False, require_sources=False, engine_baseline=baseline)
+            api.publish(root, source, check=True, require_sources=False)
+            api.publish(root, source, check=True, require_sources=False, engine_baseline=baseline)
+
             (assets / "bml-script-mod-api.as").write_text("stale")
             with self.assertRaisesRegex(ValueError, "Stale script declarations"):
                 api.publish(root, source, check=True, require_sources=False)

@@ -144,9 +144,21 @@ BML::GameFont ToGameFont(int value) {
     return static_cast<BML::GameFont>(value);
 }
 
-bool HasDataArrayCell(CKDataArray *array, int row, int column) {
-    return array && row >= 0 && column >= 0 && row < array->GetRowCount() &&
-           column < array->GetColumnCount();
+template <typename T>
+bool HasScalarDataArrayCell(CKDataArray *array, int row, int column,
+                            CK_ARRAYTYPE scalarType, CKGUID parameterType) {
+    if (!array || row < 0 || column < 0 || row >= array->GetRowCount() ||
+        column >= array->GetColumnCount())
+        return false;
+    const CK_ARRAYTYPE type = array->GetColumnType(column);
+    if (type == scalarType)
+        return true;
+    if (type != CKARRAYTYPE_PARAMETER || array->GetColumnParameterGuid(column) != parameterType)
+        return false;
+    const auto *cell = array->GetElement(row, column);
+    auto *parameter = cell ? reinterpret_cast<CKParameter *>(*cell) : nullptr;
+    return parameter && parameter->GetGUID() == parameterType &&
+           parameter->GetDataSize() == static_cast<int>(sizeof(T));
 }
 
 BML::Behavior::Blocks::Physicalize::Options MakePhysicalizeOptions(
@@ -381,19 +393,19 @@ public:
 
     void SetIC(CKBeObject *object, bool hierarchy) const {
         ScriptRuntimeAccess access(Ticket);
-        if (access.Code() == BML_OK && object)
+        if (access.CheckMutatingAdmission() == BML_OK && object)
             access.Context().SetIC(object, hierarchy);
     }
 
     void RestoreIC(CKBeObject *object, bool hierarchy) const {
         ScriptRuntimeAccess access(Ticket);
-        if (access.Code() == BML_OK && object)
+        if (access.CheckMutatingAdmission() == BML_OK && object)
             access.Context().RestoreIC(object, hierarchy);
     }
 
     void Show(CKBeObject *object, CK_OBJECT_SHOWOPTION show, bool hierarchy) const {
         ScriptRuntimeAccess access(Ticket);
-        if (access.Code() == BML_OK && object)
+        if (access.CheckMutatingAdmission() == BML_OK && object)
             access.Context().Show(object, show, hierarchy);
     }
 
@@ -407,7 +419,7 @@ public:
 
     void SetPosition(CK3dEntity *entity, const VxVector &position) const {
         ScriptRuntimeAccess access(Ticket);
-        if (access.Code() == BML_OK && entity)
+        if (access.CheckMutatingAdmission() == BML_OK && entity)
             entity->SetPosition(&position);
     }
 
@@ -421,7 +433,7 @@ public:
 
     void SetScale(CK3dEntity *entity, const VxVector &scale, bool local) const {
         ScriptRuntimeAccess access(Ticket);
-        if (access.Code() == BML_OK && entity)
+        if (access.CheckMutatingAdmission() == BML_OK && entity)
             entity->SetScale(&scale, FALSE, local ? TRUE : FALSE);
     }
 
@@ -473,15 +485,15 @@ public:
 
     bool GetBool(CKDataArray *array, int row, int column, bool defaultValue) const {
         ScriptRuntimeAccess access(Ticket);
-        if (access.Code() != BML_OK || !HasDataArrayCell(array, row, column))
+        if (access.Code() != BML_OK || !HasScalarDataArrayCell<CKBOOL>(array, row, column, CKARRAYTYPE_INT, CKPGUID_BOOL))
             return defaultValue;
-        int value = defaultValue ? 1 : 0;
+        CKBOOL value = defaultValue ? 1 : 0;
         return array->GetElementValue(row, column, &value) ? value != 0 : defaultValue;
     }
 
     int GetInt(CKDataArray *array, int row, int column, int defaultValue) const {
         ScriptRuntimeAccess access(Ticket);
-        if (access.Code() != BML_OK || !HasDataArrayCell(array, row, column))
+        if (access.Code() != BML_OK || !HasScalarDataArrayCell<int>(array, row, column, CKARRAYTYPE_INT, CKPGUID_INT))
             return defaultValue;
         int value = defaultValue;
         return array->GetElementValue(row, column, &value) ? value : defaultValue;
@@ -489,7 +501,7 @@ public:
 
     float GetFloat(CKDataArray *array, int row, int column, float defaultValue) const {
         ScriptRuntimeAccess access(Ticket);
-        if (access.Code() != BML_OK || !HasDataArrayCell(array, row, column))
+        if (access.Code() != BML_OK || !HasScalarDataArrayCell<float>(array, row, column, CKARRAYTYPE_FLOAT, CKPGUID_FLOAT))
             return defaultValue;
         float value = defaultValue;
         return array->GetElementValue(row, column, &value) ? value : defaultValue;
@@ -497,27 +509,27 @@ public:
 
     bool SetString(CKDataArray *array, int row, int column, const std::string &value) const {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK && BML::CKData::WriteString(array, row, column, value);
+        return access.CheckMutatingAdmission() == BML_OK && BML::CKData::WriteString(array, row, column, value);
     }
 
     bool SetBool(CKDataArray *array, int row, int column, bool value) const {
         ScriptRuntimeAccess access(Ticket);
-        if (access.Code() != BML_OK || !HasDataArrayCell(array, row, column))
+        if (access.CheckMutatingAdmission() != BML_OK || !HasScalarDataArrayCell<CKBOOL>(array, row, column, CKARRAYTYPE_INT, CKPGUID_BOOL))
             return false;
-        int stored = value ? 1 : 0;
-        return array->SetElementValue(row, column, &stored) != 0;
+        CKBOOL stored = value ? 1 : 0;
+        return array->SetElementValue(row, column, &stored, sizeof(stored)) != 0;
     }
 
     bool SetInt(CKDataArray *array, int row, int column, int value) const {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK && HasDataArrayCell(array, row, column) &&
-               array->SetElementValue(row, column, &value) != 0;
+        return access.CheckMutatingAdmission() == BML_OK && HasScalarDataArrayCell<int>(array, row, column, CKARRAYTYPE_INT, CKPGUID_INT) &&
+               array->SetElementValue(row, column, &value, sizeof(value)) != 0;
     }
 
     bool SetFloat(CKDataArray *array, int row, int column, float value) const {
         ScriptRuntimeAccess access(Ticket);
-        return access.Code() == BML_OK && HasDataArrayCell(array, row, column) &&
-               array->SetElementValue(row, column, &value) != 0;
+        return access.CheckMutatingAdmission() == BML_OK && HasScalarDataArrayCell<float>(array, row, column, CKARRAYTYPE_FLOAT, CKPGUID_FLOAT) &&
+               array->SetElementValue(row, column, &value, sizeof(value)) != 0;
     }
 
     ScriptObjectLoadResult *LoadObject(const ScriptObjectLoadOptions &options) const {

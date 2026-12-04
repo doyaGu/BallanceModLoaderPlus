@@ -7,13 +7,13 @@
 
 namespace BML {
 
-std::wstring GetScriptLibraryRootDirectory(ModContext *context) {
+std::string GetScriptLibraryRootDirectory(ModContext *context) {
     if (!context)
         return {};
     const char *loaderDir = context->GetDirectoryUtf8(BML_DIR_LOADER);
     if (!loaderDir || !*loaderDir)
         return {};
-    return utils::Utf8ToUtf16(utils::CombinePathUtf8(loaderDir, "ScriptLibs"));
+    return utils::CombinePathUtf8(loaderDir, "ScriptLibs");
 }
 
 std::string ScriptLibraryPackageKey(const std::string &id, const std::string &version) {
@@ -24,7 +24,7 @@ ScriptLibraryRegistry MakeInstalledScriptLibraryRegistry(ModContext *context,
                                                          ScriptDiagnostic &diagnostic) {
     ScriptLibraryRegistry registry;
     diagnostic = ScriptDiagnostic();
-    const std::wstring root = GetScriptLibraryRootDirectory(context);
+    const std::string root = GetScriptLibraryRootDirectory(context);
     if (root.empty())
         return registry;
 
@@ -32,7 +32,7 @@ ScriptLibraryRegistry MakeInstalledScriptLibraryRegistry(ModContext *context,
     std::string registryDiagnostic;
     if (!registry.Scan(registryDiagnostic)) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry, registryDiagnostic);
-        diagnostic.EntryPath = utils::Utf16ToUtf8(registry.GetRootDirectory());
+        diagnostic.EntryPath = registry.GetRootDirectory();
     }
     return registry;
 }

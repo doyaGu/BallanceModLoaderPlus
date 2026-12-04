@@ -109,6 +109,7 @@ namespace BML {
 
         struct InlineDispatch {
             std::shared_ptr<WatchRecord> Watch;
+            ModResourceRegistry::OwnerLease Owner;
         };
 
         class InvocationScope;
@@ -152,7 +153,11 @@ namespace BML {
         static std::mutex s_RegistryMutex;
         static std::unordered_map<std::string, DataShareStore *> s_Registry;
         static std::atomic<BML_DataShareWatch> s_NextWatch;
-        static std::atomic<ModResourceRegistry *> s_ResourceRegistry;
+        static int AcquireHostOwnerLease(BML_ModContextHandle ctx, bool allowFrozen,
+                                         ModResourceRegistry *&registry,
+                                         ModResourceRegistry::OwnerLease &lease) noexcept;
+        static std::mutex s_HostRegistryMutex;
+        static ModResourceRegistry *s_ResourceRegistry;
         static std::atomic<ModCallFrame *> s_CallFrame;
         static std::atomic<AddressValidator> s_AddressValidator;
     };

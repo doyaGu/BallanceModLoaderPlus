@@ -12,12 +12,12 @@ namespace BML {
 struct ScriptLibraryUse {
     std::string Id;
     std::string Version;
-    std::wstring RootDirectory;
+    std::string RootDirectory;
     std::string VirtualRoot;
 };
 
 struct ScriptSourceDependency {
-    std::wstring PhysicalPath;
+    std::string PhysicalPath;
     std::string VirtualSection;
     std::string ContentHash;
     bool LibraryOwned = false;

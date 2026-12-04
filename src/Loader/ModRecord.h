@@ -9,6 +9,7 @@
 
 class Config;
 class ModContext;
+class NativeMod;
 
 namespace BML {
 class ScriptMod;
@@ -31,20 +32,19 @@ public:
     }
 
     template <class T> void RefreshMetadata(T &implementation) {
-        m_Definition = {sizeof(BML_ModDefinition),
-                        implementation.GetID(),
-                        implementation.GetName(),
-                        implementation.GetVersion(),
-                        implementation.GetAuthor(),
-                        implementation.GetDescription(),
-                        nullptr,
-                        nullptr,
-                        0,
-                        0};
+        SetMetadata(implementation.GetID(), implementation.GetName(), implementation.GetVersion(),
+                    implementation.GetAuthor(), implementation.GetDescription());
         if constexpr (requires { implementation.GetBMLVersion(); })
             m_MinimumVersion = implementation.GetBMLVersion();
         else
             m_MinimumVersion = {};
+    }
+
+    void SetMetadata(const char *id, const char *name, const char *version, const char *author,
+                     const char *description, BMLVersion minimumVersion = {}) noexcept {
+        m_Definition = {sizeof(BML_ModDefinition), id, name, version, author, description,
+                        nullptr, nullptr, 0, 0};
+        m_MinimumVersion = minimumVersion;
     }
 
     const char *GetID() const noexcept { return m_Definition.Id; }
@@ -71,6 +71,7 @@ public:
     Logger *GetLogger();
     Config *GetConfig();
     BML::ScriptMod *Script = nullptr;
+    NativeMod *Native = nullptr;
 
 private:
     friend class ModContext;

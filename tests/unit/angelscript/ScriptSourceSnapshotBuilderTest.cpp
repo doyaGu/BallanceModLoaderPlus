@@ -45,7 +45,7 @@ protected:
             modRoot);
         ScriptModEntry entry = MakeScriptModEntry(candidate, candidate.EntryPaths.empty() ? std::wstring() : candidate.EntryPaths.front());
 
-        ScriptLibraryRegistry registry(LibRoot);
+        ScriptLibraryRegistry registry(utils::Utf16ToUtf8(LibRoot));
         std::string registryDiagnostic;
         EXPECT_TRUE(registry.Scan(registryDiagnostic)) << registryDiagnostic;
         ScriptSourceSnapshotBuilder builder(std::move(registry));
@@ -150,7 +150,7 @@ TEST_F(ScriptSourceSnapshotBuilderTest, RejectsEntrySymlinkEscapingModRoot) {
     candidate.EntryPaths.push_back(linkedEntry);
     ScriptModEntry entry = MakeScriptModEntry(candidate, linkedEntry);
 
-    ScriptLibraryRegistry registry(LibRoot);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(LibRoot));
     std::string registryDiagnostic;
     ASSERT_TRUE(registry.Scan(registryDiagnostic)) << registryDiagnostic;
     ScriptSourceSnapshotBuilder builder(std::move(registry));
@@ -235,7 +235,7 @@ TEST_F(ScriptSourceSnapshotBuilderTest, BuildsLibraryIncludeSnapshotWithRealReso
     Write(utils::CombinePathW(packageRoot, L"detail.as"),
           "namespace ScoreApi { void Detail() {} }\n");
 
-    ScriptLibraryRegistry registry(LibRoot);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(LibRoot));
     std::string registryDiagnostic;
     ASSERT_TRUE(registry.Scan(registryDiagnostic)) << registryDiagnostic;
 
@@ -271,7 +271,7 @@ TEST_F(ScriptSourceSnapshotBuilderTest, SharedLibrarySourceCacheKeepsStableBytes
     const std::wstring apiPath = utils::CombinePathW(packageRoot, L"api.as");
     Write(apiPath, "namespace ScoreApi { const int Version = 1; }\n");
 
-    ScriptLibraryRegistry registry(LibRoot);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(LibRoot));
     std::string registryDiagnostic;
     ASSERT_TRUE(registry.Scan(registryDiagnostic)) << registryDiagnostic;
     ScriptLibrarySourceCache sourceCache;
@@ -324,7 +324,7 @@ TEST_F(ScriptSourceSnapshotBuilderTest, SharedLibrarySourceCacheRejectsFilesAdde
     const std::wstring detailPath = utils::CombinePathW(packageRoot, L"detail.as");
     Write(apiPath, "namespace ScoreApi { const int Version = 1; }\n");
 
-    ScriptLibraryRegistry registry(LibRoot);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(LibRoot));
     std::string registryDiagnostic;
     ASSERT_TRUE(registry.Scan(registryDiagnostic)) << registryDiagnostic;
 
@@ -379,7 +379,7 @@ TEST_F(ScriptSourceSnapshotBuilderTest, SharedLibrarySourceCacheRejectsSymlinkEs
     if (ec)
         GTEST_SKIP() << "file symlink unavailable: " << ec.message();
 
-    ScriptLibraryRegistry registry(LibRoot);
+    ScriptLibraryRegistry registry(utils::Utf16ToUtf8(LibRoot));
     std::string registryDiagnostic;
     ASSERT_TRUE(registry.Scan(registryDiagnostic)) << registryDiagnostic;
 

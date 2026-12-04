@@ -1024,7 +1024,11 @@ bool ScriptEventService::DispatchGameEvent(ScriptGameEvent event) {
         ModResourceRegistry::DispatchLease lease;
         if (!resources.TryEnterDispatch(entry->Token, lease))
             continue;
-        const int status = Api::EventRegistry::InvokeEntry(*entry, &payload);
+        int status = BML_ERROR_FAIL;
+        try {
+            status = Api::EventRegistry::InvokeEntry(*entry, &payload);
+        } catch (...) {
+        }
         lease.Release();
         if (status != BML_OK) {
             ok = false;
@@ -1139,7 +1143,11 @@ bool ScriptEventService::DispatchGUI(const BML_GUIEvent &event) {
         ModResourceRegistry::DispatchLease lease;
         if (!resources.TryEnterDispatch(entry->Token, lease))
             continue;
-        const int status = Api::EventRegistry::InvokeEntry(*entry, &event);
+        int status = BML_ERROR_FAIL;
+        try {
+            status = Api::EventRegistry::InvokeEntry(*entry, &event);
+        } catch (...) {
+        }
         lease.Release();
         if (status != BML_OK) {
             ok = false;

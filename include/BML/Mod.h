@@ -16,14 +16,14 @@ BML_BEGIN_CDECLS
     (offsetof(BML_ModDefinition, DependencyStride) +                                               \
      sizeof(((BML_ModDefinition *)0)->DependencyStride))
 #define BML_MOD_DEFINITION_INIT {.StructSize = sizeof(BML_ModDefinition)}
-#define BML_MOD_INTERFACE_1_0_SIZE                                                                 \
-    (offsetof(BML_ModInterface, Destroy) + sizeof(((BML_ModInterface *)0)->Destroy))
+#define BML_MOD_INTERFACE_2_0_SIZE                                                                 \
+    (offsetof(BML_ModInterfaceV2, Destroy) + sizeof(((BML_ModInterfaceV2 *)0)->Destroy))
 #define BML_RENDER_EVENT_1_0_SIZE                                                                  \
     (offsetof(BML_RenderEvent, Flags) + sizeof(((BML_RenderEvent *)0)->Flags))
 #define BML_RENDER_EVENT_INIT {.StructSize = sizeof(BML_RenderEvent)}
-#define BML_MOD_CALLBACKS_1_0_SIZE                                                                 \
-    (offsetof(BML_ModCallbacks, OnRender) + sizeof(((BML_ModCallbacks *)0)->OnRender))
-#define BML_MOD_CALLBACKS_INIT {.StructSize = sizeof(BML_ModCallbacks)}
+#define BML_MOD_CALLBACKS_2_0_SIZE                                                                 \
+    (offsetof(BML_ModCallbacksV2, OnRender) + sizeof(((BML_ModCallbacksV2 *)0)->OnRender))
+#define BML_MOD_CALLBACKS_INIT {.StructSize = sizeof(BML_ModCallbacksV2)}
 #define BML_MOD_INFO_1_0_SIZE                                                                      \
     (offsetof(BML_ModInfo, Diagnostic) + sizeof(((BML_ModInfo *)0)->Diagnostic))
 #define BML_MOD_INFO_INIT {.StructSize = sizeof(BML_ModInfo)}
@@ -31,7 +31,7 @@ BML_BEGIN_CDECLS
     (offsetof(BML_ModContextInterface, ResourceExists) +                                           \
      sizeof(((BML_ModContextInterface *)0)->ResourceExists))
 #pragma pack(push, 8)
-#define BML_MOD_INTERFACE_ID "bml.mod"
+#define BML_MOD_INTERFACE_ID "bml.mod.v2"
 #define BML_MOD_CONTEXT_INTERFACE_ID "bml.mod.context"
 #define BML_MOD_INTERFACE_MAJOR 2u
 #define BML_MOD_CONTEXT_INTERFACE_MAJOR 1u
@@ -78,19 +78,19 @@ typedef struct BML_ModDefinition {
     size_t DependencyStride;
 } BML_ModDefinition;
 
-typedef struct BML_ModCallbacks BML_ModCallbacks;
+typedef struct BML_ModCallbacksV2 BML_ModCallbacksV2;
 
-typedef struct BML_ModInterface {
+typedef struct BML_ModInterfaceV2 {
     BML_InterfaceHeader Header;
     const BML_ModDefinition *Definition;
-    const BML_ModCallbacks *Callbacks;
+    const BML_ModCallbacksV2 *Callbacks;
     int(BML_CDECL *Create)(BML_ModContextHandle context, void **outInstance);
     void(BML_CDECL *Destroy)(void *instance);
-} BML_ModInterface;
+} BML_ModInterfaceV2;
 
 #if !defined(BML_EXPORTS)
 BML_MOD_ENTRY(int)
-BML_GetModInterface(uint16_t majorVersion, const BML_ModInterface **outInterface);
+BML_GetModInterface(uint16_t majorVersion, const BML_ModInterfaceV2 **outInterface);
 #endif
 
 typedef struct BML_RenderEvent {
@@ -98,7 +98,7 @@ typedef struct BML_RenderEvent {
     uint32_t Flags;
 } BML_RenderEvent;
 
-struct BML_ModCallbacks {
+struct BML_ModCallbacksV2 {
     size_t StructSize;
     int(BML_CDECL *OnLoad)(void *instance, BML_ModContextHandle context);
     int(BML_CDECL *OnUnload)(void *instance, BML_ModContextHandle context);

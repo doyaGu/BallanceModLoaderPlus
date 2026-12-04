@@ -1,11 +1,15 @@
 #include "Loader/ModResourceRegistry.h"
 
 #include "Api/HandleSequence.h"
+#include "Loader/ModCallFrame.h"
 
 #include <algorithm>
 #include <utility>
 
 namespace BML {
+namespace {
+std::atomic<uint64_t> g_NextContextHandle{UINT64_C(0x100000000)};
+} // namespace
 
 void ModResourceRegistry::DispatchLease::Release() noexcept {
     if (!m_Registry || !m_Token)
@@ -38,7 +42,7 @@ int ModResourceRegistry::IssueOwner(std::string ownerId, ModRecord *mod, void *m
         return BML_ERROR_INVALID_PARAMETER;
     }
 
-    const uint64_t handle = BML::Api::NextHandle(m_NextContextHandle);
+    const uint64_t handle = BML::Api::NextHandle(g_NextContextHandle);
     if (!handle)
         return BML_ERROR_OUT_OF_MEMORY;
 
@@ -473,7 +477,7 @@ void ModResourceRegistry::QueueReleaseLocked(RegistrationEntry &reg,
         return;
     }
     OwnerLease lease;
-    if (reg.Owner && reg.Owner->TryPinHotLease(true))
+    if (reg.Owner && reg.Owner->TryPinHotLease(true, /*allowStaging=*/true))
         lease = OwnerLease(std::move(reg.Owner));
     auto &node = reg.ReleaseSlot.front();
     node.Lease = std::move(lease);
@@ -517,6 +521,8 @@ size_t ModResourceRegistry::PumpFinalReleases() noexcept {
             auto &item = *it;
             if (item.Lease && item.FinalRelease) {
                 try {
+                    auto call = m_CallFrame ? m_CallFrame->EnterOrdinaryCallback()
+                                            : ModCallFrame::CallScope{};
                     item.FinalRelease();
                 } catch (...) {
                 }
@@ -568,6 +574,8 @@ void ModResourceRegistry::ClearForShutdown() noexcept {
     for (auto &item : drained) {
         if (item.Lease && item.FinalRelease) {
             try {
+                auto call = m_CallFrame ? m_CallFrame->EnterOrdinaryCallback()
+                                        : ModCallFrame::CallScope{};
                 item.FinalRelease();
             } catch (...) {
             }

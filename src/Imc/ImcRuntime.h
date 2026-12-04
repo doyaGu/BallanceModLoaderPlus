@@ -2,6 +2,7 @@
 #define BML_IMCRUNTIME_H
 
 #include "BML/Imc.h"
+#include "Loader/ModResourceRegistry.h"
 
 #include <cstddef>
 #include <memory>
@@ -11,7 +12,6 @@
 namespace BML {
 
 class ModCallFrame;
-class ModResourceRegistry;
 
 class ImcRuntime {
 public:
@@ -74,8 +74,12 @@ public:
     bool IsMainThread() const noexcept;
     void SetResourceRegistry(ModResourceRegistry *registry) noexcept;
     void SetCallFrame(ModCallFrame *callFrame) noexcept;
-    using OwnerAdmission = bool (*)(void *, const std::string &, bool callback) noexcept;
+    using OwnerAdmission =
+        bool (*)(void *, const ModResourceRegistry::OwnerEntry *, bool callback) noexcept;
     void SetOwnerAdmission(OwnerAdmission, void *) noexcept;
+    using CallbackValidator =
+        bool (*)(void *, const ModResourceRegistry::OwnerLease &, const void *) noexcept;
+    void SetCallbackValidator(CallbackValidator, void *) noexcept;
 
     static int ResponseReserve(BML_ImcResponse *response, size_t size, void **outData);
     static int ResponseCommit(BML_ImcResponse *response, size_t size,

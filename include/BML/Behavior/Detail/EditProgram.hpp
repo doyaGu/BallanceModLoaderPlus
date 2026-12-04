@@ -1099,7 +1099,7 @@ inline Result<Behavior::Script> Session::CreateScript(
     std::int32_t priority) const {
     if (!*this)
         return Result<Behavior::Script>::Failure(BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(m_State->Api, BML_BehaviorInterface, CreateScript) ||
+    if (!BML_IFACE_HAS(m_State->Api, BML_BehaviorInterfaceV2, CreateScript) ||
         !owner.Domain)
         return Result<Behavior::Script>::Failure(
             owner.Domain ? BML_ERROR_VERSION_MISMATCH
@@ -1329,7 +1329,7 @@ inline Result<BML_ObjectRef> Patch::ResolveHandle(
     const BML_BehaviorNodeRef &node) const {
     if (!*this)
         return Result<BML_ObjectRef>::Failure(BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                        ResolvePatchNode))
         return Result<BML_ObjectRef>::Failure(BML_ERROR_VERSION_MISMATCH);
     BML_ObjectRef reference{};
@@ -1702,7 +1702,7 @@ inline Result<ObjectRef> Plan::Instance::Resolve(
     const Edit::Node &node) const {
     if (!*this)
         return Result<ObjectRef>::Failure(BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                        ResolvePlanInstanceNode))
         return Result<ObjectRef>::Failure(BML_ERROR_VERSION_MISMATCH);
     const std::weak_ptr<Detail::EditProgram> definition = m_Edit;
@@ -1742,7 +1742,7 @@ inline Result<std::vector<Plan::Instance>> Plan::Instances() const {
     if (!*this)
         return Result<std::vector<Plan::Instance>>::Failure(
             BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                        ReadPlanInstances))
         return Result<std::vector<Plan::Instance>>::Failure(
             BML_ERROR_VERSION_MISMATCH);
@@ -1870,7 +1870,7 @@ inline Result<Patch> Session::Apply(
     if (!session || !session->Api || !session->Handle)
         return Result<Patch>::Failure(BML_ERROR_INVALID_HANDLE);
     if (name.empty() || targets.empty() ||
-        !BML_IFACE_HAS(session->Api, BML_BehaviorInterface, ReplacePatch))
+        !BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2, ReplacePatch))
         return Result<Patch>::Failure(
             name.empty() || targets.empty() ? BML_ERROR_INVALID_PARAMETER
                                              : BML_ERROR_VERSION_MISMATCH);
@@ -1917,7 +1917,7 @@ inline Result<Plan> Session::Plan(
     if (!m_State || !m_State->Api || !m_State->Handle)
         return Result<Behavior::Plan>::Failure(BML_ERROR_INVALID_HANDLE);
     if (name.empty() || rules.empty() ||
-        !BML_IFACE_HAS(m_State->Api, BML_BehaviorInterface, ReplacePlan))
+        !BML_IFACE_HAS(m_State->Api, BML_BehaviorInterfaceV2, ReplacePlan))
         return Result<Behavior::Plan>::Failure(
             name.empty() || rules.empty() ? BML_ERROR_INVALID_PARAMETER
                                           : BML_ERROR_VERSION_MISMATCH);
@@ -1958,7 +1958,7 @@ inline Result<Plan> Session::Plan(
 
 inline Result<PatchInfo> Patch::SetActive(bool active) {
     if (!*this || !BML_IFACE_HAS(
-            m_Session->Api, BML_BehaviorInterface, SetPatchActive))
+            m_Session->Api, BML_BehaviorInterfaceV2, SetPatchActive))
         return Result<PatchInfo>::Failure(
             *this ? BML_ERROR_VERSION_MISMATCH : BML_ERROR_INVALID_HANDLE);
     BML_BehaviorPatchInfo wire{};
@@ -1979,7 +1979,7 @@ inline Result<PatchInfo> Patch::Disable() { return SetActive(false); }
 inline Result<PatchInfo> Patch::Replace(
     std::vector<Detail::PatchTarget> targets) {
     if (!*this || targets.empty() || !BML_IFACE_HAS(
-            m_Session->Api, BML_BehaviorInterface, ReplacePatch))
+            m_Session->Api, BML_BehaviorInterfaceV2, ReplacePatch))
         return Result<PatchInfo>::Failure(
             !*this ? BML_ERROR_INVALID_HANDLE :
             targets.empty() ? BML_ERROR_INVALID_PARAMETER
@@ -2027,7 +2027,7 @@ inline Result<PatchInfo> Patch::Replace(
 
 inline Result<PlanInfo> Plan::SetActive(bool active) {
     if (!*this || !BML_IFACE_HAS(
-            m_Session->Api, BML_BehaviorInterface, SetPlanActive))
+            m_Session->Api, BML_BehaviorInterfaceV2, SetPlanActive))
         return Result<PlanInfo>::Failure(
             *this ? BML_ERROR_VERSION_MISMATCH : BML_ERROR_INVALID_HANDLE);
     BML_BehaviorPlanInfo wire{};
@@ -2048,7 +2048,7 @@ inline Result<PlanInfo> Plan::Disable() { return SetActive(false); }
 inline Result<PlanInfo> Plan::Replace(
     std::vector<Detail::PlanRule> rules) {
     if (!*this || rules.empty() || !BML_IFACE_HAS(
-            m_Session->Api, BML_BehaviorInterface, ReplacePlan))
+            m_Session->Api, BML_BehaviorInterfaceV2, ReplacePlan))
         return Result<PlanInfo>::Failure(
             !*this ? BML_ERROR_INVALID_HANDLE :
             rules.empty() ? BML_ERROR_INVALID_PARAMETER

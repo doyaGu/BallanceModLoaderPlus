@@ -1,15 +1,15 @@
 // Native Behavior authoring. This pure C header requires no Virtools headers;
-// consumers obtain the complete 1.0 function table through BML_GetInterface.
+// consumers obtain the major-2 function table through BML_GetInterface.
 // It uses Virtools' own author-facing vocabulary: a Block is created from a
 // Prototype, configured through Settings, Pins, Locals, and a Target, and driven
 // through its Ins and Outs. Values passed in are borrowed for the duration of a
 // call. Run frames returned by TakeFrames are copied into caller-owned buffers
 // and contain no process pointers.
 //
-// The data-record layouts declared by bml.behavior 1.0 are immutable. Their
+// The data-record layouts inherited from bml.behavior 1.0 are immutable. Their
 // StructSize fields identify the complete 1.0 record and let the loader reject
 // truncated storage; fields are not appended to these nested records. A later
-// minor version grows only BML_BehaviorInterface by appending function pointers
+// minor version grows only BML_BehaviorInterfaceV2 by appending function pointers
 // that use newly named record types. This keeps arrays, nested records, and
 // caller-provided strides unambiguous across SDK versions.
 #ifndef BML_BEHAVIOR_H
@@ -20,7 +20,7 @@
 
 #define BML_BEHAVIOR_CALL BML_CDECL
 
-#define BML_BEHAVIOR_INTERFACE_ID "bml.behavior"
+#define BML_BEHAVIOR_INTERFACE_ID "bml.behavior.v2"
 #define BML_BEHAVIOR_INTERFACE_MAJOR 2u
 #define BML_BEHAVIOR_INTERFACE_MINOR 1u
 #define BML_BEHAVIOR_STATUS_MESSAGE_CAPACITY 256u
@@ -1377,7 +1377,7 @@ typedef struct BML_BehaviorSlotTarget {
     BML_BehaviorSelector Slot;
 } BML_BehaviorSlotTarget;
 
-typedef struct BML_BehaviorInterface {
+typedef struct BML_BehaviorInterfaceV2 {
     BML_InterfaceHeader Header;
 
     // Every function in this Interface must be called on the game thread. A
@@ -1863,29 +1863,28 @@ typedef struct BML_BehaviorInterface {
         const BML_BehaviorSlotTarget *target,
         const BML_BehaviorValue *value,
         BML_BehaviorStatus *status);
-} BML_BehaviorInterface;
+} BML_BehaviorInterfaceV2;
 
 #define BML_BEHAVIOR_INTERFACE_2_0_SIZE                                      \
-    (offsetof(BML_BehaviorInterface, ReadSubmissionBindings) +               \
-     sizeof(((BML_BehaviorInterface *) 0)->ReadSubmissionBindings))
+    (offsetof(BML_BehaviorInterfaceV2, ReadSubmissionBindings) +               \
+     sizeof(((BML_BehaviorInterfaceV2 *) 0)->ReadSubmissionBindings))
 
 #define BML_BEHAVIOR_HAS_2_1(iface)                                          \
-    BML_IFACE_HAS((iface), BML_BehaviorInterface, WriteSlotValue)
+    BML_IFACE_HAS((iface), BML_BehaviorInterfaceV2, WriteSlotValue)
 
 #define BML_BEHAVIOR_HAS_1_1(iface) \
-    BML_IFACE_HAS((iface), BML_BehaviorInterface, SetSubmissionInput)
+    BML_IFACE_HAS((iface), BML_BehaviorInterfaceV2, SetSubmissionInput)
 
-// The complete function table for bml.behavior 1.0. Use
-// BML_IFACE_HAS on a function a later minor appends.
+// Historical offset checkpoint within the V2 table. Check the table ID and
+// major before probing a function. The original bml.behavior used a different
+// OpenSession signature at the same offset.
 #define BML_BEHAVIOR_INTERFACE_1_0_SIZE                                      \
-    (offsetof(BML_BehaviorInterface, AttachHook) +                           \
-     sizeof(((BML_BehaviorInterface *) 0)->AttachHook))
+    (offsetof(BML_BehaviorInterfaceV2, AttachHook) +                           \
+     sizeof(((BML_BehaviorInterfaceV2 *) 0)->AttachHook))
 
-// The single capability checkpoint for the complete 1.0 surface. A Mod may
-// accept a later minor when this is true, then probe later additions with
-// BML_IFACE_HAS before calling them.
+// Probe the inherited prefix after negotiating the V2 table.
 #define BML_BEHAVIOR_HAS_1_0(iface)                                          \
-    BML_IFACE_HAS((iface), BML_BehaviorInterface, AttachHook)
+    BML_IFACE_HAS((iface), BML_BehaviorInterfaceV2, AttachHook)
 
 #pragma pack(pop)
 

@@ -4,6 +4,7 @@
 #include <cwchar>
 
 #include "Utils/PathUtils.h"
+#include "Utils/StringUtils.h"
 
 namespace BML {
 
@@ -66,11 +67,11 @@ bool IsSourceRootLifecycleEvent(const ScriptFileWatcher::Event &event,
         return false;
 
     if (entry.SourceKind == ScriptModEntrySourceKind::Directory)
-        return SamePathInsensitive(event.Path, entry.RootDirectory);
+        return SamePathInsensitive(event.Path, utils::Utf8ToUtf16(entry.RootDirectory));
 
     if (entry.SourceKind == ScriptModEntrySourceKind::SingleFile)
         return !entry.ResourceRootDirectory.empty() &&
-               SamePathInsensitive(event.Path, entry.ResourceRootDirectory);
+               SamePathInsensitive(event.Path, utils::Utf8ToUtf16(entry.ResourceRootDirectory));
 
     return false;
 }
@@ -83,14 +84,14 @@ bool ScriptHotReloadOverflowCanAffectEntry(const ScriptFileWatcher::Event &event
         return true;
 
     if (entry.SourceKind == ScriptModEntrySourceKind::ZipPackage)
-        return IsPathUnderWatchedRoot(event, entry.SourcePath);
+        return IsPathUnderWatchedRoot(event, utils::Utf8ToUtf16(entry.SourcePath));
 
     if (entry.SourceKind == ScriptModEntrySourceKind::SingleFile) {
-        return IsPathUnderWatchedRoot(event, entry.EntryPath) ||
-               IsDirectoryAffectedByWatchedRoot(event, entry.ResourceRootDirectory);
+        return IsPathUnderWatchedRoot(event, utils::Utf8ToUtf16(entry.EntryPath)) ||
+               IsDirectoryAffectedByWatchedRoot(event, utils::Utf8ToUtf16(entry.ResourceRootDirectory));
     }
 
-    return IsDirectoryAffectedByWatchedRoot(event, entry.RootDirectory);
+    return IsDirectoryAffectedByWatchedRoot(event, utils::Utf8ToUtf16(entry.RootDirectory));
 }
 
 bool ScriptHotReloadEventBelongsToEntry(const std::wstring &path,
@@ -99,19 +100,19 @@ bool ScriptHotReloadEventBelongsToEntry(const std::wstring &path,
         return false;
 
     if (entry.SourceKind == ScriptModEntrySourceKind::ZipPackage)
-        return SamePathInsensitive(path, entry.SourcePath);
+        return SamePathInsensitive(path, utils::Utf8ToUtf16(entry.SourcePath));
 
     if (entry.SourceKind == ScriptModEntrySourceKind::SingleFile) {
-        if (SamePathInsensitive(path, entry.EntryPath))
+        if (SamePathInsensitive(path, utils::Utf8ToUtf16(entry.EntryPath)))
             return true;
         if (!entry.ResourceRootDirectory.empty() &&
-            IsPathInsideOrSameRoot(path, entry.ResourceRootDirectory)) {
+            IsPathInsideOrSameRoot(path, utils::Utf8ToUtf16(entry.ResourceRootDirectory))) {
             return true;
         }
         return false;
     }
 
-    return !entry.RootDirectory.empty() && IsPathInsideOrSameRoot(path, entry.RootDirectory);
+    return !entry.RootDirectory.empty() && IsPathInsideOrSameRoot(path, utils::Utf8ToUtf16(entry.RootDirectory));
 }
 
 bool ScriptHotReloadEventLooksRelevant(const ScriptFileWatcher::Event &event,
@@ -125,7 +126,7 @@ bool ScriptHotReloadEventLooksRelevant(const ScriptFileWatcher::Event &event,
 
     if (entry.SourceKind == ScriptModEntrySourceKind::ZipPackage)
         return EndsWithInsensitive(event.Path, L".zip") &&
-               SamePathInsensitive(event.Path, entry.SourcePath);
+               SamePathInsensitive(event.Path, utils::Utf8ToUtf16(entry.SourcePath));
 
     return EndsWithInsensitive(event.Path, L".as");
 }
@@ -136,14 +137,14 @@ bool ScriptHotReloadEventLooksRelevantToLibraryUse(const ScriptFileWatcher::Even
         return false;
 
     if (event.Overflow)
-        return IsDirectoryAffectedByWatchedRoot(event, library.RootDirectory);
+        return IsDirectoryAffectedByWatchedRoot(event, utils::Utf8ToUtf16(library.RootDirectory));
 
     if (IsRootLifecycleAction(event.Action) &&
-        SamePathInsensitive(event.Path, library.RootDirectory)) {
+        SamePathInsensitive(event.Path, utils::Utf8ToUtf16(library.RootDirectory))) {
         return true;
     }
 
-    if (!IsPathInsideOrSameRoot(event.Path, library.RootDirectory))
+    if (!IsPathInsideOrSameRoot(event.Path, utils::Utf8ToUtf16(library.RootDirectory)))
         return false;
 
     return EndsWithInsensitive(event.Path, L".as");

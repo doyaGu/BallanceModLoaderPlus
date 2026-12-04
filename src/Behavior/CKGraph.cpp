@@ -1126,35 +1126,55 @@ private:
         if (!output || propagate)
             return Parameter::Write(m_Context, parameter, value);
 
-        // Non-propagating Pout write: temporarily detach outgoing destinations
-        // so CKParameterOut::SetValue updates only this Pout's own storage.
-        struct DestStamp {
-            CK_ID Id = 0;
-            CKParameter *Address = nullptr;
-        };
-        const CK_ID outputId = output->GetID();
-        std::vector<DestStamp> destinations;
-        const int destCount = (std::max)(0, output->GetDestinationCount());
-        destinations.reserve(static_cast<std::size_t>(destCount));
-        for (int i = 0; i < destCount; ++i) {
-            if (CKParameter *dest = output->GetDestination(i))
-                destinations.push_back({dest->GetID(), dest});
-        }
-        output->RemoveAllDestinations();
-        Status status = Parameter::Write(m_Context, output, value);
+        if (output->GetDestinationCount() == 0)
+            return Parameter::Write(m_Context, output, value);
 
-        CKObject *recheck = m_Context->GetObject(outputId);
-        auto *restoredOut = recheck == output ? CKParameterOut::Cast(recheck) : nullptr;
-        if (!restoredOut) {
-            return status ? Failure(Error::InvalidState,
-                                    "The Behavior Pout disappeared during write.")
-                          : status;
-        }
-        for (const DestStamp &dest : destinations) {
-            CKObject *destObj = m_Context->GetObject(dest.Id);
-            auto *destParam = destObj == dest.Address ? CKParameter::Cast(destObj) : nullptr;
-            if (destParam && Valid(destParam))
-                (void)restoredOut->AddDestination(destParam, FALSE);
+        // Keep the destination array on a CK-owned object so both swapping it
+        // back and destroying either array use the original engine allocator.
+        CKParameterOut *parked = m_Context->CreateCKParameterOut(
+            nullptr, CKPGUID_INT, TRUE);
+        if (!parked)
+            return Failure(Error::CreateFailed,
+                           "Could not isolate the Behavior Pout for writing.");
+
+        struct RestoreDestinations {
+            CKContext *Context;
+            CKParameterOut *Output;
+            CK_ID OutputId;
+            CKParameterOut *Parked;
+            bool SwappedBack = false;
+
+            bool Restore() noexcept {
+                if (Context->GetObject(OutputId) != Output)
+                    return false;
+                Engine::SwapDestinations(*Output, *Parked);
+                SwappedBack = true;
+                return true;
+            }
+
+            ~RestoreDestinations() {
+                if (!SwappedBack)
+                    Restore();
+                Context->DestroyObject(Parked);
+            }
+        } destinations{m_Context, output, output->GetID(), parked};
+
+        Engine::SwapDestinations(*output, *parked);
+        Status status = Parameter::Write(m_Context, output, value);
+        if (!destinations.Restore())
+            return Failure(Error::InvalidState,
+                           "The Behavior Pout disappeared during write.");
+
+        // An engine value callback can add relations while the array is
+        // parked. Restore the original links before considering those edits.
+        for (int index = 0; index < parked->GetDestinationCount(); ++index) {
+            CKParameter *dest = parked->GetDestination(index);
+            if (!dest || !Valid(dest))
+                continue;
+            const CKERROR added = output->AddDestination(dest, FALSE);
+            if (added != CK_OK && added != CKERR_ALREADYPRESENT)
+                return {Error::ValueWriteFailed, added, CKBR_PARAMETERERROR,
+                        "Could not retain a destination added during the Behavior Pout write."};
         }
         return status;
     }

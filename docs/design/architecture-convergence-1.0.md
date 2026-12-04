@@ -26,7 +26,7 @@ Gate A 的本机执行结果、构造器对照、0.4.0 恢复包摘要及复验�
 
 **比较规则。** 对 schema、协议及 major、runtime、platform、architecture、host_linkage 作精确比较。只对模块实际声明的 `extensions.engine` / `extensions.imgui` 比较宿主对应的 ABI 标识与配置。纯 C 消费端继续按 C ABI 匹配，单独编译的普通 C 模块无须匹配整套 C++ 头散列或宿主配置。`sdk_abi` 仍须通过 64 个小写十六进制字符的摘要格式校验，供诊断使用。缺段、未知 schema/扩展、旧协议或不匹配组合均拒绝。生成端、安装态 `BML.abi.json`、打包检查、安装器和宿主共用同一组正负样本。同步替换今日硬编码的 `1`，包括 CLI、安装器、示例和模板。[CLI 校验](../../scripts/bml.py) · [安装器](../../scripts/bml_installer.py) · [纯 C 示例](../../examples/native-c-mod/Mod.c)
 
-**表版本。** 保持 C 调用约定、字段布局、对齐、`StructSize` 和大小检查。可选尾部指针追加并升 minor，使用方先检查 `BML_IFACE_HAS`。删除、重排、改签名、改变既有所有权或线程保证时使用新 struct、表 ID 和 major，按上一段决定发布集合。Mod bootstrap 保留入口符号及协议名，按请求的 major 返回相应布局或拒绝。直接导出没有表头保护，删符号同样触发发布集合 major。不得让同一版本对应两种已发布的调用约定。[接口头](../../include/BML/Interface.h) · [Mod 入口](../../include/BML/Mod.h)
+**表版本。** 保持 C 调用约定、字段布局、对齐、`StructSize` 和大小检查。可选尾部指针追加并升 minor，使用方先检查 `BML_IFACE_HAS`。删除、重排、改签名、改变既有所有权或线程保证时使用新 struct、表 ID 和 major，按上一段决定发布集合。Mod bootstrap 保留入口符号及协议名，按请求的 major 返回相应布局或拒绝。本次 Mod、Command、Behavior、Mod Menu、Speedrun 和 UI 的新表均以 `.v2` 结尾，对应 C 类型以 `InterfaceV2` 结尾。Mod 回调类型为 `BML_ModCallbacksV2`。直接导出没有表头保护，删符号同样触发发布集合 major。不得让同一版本对应两种已发布的调用约定。[接口头](../../include/BML/Interface.h) · [Mod 入口](../../include/BML/Mod.h)
 
 **返回值。** 新的有状态操作使用 `BML_OK` 或 `BML_ERROR_*`。先验证必要的输出地址，并在可写时清为零、空指针或无效句柄。空必填参数为 `INVALID_PARAMETER`，表结构/major 不符为 `VERSION_MISMATCH`，未知表 ID 为 `NOT_FOUND`，过期或零句柄为 `INVALID_HANDLE`，外部 owner/缺依赖为 `ACCESS_DENIED`，线程错误为 `WRONG_THREAD`，存活但已冻结为 `FROZEN`，环境缺失为 `UNAVAILABLE`，安全点尚未到达为 `BUSY`。同一 ID/major 重复注册为 `ALREADY_EXISTS`。C++ Result 和脚本保留区分。C 边界捕获异常。`BML.h` 和既有同步 DataShare 各自的布尔、长度及指针返回值继续按头文件解释。[错误码](../../include/BML/Defines.h)
 
@@ -165,7 +165,7 @@ C++ `Interfaces::Reference<Traits>::Open(ctx)` 从 consumer 的 Context 查询�
 | `BML::Hook` | Behavior 视图创建或插入的 hook 绑定当前激活代。委托保活到图恢复且最后一次调用退出。 |
 | `BML::Bui` 与脚本 ImGui | 状态绘制收至 D1 的 Frame，只有活动 draw 能进入。脚本示例的 `ImGui::Begin` 等直接绑定与 Bui 包装都须检查该条件。纯数据类型及按键格式化可直接传给库。 |
 
-**注册与卸载。** AngelScript 2.38 中，若 BML 配置组的公开签名实例化默认组的 `array<BML::T>` 或其句柄变体，模板特化可能使 `RemoveConfigGroup("BML")` 返回 `asCONFIG_GROUP_IS_IN_USE`。集合查询优先返回现有非模板 SnapshotList（如 ModList、CommandList、CatalogList）。确实接受脚本端数组的操作可保留 `? &out`，在运行时校验数组元素、引擎及句柄类型。基础类型/字符串数组按现有 adapter 使用。保持 generic 字符串 ABI 和委托 `@+` 的引用转移。[Behavior 数组出口](../../src/AngelScript/ScriptBehaviorBindings.inc) · [运行时类型检查](../../src/AngelScript/ScriptBehavior.cpp)
+**注册与卸载。** 目标 VM 固定为 AngelScript 2.39.0。若 BML 配置组的公开签名实例化默认组的 `array<BML::T>` 或其句柄变体，模板特化可能使 `RemoveConfigGroup("BML")` 返回 `asCONFIG_GROUP_IS_IN_USE`。集合查询优先返回现有非模板 SnapshotList（如 ModList、CommandList、CatalogList）。确实接受脚本端数组的操作可保留 `? &out`，在运行时校验数组元素、引擎及句柄类型。基础类型/字符串数组按现有 adapter 使用。保持 generic 字符串 ABI 和委托 `@+` 的引用转移。[Behavior 数组出口](../../src/AngelScript/ScriptBehaviorBindings.inc) · [运行时类型检查](../../src/AngelScript/ScriptBehavior.cpp)
 
 - 每个 engine/extension 有一个注册状态，持有有效 adapter、engine 借用、宿主引用及错误文本。现有 `extension.UserData=context`、`g_Engine`、`g_Api`、`g_Error` 都进入这项生命周期。诊断由状态保存至调用方复制完毕。Config 选项数组的构造、拷贝和 Release 仍需要原 adapter。先注册全部域的枚举、类型和 funcdef，再注册引用它们的行为、属性、方法及函数。每步恢复 namespace 并记录已注册进度。拆分以领域依赖为界。
 - 停止脚本入口及热重载，释放实例、委托、视图和快照，在游戏/VM 线程执行 GC → 通过 CKAngelScript 的 UnloadModule 释放 BML 拥有的模块 → 再 GC → UnregisterEngineExtension，并确认配置组实际移除。CK 拥有的模块生命周期经过其适配器，禁止直接 Discard 活动模块。所有步骤成功后才清注册标记、adapter、错误存储和宿主。注册中途失败也走同一撤销路径。卸载函数必须返回并上报结果到 `Shutdown`。失败保留 extension.UserData 的宿主、VM 和已完成步骤以供重试，期间禁止重复注册。`AS=OFF` 路径正常返回“无扩展待退”。[现有注册/注销](../../src/AngelScript/AngelScriptBindings.cpp) · [全局状态的实际消费者](../../src/AngelScript/ScriptAuthorApi.cpp)
@@ -218,7 +218,7 @@ C++ `Interfaces::Reference<Traits>::Open(ctx)` 从 consumer 的 Context 查询�
 | **C2** · C1 | C-only、C++ 和脚本同一事件轨迹，覆盖通配、定向、订阅中增删、异常和 reload。对服务启动及每步退出注入失败，跟踪 consumer Destroy 先于 provider、Behavior 子序、BML owner 最后回收。两种 AS 配置通过并记录体积实测。 | 漏/重复派发、排序改变、部分启动留资源、重试重复 OnUnload 或拆除仍需的服务，恢复 C1 的事件适配、宿主装配及 SDK。 |
 | **D1** · C2 | 两个 Player 验证开启菜单的那次按键、Console/IME、键鼠捕获、游戏光标、字体热更新、脚本及 Segment 绘制、缺 input、跳帧/reset 和关闭。测跨监听借用、异常恢复、两次 PostSpriteRender、发布后撤销及渲染中 Stop。 | 帧外可借用、双重推进输入、残留捕获、后端调用已退代码或绘制缺失，成组恢复 C2 的绘制生产者、渲染器、绑定与消费者。 |
 | **D2** · C2 | 五个 Mod 逐行满足第 6 节玩法探针。覆盖重复名称、错类型、失效世界/布局、编辑失败无残留、卸载恢复。公开头从 CMake 安装和干净重定位 SDK 消失，迁移后消费者独立编译并链接。 | 任一玩法或恢复失败、仍依赖源码内公开头，恢复前一组五个 Mod、公开 SDK 与对应宿主。 |
-| **E** · D1、D2 集成 | 实际 2.38 VM 执行注册/移除/再注册，保留引用时失败后可重试。覆盖两个库消费者、占位晋升/冲突、Save/Migrate/Restore 失败、批次中段失败、旧视图失效及声明零漂移。AS=OFF 仍可独立安装并运行。 | 配置组仍被引用却释放宿主、资源跨代泄漏、回滚袋污染或生成声明缺 `@+`，恢复已验证 D 集合、旧脚本包、注册器和声明。 |
+| **E** · D1、D2 集成 | 实际 2.39.0 VM 执行注册/移除/再注册，保留引用时失败后可重试。覆盖两个库消费者、占位晋升/冲突、Save/Migrate/Restore 失败、批次中段失败、旧视图失效及声明零漂移。AS=OFF 仍可独立安装并运行。 | 配置组仍被引用却释放宿主、资源跨代泄漏、回滚袋污染或生成声明缺 `@+`，恢复已验证 D 集合、旧脚本包、注册器和声明。 |
 | **F** · E | 原版 Win32、Windows SDL 及其他受支持 SDL 平台通过路径与导出测试。用可由 ACP 表示、不可表示且有/无短路径、ACP 65001 的实际目录验证地图、资源搜索路径优先级与删除。验证 updater、File 最小链接、74 项删除清单、页保护回滚及完整交付矩阵。 | 路径静默替换、仅对象名通过而资源无法加载、恢复页保护失败后卸钩、旧导出遗漏或独立 SDK/updater 断链，恢复 E 的路径适配、导出表、SDK 与安装工具。 |
 
 <a id="verification"></a>

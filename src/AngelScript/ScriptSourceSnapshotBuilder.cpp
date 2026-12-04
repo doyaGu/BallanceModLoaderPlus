@@ -138,7 +138,7 @@ bool AddScriptSourceSection(const std::wstring &path,
         return false;
 
     ScriptSourceDependency dependency;
-    dependency.PhysicalPath = finalPath;
+    dependency.PhysicalPath = utils::Utf16ToUtf8(finalPath);
     dependency.VirtualSection = section.Name;
     dependency.ContentHash = utils::Sha256Hex(section.Code);
     snapshot.Dependencies.push_back(std::move(dependency));
@@ -355,19 +355,20 @@ bool ScriptLibrarySourceCache::CapturePackage(const ScriptLibraryRegistry &regis
         return false;
     }
 
+    const auto packageRoot = utils::Utf8ToUtf16(package.RootDirectory);
     std::wstring finalPackageRoot;
-    if (!utils::TryGetFinalPathW(package.RootDirectory, finalPackageRoot)) {
+    if (!utils::TryGetFinalPathW(packageRoot, finalPackageRoot)) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry,
                                           "Failed to resolve script library package root while capturing batch source.");
-        diagnostic.EntryPath = utils::Utf16ToUtf8(package.RootDirectory);
+        diagnostic.EntryPath = package.RootDirectory;
         return false;
     }
 
     std::vector<std::wstring> packageFiles;
-    if (!utils::ListFilePathsRecursiveW(package.RootDirectory, packageFiles)) {
+    if (!utils::ListFilePathsRecursiveW(packageRoot, packageFiles)) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry,
                                           "Failed to enumerate script library package while capturing batch source.");
-        diagnostic.EntryPath = utils::Utf16ToUtf8(package.RootDirectory);
+        diagnostic.EntryPath = package.RootDirectory;
         return false;
     }
 
@@ -613,26 +614,29 @@ bool ScriptSourceSnapshotBuilder::AddLocalSources(const ScriptModEntry &entry,
                                                   ScriptSourceSnapshot &snapshot,
                                                   std::unordered_map<std::string, size_t> &sectionIndex,
                                                   ScriptDiagnostic &diagnostic) const {
-    if (entry.EntryPath.empty() || !utils::FileExistsW(entry.EntryPath)) {
+    if (entry.EntryPath.empty() || !utils::FileExistsUtf8(entry.EntryPath)) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry,
                                           "Script entry file no longer exists.");
-        diagnostic.EntryPath = utils::Utf16ToUtf8(entry.EntryPath);
+        diagnostic.EntryPath = entry.EntryPath;
         return false;
     }
 
-    std::wstring sectionRoot = entry.RootDirectory;
+    const std::wstring entryPath = utils::Utf8ToUtf16(entry.EntryPath);
+    const std::wstring root = utils::Utf8ToUtf16(entry.RootDirectory);
+    std::wstring sectionRoot = root;
     if (entry.SourceKind == ScriptModEntrySourceKind::SingleFile || sectionRoot.empty())
-        sectionRoot = utils::GetDirectoryW(entry.EntryPath);
+        sectionRoot = utils::GetDirectoryW(entryPath);
 
     std::set<std::wstring> seen;
-    if (!AddScriptSourceSection(entry.EntryPath, sectionRoot, seen, snapshot, sectionIndex, diagnostic))
+    if (!AddScriptSourceSection(entryPath, sectionRoot, seen, snapshot, sectionIndex, diagnostic))
         return false;
     snapshot.EntrySectionName = snapshot.Sections.front().Name;
 
     if (entry.SourceKind == ScriptModEntrySourceKind::SingleFile) {
-        return AddScriptSourceDirectory(entry.ResourceRootDirectory,
-                                        entry.ResourceRootDirectory,
-                                        entry.EntryPath,
+        const auto resourceRoot = utils::Utf8ToUtf16(entry.ResourceRootDirectory);
+        return AddScriptSourceDirectory(resourceRoot,
+                                        resourceRoot,
+                                        entryPath,
                                         false,
                                         seen,
                                         snapshot,
@@ -640,9 +644,9 @@ bool ScriptSourceSnapshotBuilder::AddLocalSources(const ScriptModEntry &entry,
                                         diagnostic);
     }
 
-    return AddScriptSourceDirectory(entry.RootDirectory,
+    return AddScriptSourceDirectory(root,
                                     sectionRoot,
-                                    entry.EntryPath,
+                                    entryPath,
                                     true,
                                     seen,
                                     snapshot,
@@ -826,7 +830,7 @@ bool ScriptSourceSnapshotBuilder::AddLibrarySection(const ScriptLibraryInclude &
     section.Code = std::move(code);
 
     ScriptSourceDependency dependency;
-    dependency.PhysicalPath = physicalPath;
+    dependency.PhysicalPath = utils::Utf16ToUtf8(physicalPath);
     dependency.VirtualSection = include.VirtualSection;
     dependency.ContentHash = utils::Sha256Hex(section.Code);
     dependency.LibraryOwned = true;

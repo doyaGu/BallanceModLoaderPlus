@@ -30,11 +30,8 @@ private:
 };
 
 struct ScriptModReloadSourceSnapshot {
-    ScriptModLoadCandidate CompileCandidate;
     ScriptModEntry CompileEntry;
     ScriptModEntry CommitEntry;
-    std::string CompileEntryPathUtf8;
-    std::string CommitEntryPathUtf8;
     std::string EntrySectionNameUtf8;
     std::vector<ScriptSourceSection> SourceSections;
     std::vector<ScriptLibraryUse> SourceLibraries;
@@ -69,6 +66,7 @@ struct ScriptModReloadCandidate::State {
     std::string OldVersion;
     ScriptStateBagHandle RollbackState;
     bool StateSaved = false;
+    ScriptDiagnostic OldDiagnostic;
     ScriptModDefinition OldDefinition;
     ScriptModEntry OldEntry;
     ScriptModRuntime OldRuntime;

@@ -165,7 +165,7 @@ public:
         NativeMod *Native = nullptr;
     };
 
-    RegisteredNative RegisterNativeOnly(const BML_ModInterface *api) {
+    RegisteredNative RegisterNativeOnly(const BML_ModInterfaceV2 *api) {
         std::string diag;
         auto native = NativeMod::Query(&Host(), api, diag);
         EXPECT_NE(native, nullptr) << diag;
@@ -186,7 +186,7 @@ public:
         BML_ModContextHandle Context = 0;
     };
 
-    InstalledNative InstallAndActivateNative(const BML_ModInterface *api) {
+    InstalledNative InstallAndActivateNative(const BML_ModInterfaceV2 *api) {
         auto reg = RegisterNativeOnly(api);
         if (!reg.Record || !reg.Native)
             return {};
@@ -339,7 +339,7 @@ TEST(HostLifecycleTest, StartRuntimeFaultInjectionUnwindsInReverseOrderAndRetrie
 struct ActivationRollbackState {
     std::vector<std::string> Trace;
     const BML_EventInterface *Events = nullptr;
-    const BML_CommandInterface *Commands = nullptr;
+    const BML_CommandInterfaceV2 *Commands = nullptr;
 };
 
 static ActivationRollbackState *g_RollbackState = nullptr;
@@ -445,18 +445,18 @@ TEST(HostLifecycleTest, PartialActivationFailureUnwindsConsumerBeforeProviderWit
     ASSERT_EQ(BML_OK, BML_GetInterface(BML_EVENT_INTERFACE_ID, BML_EVENT_INTERFACE_MAJOR, &rawEvents));
     ASSERT_EQ(BML_OK, BML_GetInterface(BML_COMMAND_INTERFACE_ID, BML_COMMAND_INTERFACE_MAJOR, &rawCommands));
     state.Events = static_cast<const BML_EventInterface *>(rawEvents);
-    state.Commands = static_cast<const BML_CommandInterface *>(rawCommands);
+    state.Commands = static_cast<const BML_CommandInterfaceV2 *>(rawCommands);
     g_RollbackState = &state;
 
     static const BML_ModDefinition providerDef{
         sizeof(BML_ModDefinition), "host.rollback_provider", "Provider", "1.0.0",
         "Test", "", "", nullptr, 0, sizeof(BML_ModDependency),
     };
-    static const BML_ModCallbacks providerCallbacks{
-        sizeof(BML_ModCallbacks), &RollbackProviderOnLoad, &RollbackProviderOnUnload, nullptr, nullptr,
+    static const BML_ModCallbacksV2 providerCallbacks{
+        sizeof(BML_ModCallbacksV2), &RollbackProviderOnLoad, &RollbackProviderOnUnload, nullptr, nullptr,
     };
-    static const BML_ModInterface providerApi{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+    static const BML_ModInterfaceV2 providerApi{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &providerDef, &providerCallbacks, &RollbackProviderCreate, &RollbackProviderDestroy,
     };
 
@@ -467,11 +467,11 @@ TEST(HostLifecycleTest, PartialActivationFailureUnwindsConsumerBeforeProviderWit
         sizeof(BML_ModDefinition), "host.rollback_consumer", "Consumer", "1.0.0",
         "Test", "", "", consumerDeps, 1, sizeof(BML_ModDependency),
     };
-    static const BML_ModCallbacks consumerCallbacks{
-        sizeof(BML_ModCallbacks), &RollbackConsumerOnLoad, &RollbackConsumerOnUnload, nullptr, nullptr,
+    static const BML_ModCallbacksV2 consumerCallbacks{
+        sizeof(BML_ModCallbacksV2), &RollbackConsumerOnLoad, &RollbackConsumerOnUnload, nullptr, nullptr,
     };
-    static const BML_ModInterface consumerApi{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+    static const BML_ModInterfaceV2 consumerApi{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &consumerDef, &consumerCallbacks, &RollbackConsumerCreate, &RollbackConsumerDestroy,
     };
 
@@ -549,11 +549,11 @@ TEST(HostLifecycleTest, StopRuntimeResetAndEndDeferSafelyWhileOverlayRenderIsInF
         sizeof(BML_ModDefinition), "host.render_guard", "Render Guard", "1.0.0",
         "Test", "", "", nullptr, 0, sizeof(BML_ModDependency),
     };
-    static const BML_ModCallbacks modCallbacks{
-        sizeof(BML_ModCallbacks), nullptr, &RenderGuardOnUnload, nullptr, nullptr,
+    static const BML_ModCallbacksV2 modCallbacks{
+        sizeof(BML_ModCallbacksV2), nullptr, &RenderGuardOnUnload, nullptr, nullptr,
     };
-    static const BML_ModInterface modApi{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+    static const BML_ModInterfaceV2 modApi{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &modDef, &modCallbacks, &RenderGuardCreate, &RenderGuardDestroy,
     };
 
@@ -595,8 +595,10 @@ TEST(HostLifecycleTest, StopRuntimeResetAndEndDeferSafelyWhileOverlayRenderIsInF
 
     ASSERT_FALSE(Overlay::IsImGuiRenderingInFlight());
 
-    // Once render exits, retrying StopRuntime completes cleanly.
-    EXPECT_TRUE(manager.StopRuntimeForTest());
+    // Once rendering exits, the next tick completes the pending shutdown.
+    EXPECT_EQ(CK_OK, manager.PostProcess());
+    EXPECT_FALSE(host.IsInited());
+    EXPECT_TRUE(host.IsApiAccessClosedForTest());
     EXPECT_EQ(manager.RenderContextForTest(), nullptr);
     EXPECT_FALSE(Overlay::HasDrawDataReadyForTest());
     EXPECT_EQ(state.UnloadCount.load(), 1);
@@ -607,6 +609,30 @@ TEST(HostLifecycleTest, StopRuntimeResetAndEndDeferSafelyWhileOverlayRenderIsInF
     EXPECT_EQ(host.GetCommandCount(), 0);
 
     g_RenderGuardState = nullptr;
+}
+
+TEST(HostLifecycleTest, PendingResetCompletesAtNextTickAndKeepsHostInitialized) {
+    LifecycleHostFixture fixture;
+    fixture.SetUpHeadless();
+    auto &host = fixture.Host();
+    auto &manager = fixture.Manager();
+
+    auto *object = fixture.CK()->CreateObject(CKCID_BEHAVIOR, const_cast<CKSTRING>("ResetProbe"));
+    ASSERT_NE(object, nullptr);
+    const BML_ObjectRef ref = host.ObjectRefs().Issue(object);
+    ASSERT_EQ(host.ObjectRefs().Resolve(ref), object);
+
+    {
+        Overlay::ScopedRenderInFlightForTest renderInFlight;
+        EXPECT_EQ(manager.OnCKReset(), CKERR_NOTINITIALIZED);
+        EXPECT_EQ(host.ObjectRefs().Resolve(ref), object);
+    }
+
+    EXPECT_EQ(manager.PostProcess(), CK_OK);
+    EXPECT_TRUE(host.IsInited());
+    EXPECT_FALSE(host.IsApiAccessClosedForTest());
+    EXPECT_EQ(host.ObjectRefs().Resolve(ref), nullptr);
+    EXPECT_EQ(host.GetLoaderServices(), nullptr);
 }
 
 // ============================================================================
@@ -741,11 +767,11 @@ TEST(HostLifecycleTest, ConsumerBusyRetryPreservesProviderAndSuppressesDuplicate
         sizeof(BML_ModDefinition), "host.busy_provider", "Busy Provider", "1.0.0",
         "Test", "", "", nullptr, 0, sizeof(BML_ModDependency),
     };
-    static const BML_ModCallbacks providerCallbacks{
-        sizeof(BML_ModCallbacks), &BusyProviderOnLoad, &BusyProviderOnUnload, nullptr, nullptr,
+    static const BML_ModCallbacksV2 providerCallbacks{
+        sizeof(BML_ModCallbacksV2), &BusyProviderOnLoad, &BusyProviderOnUnload, nullptr, nullptr,
     };
-    static const BML_ModInterface providerApi{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+    static const BML_ModInterfaceV2 providerApi{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &providerDef, &providerCallbacks, &BusyProviderCreate, &BusyProviderDestroy,
     };
 
@@ -756,11 +782,11 @@ TEST(HostLifecycleTest, ConsumerBusyRetryPreservesProviderAndSuppressesDuplicate
         sizeof(BML_ModDefinition), "host.busy_consumer", "Busy Consumer", "1.0.0",
         "Test", "", "", consumerDeps, 1, sizeof(BML_ModDependency),
     };
-    static const BML_ModCallbacks consumerCallbacks{
-        sizeof(BML_ModCallbacks), &BusyConsumerOnLoad, &BusyConsumerOnUnload, nullptr, nullptr,
+    static const BML_ModCallbacksV2 consumerCallbacks{
+        sizeof(BML_ModCallbacksV2), &BusyConsumerOnLoad, &BusyConsumerOnUnload, nullptr, nullptr,
     };
-    static const BML_ModInterface consumerApi{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+    static const BML_ModInterfaceV2 consumerApi{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &consumerDef, &consumerCallbacks, &BusyConsumerCreate, &BusyConsumerDestroy,
     };
 
@@ -856,11 +882,11 @@ TEST(HostLifecycleTest, NonBusyRawCUnloadFailureIsNeverReinvokedOnRetry) {
         sizeof(BML_ModDefinition), "host.non_busy_fail", "Non-Busy Fail", "1.0.0",
         "Test", "", "", nullptr, 0, sizeof(BML_ModDependency),
     };
-    static const BML_ModCallbacks modCallbacks{
-        sizeof(BML_ModCallbacks), nullptr, &NonBusyFailOnUnload, nullptr, nullptr,
+    static const BML_ModCallbacksV2 modCallbacks{
+        sizeof(BML_ModCallbacksV2), nullptr, &NonBusyFailOnUnload, nullptr, nullptr,
     };
-    static const BML_ModInterface modApi{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+    static const BML_ModInterfaceV2 modApi{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &modDef, &modCallbacks, &NonBusyFailCreate, &NonBusyFailDestroy,
     };
 
@@ -886,7 +912,7 @@ TEST(HostLifecycleTest, NonBusyRawCUnloadFailureIsNeverReinvokedOnRetry) {
 struct TeardownOrderState {
     std::vector<std::string> Trace;
     const BML_EventInterface *Events = nullptr;
-    const BML_CommandInterface *Commands = nullptr;
+    const BML_CommandInterfaceV2 *Commands = nullptr;
     const BML_TimerInterface *Timers = nullptr;
     ModContext *Host = nullptr;
     CKBehavior *Script = nullptr;
@@ -1003,7 +1029,7 @@ TEST(HostLifecycleTest, PrepareModUnloadRetiresBehaviorFirstAndStopShutdownFault
     ASSERT_EQ(BML_OK, BML_GetInterface(BML_COMMAND_INTERFACE_ID, BML_COMMAND_INTERFACE_MAJOR, &rawCommands));
     ASSERT_EQ(BML_OK, BML_GetInterface(BML_TIMER_INTERFACE_ID, BML_TIMER_INTERFACE_MAJOR, &rawTimers));
     state.Events = static_cast<const BML_EventInterface *>(rawEvents);
-    state.Commands = static_cast<const BML_CommandInterface *>(rawCommands);
+    state.Commands = static_cast<const BML_CommandInterfaceV2 *>(rawCommands);
     state.Timers = static_cast<const BML_TimerInterface *>(rawTimers);
     g_OrderState = &state;
 
@@ -1011,11 +1037,11 @@ TEST(HostLifecycleTest, PrepareModUnloadRetiresBehaviorFirstAndStopShutdownFault
         sizeof(BML_ModDefinition), "host.teardown_order", "Teardown Order", "1.0.0",
         "Test", "", "", nullptr, 0, sizeof(BML_ModDependency),
     };
-    static const BML_ModCallbacks modCallbacks{
-        sizeof(BML_ModCallbacks), &OrderModOnLoad, &OrderModOnUnload, nullptr, nullptr,
+    static const BML_ModCallbacksV2 modCallbacks{
+        sizeof(BML_ModCallbacksV2), &OrderModOnLoad, &OrderModOnUnload, nullptr, nullptr,
     };
-    static const BML_ModInterface modApi{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+    static const BML_ModInterfaceV2 modApi{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &modDef, &modCallbacks, &OrderModCreate, &OrderModDestroy,
     };
 
@@ -1141,11 +1167,11 @@ TEST(HostLifecycleTest, ScriptConsumerBlocksProviderUnloadUntilScriptConsumerRet
         sizeof(BML_ModDefinition), "host.script_dep_provider", "Script Dep Provider", "1.0.0",
         "Test", "", "", nullptr, 0, sizeof(BML_ModDependency),
     };
-    static const BML_ModCallbacks providerCallbacks{
-        sizeof(BML_ModCallbacks), nullptr, &ScriptDepProviderOnUnload, nullptr, nullptr,
+    static const BML_ModCallbacksV2 providerCallbacks{
+        sizeof(BML_ModCallbacksV2), nullptr, &ScriptDepProviderOnUnload, nullptr, nullptr,
     };
-    static const BML_ModInterface providerApi{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+    static const BML_ModInterfaceV2 providerApi{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &providerDef, &providerCallbacks, &ScriptDepProviderCreate, &ScriptDepProviderDestroy,
     };
 

@@ -11,16 +11,16 @@ namespace BML::Speedrun {
 
 namespace Detail {
 
-inline const BML_SpeedrunInterface *Api() noexcept {
-    return BML::Detail::Bind<BML_SpeedrunInterface>(
+inline const BML_SpeedrunInterfaceV2 *Api() noexcept {
+    return BML::Detail::Bind<BML_SpeedrunInterfaceV2>(
         BML_SPEEDRUN_INTERFACE_ID, BML_SPEEDRUN_INTERFACE_MAJOR, BML_SPEEDRUN_INTERFACE_2_0_SIZE,
-        +[](const BML_SpeedrunInterface *table) {
-            return BML_IFACE_HAS(table, BML_SpeedrunInterface, ReadTimerState) &&
-                   BML_IFACE_HAS(table, BML_SpeedrunInterface, SetTimerVisible) &&
-                   BML_IFACE_HAS(table, BML_SpeedrunInterface, ClearTimerVisibleOverride) &&
-                   BML_IFACE_HAS(table, BML_SpeedrunInterface, StartTimer) &&
-                   BML_IFACE_HAS(table, BML_SpeedrunInterface, PauseTimer) &&
-                   BML_IFACE_HAS(table, BML_SpeedrunInterface, ResetTimer);
+        +[](const BML_SpeedrunInterfaceV2 *table) {
+            return BML_IFACE_HAS(table, BML_SpeedrunInterfaceV2, ReadTimerState) &&
+                   BML_IFACE_HAS(table, BML_SpeedrunInterfaceV2, SetTimerVisible) &&
+                   BML_IFACE_HAS(table, BML_SpeedrunInterfaceV2, ClearTimerVisibleOverride) &&
+                   BML_IFACE_HAS(table, BML_SpeedrunInterfaceV2, StartTimer) &&
+                   BML_IFACE_HAS(table, BML_SpeedrunInterfaceV2, PauseTimer) &&
+                   BML_IFACE_HAS(table, BML_SpeedrunInterfaceV2, ResetTimer);
         });
 }
 
@@ -35,7 +35,7 @@ public:
     [[nodiscard]] bool IsValid() const noexcept { return m_Api && m_Context.IsValid(); }
 
     [[nodiscard]] Result<float> Elapsed() const noexcept {
-        if (!m_Api || !BML_IFACE_HAS(m_Api, BML_SpeedrunInterface, ReadTimerState))
+        if (!m_Api || !BML_IFACE_HAS(m_Api, BML_SpeedrunInterfaceV2, ReadTimerState))
             return Result<float>::Failure(BML_ERROR_UNAVAILABLE);
         BML_SpeedrunTimerState state{};
         const int code = m_Api->ReadTimerState(&state);
@@ -46,42 +46,42 @@ public:
     // Owner-scoped temporary visibility override for the SR timer HUD element.
     [[nodiscard]] Result<void> SetVisible(bool visible) const noexcept {
         return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_SpeedrunInterface, SetTimerVisible))
+            (m_Api && BML_IFACE_HAS(m_Api, BML_SpeedrunInterfaceV2, SetTimerVisible))
                 ? m_Api->SetTimerVisible(m_Context.Handle(), visible ? 1u : 0u)
                 : BML_ERROR_UNAVAILABLE);
     }
 
     [[nodiscard]] Result<void> ClearVisibleOverride() const noexcept {
         return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_SpeedrunInterface, ClearTimerVisibleOverride))
+            (m_Api && BML_IFACE_HAS(m_Api, BML_SpeedrunInterfaceV2, ClearTimerVisibleOverride))
                 ? m_Api->ClearTimerVisibleOverride(m_Context.Handle())
                 : BML_ERROR_UNAVAILABLE);
     }
 
     [[nodiscard]] Result<void> Start() const noexcept {
         return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_SpeedrunInterface, StartTimer))
+            (m_Api && BML_IFACE_HAS(m_Api, BML_SpeedrunInterfaceV2, StartTimer))
                 ? m_Api->StartTimer()
                 : BML_ERROR_UNAVAILABLE);
     }
 
     [[nodiscard]] Result<void> Pause() const noexcept {
         return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_SpeedrunInterface, PauseTimer))
+            (m_Api && BML_IFACE_HAS(m_Api, BML_SpeedrunInterfaceV2, PauseTimer))
                 ? m_Api->PauseTimer()
                 : BML_ERROR_UNAVAILABLE);
     }
 
     [[nodiscard]] Result<void> Reset() const noexcept {
         return BML::Detail::ToResult(
-            (m_Api && BML_IFACE_HAS(m_Api, BML_SpeedrunInterface, ResetTimer))
+            (m_Api && BML_IFACE_HAS(m_Api, BML_SpeedrunInterfaceV2, ResetTimer))
                 ? m_Api->ResetTimer()
                 : BML_ERROR_UNAVAILABLE);
     }
 
 private:
     BML::Context m_Context;
-    const BML_SpeedrunInterface *m_Api = nullptr;
+    const BML_SpeedrunInterfaceV2 *m_Api = nullptr;
 };
 
 } // namespace BML::Speedrun

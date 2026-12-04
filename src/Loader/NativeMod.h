@@ -15,7 +15,7 @@ public:
 
     const ModRecord &Registration() const noexcept { return m_Record; }
 
-    static std::unique_ptr<NativeMod> Query(ModContext *host, const BML_ModInterface *api,
+    static std::unique_ptr<NativeMod> Query(ModContext *host, const BML_ModInterfaceV2 *api,
                                             std::string &diagnostic);
 
     const char *GetID() { return m_Id.c_str(); }
@@ -67,12 +67,12 @@ public:
 
     BML_ModContextHandle Context() const noexcept { return m_Context; }
 
-    const BML_ModCallbacks &Callbacks() const noexcept { return m_Callbacks; }
+    const BML_ModCallbacksV2 &Callbacks() const noexcept { return m_Callbacks; }
 
     void *Instance() const noexcept { return m_Instance; }
 
 private:
-    explicit NativeMod(ModContext *host) : m_Record(host) {}
+    explicit NativeMod(ModContext *host) : m_Record(host) { m_Record.Native = this; }
 
     std::string m_Id;
     std::string m_Name;
@@ -84,7 +84,7 @@ private:
     std::vector<BML_ModDependency> m_DependencyViews;
     BML_ModDefinition m_Definition{};
     BMLVersion m_MinimumVersion{0, 0, 0};
-    BML_ModCallbacks m_Callbacks{};
+    BML_ModCallbacksV2 m_Callbacks{};
     int(BML_CDECL *m_Create)(BML_ModContextHandle, void **) = nullptr;
     void(BML_CDECL *m_Destroy)(void *) = nullptr;
     BML_ModContextHandle m_Context = 0;

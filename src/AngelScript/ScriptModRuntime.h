@@ -189,6 +189,7 @@ private:
     const ::CKAngelScriptAdapter::Api *m_Api = nullptr;
     CKAngelScriptObject *m_Object = nullptr;
     bool m_ModuleLoaded = false;
+    bool m_GlobalsPending = false;
     bool m_SuppressDestructorRelease = false;
     ScriptMod *m_Owner = nullptr;
 };

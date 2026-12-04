@@ -1,5 +1,7 @@
 #include "ScriptStateMigration.h"
 
+#include <string_view>
+
 #include <angelscript.h>
 #include <cstring>
 #include <thread>
@@ -211,59 +213,50 @@ bool ScriptStateMigration::HasSaveHook(CKContext *context,
     return HasStateMethod(context, runtime, SaveStateDecl, available, diagnostic);
 }
 
-bool ScriptStateMigration::HasRestoreState(CKContext *context,
-                                           ScriptModRuntime &runtime,
-                                           bool &available,
-                                           ScriptDiagnostic &diagnostic) {
-    available = false;
-    return HasStateMethod(context, runtime, RestoreStateDecl, available, diagnostic);
-}
-
-bool ScriptStateMigration::HasRestoreHook(CKContext *context,
-                                          ScriptModRuntime &runtime,
-                                          bool &available,
-                                          ScriptDiagnostic &diagnostic) {
-    available = false;
-    bool hasMigrate = false;
-    if (!HasStateMethod(context, runtime, MigrateStateDecl, hasMigrate, diagnostic))
-        return false;
-
-    bool hasRestore = false;
-    if (!HasStateMethod(context, runtime, RestoreStateDecl, hasRestore, diagnostic))
-        return false;
-
-    available = hasMigrate || hasRestore;
-    return true;
-}
-
-bool ScriptStateMigration::HasRestoreHookOnType(CKContext *context,
-                                                ScriptModRuntime &runtime,
-                                                const std::string &classNamespace,
-                                                const std::string &className,
-                                                bool &available,
-                                                ScriptDiagnostic &diagnostic) {
-    available = false;
-    if (runtime.HasObject())
-        return HasRestoreHook(context, runtime, available, diagnostic);
-
-    asIScriptEngine *engine = runtime.BorrowEngine(context, &diagnostic);
+bool ScriptStateMigration::InspectHookDeclarations(CKContext *context,
+                                                   ScriptModRuntime &runtime,
+                                                   const std::string &classNamespace,
+                                                   const std::string &className,
+                                                   bool strict,
+                                                   HookDeclarations &hooks,
+                                                   ScriptDiagnostic &diagnostic) {
+    auto *engine = runtime.BorrowEngine(context, &diagnostic);
     if (!engine)
         return false;
-    asIScriptModule *module = engine->GetModule(runtime.GetModuleName().c_str());
-    if (!module) {
-        diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::MethodLookup,
-                                          "Candidate script module is not loaded.");
-        return false;
-    }
-    asITypeInfo *type = FindModuleClassType(module, classNamespace, className);
+    auto *module = engine->GetModule(runtime.GetModuleName().c_str(), asGM_ONLY_IF_EXISTS);
+    auto *type = FindModuleClassType(module, classNamespace, className);
     if (!type) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::MethodLookup,
-                                          "Candidate script mod entry class was not found in module.");
+                                          "Script mod entry class was not found in its module.");
         return false;
     }
-    const bool hasMigrate = type->GetMethodByDecl(MigrateStateDecl) != nullptr;
-    const bool hasRestore = type->GetMethodByDecl(RestoreStateDecl) != nullptr;
-    available = hasMigrate || hasRestore;
+
+    struct Hook {
+        const char *Name;
+        const char *Declaration;
+        bool HookDeclarations::*Available;
+    };
+    constexpr Hook expected[] = {
+        {"SaveState", SaveStateDecl, &HookDeclarations::Save},
+        {"MigrateState", MigrateStateDecl, &HookDeclarations::Migrate},
+        {"RestoreState", RestoreStateDecl, &HookDeclarations::Restore},
+    };
+    for (const auto &hook : expected) {
+        const auto *match = type->GetMethodByDecl(hook.Declaration);
+        hooks.*hook.Available = match != nullptr;
+        if (!strict)
+            continue;
+        for (asUINT i = 0; i < type->GetMethodCount(); ++i) {
+            const auto *method = type->GetMethodByIndex(i);
+            if (method && method != match && std::string_view(method->GetName()) == hook.Name) {
+                diagnostic = MakeScriptDiagnostic(
+                    ScriptDiagnosticPhase::MethodLookup,
+                    "State hook '" + std::string(method->GetDeclaration()) +
+                        "' must have signature '" + hook.Declaration + "'.");
+                return false;
+            }
+        }
+    }
     return true;
 }
 

@@ -191,9 +191,9 @@ template <class T> struct BML_DETAIL_MODULE_LOCAL Export {
         });
     }
 
-    static constexpr BML_ModCallbacks Callbacks() noexcept {
+    static constexpr BML_ModCallbacksV2 Callbacks() noexcept {
         return {
-            sizeof(BML_ModCallbacks),
+            sizeof(BML_ModCallbacksV2),
             (kOverridesOnLoad || kOverridesOnGUI) ? &OnLoad : nullptr,
             // Always publish the SDK unload trampoline so managed registrations
             // retire cleanly even when the author does not override OnUnload.
@@ -228,7 +228,7 @@ struct BML_DETAIL_MODULE_LOCAL InterfaceBinding final {
 };
 
 template <class T, auto Factory>
-BML_DETAIL_MODULE_LOCAL int GetInterface(uint16_t major, const BML_ModInterface **out) noexcept {
+BML_DETAIL_MODULE_LOCAL int GetInterface(uint16_t major, const BML_ModInterfaceV2 **out) noexcept {
     if (!out)
         return BML_ERROR_INVALID_PARAMETER;
     *out = nullptr;
@@ -238,9 +238,9 @@ BML_DETAIL_MODULE_LOCAL int GetInterface(uint16_t major, const BML_ModInterface 
         // Function-local initialization retries after exceptions. Metadata views
         // are wired only after their owning strings have reached final storage.
         const DefinitionStorage &metadata = InterfaceBinding<T, Factory>::Metadata();
-        static constexpr BML_ModCallbacks callbacks = Export<T>::Callbacks();
-        static const BML_ModInterface table{
-            BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0), &metadata.Record,
+        static constexpr BML_ModCallbacksV2 callbacks = Export<T>::Callbacks();
+        static const BML_ModInterfaceV2 table{
+            BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0), &metadata.Record,
             &callbacks, &InterfaceBinding<T, Factory>::Create, &Export<T>::Destroy};
         *out = &table;
         return BML_OK;
@@ -254,7 +254,7 @@ BML_DETAIL_MODULE_LOCAL int GetInterface(uint16_t major, const BML_ModInterface 
 // Accept an inline Definition initializer or an existing no-argument factory.
 // Both are evaluated lazily inside the exception-safe C entry, never at DLL load.
 #define BML_DEFINE_MOD(Type, ...)                                                                  \
-    BML_MOD_ENTRY(int) BML_GetModInterface(uint16_t major, const BML_ModInterface **out) {         \
+    BML_MOD_ENTRY(int) BML_GetModInterface(uint16_t major, const BML_ModInterfaceV2 **out) {         \
         return ::BML::Mod::Detail::GetInterface<Type, []() -> ::BML::Mod::Definition {             \
             return ::BML::Mod::Detail::ResolveDefinition(__VA_ARGS__);                             \
         }>(major, out);                                                                            \

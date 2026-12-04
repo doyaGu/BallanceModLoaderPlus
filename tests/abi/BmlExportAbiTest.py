@@ -237,23 +237,10 @@ def parse_dumpbin_dll_exports(output: str) -> set[str]:
 
 
 def parse_dumpbin_lib_exports(output: str) -> set[str]:
-    symbols: set[str] = set()
-    in_exports = False
-    for line in output.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("Exports"):
-            in_exports = True
-            continue
-        if in_exports and stripped.startswith("Summary"):
-            break
-        if not in_exports or not stripped or stripped.startswith("ordinal"):
-            continue
-        # x86 cdecl entries appear as "_BML_GetVersion"; x64 entries as "BML_GetVersion"
-        token = stripped.split()[0]
-        if token.startswith("_") and not token.startswith("__"):
-            token = token[1:]
-        symbols.add(token)
-    return symbols
+    # /LINKERMEMBER:1 lists archive offsets followed by public symbols.
+    # Import address symbols represent real DLL imports on both x86 and x64.
+    imports = re.compile(r"^\s*[0-9A-Fa-f]+\s+__imp__?([A-Za-z_]\w*)(?:@\d+)?\s*$")
+    return {match[1] for line in output.splitlines() if (match := imports.match(line))}
 
 
 def parse_nm_exports(output: str, strip_leading_underscore: bool) -> set[str]:
@@ -366,6 +353,13 @@ def main() -> int:
     parser.add_argument("--nm", default="")
     args = parser.parse_args()
 
+    if args.dumpbin and not args.dumpbin.is_file():
+        parser.error(f"dumpbin not found: {args.dumpbin}")
+    if args.import_lib:
+        if not args.import_lib.is_file():
+            parser.error(f"import library not found: {args.import_lib}")
+        if not args.dumpbin:
+            parser.error("--import-lib requires --dumpbin")
     errors: list[str] = []
     if args.header:
         errors.extend(verify_header_sync(args.header))
@@ -373,8 +367,8 @@ def main() -> int:
     binary_exports = extract_binary_exports(args.binary, args.dumpbin, args.nm or None)
     errors.extend(verify_export_set(args.binary.name, binary_exports))
 
-    if args.import_lib and args.import_lib.is_file() and args.dumpbin and args.dumpbin.is_file():
-        lib_out = run_tool([str(args.dumpbin), "/nologo", "/exports", str(args.import_lib)])
+    if args.import_lib:
+        lib_out = run_tool([str(args.dumpbin), "/nologo", "/linkermember:1", str(args.import_lib)])
         lib_exports = parse_dumpbin_lib_exports(lib_out)
         errors.extend(verify_export_set(args.import_lib.name, lib_exports))
 

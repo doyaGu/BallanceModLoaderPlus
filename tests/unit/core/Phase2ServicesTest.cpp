@@ -651,8 +651,8 @@ const BML_InputInterface g_InputApi{
     BML::Detail::Cdecl<[](BML_ModContextHandle, uint32_t) -> int { return BML_OK; }>::Call,
 };
 
-const BML_UIInterface g_UiApi{
-    BML_IFACE_HEADER(BML_UIInterface, BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR,
+const BML_UIInterfaceV2 g_UiApi{
+    BML_IFACE_HEADER(BML_UIInterfaceV2, BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR,
                      BML_UI_INTERFACE_MINOR),
     BML::Detail::Cdecl<[](BML_UIHUDState *out) -> int {
         if (!out || out->StructSize < BML_UI_HUD_STATE_2_0_SIZE)
@@ -800,8 +800,8 @@ const BML_SceneInterface g_SceneApi{
     BML::Detail::Cdecl<[](BML_ModContextHandle, uint32_t) -> int { return BML_OK; }>::Call,
 };
 
-const BML_SpeedrunInterface g_SpeedrunApi{
-    BML_IFACE_HEADER(BML_SpeedrunInterface, BML_SPEEDRUN_INTERFACE_ID,
+const BML_SpeedrunInterfaceV2 g_SpeedrunApi{
+    BML_IFACE_HEADER(BML_SpeedrunInterfaceV2, BML_SPEEDRUN_INTERFACE_ID,
                      BML_SPEEDRUN_INTERFACE_MAJOR, BML_SPEEDRUN_INTERFACE_MINOR),
     BML::Detail::Cdecl<[](BML_SpeedrunTimerState *out) -> int {
         if (!out)
@@ -868,8 +868,8 @@ const BML_TimerInterface g_TimerApi{
     BML::Detail::Cdecl<[](BML_ModContextHandle, BML_TimerHandle) -> int { return BML_OK; }>::Call,
 };
 
-const BML_CommandInterface g_CommandApi{
-    BML_IFACE_HEADER(BML_CommandInterface, BML_COMMAND_INTERFACE_ID,
+const BML_CommandInterfaceV2 g_CommandApi{
+    BML_IFACE_HEADER(BML_CommandInterfaceV2, BML_COMMAND_INTERFACE_ID,
                      BML_COMMAND_INTERFACE_MAJOR, BML_COMMAND_INTERFACE_MINOR),
     BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const BML_CommandDefinition *def,
                           BML_CommandHandle *out) -> int {
@@ -913,8 +913,8 @@ const BML_CommandInterface g_CommandApi{
     }>::Call,
 };
 
-const BML_ModMenuInterface g_MenuApi{
-    BML_IFACE_HEADER(BML_ModMenuInterface, BML_MOD_MENU_INTERFACE_ID,
+const BML_ModMenuInterfaceV2 g_MenuApi{
+    BML_IFACE_HEADER(BML_ModMenuInterfaceV2, BML_MOD_MENU_INTERFACE_ID,
                      BML_MOD_MENU_INTERFACE_MAJOR, BML_MOD_MENU_INTERFACE_MINOR),
     BML::Detail::Cdecl<[](BML_ModContextHandle ctx, const BML_ModMenuPage *page) -> int {
         if (!ctx || !page || !page->Id)
@@ -1832,7 +1832,7 @@ TEST_F(Phase2ServicesTest, DataShareCppHandleCancelsFromWorkerAndSelfCancelsInCa
                             {.CoalesceLatest = false});
     ASSERT_TRUE(pending);
     ASSERT_FALSE(g_Host.Watches.empty());
-    EXPECT_EQ(g_Host.Watches.back().Flags, BML_DATASHARE_WATCH_FLAG_NONE);
+    EXPECT_EQ(g_Host.Watches.back().Flags, BML_DATASHARE_WATCH_FLAG_DELIVER_ALL);
 
     auto workerResult = std::async(std::launch::async, [&] { return pending->Cancel(); });
     auto cancelRes = workerResult.get();

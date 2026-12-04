@@ -98,14 +98,13 @@ void ScriptExtensionState::ClearOnFullTeardown() noexcept {
     LastError.clear();
     LogLimiter.Reset();
     NextRegistrationAttemptTick = 0;
+    RegisteredContextTypeId = -1;
     ExtensionRegistered = false;
     BindingsActive = false;
     LoggedBuiOutsideFrame = false;
     LoggedImGuiOutsideFrame = false;
     CompletedSteps.clear();
-#ifdef BML_TEST
     FailAtStepForTest = nullptr;
-#endif
 }
 
 ScopedScriptNamespace::ScopedScriptNamespace(asIScriptEngine *engine, const char *ns) noexcept

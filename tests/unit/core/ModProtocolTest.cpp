@@ -155,7 +155,7 @@ BML_DEFINE_MOD(SampleMod, Define)
 
 TEST(ModProtocol, QueryMetadataAndModuleLocalTrampolines) {
     g_EventSubs.clear();
-    const BML_ModInterface *api = reinterpret_cast<const BML_ModInterface *>(1);
+    const BML_ModInterfaceV2 *api = reinterpret_cast<const BML_ModInterfaceV2 *>(1);
     EXPECT_EQ(BML_GetModInterface(BML_MOD_INTERFACE_MAJOR + 1, &api), BML_ERROR_VERSION_MISMATCH);
     EXPECT_EQ(api, nullptr);
     EXPECT_EQ(factories, 0);
@@ -182,7 +182,7 @@ TEST(ModProtocol, QueryMetadataAndModuleLocalTrampolines) {
     EXPECT_NE(api->Callbacks->OnUnload, nullptr);
     EXPECT_EQ(api->Callbacks->OnRender, nullptr);
     EXPECT_NE(api->Callbacks->OnProcess, nullptr);
-    EXPECT_EQ(api->Callbacks->StructSize, sizeof(BML_ModCallbacks));
+    EXPECT_EQ(api->Callbacks->StructSize, sizeof(BML_ModCallbacksV2));
 
     void *instance = reinterpret_cast<void *>(1);
     failConstructor = true;
@@ -253,7 +253,7 @@ TEST(ModProtocol, BorrowedEventConversionDoesNotOwnOrCopyPayload) {
         }
     };
 
-    const BML_ModInterface *api = nullptr;
+    const BML_ModInterfaceV2 *api = nullptr;
     ASSERT_EQ(BML_GetModInterface(BML_MOD_INTERFACE_MAJOR, &api), BML_OK);
     void *instance = nullptr;
     ASSERT_EQ(BML::Mod::Detail::Export<Receiver>::Create(123, &instance), BML_OK);

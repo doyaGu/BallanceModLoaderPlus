@@ -131,8 +131,8 @@ const BML_GameplayInterface g_GameplayApi{
     BML::Detail::Cdecl<[](BML_ModContextHandle) -> int { return BML_OK; }>::Call,
 };
 
-const BML_CommandInterface g_CommandApi{
-    BML_IFACE_HEADER(BML_CommandInterface, BML_COMMAND_INTERFACE_ID,
+const BML_CommandInterfaceV2 g_CommandApi{
+    BML_IFACE_HEADER(BML_CommandInterfaceV2, BML_COMMAND_INTERFACE_ID,
                      BML_COMMAND_INTERFACE_MAJOR, BML_COMMAND_INTERFACE_MINOR),
     BML::Detail::Cdecl<[](BML_ModContextHandle, const BML_CommandDefinition *def,
                           BML_CommandHandle *out) -> int {

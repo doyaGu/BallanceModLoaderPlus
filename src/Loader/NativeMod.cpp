@@ -4,22 +4,22 @@
 #include <cstring>
 #include <unordered_set>
 
-std::unique_ptr<NativeMod> NativeMod::Query(ModContext *host, const BML_ModInterface *api,
+std::unique_ptr<NativeMod> NativeMod::Query(ModContext *host, const BML_ModInterfaceV2 *api,
                                             std::string &diagnostic) {
     const auto reject = [&](const char *reason) -> std::unique_ptr<NativeMod> {
         diagnostic = reason;
         return {};
     };
-    if (!api || api->Header.StructSize < BML_MOD_INTERFACE_1_0_SIZE)
-        return reject("short or missing bml.mod table");
+    if (!api || api->Header.StructSize < BML_MOD_INTERFACE_2_0_SIZE)
+        return reject("short or missing bml.mod.v2 table");
     if (api->Header.MajorVersion != BML_MOD_INTERFACE_MAJOR) {
-        diagnostic = "bml.mod table major mismatch: expected " + std::to_string(BML_MOD_INTERFACE_MAJOR) +
+        diagnostic = "bml.mod.v2 table major mismatch: expected " + std::to_string(BML_MOD_INTERFACE_MAJOR) +
                      ", got " + std::to_string(api->Header.MajorVersion);
         return {};
     }
     if (!api->Header.InterfaceId ||
         std::strcmp(api->Header.InterfaceId, BML_MOD_INTERFACE_ID) || !api->Create || !api->Destroy)
-        return reject("invalid bml.mod table (header, Create or Destroy)");
+        return reject("invalid bml.mod.v2 table (header, Create or Destroy)");
     const auto *def = api->Definition;
     if (!def || def->StructSize < BML_MOD_DEFINITION_1_0_SIZE)
         return reject("short or missing Definition");
@@ -70,12 +70,12 @@ std::unique_ptr<NativeMod> NativeMod::Query(ModContext *host, const BML_ModInter
                             result->m_Author.c_str(),         result->m_Description.c_str(),
                             result->m_MinimumText.c_str(),    result->m_DependencyViews.data(),
                             result->m_DependencyViews.size(), sizeof(BML_ModDependency)};
-    result->m_Callbacks.StructSize = sizeof(BML_ModCallbacks);
+    result->m_Callbacks.StructSize = sizeof(BML_ModCallbacksV2);
     if (const auto *callbacks = api->Callbacks) {
         if (callbacks->StructSize < sizeof(size_t))
             return reject("short Callbacks header");
 #define COPY_CALLBACK(member)                                                                      \
-    if (callbacks->StructSize >= offsetof(BML_ModCallbacks, member) + sizeof(callbacks->member))   \
+    if (callbacks->StructSize >= offsetof(BML_ModCallbacksV2, member) + sizeof(callbacks->member))   \
     result->m_Callbacks.member = callbacks->member
         COPY_CALLBACK(OnLoad);
         COPY_CALLBACK(OnUnload);

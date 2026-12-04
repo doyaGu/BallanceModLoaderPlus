@@ -59,7 +59,7 @@ cmake --build build/sdl --config Release --parallel
 ctest --test-dir build/sdl -C Release --output-on-failure
 ```
 
-Scripts are enabled by default for both runtimes. Set `CKANGELSCRIPT_ROOT` to use the
+Both runtimes enable scripts by default and require AngelScript 2.39.0 when scripting is enabled. Set `CKANGELSCRIPT_ROOT` to use the
 reviewed dual-runtime CKAngelScript checkout, or `-DBML_ENABLE_ANGELSCRIPT=OFF` for a script-free build. See the
 contribution guide for SDK setup, installation and Player tests.
 

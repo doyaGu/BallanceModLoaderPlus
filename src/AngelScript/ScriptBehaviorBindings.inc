@@ -1620,7 +1620,7 @@ int RegisterScriptBehaviorMembers(ScriptRegistrationContext &reg) {
     BML_BEHAVIOR_METHOD(ScriptBehaviorSubmission, "Submission",
                         "bool Replace(const string &in script, Edit@+ edit, bool each = false)",
                         &ScriptBehaviorSubmission::ReplaceScripts);
-    // AngelScript 2.38 keeps a generated array of BML-owned handles alive as
+    // AngelScript keeps a generated array of BML-owned handles alive as
     // part of the config group that registers its signature. Validate the type
     // at the call site so the script module owns the template instance.
     BML_BEHAVIOR_REGISTER(engine->RegisterObjectMethod(

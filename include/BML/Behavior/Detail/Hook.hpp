@@ -36,7 +36,7 @@ inline int ReadPlanFailures(const std::shared_ptr<SessionState> &session,
                             BML_BehaviorPlan handle, PlanInfo &info,
                             Status &status) {
     if (!session || !session->Api || !session->Handle || !handle ||
-        !BML_IFACE_HAS(session->Api, BML_BehaviorInterface,
+        !BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2,
                        ReadPlanFailures))
         return BML_ERROR_VERSION_MISMATCH;
     BML_BehaviorFailures failures{};
@@ -59,7 +59,7 @@ inline int ReadPatchFailures(const std::shared_ptr<SessionState> &session,
                              BML_BehaviorPatch handle, PatchInfo &info,
                              Status &status) {
     if (!session || !session->Api || !session->Handle || !handle ||
-        !BML_IFACE_HAS(session->Api, BML_BehaviorInterface,
+        !BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2,
                        ReadPatchFailures))
         return BML_ERROR_VERSION_MISMATCH;
     BML_BehaviorFailures failures{};

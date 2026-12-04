@@ -309,8 +309,8 @@ int BML_CDECL ExecuteCommandLine(const char *line, int *outStatus) {
     });
 }
 
-const BML_CommandInterface CommandInterfaceTable = {
-    BML_IFACE_HEADER(BML_CommandInterface, BML_COMMAND_INTERFACE_ID,
+const BML_CommandInterfaceV2 CommandInterfaceTable = {
+    BML_IFACE_HEADER(BML_CommandInterfaceV2, BML_COMMAND_INTERFACE_ID,
                      BML_COMMAND_INTERFACE_MAJOR, BML_COMMAND_INTERFACE_MINOR),
     &RegisterCommand,
     &UnregisterCommand,
@@ -604,7 +604,7 @@ void CommandApi::FlushPending() noexcept {
     }
 }
 
-const BML_CommandInterface &CommandInterface() noexcept {
+const BML_CommandInterfaceV2 &CommandInterface() noexcept {
     return CommandInterfaceTable;
 }
 

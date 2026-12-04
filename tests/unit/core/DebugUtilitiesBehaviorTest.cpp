@@ -3,6 +3,7 @@
 #include "DebugCommands.h"
 #include "DebugUtilities.h"
 #include "MockBehavior21Host.h"
+#include "Stub3dClasses.h"
 
 #include <BML/Engine.hpp>
 
@@ -25,6 +26,20 @@ struct DebugUtilitiesTestAccess {
             BML::Engine::ReferenceObject(ctx, ingameParam).ValueOr({}));
         if (eventsScript)
             mod.OnEditScript_Gameplay_Events(ctx, eventsScript);
+    }
+    static bool BindChangeBall(DebugUtilities &mod, const BML::Context &ctx,
+                               CKBehavior *picker, CKBehavior *setBall, CKBehavior *physics) {
+        if (!mod.EnsureSession(ctx))
+            return false;
+        auto graph = mod.m_Behaviors.Inspect(picker);
+        auto setBallRef = BML::Engine::ReferenceObject(ctx, setBall);
+        auto physicsRef = BML::Engine::ReferenceObject(ctx, physics);
+        if (!graph || !setBallRef || !physicsRef)
+            return false;
+        mod.m_CurTrafo = graph->Root().Pin(0).Live(BML::Behavior::SlotSource::Direct);
+        mod.m_SetNewBall = BML::Behavior::LiveNode::FromNode(setBallRef.Value(), 1);
+        mod.m_PhysicsNewBall = BML::Behavior::LiveNode::FromNode(physicsRef.Value(), 1);
+        return static_cast<bool>(mod.m_CurTrafo);
     }
     static void SetInLevel(DebugUtilities &mod, bool inLevel) {
         mod.m_InLevel = inLevel;
@@ -303,8 +318,8 @@ const BML_InputInterface g_InputApi{
     BML::Detail::Cdecl<[](BML_ModContextHandle, uint32_t) -> int { return BML_OK; }>::Call,
 };
 
-const BML_UIInterface g_UiApi{
-    BML_IFACE_HEADER(BML_UIInterface, BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR,
+const BML_UIInterfaceV2 g_UiApi{
+    BML_IFACE_HEADER(BML_UIInterfaceV2, BML_UI_INTERFACE_ID, BML_UI_INTERFACE_MAJOR,
                      BML_UI_INTERFACE_MINOR),
     BML::Detail::Cdecl<[](BML_UIHUDState *out) -> int {
         out->StructSize = BML_UI_HUD_STATE_2_0_SIZE;
@@ -471,8 +486,8 @@ const BML_TimerInterface g_TimerApi{
     BML::Detail::Cdecl<[](BML_ModContextHandle, BML_TimerHandle) -> int { return BML_OK; }>::Call,
 };
 
-const BML_CommandInterface g_CommandApi{
-    BML_IFACE_HEADER(BML_CommandInterface, BML_COMMAND_INTERFACE_ID,
+const BML_CommandInterfaceV2 g_CommandApi{
+    BML_IFACE_HEADER(BML_CommandInterfaceV2, BML_COMMAND_INTERFACE_ID,
                      BML_COMMAND_INTERFACE_MAJOR, BML_COMMAND_INTERFACE_MINOR),
     BML::Detail::Cdecl<[](BML_ModContextHandle, const BML_CommandDefinition *def,
                           BML_CommandHandle *out) -> int {
@@ -542,6 +557,7 @@ struct DebugUtilitiesBehaviorTest : public ::testing::Test {
     void SetUp() override {
         g_Host.Reset();
         ASSERT_EQ(CKStartUp(), CK_OK);
+        BML::Test::RegisterStub3dClasses();
         ASSERT_EQ(CKCreateContext(&m_CK, nullptr, 0,
                                   CK_CONFIG_DISABLEDINPUT | CK_CONFIG_DISABLEDSOUND),
                   CK_OK);
@@ -898,6 +914,63 @@ TEST_F(DebugUtilitiesBehaviorTest, TimerRegisterFailureRollsBackChangeBallBlockA
         g_Host.Timers.back().Callback(g_Host.Timers.back().UserData, g_Host.ValidContext, &ev, &cont),
         BML_OK);
     EXPECT_FALSE(DebugUtilitiesTestAccess::AddLifeCd(*m_Mod));
+}
+
+TEST_F(DebugUtilitiesBehaviorTest, FailedBallChangeActivationRestoresTrafoAndPhysics) {
+    const auto ctx = Ctx();
+    DebugUtilitiesTestAccess::InitConfig(*m_Mod, ctx);
+    auto *level = CKDataArray::Cast(m_CK->CreateObject(CKCID_DATAARRAY, "CurrentLevel"));
+    auto *ball = CK3dEntity::Cast(m_CK->CreateObject(CKCID_3DOBJECT, "Ball_Wood"));
+    auto *picker = CKBehavior::Cast(m_CK->CreateObject(CKCID_BEHAVIOR, "Picker"));
+    auto *setBall = CKBehavior::Cast(m_CK->CreateObject(CKCID_BEHAVIOR, "set new Ball"));
+    auto *physics = CKBehavior::Cast(m_CK->CreateObject(CKCID_BEHAVIOR, "physicalize new Ball"));
+    auto *parent = CKBehavior::Cast(m_CK->CreateObject(CKCID_BEHAVIOR, "New Ball"));
+    ASSERT_NE(level, nullptr);
+    ASSERT_NE(ball, nullptr);
+    ASSERT_NE(picker, nullptr);
+    ASSERT_NE(setBall, nullptr);
+    ASSERT_NE(physics, nullptr);
+    ASSERT_NE(parent, nullptr);
+    level->InsertColumn(-1, CKARRAYTYPE_INT, "Id");
+    level->InsertColumn(-1, CKARRAYTYPE_OBJECT, "Ball");
+    level->AddRow();
+    ASSERT_TRUE(level->SetElementObject(0, 1, ball));
+    picker->UseGraph();
+    auto *pin = picker->CreateInputParameter("Trafo", CKPGUID_STRING);
+    auto *trafo = picker->CreateLocalParameter("Current", CKPGUID_STRING);
+    ASSERT_NE(pin, nullptr);
+    ASSERT_NE(trafo, nullptr);
+    ASSERT_EQ(trafo->SetStringValue("wood"), CK_OK);
+    ASSERT_EQ(pin->SetDirectSource(trafo), CK_OK);
+    setBall->UseFunction();
+    setBall->AddInput("In");
+    physics->UseFunction();
+    physics->AddInput("In");
+    parent->UseGraph();
+    ASSERT_EQ(parent->AddSubBehavior(physics), CK_OK);
+    DebugUtilitiesTestAccess::BindRefs(*m_Mod, ctx, level, nullptr, nullptr);
+    ASSERT_TRUE(DebugUtilitiesTestAccess::BindChangeBall(*m_Mod, ctx, picker, setBall, physics));
+
+    g_Host.Keys[BML_KEY_I].Pressed = 1;
+    DebugUtilitiesTestAccess::OnProcessChangeBall(*m_Mod, ctx);
+    ASSERT_EQ(g_Host.Timers.size(), 1u);
+    ASSERT_EQ(setBall->DeleteInput(0), CK_OK);
+    const auto &timer = g_Host.Timers.front();
+    BML_TimerEvent event{};
+    event.StructSize = sizeof(event);
+    event.Handle = timer.Handle;
+    event.State = BML_TIMER_RUNNING;
+    event.Type = BML_TIMER_ONCE;
+    event.TimeBase = BML_TIMER_TIMEBASE_TIME;
+    std::uint32_t next = 0;
+    ASSERT_EQ(timer.Callback(timer.UserData, g_Host.ValidContext, &event, &next), BML_OK);
+
+    EXPECT_EQ(g_Host.ActiveBlockCount, 0u);
+    EXPECT_EQ(DebugUtilitiesTestAccess::ChangeBallCd(*m_Mod), 0);
+    EXPECT_EQ(BML::Test::MockBehavior21::CallCounter(), 1);
+    EXPECT_STREQ(static_cast<const char *>(trafo->GetReadDataPtr(FALSE)), "wood");
+    EXPECT_TRUE(physics->IsActive());
+    EXPECT_TRUE(parent->IsActive());
 }
 
 TEST_F(DebugUtilitiesBehaviorTest, SummonAcquiresAtMostOneBlockWhenMultipleKeysArePressed) {

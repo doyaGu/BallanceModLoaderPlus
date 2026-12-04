@@ -18,6 +18,7 @@ public:
     };
 
     ScriptModReloadTransaction(ScriptMod &mod, ScriptModReloadCandidate &candidate);
+    ScriptModReloadTransaction(ScriptMod &mod, ScriptModReloadCandidate::State &state);
 
     bool CaptureStateForCommit(ScriptStateBagHandle &savedState, Failure &failure);
     bool PromoteFailedPlaceholder(Failure &failure);
@@ -37,7 +38,6 @@ private:
     bool DeactivateCurrentRuntime(Failure &failure);
     bool ReleaseCurrentRuntime(Failure &failure);
     void RetainCurrentRuntime();
-    void SyncRuntimeMetadata();
     void InstallPreparedRuntime();
     void RestoreRetainedRuntime();
     void RemoveCommittedStaging(const ScriptModEntry &committedEntry);

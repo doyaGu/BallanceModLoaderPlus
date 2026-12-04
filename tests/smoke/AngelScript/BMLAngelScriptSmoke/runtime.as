@@ -56,6 +56,21 @@ string CheckDataArrayText(const BML::Context &in ctx, CKContext@ host) {
       result = "PASS";
     break;
   }
+  if (result == "PASS") {
+    table.InsertColumn(-1, CKARRAYTYPE_INT, "Count");
+    table.InsertColumn(-1, CKARRAYTYPE_FLOAT, "Fraction");
+    if (!engine.SetInt(table, 0, 1, 7) || !engine.SetFloat(table, 0, 2, 2.5f))
+      result = "FAIL: could not store typed scalar cells";
+    else if (engine.GetFloat(table, 0, 1, -1.0f) != -1.0f ||
+             engine.GetInt(table, 0, 2, -1) != -1 ||
+             engine.GetBool(table, 0, 2, false) ||
+             engine.SetFloat(table, 0, 1, 9.0f) ||
+             engine.SetInt(table, 0, 2, 9) || engine.SetBool(table, 0, 2, true))
+      result = "FAIL: mismatched scalar column accepted";
+    else if (engine.GetInt(table, 0, 1) != 7 || engine.GetFloat(table, 0, 2) != 2.5f ||
+             !engine.GetBool(table, 0, 1))
+      result = "FAIL: typed scalar cell changed";
+  }
   CKDependencies dependencies;
   host.DestroyObject(object, 0, dependencies);
   return result;

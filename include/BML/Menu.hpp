@@ -110,14 +110,14 @@ struct BML_DETAIL_MODULE_LOCAL Definition {
 
 namespace Detail {
 
-inline const BML_ModMenuInterface *Api() noexcept {
-    constexpr size_t kMinSize = offsetof(BML_ModMenuInterface, UnregisterPage) +
-                                sizeof(((BML_ModMenuInterface *)0)->UnregisterPage);
-    return BML::Detail::Bind<BML_ModMenuInterface>(
+inline const BML_ModMenuInterfaceV2 *Api() noexcept {
+    constexpr size_t kMinSize = offsetof(BML_ModMenuInterfaceV2, UnregisterPage) +
+                                sizeof(((BML_ModMenuInterfaceV2 *)0)->UnregisterPage);
+    return BML::Detail::Bind<BML_ModMenuInterfaceV2>(
         BML_MOD_MENU_INTERFACE_ID, BML_MOD_MENU_INTERFACE_MAJOR, kMinSize,
-        +[](const BML_ModMenuInterface *table) {
-            return BML_IFACE_HAS(table, BML_ModMenuInterface, RegisterPage) &&
-                   BML_IFACE_HAS(table, BML_ModMenuInterface, UnregisterPage);
+        +[](const BML_ModMenuInterfaceV2 *table) {
+            return BML_IFACE_HAS(table, BML_ModMenuInterfaceV2, RegisterPage) &&
+                   BML_IFACE_HAS(table, BML_ModMenuInterfaceV2, UnregisterPage);
         });
 }
 
@@ -125,7 +125,7 @@ struct BML_DETAIL_MODULE_LOCAL MenuControlState {
     std::function<void(PageContext &)> OnDraw;
     std::function<void(const BML::Context &, EnterReason)> OnEnter;
     std::function<void(const BML::Context &, LeaveReason)> OnLeave;
-    const BML_ModMenuInterface *Api = nullptr;
+    const BML_ModMenuInterfaceV2 *Api = nullptr;
     BML_ModContextHandle ContextHandle = 0;
     uint64_t SlotGeneration = 0;
     std::string PageId;
@@ -188,7 +188,7 @@ public:
             !BML::Detail::IsText(definition.Description) || !definition.OnDraw) {
             return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
         }
-        const BML_ModMenuInterface *api = Detail::Api();
+        const BML_ModMenuInterfaceV2 *api = Detail::Api();
         if (!api)
             return Result<Handle>::Failure(BML_ERROR_UNAVAILABLE);
 
@@ -254,33 +254,33 @@ public:
     }
 
     [[nodiscard]] Result<void> OpenModsMenu() const noexcept {
-        const BML_ModMenuInterface *api = Detail::Api();
+        const BML_ModMenuInterfaceV2 *api = Detail::Api();
         return BML::Detail::ToResult(
-            (api && BML_IFACE_HAS(api, BML_ModMenuInterface, OpenModsMenu))
+            (api && BML_IFACE_HAS(api, BML_ModMenuInterfaceV2, OpenModsMenu))
                 ? api->OpenModsMenu(m_Context.Handle())
                 : BML_ERROR_UNAVAILABLE);
     }
 
     [[nodiscard]] Result<void> CloseModsMenu() const noexcept {
-        const BML_ModMenuInterface *api = Detail::Api();
+        const BML_ModMenuInterfaceV2 *api = Detail::Api();
         return BML::Detail::ToResult(
-            (api && BML_IFACE_HAS(api, BML_ModMenuInterface, CloseModsMenu))
+            (api && BML_IFACE_HAS(api, BML_ModMenuInterfaceV2, CloseModsMenu))
                 ? api->CloseModsMenu(m_Context.Handle())
                 : BML_ERROR_UNAVAILABLE);
     }
 
     [[nodiscard]] Result<void> OpenMapMenu() const noexcept {
-        const BML_ModMenuInterface *api = Detail::Api();
+        const BML_ModMenuInterfaceV2 *api = Detail::Api();
         return BML::Detail::ToResult(
-            (api && BML_IFACE_HAS(api, BML_ModMenuInterface, OpenMapMenu))
+            (api && BML_IFACE_HAS(api, BML_ModMenuInterfaceV2, OpenMapMenu))
                 ? api->OpenMapMenu(m_Context.Handle())
                 : BML_ERROR_UNAVAILABLE);
     }
 
     [[nodiscard]] Result<void> CloseMapMenu() const noexcept {
-        const BML_ModMenuInterface *api = Detail::Api();
+        const BML_ModMenuInterfaceV2 *api = Detail::Api();
         return BML::Detail::ToResult(
-            (api && BML_IFACE_HAS(api, BML_ModMenuInterface, CloseMapMenu))
+            (api && BML_IFACE_HAS(api, BML_ModMenuInterfaceV2, CloseMapMenu))
                 ? api->CloseMapMenu(m_Context.Handle())
                 : BML_ERROR_UNAVAILABLE);
     }

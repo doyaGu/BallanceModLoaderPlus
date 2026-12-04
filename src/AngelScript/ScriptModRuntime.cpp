@@ -147,6 +147,7 @@ ScriptModRuntime::ScriptModRuntime(ScriptModRuntime &&other) noexcept
       m_Api(nullptr),
       m_Object(other.m_Object),
       m_ModuleLoaded(other.m_ModuleLoaded),
+      m_GlobalsPending(other.m_GlobalsPending),
       m_SuppressDestructorRelease(other.m_SuppressDestructorRelease),
       m_Owner(other.m_Owner) {
     RebindCachedPointersAfterMove();
@@ -167,6 +168,7 @@ ScriptModRuntime &ScriptModRuntime::operator=(ScriptModRuntime &&other) noexcept
     m_Api = nullptr;
     m_Object = other.m_Object;
     m_ModuleLoaded = other.m_ModuleLoaded;
+    m_GlobalsPending = other.m_GlobalsPending;
     m_SuppressDestructorRelease = other.m_SuppressDestructorRelease;
     m_Owner = other.m_Owner;
 
@@ -184,6 +186,7 @@ void ScriptModRuntime::ResetMovedFrom() noexcept {
     m_Api = nullptr;
     m_Object = nullptr;
     m_ModuleLoaded = false;
+    m_GlobalsPending = false;
     m_SuppressDestructorRelease = false;
     m_Owner = nullptr;
 }
@@ -280,7 +283,8 @@ bool ScriptModRuntime::LoadModuleFromSections(CKContext *context,
         diagnostic.EntryPath = entryPathUtf8;
         return false;
     }
-    if (!Refresh(context, diagnostic))
+    asIScriptEngine *engine = BorrowEngine(context, &diagnostic);
+    if (!engine)
         return false;
 
     const ::CKAngelScriptAdapter::Api &api = m_Adapter.GetApi();
@@ -306,7 +310,26 @@ bool ScriptModRuntime::LoadModuleFromSections(CKContext *context,
     loadOptions.SectionCount = sourceSections.size();
     loadOptions.Flags = CKAS_LOAD_REPLACEEXISTING;
 
-    const CKAS_STATUS status = api.LoadModule(angelScript, &loadOptions, &result);
+    // CKAS builds and reloads bytecode into its managed module during this call.
+    // AngelScript uses this property for both operations.
+    constexpr auto property = asEP_INIT_GLOBAL_VARS_AFTER_BUILD;
+    const asPWORD previous = engine->GetEngineProperty(property);
+    if (engine->SetEngineProperty(property, false) < 0) {
+        diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Compile,
+                                          "Unable to defer AngelScript global initialization.");
+        diagnostic.EntryPath = entryPathUtf8;
+        return false;
+    }
+    const auto status = [&] {
+        struct RestoreEngineProperty {
+            asIScriptEngine *Engine;
+            asPWORD Value;
+            ~RestoreEngineProperty() {
+                Engine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, Value);
+            }
+        } restore{engine, previous};
+        return api.LoadModule(angelScript, &loadOptions, &result);
+    }();
     if (status != CKAS_OK) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Compile, status, result, "Compile failed");
         diagnostic.EntryPath = entryPathUtf8;
@@ -316,6 +339,7 @@ bool ScriptModRuntime::LoadModuleFromSections(CKContext *context,
     }
 
     m_ModuleLoaded = true;
+    m_GlobalsPending = true;
     m_AngelScript = angelScript;
     m_Api = &api;
     return true;
@@ -441,6 +465,21 @@ bool ScriptModRuntime::CreateObject(CKContext *context,
         return true;
     if (!Refresh(context, diagnostic))
         return false;
+
+    if (m_GlobalsPending) {
+        asIScriptEngine *engine = BorrowEngine(context, &diagnostic);
+        if (!engine)
+            return false;
+        asIScriptModule *module = engine->GetModule(m_ModuleName.c_str(), asGM_ONLY_IF_EXISTS);
+        const int status = module ? module->ResetGlobalVars(nullptr) : asNO_MODULE;
+        if (status < 0) {
+            diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::CreateObject,
+                                              "AngelScript global initialization failed (status " +
+                                                  std::to_string(status) + ").");
+            return false;
+        }
+        m_GlobalsPending = false;
+    }
 
     const ::CKAngelScriptAdapter::Api &api = m_Adapter.GetApi();
     CKAngelScriptObjectOptions objectOptions = {};
@@ -671,6 +710,7 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic,
     bool moduleMayExist = m_ModuleLoaded && !m_ModuleName.empty();
     if (!hasObject && m_ModuleName.empty()) {
         m_ModuleLoaded = false;
+        m_GlobalsPending = false;
         return true;
     }
 
@@ -681,6 +721,7 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic,
         if (!Refresh(context, localDiagnostic)) {
             if (!hasObject && !moduleMayExist) {
                 m_ModuleLoaded = false;
+                m_GlobalsPending = false;
                 return true;
             }
             if (outRetryable)
@@ -699,6 +740,7 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic,
         moduleMayExist = api->HasModule(angelScript, m_ModuleName.c_str()) != 0;
     if (!hasObject && !moduleMayExist) {
         m_ModuleLoaded = false;
+        m_GlobalsPending = false;
         m_AngelScript = nullptr;
         m_Api = nullptr;
         return true;
@@ -729,6 +771,7 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic,
         const CKAS_STATUS status = api->UnloadModule(angelScript, m_ModuleName.c_str(), &result);
         if (status == CKAS_OK || status == CKAS_NOTFOUND) {
             m_ModuleLoaded = false;
+            m_GlobalsPending = false;
         } else {
             ok = false;
             retryable = retryable && status == CKAS_INUSE;
@@ -745,6 +788,7 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic,
         *outRetryable = retryable;
     if (ok) {
         m_ModuleLoaded = false;
+        m_GlobalsPending = false;
         m_SuppressDestructorRelease = false;
         m_AngelScript = nullptr;
         m_Api = nullptr;

@@ -69,17 +69,22 @@ PhysicsOptions(CK3dEntity *target, bool fixed, float friction, float elasticity,
     return o;
 }
 
-void RunPhysics(BML::Behavior::Session &s, const BML::Context &c,
+bool RunPhysics(BML::Behavior::Session &s, const BML::Context &c,
                 BML::Behavior::Blocks::Physicalize::Options o, int input = 0) {
-    if (!s)
-        s = BML::Behavior::Session::Open(c).Value();
-    auto block = BML::Behavior::Blocks::Physicalize::Make(s, std::move(o)).Value();
-    (void)block.Call(BML::Behavior::Selector::At(input), BML::Behavior::Ignore()).Value();
+    if (!s) {
+        auto opened = BML::Behavior::Session::Open(c);
+        if (!opened)
+            return false;
+        s = std::move(opened).Value();
+    }
+    const auto block = BML::Behavior::Blocks::Physicalize::Make(s, std::move(o));
+    return block && block.Value().Call(
+        BML::Behavior::Selector::At(input), BML::Behavior::Ignore());
 }
 
-void Unphysicalize(BML::Behavior::Session &s, const BML::Context &c, CK3dEntity *o) {
-    RunPhysics(s, c,
-               PhysicsOptions(o, false, .7f, .4f, 1, "", false, true, false, .1f, .1f, "", {}), 1);
+bool Unphysicalize(BML::Behavior::Session &s, const BML::Context &c, CK3dEntity *o) {
+    return o && RunPhysics(s, c,
+        PhysicsOptions(o, false, .7f, .4f, 1, "", false, true, false, .1f, .1f, "", {}), 1);
 }
 
 void PhysicalizeBall(BML::Behavior::Session &s, const BML::Context &c, CK3dEntity *target,
@@ -737,17 +742,48 @@ void DebugUtilities::OnProcess_ChangeBall(const BML::Context &ctx) {
         m_ChangeBallBlock = std::move(blockRes).Value();
         m_ChangeBallCd = 2;
 
-        auto timerRes = ctx.Timers().After(10us, [this, i](const BML::Context &c) {
-            auto *curLevel = BML::Engine::Borrow(c, m_CurLevel).ValueOr(nullptr);
-            if (curLevel && m_Behaviors && m_CurTrafo && m_SetNewBall) {
-                auto *curBall = static_cast<CK3dEntity *>(curLevel->GetElementObject(0, 1));
-                Unphysicalize(m_Behaviors, c, curBall);
-                (void)m_CurTrafo.Write(m_Behaviors, trafoTypes[i]);
-                (void)m_SetNewBall.ActivateInput(m_Behaviors, 0);
-            }
-
+        auto *level = BML::Engine::Borrow(ctx, m_CurLevel).ValueOr(nullptr);
+        auto *ball = level ? CK3dEntity::Cast(level->GetElementObject(0, 1)) : nullptr;
+        const auto ballRef = ToRef(ctx, ball);
+        const auto levelRef = m_CurLevel;
+        auto timerRes = ctx.Timers().After(10us,
+            [this, i, levelRef, ballRef, trafo = m_CurTrafo,
+             setBall = m_SetNewBall, physics = m_PhysicsNewBall](const BML::Context &c) {
             (void)m_ChangeBallBlock.Release();
             m_ChangeBallCd = 0;
+            auto *curLevel = BML::Engine::Borrow(c, levelRef).ValueOr(nullptr);
+            auto *curBall = BML::Engine::Borrow(c, ballRef).ValueOr(nullptr);
+            if (m_CurLevel != levelRef || !curLevel || !curBall ||
+                curLevel->GetElementObject(0, 1) != curBall ||
+                !m_Behaviors || !trafo || !setBall || !physics)
+                return;
+            const auto physicsState = physics.ReadState(
+                m_Behaviors, BML::Behavior::SlotKind::In, 0);
+            const auto previous = trafo.ReadAs<std::string>(m_Behaviors);
+            if (!physicsState || !previous || !trafo.Write(m_Behaviors, trafoTypes[i])) {
+                c.Log().Warn("Could not prepare the ball transformation.");
+                return;
+            }
+            const bool released = Unphysicalize(m_Behaviors, c, curBall);
+            if (!released || !setBall.ActivateInput(m_Behaviors, 0)) {
+                const auto restored = trafo.Write(m_Behaviors, previous.Value());
+                const auto physicalized = physics.ActivateInput(m_Behaviors, 0, true, true);
+                if (!restored || !physicalized)
+                    c.Log().Warn("Could not fully restore the original ball after the transformation failed.");
+                else
+                    c.Log().Warn("Could not activate the ball transformation.");
+                return;
+            }
+
+            if (auto engine = BML::Engine::BorrowContext(c); engine && engine.Value()) {
+                if (CKMessageManager *mm = engine.Value()->GetMessageManager()) {
+                    const CKMessageType ballDeactivate = mm->AddMessageType("BallNav deactivate");
+                    mm->SendMessageSingle(ballDeactivate,
+                                          BML::Engine::TryFind<CKGroup>(c, "All_Gameplay"));
+                    mm->SendMessageSingle(ballDeactivate,
+                                          BML::Engine::TryFind<CKGroup>(c, "All_Sound"));
+                }
+            }
             c.Log().Info(i == 0   ? "Set to Paper Ball"
                          : i == 1 ? "Set to Wood Ball"
                                   : "Set to Stone Ball");
@@ -760,15 +796,6 @@ void DebugUtilities::OnProcess_ChangeBall(const BML::Context &ctx) {
             break;
         }
 
-        if (auto engine = BML::Engine::BorrowContext(ctx); engine && engine.Value()) {
-            if (CKMessageManager *mm = engine.Value()->GetMessageManager()) {
-                CKMessageType ballDeactivate = mm->AddMessageType("BallNav deactivate");
-                mm->SendMessageSingle(ballDeactivate,
-                                      BML::Engine::TryFind<CKGroup>(ctx, "All_Gameplay"));
-                mm->SendMessageSingle(ballDeactivate,
-                                      BML::Engine::TryFind<CKGroup>(ctx, "All_Sound"));
-            }
-        }
         break;
     }
 }

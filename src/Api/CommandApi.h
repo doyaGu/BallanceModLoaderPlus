@@ -11,7 +11,7 @@ class ModContext;
 
 namespace BML::Api {
 
-// Owns commands registered through bml.command and adapts their C callbacks to
+// Owns commands registered through bml.command.v2 and adapts their C callbacks to
 // the command registry shared with legacy and script commands.
 class CommandApi {
 public:
@@ -42,7 +42,7 @@ private:
     bool m_CleaningOwner = false;
 };
 
-[[nodiscard]] const BML_CommandInterface &CommandInterface() noexcept;
+[[nodiscard]] const BML_CommandInterfaceV2 &CommandInterface() noexcept;
 
 } // namespace BML::Api
 

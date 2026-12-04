@@ -14,12 +14,14 @@ public:
         MissingExport,
         MissingRuntime,
         VersionTooOld,
+        IncompatibleAngelScriptVersion,
         MissingFeature,
         Available
     };
 
     typedef CKAngelScript *(BML_CDECL *CKGetAngelScriptFn)(CKContext *);
     typedef CKDWORD(BML_CDECL *GetApiVersionFn)();
+    typedef const char *(BML_CDECL *GetVersionFn)(CKAngelScript *);
     typedef CKBOOL(BML_CDECL *HasFeatureFn)(CKAS_FEATURE);
     typedef void(BML_CDECL *InitResultFn)(CKAngelScriptResult *);
     typedef void(BML_CDECL *InitLoadOptionsFn)(CKAngelScriptLoadOptions *);
@@ -148,6 +150,7 @@ public:
     struct Api {
         CKGetAngelScriptFn GetAngelScript = nullptr;
         GetApiVersionFn GetApiVersion = nullptr;
+        GetVersionFn GetVersion = nullptr;
         HasFeatureFn HasFeature = nullptr;
         InitResultFn InitResult = nullptr;
         InitLoadOptionsFn InitLoadOptions = nullptr;

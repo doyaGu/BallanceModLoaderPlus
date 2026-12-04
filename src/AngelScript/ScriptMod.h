@@ -30,6 +30,7 @@
 #include "ScriptTimerService.h"
 
 class ModContext;
+class ModLoader;
 class asIScriptFunction;
 class asIScriptObject;
 
@@ -134,8 +135,8 @@ public:
     const ScriptDiagnostic &GetLastDiagnosticInfo() const { return m_State.GetLastDiagnostic(); }
     const std::string &GetLastReloadDiagnostic() const { return m_LastReloadDiagnostic; }
     const ScriptDiagnostic &GetLastReloadDiagnosticInfo() const { return m_LastReloadDiagnosticInfo; }
-    const ScriptModDefinition &GetDefinition() const { return m_Definition; }
-    const ScriptModEntry &GetEntry() const { return m_Entry; }
+    const ScriptModDefinition &GetDefinition() const { return m_PublishedDefinition; }
+    const ScriptModEntry &GetEntry() const { return m_PublishedEntry; }
     ModContext *GetModContext() const { return m_Context; }
     BML_ModContextHandle OwnerContext() const noexcept {
         return m_AuthorRuntime ? m_AuthorRuntime->Context : 0;
@@ -314,6 +315,7 @@ private:
         Validate,
     };
 
+    friend class ::ModLoader;
     friend class ScriptModReloadCandidate;
     friend class ScriptReloadCandidateBuilder;
     friend class ScriptReloadStateValidator;
@@ -330,7 +332,8 @@ private:
                             bool migrateState = true,
                             std::vector<ScriptModReloadDiagnosticField> *failureFields = nullptr,
                             bool stageActivation = false);
-    void PublishStagedActivation();
+    bool PublishStagedActivation();
+    void RefreshPublishedMetadata(const ScriptModDefinition &definition);
     void CleanupFailedLoad();
     void FailIfEventCallFailed(bool ok, const ScriptDiagnostic &diagnostic);
     void Record(const ScriptDiagnostic &diagnostic);
@@ -367,12 +370,15 @@ private:
 
     ModContext *m_Context = nullptr;
     ScriptModDefinition m_Definition;
+    ScriptModDefinition m_PublishedDefinition;
     ModRecord m_Record;
     ScriptModEntry m_Entry;
+    ScriptModEntry m_PublishedEntry;
     ScriptModContextView m_ContextView;
     std::shared_ptr<ScriptRuntimeScope> m_AuthorRuntime;
     ScriptModRuntime m_Runtime;
     std::vector<ScriptModRuntime> m_PendingReleaseRuntimes;
+    std::unique_ptr<ScriptModReloadCandidate::State> m_PendingPlaceholderRecovery;
     ScriptCallbackDispatcher m_Callbacks;
     ScriptEventService m_Events;
     ScriptTimerService m_Timers;

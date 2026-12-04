@@ -52,6 +52,9 @@ private:
     std::string m_RootDirectory;
     std::string m_SessionDirectory;
     std::string m_RelativeDirectory;
+    bool m_OwnRootDirectory = false;
+    bool m_OwnSessionDirectory = false;
+    bool m_OwnFallbackDirectory = false;
     std::uint64_t m_PendingAttempt = 0;
     std::string m_PendingFile;
     std::string m_LoadedFile;

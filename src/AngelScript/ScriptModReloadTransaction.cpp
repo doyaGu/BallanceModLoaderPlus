@@ -15,7 +15,12 @@ namespace BML {
 
 ScriptModReloadTransaction::ScriptModReloadTransaction(ScriptMod &mod,
                                                        ScriptModReloadCandidate &candidate)
-    : m_Mod(mod), m_State(*candidate.m_State) {
+    : ScriptModReloadTransaction(mod, *candidate.m_State) {
+}
+
+ScriptModReloadTransaction::ScriptModReloadTransaction(
+    ScriptMod &mod, ScriptModReloadCandidate::State &state)
+    : m_Mod(mod), m_State(state) {
 }
 
 bool ScriptModReloadTransaction::CaptureStateForCommit(ScriptStateBagHandle &savedState,
@@ -94,7 +99,7 @@ bool ScriptModReloadTransaction::CaptureStateForCommit(ScriptStateBagHandle &sav
         m_Mod.m_Context->GetModLoader().GetScriptDevTools()) {
         m_Mod.m_Context->GetModLoader().GetScriptDevTools()->PublishEvent(
             ScriptDevEventSeverity::Info, "ScriptReloadStateSaved",
-            m_Mod.GetID() ? m_Mod.GetID() : "", "reload", m_State.Snapshot.CommitEntryPathUtf8,
+            m_Mod.GetID() ? m_Mod.GetID() : "", "reload", m_State.Snapshot.CommitEntry.EntryPath,
             "Script hot reload state saved.",
             {{"keys", std::to_string(savedState->GetStoredCount())},
              {"fromVersion", m_State.OldVersion}},
@@ -115,6 +120,7 @@ bool ScriptModReloadTransaction::PromoteFailedPlaceholder(Failure &failure) {
         return false;
     }
 
+    m_State.OldDiagnostic = m_Mod.m_State.GetLastDiagnostic();
     std::string recoveryDiagnostic;
     if (!m_Mod.m_Context->GetModLoader().PromoteFailedScriptModPlaceholder(
             &m_Mod, oldId, m_State.CandidateDefinition, recoveryDiagnostic)) {
@@ -208,24 +214,9 @@ void ScriptModReloadTransaction::RetainCurrentRuntime() {
     m_State.OldRuntimeRetained = true;
 }
 
-void ScriptModReloadTransaction::SyncRuntimeMetadata() {
-    m_Mod.m_Record.RefreshMetadata(m_Mod);
-    if (!m_Mod.m_Context)
-        return;
-    m_Mod.m_Context->GetModLoader().ReplaceScriptModDependencies(
-        &m_Mod.m_Record, m_Mod.m_Definition);
-    m_Mod.m_Context->SetModDataPath(
-        &m_Mod.m_Record,
-        utils::Utf16ToUtf8(m_Mod.m_Entry.ResourceRootDirectory.empty()
-                               ? m_Mod.m_Entry.RootDirectory
-                               : m_Mod.m_Entry.ResourceRootDirectory));
-}
-
 void ScriptModReloadTransaction::InstallPreparedRuntime() {
     m_Mod.m_Definition = std::move(m_State.CandidateDefinition);
     m_Mod.m_Entry = m_State.Snapshot.CommitEntry;
-    if (m_State.RecoveryPromoted)
-        m_Mod.m_Record.RefreshMetadata(m_Mod);
     m_Mod.m_Runtime = std::move(m_State.CandidateRuntime);
     m_Mod.m_Runtime.SetOwner(&m_Mod);
     m_Mod.SetRuntimeDiagnosticPathRewrite(m_State.Snapshot.StagedRoot,
@@ -237,7 +228,6 @@ void ScriptModReloadTransaction::RestoreRetainedRuntime() {
     m_Mod.m_Staging = false;
     m_Mod.m_Definition = std::move(m_State.OldDefinition);
     m_Mod.m_Entry = std::move(m_State.OldEntry);
-    SyncRuntimeMetadata();
     m_Mod.m_Runtime = std::move(m_State.OldRuntime);
     m_Mod.m_Runtime.SetOwner(&m_Mod);
     m_State.OldRuntimeRetained = false;
@@ -246,6 +236,8 @@ void ScriptModReloadTransaction::RestoreRetainedRuntime() {
 
 bool ScriptModReloadTransaction::RestoreFailedPlaceholderAfterRejectedRecovery(const std::string &candidateId) {
     if (m_State.OldRuntimeRetained) {
+        if (m_State.Committed)
+            RemoveCommittedStaging(m_Mod.m_Entry);
         RestoreRetainedRuntime();
     } else {
         m_Mod.m_Staging = false;
@@ -254,8 +246,10 @@ bool ScriptModReloadTransaction::RestoreFailedPlaceholderAfterRejectedRecovery(c
         return true;
     const bool restored = m_Mod.m_Context->GetModLoader().RestoreFailedScriptModPlaceholder(
         &m_Mod, candidateId, m_Mod.m_Definition);
-    m_State.RecoveryPromoted = false;
-    m_Mod.m_Record.RefreshMetadata(m_Mod);
+    if (restored) {
+        m_State.RecoveryPromoted = false;
+        m_Mod.m_State.Fail(m_State.OldDiagnostic);
+    }
     return restored;
 }
 
@@ -304,8 +298,8 @@ void ScriptModReloadTransaction::RemoveCommittedStaging(const ScriptModEntry &co
         return;
     }
 
-    if (!utils::DeleteDirectoryW(committedEntry.ReloadStagingRoot)) {
-        const std::string committedRoot = utils::Utf16ToUtf8(committedEntry.ReloadStagingRoot);
+    if (!utils::DeleteDirectoryUtf8(committedEntry.ReloadStagingRoot)) {
+        const std::string committedRoot = committedEntry.ReloadStagingRoot;
         m_Mod.Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
                                           "Failed to remove rolled-back script package reload staging directory: " + committedRoot));
         if (m_Mod.m_Context && m_Mod.m_Context->GetLogger()) {

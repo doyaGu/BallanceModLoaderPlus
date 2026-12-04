@@ -61,17 +61,17 @@ static ScriptModEntry MakeFilesystemCommitEntry(const ScriptModEntry &currentEnt
         currentEntry.RootDirectory.empty() ||
         compileCandidate.RootDirectory.empty() ||
         compileEntry.EntryPath.empty() ||
-        !utils::IsPathInsideRootW(compileEntry.EntryPath, compileCandidate.RootDirectory)) {
+        !utils::IsPathInsideRootW(utils::Utf8ToUtf16(compileEntry.EntryPath), compileCandidate.RootDirectory)) {
         return commitEntry;
     }
 
-    const std::wstring relativeEntry = utils::MakeRelativePathW(compileEntry.EntryPath,
+    const std::wstring relativeEntry = utils::MakeRelativePathW(utils::Utf8ToUtf16(compileEntry.EntryPath),
                                                                compileCandidate.RootDirectory);
     if (relativeEntry.empty() || relativeEntry == L".")
         return commitEntry;
 
-    commitEntry.EntryPath = utils::CombinePathW(currentEntry.RootDirectory, relativeEntry);
-    commitEntry.EntryFilename = utils::Utf16ToUtf8(utils::GetFileNameW(commitEntry.EntryPath));
+    commitEntry.EntryPath = utils::CombinePathUtf8(currentEntry.RootDirectory, utils::Utf16ToUtf8(relativeEntry));
+    commitEntry.EntryFilename = utils::GetFileNameUtf8(commitEntry.EntryPath);
     return commitEntry;
 }
 
@@ -106,10 +106,10 @@ static std::wstring MakeReloadSnapshotRoot(const ScriptModEntry &entry) {
 
     std::wstring baseName;
     if (!entry.EntryPath.empty()) {
-        baseName = utils::RemoveExtensionW(utils::RemoveExtensionW(utils::GetFileNameW(entry.EntryPath)));
+        baseName = utils::RemoveExtensionW(utils::RemoveExtensionW(utils::GetFileNameW(utils::Utf8ToUtf16(entry.EntryPath))));
     }
     if (baseName.empty() && !entry.RootDirectory.empty())
-        baseName = utils::GetFileNameW(entry.RootDirectory);
+        baseName = utils::GetFileNameW(utils::Utf8ToUtf16(entry.RootDirectory));
     if (baseName.empty())
         baseName = L"script-mod";
 
@@ -125,10 +125,10 @@ static std::wstring MakeReloadSnapshotRoot(const ScriptModEntry &entry) {
 
 static std::wstring MakeZipReloadStagingRoot(const ScriptModEntry &entry) {
     static std::atomic<unsigned long> s_ZipReloadSerial{1};
-    const std::wstring &currentRoot = entry.ReloadStagingRoot.empty()
+    const std::string &currentRoot = entry.ReloadStagingRoot.empty()
         ? entry.RootDirectory : entry.ReloadStagingRoot;
-    const std::wstring parent = utils::GetDirectoryW(currentRoot.empty() ? entry.SourcePath : currentRoot);
-    std::wstring baseName = utils::RemoveExtensionW(utils::GetFileNameW(entry.SourcePath));
+    const std::wstring parent = utils::Utf8ToUtf16(utils::GetDirectoryUtf8(currentRoot.empty() ? entry.SourcePath : currentRoot));
+    std::wstring baseName = utils::RemoveExtensionW(utils::GetFileNameW(utils::Utf8ToUtf16(entry.SourcePath)));
     if (baseName.empty())
         baseName = L"script-package";
 
@@ -145,15 +145,15 @@ static std::wstring MakeZipReloadStagingRoot(const ScriptModEntry &entry) {
 static ScriptModLoadCandidate MakeReloadCandidate(const ScriptModEntry &entry) {
     ScriptModLoadCandidate candidate;
     candidate.SourceKind = entry.SourceKind;
-    candidate.SourcePath = entry.SourcePath;
-    candidate.RootDirectory = entry.RootDirectory;
-    candidate.ResourceRootDirectory = entry.ResourceRootDirectory;
+    candidate.SourcePath = utils::Utf8ToUtf16(entry.SourcePath);
+    candidate.RootDirectory = utils::Utf8ToUtf16(entry.RootDirectory);
+    candidate.ResourceRootDirectory = utils::Utf8ToUtf16(entry.ResourceRootDirectory);
     candidate.SyntheticId = entry.SyntheticId;
     if (entry.SourceKind == ScriptModEntrySourceKind::Directory) {
-        candidate.EntryPaths = FindScriptModEntryPaths(entry.RootDirectory);
+        candidate.EntryPaths = FindScriptModEntryPaths(utils::Utf8ToUtf16(entry.RootDirectory));
     }
     if (candidate.EntryPaths.empty() && !entry.EntryPath.empty())
-        candidate.EntryPaths.push_back(entry.EntryPath);
+        candidate.EntryPaths.push_back(utils::Utf8ToUtf16(entry.EntryPath));
     return candidate;
 }
 
@@ -164,16 +164,16 @@ static bool PrepareFilesystemReloadCandidate(const ScriptModEntry &entry,
     candidate = ScriptModLoadCandidate();
     stagingRoot.clear();
 
-    if (entry.EntryPath.empty() || !utils::FileExistsW(entry.EntryPath)) {
+    if (entry.EntryPath.empty() || !utils::FileExistsUtf8(entry.EntryPath)) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry, "Script entry file no longer exists.");
-        diagnostic.EntryPath = utils::Utf16ToUtf8(entry.EntryPath);
+        diagnostic.EntryPath = entry.EntryPath;
         return false;
     }
 
     stagingRoot = MakeReloadSnapshotRoot(entry);
     if (stagingRoot.empty()) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry, "Failed to allocate script reload snapshot directory.");
-        diagnostic.EntryPath = utils::Utf16ToUtf8(entry.EntryPath);
+        diagnostic.EntryPath = entry.EntryPath;
         return false;
     }
     if (utils::PathExistsW(stagingRoot) && !utils::DeleteDirectoryW(stagingRoot)) {
@@ -190,31 +190,31 @@ static bool PrepareFilesystemReloadCandidate(const ScriptModEntry &entry,
     }
 
     if (entry.SourceKind == ScriptModEntrySourceKind::SingleFile) {
-        const std::wstring stagedEntry = utils::CombinePathW(stagingRoot, utils::GetFileNameW(entry.EntryPath));
-        if (!utils::CopyFileW(entry.EntryPath, stagedEntry)) {
+        const std::wstring stagedEntry = utils::CombinePathW(stagingRoot, utils::GetFileNameW(utils::Utf8ToUtf16(entry.EntryPath)));
+        if (!utils::CopyFileW(utils::Utf8ToUtf16(entry.EntryPath), stagedEntry)) {
             diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry, "Failed to copy script entry into reload snapshot.");
-            diagnostic.EntryPath = utils::Utf16ToUtf8(entry.EntryPath);
+            diagnostic.EntryPath = entry.EntryPath;
             utils::DeleteDirectoryW(stagingRoot);
             stagingRoot.clear();
             return false;
         }
 
-        const std::wstring resourceRootName = utils::GetFileNameW(entry.ResourceRootDirectory);
+        const std::wstring resourceRootName = utils::GetFileNameW(utils::Utf8ToUtf16(entry.ResourceRootDirectory));
         const std::wstring stagedResourceRoot = resourceRootName.empty()
                                                     ? stagingRoot
                                                     : utils::CombinePathW(stagingRoot, resourceRootName);
         if (!entry.ResourceRootDirectory.empty() &&
-            utils::DirectoryExistsW(entry.ResourceRootDirectory) &&
-            !CopyScriptSourceSnapshotContentsW(entry.ResourceRootDirectory, stagedResourceRoot)) {
+            utils::DirectoryExistsUtf8(entry.ResourceRootDirectory) &&
+            !CopyScriptSourceSnapshotContentsW(utils::Utf8ToUtf16(entry.ResourceRootDirectory), stagedResourceRoot)) {
             diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry, "Failed to copy script resource directory into reload snapshot.");
-            diagnostic.EntryPath = utils::Utf16ToUtf8(entry.ResourceRootDirectory);
+            diagnostic.EntryPath = entry.ResourceRootDirectory;
             utils::DeleteDirectoryW(stagingRoot);
             stagingRoot.clear();
             return false;
         }
 
         candidate.SourceKind = ScriptModEntrySourceKind::SingleFile;
-        candidate.SourcePath = entry.SourcePath;
+        candidate.SourcePath = utils::Utf8ToUtf16(entry.SourcePath);
         candidate.RootDirectory = stagedResourceRoot;
         candidate.ResourceRootDirectory = stagedResourceRoot;
         candidate.EntryPaths.push_back(stagedEntry);
@@ -222,23 +222,23 @@ static bool PrepareFilesystemReloadCandidate(const ScriptModEntry &entry,
         return true;
     }
 
-    if (entry.RootDirectory.empty() || !utils::DirectoryExistsW(entry.RootDirectory)) {
+    if (entry.RootDirectory.empty() || !utils::DirectoryExistsUtf8(entry.RootDirectory)) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry, "Script mod directory no longer exists.");
-        diagnostic.EntryPath = utils::Utf16ToUtf8(entry.RootDirectory);
+        diagnostic.EntryPath = entry.RootDirectory;
         utils::DeleteDirectoryW(stagingRoot);
         stagingRoot.clear();
         return false;
     }
 
-    if (!CopyScriptSourceSnapshotContentsW(entry.RootDirectory, stagingRoot)) {
+    if (!CopyScriptSourceSnapshotContentsW(utils::Utf8ToUtf16(entry.RootDirectory), stagingRoot)) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry, "Failed to copy script mod directory into reload snapshot.");
-        diagnostic.EntryPath = utils::Utf16ToUtf8(entry.RootDirectory);
+        diagnostic.EntryPath = entry.RootDirectory;
         utils::DeleteDirectoryW(stagingRoot);
         stagingRoot.clear();
         return false;
     }
 
-    candidate = MakeDirectoryScriptModCandidate(stagingRoot, entry.SourceKind, entry.SourcePath);
+    candidate = MakeDirectoryScriptModCandidate(stagingRoot, entry.SourceKind, utils::Utf8ToUtf16(entry.SourcePath));
     candidate.SyntheticId = entry.SyntheticId;
     return true;
 }
@@ -250,7 +250,7 @@ static ScriptModLoadCandidate MakeZipReloadCandidate(const ScriptModEntry &entry
     std::vector<std::wstring> rootEntries = FindScriptModEntryPaths(stagingRoot);
     if (!rootEntries.empty()) {
         ScriptModLoadCandidate rootCandidate =
-            MakeDirectoryScriptModCandidate(stagingRoot, ScriptModEntrySourceKind::ZipPackage, entry.SourcePath);
+            MakeDirectoryScriptModCandidate(stagingRoot, ScriptModEntrySourceKind::ZipPackage, utils::Utf8ToUtf16(entry.SourcePath));
         rootCandidate.EntryPaths = std::move(rootEntries);
         rootCandidate.SyntheticId = entry.SyntheticId;
         packageCandidates.push_back(std::move(rootCandidate));
@@ -262,7 +262,7 @@ static ScriptModLoadCandidate MakeZipReloadCandidate(const ScriptModEntry &entry
         if (nestedCandidate.SourceKind != ScriptModEntrySourceKind::Directory)
             continue;
         nestedCandidate.SourceKind = ScriptModEntrySourceKind::ZipPackage;
-        nestedCandidate.SourcePath = entry.SourcePath;
+        nestedCandidate.SourcePath = utils::Utf8ToUtf16(entry.SourcePath);
         nestedCandidate.SyntheticId = entry.SyntheticId;
         packageCandidates.push_back(std::move(nestedCandidate));
     }
@@ -271,7 +271,7 @@ static ScriptModLoadCandidate MakeZipReloadCandidate(const ScriptModEntry &entry
         return std::move(packageCandidates.front());
 
     ScriptModLoadCandidate aggregate =
-        MakeDirectoryScriptModCandidate(stagingRoot, ScriptModEntrySourceKind::ZipPackage, entry.SourcePath);
+        MakeDirectoryScriptModCandidate(stagingRoot, ScriptModEntrySourceKind::ZipPackage, utils::Utf8ToUtf16(entry.SourcePath));
     aggregate.EntryPaths.clear();
     aggregate.SyntheticId = entry.SyntheticId;
     for (const auto &packageCandidate : packageCandidates) {
@@ -297,16 +297,16 @@ static bool PrepareZipReloadCandidate(const ScriptModEntry &entry,
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry, "Zip script mod reload is missing source or root path.");
         return false;
     }
-    if (!utils::FileExistsW(entry.SourcePath)) {
+    if (!utils::FileExistsUtf8(entry.SourcePath)) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry, "Zip script package no longer exists.");
-        diagnostic.EntryPath = utils::Utf16ToUtf8(entry.SourcePath);
+        diagnostic.EntryPath = entry.SourcePath;
         return false;
     }
 
     stagingRoot = MakeZipReloadStagingRoot(entry);
     if (stagingRoot.empty()) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry, "Failed to allocate script package reload staging directory.");
-        diagnostic.EntryPath = utils::Utf16ToUtf8(entry.SourcePath);
+        diagnostic.EntryPath = entry.SourcePath;
         return false;
     }
     if (utils::PathExistsW(stagingRoot) && !utils::DeleteDirectoryW(stagingRoot)) {
@@ -315,9 +315,9 @@ static bool PrepareZipReloadCandidate(const ScriptModEntry &entry,
         stagingRoot.clear();
         return false;
     }
-    if (!utils::CreateFileTreeW(stagingRoot) || !utils::ExtractZipW(entry.SourcePath, stagingRoot)) {
+    if (!utils::CreateFileTreeW(stagingRoot) || !utils::ExtractZipW(utils::Utf8ToUtf16(entry.SourcePath), stagingRoot)) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry, "Failed to extract script package for reload.");
-        diagnostic.EntryPath = utils::Utf16ToUtf8(entry.SourcePath);
+        diagnostic.EntryPath = entry.SourcePath;
         if (!stagingRoot.empty())
             utils::DeleteDirectoryW(stagingRoot);
         stagingRoot.clear();
@@ -345,42 +345,36 @@ static bool CaptureReloadSourceSnapshot(ModContext *context,
             return false;
     }
 
-    snapshot.CompileCandidate = std::move(candidate);
     snapshot.StagedRoot = utils::Utf16ToUtf8(stagedRoot);
     snapshot.OwnsStagedRoot = !snapshot.StagedRoot.empty();
     if (entry.SourceKind == ScriptModEntrySourceKind::ZipPackage) {
-        snapshot.DiagnosticDisplayRootUtf8 = utils::Utf16ToUtf8(entry.SourcePath.empty()
-                                                                    ? entry.RootDirectory
-                                                                    : entry.SourcePath);
+        snapshot.DiagnosticDisplayRootUtf8 = entry.SourcePath.empty()
+                                                ? entry.RootDirectory
+                                                : entry.SourcePath;
     } else {
-        snapshot.DiagnosticDisplayRootUtf8 = utils::Utf16ToUtf8(entry.SourceKind == ScriptModEntrySourceKind::SingleFile
-                                                                    ? utils::GetDirectoryW(entry.EntryPath)
-                                                                    : entry.RootDirectory);
+        snapshot.DiagnosticDisplayRootUtf8 = entry.SourceKind == ScriptModEntrySourceKind::SingleFile
+                                                ? utils::GetDirectoryUtf8(entry.EntryPath)
+                                                : entry.RootDirectory;
     }
 
-    if (snapshot.CompileCandidate.EntryPaths.size() != 1) {
+    if (candidate.EntryPaths.size() != 1) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Entry,
                                           "Reload requires exactly one *.mod.as entry file.");
-        diagnostic.EntryPath = utils::Utf16ToUtf8(snapshot.CompileCandidate.RootDirectory.empty()
-                                                      ? snapshot.CompileCandidate.SourcePath
-                                                      : snapshot.CompileCandidate.RootDirectory);
+        diagnostic.EntryPath = utils::Utf16ToUtf8(candidate.RootDirectory.empty()
+                                                      ? candidate.SourcePath
+                                                      : candidate.RootDirectory);
         RewriteReloadSnapshotDiagnosticPaths(snapshot, diagnostic);
         return false;
     }
 
-    snapshot.CompileEntry = MakeScriptModEntry(snapshot.CompileCandidate,
-                                               snapshot.CompileCandidate.EntryPaths.front());
-    snapshot.CompileEntryPathUtf8 = utils::Utf16ToUtf8(snapshot.CompileEntry.EntryPath);
+    snapshot.CompileEntry = MakeScriptModEntry(candidate, candidate.EntryPaths.front());
 
     if (entry.SourceKind == ScriptModEntrySourceKind::ZipPackage) {
         snapshot.CommitEntry = snapshot.CompileEntry;
-        snapshot.CommitEntry.ReloadStagingRoot = utils::Utf8ToUtf16(snapshot.StagedRoot);
+        snapshot.CommitEntry.ReloadStagingRoot = snapshot.StagedRoot;
     } else {
-        snapshot.CommitEntry = MakeFilesystemCommitEntry(entry,
-                                                         snapshot.CompileCandidate,
-                                                         snapshot.CompileEntry);
+        snapshot.CommitEntry = MakeFilesystemCommitEntry(entry, candidate, snapshot.CompileEntry);
     }
-    snapshot.CommitEntryPathUtf8 = utils::Utf16ToUtf8(snapshot.CommitEntry.EntryPath);
 
     ScriptLibraryRegistry registry = MakeInstalledScriptLibraryRegistry(context, diagnostic);
     if (!diagnostic.Message.empty())
@@ -541,7 +535,7 @@ bool ScriptReloadCandidateBuilder::Build(ScriptModReloadResult &result, Failure 
                                      m_Options.LibrarySourceCache,
                                      diagnostic))
         return FailWithDiagnostic(diagnostic, failure, false);
-    result.SourcePath = m_State.Snapshot.CommitEntryPathUtf8;
+    result.SourcePath = m_State.Snapshot.CommitEntry.EntryPath;
 
     m_State.CandidateRuntime = ScriptModRuntime(MakeReloadModuleName(m_Mod.m_Runtime));
     m_RuntimeOwned = true;

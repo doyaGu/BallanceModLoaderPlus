@@ -2,6 +2,7 @@
 
 #include "Hooks/InputAccess.h"
 
+#include <climits>
 #include <unordered_map>
 
 #include "Hooks/CursorVisibilityPolicy.h"
@@ -21,7 +22,11 @@ struct InputHook::Impl {
     static Vx2DVector s_LastMousePosition;
     static int s_BlockedDevice[CK_INPUT_DEVICE_COUNT];
     static uint64_t s_NextBlockToken;
-    static std::unordered_map<uint64_t, uint32_t> s_BlockTokens;
+    struct BlockToken {
+        uint32_t Mask;
+        bool Published;
+    };
+    static std::unordered_map<uint64_t, BlockToken> s_BlockTokens;
     static CKInputManager *s_InputManager;
     static CP_CLASS_VTABLE_NAME(CKInputManager)<CKInputManager> s_VTable;
     static CursorVisibilityPolicy s_CursorVisibility;
@@ -220,7 +225,7 @@ struct InputHook::Impl {
         }
     }
 
-    static uint64_t AcquireBlock(uint32_t deviceMask) {
+    static uint64_t AcquireBlock(uint32_t deviceMask, bool staged) {
         const uint32_t mask = NormalizeBlockMask(deviceMask);
         if (mask == 0)
             return 0;
@@ -232,9 +237,28 @@ struct InputHook::Impl {
                 s_NextBlockToken = 1;
         } while (token == 0 || s_BlockTokens.find(token) != s_BlockTokens.end());
 
-        s_BlockTokens.emplace(token, mask);
-        ApplyBlockMask(mask, true);
+        s_BlockTokens.emplace(token, BlockToken{mask, false});
+        if (!staged && !PublishBlock(token)) {
+            s_BlockTokens.erase(token);
+            return 0;
+        }
         return token;
+    }
+
+    static bool PublishBlock(uint64_t token) {
+        auto it = s_BlockTokens.find(token);
+        if (it == s_BlockTokens.end())
+            return false;
+        auto &block = it->second;
+        if (block.Published)
+            return true;
+        for (uint32_t d = 0; d < CK_INPUT_DEVICE_COUNT; ++d) {
+            if ((block.Mask & (1u << d)) && s_BlockedDevice[d] == INT_MAX)
+                return false;
+        }
+        ApplyBlockMask(block.Mask, true);
+        block.Published = true;
+        return true;
     }
 
     static void ReleaseBlock(uint64_t token) {
@@ -245,14 +269,16 @@ struct InputHook::Impl {
         if (it == s_BlockTokens.end())
             return;
 
-        const uint32_t mask = it->second;
+        if (it->second.Published)
+            ApplyBlockMask(it->second.Mask, false);
         s_BlockTokens.erase(it);
-        ApplyBlockMask(mask, false);
     }
 
     static void ReleaseAllBlocks() {
-        for (const auto &entry : s_BlockTokens)
-            ApplyBlockMask(entry.second, false);
+        for (const auto &entry : s_BlockTokens) {
+            if (entry.second.Published)
+                ApplyBlockMask(entry.second.Mask, false);
+        }
         s_BlockTokens.clear();
         s_NextBlockToken = 1;
     }
@@ -546,7 +572,7 @@ unsigned char InputHook::Impl::s_LastKeyboardState[256] = {};
 Vx2DVector InputHook::Impl::s_LastMousePosition;
 int InputHook::Impl::s_BlockedDevice[CK_INPUT_DEVICE_COUNT] = {};
 uint64_t InputHook::Impl::s_NextBlockToken = 1;
-std::unordered_map<uint64_t, uint32_t> InputHook::Impl::s_BlockTokens;
+std::unordered_map<uint64_t, InputHook::Impl::BlockToken> InputHook::Impl::s_BlockTokens;
 CKInputManager *InputHook::Impl::s_InputManager = nullptr;
 CP_CLASS_VTABLE_NAME(CKInputManager)<CKInputManager> InputHook::Impl::s_VTable = {};
 CursorVisibilityPolicy InputHook::Impl::s_CursorVisibility;
@@ -845,8 +871,12 @@ void InputHook::Unblock(CK_INPUT_DEVICE device) {
     Impl::Unblock(device);
 }
 
-uint64_t InputHook::AcquireBlock(uint32_t deviceMask) {
-    return Impl::AcquireBlock(deviceMask);
+uint64_t InputHook::AcquireBlock(uint32_t deviceMask, bool staged) {
+    return Impl::AcquireBlock(deviceMask, staged);
+}
+
+bool InputHook::PublishBlock(uint64_t token) {
+    return Impl::PublishBlock(token);
 }
 
 void InputHook::ReleaseBlock(uint64_t token) {

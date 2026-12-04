@@ -20,9 +20,9 @@ private:
 
     int GetCurrentSector(const BML::Context &ctx);
     int GetCurrentBallType(const BML::Context &ctx);
-    void ReleaseDualBall(const BML::Context &ctx);
-    void PhysicalizeDualBall(const BML::Context &ctx);
-    void ResetDualBallMatrix(const BML::Context &ctx);
+    bool ReleaseDualBall(const BML::Context &ctx);
+    bool PhysicalizeDualBall(const BML::Context &ctx);
+    bool ResetDualBallMatrix(const BML::Context &ctx);
     void ReleaseLevel();
 
     BML::Behavior::Session m_Behaviors;
@@ -30,6 +30,7 @@ private:
     bool m_DualActive = false;
     bool m_BallNavActive = false;
     float m_SwitchProgress = 0.0f;
+    std::uint64_t m_LevelGeneration = 0;
 
     std::vector<CK3dObject *> m_Balls;
     std::vector<CK3dObject *> m_DualBalls;
@@ -56,6 +57,7 @@ private:
 
     BML::Behavior::LiveNode m_SetNewBall;
     BML::Behavior::LiveNode m_DynamicPos;
+    BML::Behavior::LiveNode m_PhysicsNewBall;
     BML::Behavior::LiveNode m_DeactivateBall;
     BML::Behavior::LiveSlot m_CurTrafo;
     BML::Behavior::LiveSlot m_NearestTrafo;

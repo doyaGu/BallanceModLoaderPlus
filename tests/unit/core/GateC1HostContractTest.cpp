@@ -2,6 +2,7 @@
 #include "GateC1StaticHelper.h"
 
 #include "BML/BML.h"
+#include "BML/Behavior.h"
 #include "BML/Command.h"
 #include "BML/DataShare.h"
 #include "BML/DataShare.hpp"
@@ -138,7 +139,7 @@ public:
         BML_ModContextHandle Context = 0;
     };
 
-    InstalledNative InstallNativeMod(const BML_ModInterface *api) {
+    InstalledNative InstallNativeMod(const BML_ModInterfaceV2 *api) {
         std::string diag;
         auto native = NativeMod::Query(&Host(), api, diag);
         EXPECT_NE(native, nullptr) << diag;
@@ -212,11 +213,11 @@ int BML_CDECL LocalMenuDraw(void *, BML_ModMenuPageFrame *) {
     return BML_OK;
 }
 
-BML_ModInterface MakeSimpleNativeInterface(
+BML_ModInterfaceV2 MakeSimpleNativeInterface(
     const BML_ModDefinition &def,
-    const BML_ModCallbacks &callbacks) {
-    return BML_ModInterface{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+    const BML_ModCallbacksV2 &callbacks) {
+    return BML_ModInterfaceV2{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &def,
         &callbacks,
         &GenericNativeCreate,
@@ -228,7 +229,7 @@ TEST(GateC1HostContractTest, GetModInterfaceForAndProviderUnloadDependents) {
     HeadlessHostHarness harness;
     harness.SetUp();
 
-    static const BML_ModCallbacks emptyCallbacks = BML_MOD_CALLBACKS_INIT;
+    static const BML_ModCallbacksV2 emptyCallbacks = BML_MOD_CALLBACKS_INIT;
     static const BML_ModDefinition providerDef{
         sizeof(BML_ModDefinition),
         "test.c1.provider",
@@ -241,7 +242,7 @@ TEST(GateC1HostContractTest, GetModInterfaceForAndProviderUnloadDependents) {
         0,
         sizeof(BML_ModDependency),
     };
-    static const BML_ModInterface providerApi =
+    static const BML_ModInterfaceV2 providerApi =
         MakeSimpleNativeInterface(providerDef, emptyCallbacks);
 
     static const BML_ModDependency validDep{
@@ -258,7 +259,7 @@ TEST(GateC1HostContractTest, GetModInterfaceForAndProviderUnloadDependents) {
         1,
         sizeof(BML_ModDependency),
     };
-    static const BML_ModInterface validConsumerApi =
+    static const BML_ModInterfaceV2 validConsumerApi =
         MakeSimpleNativeInterface(validConsumerDef, emptyCallbacks);
 
     static const BML_ModDependency tooHighDep{
@@ -275,7 +276,7 @@ TEST(GateC1HostContractTest, GetModInterfaceForAndProviderUnloadDependents) {
         1,
         sizeof(BML_ModDependency),
     };
-    static const BML_ModInterface mismatchConsumerApi =
+    static const BML_ModInterfaceV2 mismatchConsumerApi =
         MakeSimpleNativeInterface(mismatchConsumerDef, emptyCallbacks);
 
     static const BML_ModDefinition unrelatedConsumerDef{
@@ -290,7 +291,7 @@ TEST(GateC1HostContractTest, GetModInterfaceForAndProviderUnloadDependents) {
         0,
         sizeof(BML_ModDependency),
     };
-    static const BML_ModInterface unrelatedConsumerApi =
+    static const BML_ModInterfaceV2 unrelatedConsumerApi =
         MakeSimpleNativeInterface(unrelatedConsumerDef, emptyCallbacks);
 
     auto provider = harness.InstallNativeMod(&providerApi);
@@ -310,6 +311,50 @@ TEST(GateC1HostContractTest, GetModInterfaceForAndProviderUnloadDependents) {
                                      BML_MOD_CONTEXT_INTERFACE_ID,
                                      BML_MOD_CONTEXT_INTERFACE_MAJOR,
                                      &found));
+
+    static const BML_InterfaceHeader retiredIds[] = {
+        BML_IFACE_HEADER(BML_InterfaceHeader, "bml.behavior", 1, 0),
+        BML_IFACE_HEADER(BML_InterfaceHeader, "bml.command", 1, 0),
+        BML_IFACE_HEADER(BML_InterfaceHeader, "bml.mod-menu", 1, 0),
+        BML_IFACE_HEADER(BML_InterfaceHeader, "bml.speedrun", 1, 0),
+        BML_IFACE_HEADER(BML_InterfaceHeader, "bml.ui", 1, 0),
+        BML_IFACE_HEADER(BML_InterfaceHeader, "bml.mod", 1, 0),
+        BML_IFACE_HEADER(BML_InterfaceHeader, "bml.mod.v2", 2, 0),
+    };
+    for (const auto &header : retiredIds) {
+        SCOPED_TRACE(header.InterfaceId);
+        found = &kSampleProviderTable;
+        EXPECT_EQ(BML_ERROR_NOT_FOUND, BML_GetInterface(header.InterfaceId, 1, &found));
+        EXPECT_EQ(found, nullptr);
+        found = &kSampleProviderTable;
+        EXPECT_EQ(BML_ERROR_NOT_FOUND, BML_GetInterface(header.InterfaceId, 2, &found));
+        EXPECT_EQ(found, nullptr);
+        EXPECT_EQ(BML_ERROR_ALREADY_EXISTS, BML_RegisterInterface(provider.Context, &header));
+        EXPECT_EQ(BML_ERROR_ACCESS_DENIED,
+                  BML_UnregisterInterface(provider.Context, header.InterfaceId, header.MajorVersion));
+        EXPECT_EQ(BML_ERROR_NOT_FOUND,
+                  BML_GetModInterfaceFor(provider.Context, header.InterfaceId,
+                                         header.MajorVersion, &found));
+        EXPECT_EQ(found, nullptr);
+    }
+
+    static const BML_InterfaceHeader currentIds[] = {
+        BML_IFACE_HEADER(BML_InterfaceHeader, "bml.behavior.v2", 2, 0),
+        BML_IFACE_HEADER(BML_InterfaceHeader, "bml.command.v2", 2, 0),
+        BML_IFACE_HEADER(BML_InterfaceHeader, "bml.mod-menu.v2", 2, 0),
+        BML_IFACE_HEADER(BML_InterfaceHeader, "bml.speedrun.v2", 2, 0),
+        BML_IFACE_HEADER(BML_InterfaceHeader, "bml.ui.v2", 2, 0),
+    };
+    for (const auto &header : currentIds) {
+        SCOPED_TRACE(header.InterfaceId);
+        ASSERT_EQ(BML_OK, BML_GetInterface(header.InterfaceId, 2, &found));
+        ASSERT_NE(found, nullptr);
+        EXPECT_STREQ(static_cast<const BML_InterfaceHeader *>(found)->InterfaceId,
+                     header.InterfaceId);
+        EXPECT_EQ(BML_ERROR_VERSION_MISMATCH, BML_GetInterface(header.InterfaceId, 1, &found));
+        EXPECT_EQ(found, nullptr);
+        EXPECT_EQ(BML_ERROR_ALREADY_EXISTS, BML_RegisterInterface(provider.Context, &header));
+    }
 
     // Self-lookup succeeds.
     EXPECT_EQ(BML_OK,
@@ -358,7 +403,7 @@ TEST(GateC1HostContractTest, StaticAndSharedForwardingAndForeignAddressRejection
     HeadlessHostHarness harness;
     harness.SetUp();
 
-    static const BML_ModCallbacks emptyCallbacks = BML_MOD_CALLBACKS_INIT;
+    static const BML_ModCallbacksV2 emptyCallbacks = BML_MOD_CALLBACKS_INIT;
     static const BML_ModDefinition nativeDef{
         sizeof(BML_ModDefinition),
         "test.c1.forward.native",
@@ -371,7 +416,7 @@ TEST(GateC1HostContractTest, StaticAndSharedForwardingAndForeignAddressRejection
         0,
         sizeof(BML_ModDependency),
     };
-    static const BML_ModInterface nativeApi =
+    static const BML_ModInterfaceV2 nativeApi =
         MakeSimpleNativeInterface(nativeDef, emptyCallbacks);
     auto nativeMod = harness.InstallNativeMod(&nativeApi);
     ASSERT_EQ(BML_OK, BML_RegisterInterface(nativeMod.Context, &kSampleProviderTable));
@@ -457,13 +502,13 @@ TEST(GateC1HostContractTest, StaticAndSharedForwardingAndForeignAddressRejection
     EXPECT_EQ(BML_OK, BML_DataShare_CancelWatch(share, scriptCtx, wScriptLocal));
 
     // 2. Foreign addresses in GateC1ForeignHelper rejected for BOTH Native and Script handles.
-    const BML_CommandInterface *cmdIface = nullptr;
+    const BML_CommandInterfaceV2 *cmdIface = nullptr;
     ASSERT_EQ(BML_OK,
               BML_GetInterface(BML_COMMAND_INTERFACE_ID, BML_COMMAND_INTERFACE_MAJOR,
                                reinterpret_cast<const void **>(&cmdIface)));
     ASSERT_NE(cmdIface, nullptr);
 
-    const BML_ModMenuInterface *menuIface = nullptr;
+    const BML_ModMenuInterfaceV2 *menuIface = nullptr;
     ASSERT_EQ(BML_OK,
               BML_GetInterface(BML_MOD_MENU_INTERFACE_ID, BML_MOD_MENU_INTERFACE_MAJOR,
                                reinterpret_cast<const void **>(&menuIface)));
@@ -533,6 +578,51 @@ TEST(GateC1HostContractTest, StaticAndSharedForwardingAndForeignAddressRejection
     EXPECT_TRUE(harness.Loader().UnregisterModForTest(nativeMod.Record));
 }
 
+TEST(GateC1HostContractTest, BehaviorOutputRecordsClearOnInvalidHandles) {
+    HeadlessHostHarness harness;
+    harness.SetUp();
+
+    const BML_BehaviorInterfaceV2 *behavior = nullptr;
+    ASSERT_EQ(BML_OK,
+              BML_GetInterface(BML_BEHAVIOR_INTERFACE_ID, BML_BEHAVIOR_INTERFACE_MAJOR,
+                               reinterpret_cast<const void **>(&behavior)));
+    ASSERT_NE(behavior, nullptr);
+
+    BML_BehaviorRunInfo info{sizeof(info)};
+    info.State = 77;
+    EXPECT_EQ(behavior->ReadRun(nullptr, &info, nullptr), BML_ERROR_INVALID_HANDLE);
+    EXPECT_EQ(info.StructSize, sizeof(info));
+    EXPECT_EQ(info.State, 0u);
+
+    BML_BehaviorBlock block{sizeof(block)};
+    BML_BehaviorFramePolicy frames{sizeof(frames)};
+    auto run = reinterpret_cast<BML_BehaviorRun>(1);
+    EXPECT_EQ(behavior->Spawn(nullptr, {}, &block, &frames, &run, nullptr, nullptr),
+              BML_ERROR_INVALID_HANDLE);
+    EXPECT_EQ(run, nullptr);
+
+    std::uint32_t framesCount = 77;
+    std::uint32_t payloadSize = 99;
+    EXPECT_EQ(behavior->TakeFrames(nullptr, nullptr, 0, 0, nullptr, 0,
+                                   &framesCount, &payloadSize, nullptr),
+              BML_ERROR_INVALID_HANDLE);
+    EXPECT_EQ(framesCount, 0u);
+    EXPECT_EQ(payloadSize, 0u);
+
+    BML_BehaviorSession session = nullptr;
+    ASSERT_EQ(behavior->OpenSession(harness.Host().LoaderContextHandle(), &session, nullptr),
+              BML_OK);
+    ASSERT_NE(session, nullptr);
+    ASSERT_EQ(behavior->CloseSession(session), BML_OK);
+
+    BML_ObjectRef reference{1, 2, 3};
+    EXPECT_EQ(behavior->Reference(session, 1, &reference, nullptr),
+              BML_ERROR_INVALID_HANDLE);
+    EXPECT_EQ(reference.Domain, 0u);
+    EXPECT_EQ(reference.Slot, 0u);
+    EXPECT_EQ(reference.Generation, 0u);
+}
+
 TEST(GateC1HostContractTest, SystemBmlHandleRejectedAndRetiresCleanlyAcrossStopRuntime) {
     HeadlessHostHarness harness;
     harness.SetUp();
@@ -562,7 +652,7 @@ TEST(GateC1HostContractTest, SystemBmlHandleRejectedAndRetiresCleanlyAcrossStopR
     BML_ImcClient client = nullptr;
     EXPECT_EQ(BML_ERROR_ACCESS_DENIED, BML_Imc_OpenClient(loaderCtx, &client));
 
-    const BML_CommandInterface *cmdIface = nullptr;
+    const BML_CommandInterfaceV2 *cmdIface = nullptr;
     ASSERT_EQ(BML_OK,
               BML_GetInterface(BML_COMMAND_INTERFACE_ID, BML_COMMAND_INTERFACE_MAJOR,
                                reinterpret_cast<const void **>(&cmdIface)));
@@ -593,7 +683,7 @@ struct BlockingUnloadModState {
     BML_DataShare *Share = nullptr;
     BML_DataShareWatch Watch = 0;
     BML_CommandHandle Cmd = BML_COMMAND_INVALID_HANDLE;
-    const BML_CommandInterface *CmdIface = nullptr;
+    const BML_CommandInterfaceV2 *CmdIface = nullptr;
     const BML_ModContextInterface *ModCtxIface = nullptr;
 
     std::promise<void> EnteredCallback;
@@ -679,15 +769,15 @@ TEST(GateC1HostContractTest, ModManagerStopRuntimeRetainsContextWhileWorkerCallb
         0,
         sizeof(BML_ModDependency),
     };
-    static const BML_ModCallbacks modCallbacks{
-        sizeof(BML_ModCallbacks),
+    static const BML_ModCallbacksV2 modCallbacks{
+        sizeof(BML_ModCallbacksV2),
         nullptr,
         &BlockingNativeUnload,
         nullptr,
         nullptr,
     };
-    static const BML_ModInterface modApi{
-        BML_IFACE_HEADER(BML_ModInterface, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
+    static const BML_ModInterfaceV2 modApi{
+        BML_IFACE_HEADER(BML_ModInterfaceV2, BML_MOD_INTERFACE_ID, BML_MOD_INTERFACE_MAJOR, 0),
         &modDef,
         &modCallbacks,
         &BlockingNativeCreate,
@@ -818,7 +908,7 @@ TEST(GateC1HostContractTest, CppDefineModWithDataShareWatchUnloadsCleanlyInSingl
     CppWatchModCounters counters;
     g_CppWatchCounters = &counters;
 
-    const BML_ModInterface *cppApi = nullptr;
+    const BML_ModInterfaceV2 *cppApi = nullptr;
     ASSERT_EQ(BML_OK,
               (::BML::Mod::Detail::GetInterface<CppWatchContractMod, &MakeCppWatchContractDef>(
                   BML_MOD_INTERFACE_MAJOR, &cppApi)));

@@ -18,6 +18,8 @@ class ModRecord;
 
 namespace BML {
 
+class ModCallFrame;
+
 enum class OwnerAdmission : uint8_t {
     Active = 0,
     Frozen = 1,
@@ -180,7 +182,8 @@ public:
         OwnerLease m_OwnerLease;
     };
 
-    ModResourceRegistry() noexcept = default;
+    explicit ModResourceRegistry(ModCallFrame *callFrame = nullptr) noexcept
+        : m_CallFrame(callFrame) {}
     ~ModResourceRegistry();
 
     ModResourceRegistry(const ModResourceRegistry &) = delete;
@@ -267,7 +270,7 @@ private:
                                   std::list<PendingRelease> &pending) noexcept;
 
     mutable std::mutex m_Mutex;
-    std::atomic<uint64_t> m_NextContextHandle{UINT64_C(0x100000000)};
+    ModCallFrame *const m_CallFrame;
     std::atomic<uint64_t> m_NextRegistrationToken{1};
     std::unordered_map<BML_ModContextHandle, std::shared_ptr<OwnerEntry>> m_Owners;
     std::unordered_map<std::string, std::vector<std::shared_ptr<OwnerEntry>>> m_OwnersById;

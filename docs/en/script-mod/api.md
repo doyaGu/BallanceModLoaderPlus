@@ -86,9 +86,9 @@ calls for a local change instead of leaving a shared style mutation behind.
 ## Reference baseline
 
 The BML section is reflected from the macOS ARM64 SDL dynamic Player running
-AngelScript 2.38.0. Native `@+` annotations, omitted by engine reflection, are
-restored from the BML registrations. The existing CKAngelScript/ImGui editor
-baseline is retained. These files are editor references, not a universal engine
+AngelScript 2.39.0 with DynCall disabled. The declaration generator restores
+native `@+` annotations from the BML registrations. The combined editor file
+uses the CKAngelScript declarations for that host and the generated ImGui API. These files are editor references, not a universal engine
 ABI; CKAS platform aliases and optional FFI still depend on the matching host.
 
 To update or verify the BML reference, either dump live VM registrations via

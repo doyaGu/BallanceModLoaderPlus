@@ -174,7 +174,7 @@ inline RunInfo ReadRunInfo(const BML_BehaviorRunInfo &source) {
 }
 
 struct SessionState {
-    const BML_BehaviorInterface *Api = nullptr;
+    const BML_BehaviorInterfaceV2 *Api = nullptr;
     BML_BehaviorSession Handle = nullptr;
     std::vector<std::uint8_t> Buffer;
 
@@ -1137,7 +1137,7 @@ inline Watch::~Watch() { (void) Close(); }
 
 inline Result<WatchInfo> Watch::Info() const {
     if (!m_Session || !m_Session->Api || !m_Handle ||
-        !BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface, ReadWatch))
+        !BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2, ReadWatch))
         return Result<WatchInfo>::Failure(BML_ERROR_INVALID_HANDLE);
     BML_BehaviorWatchInfo info{};
     info.StructSize = sizeof(info);

@@ -108,7 +108,7 @@ public:
                                  std::vector<std::shared_ptr<Entry>> &out) const;
 
     static bool MatchesFilter(const Entry &entry, const void *payload) noexcept;
-    static int InvokeEntry(const Entry &entry, const void *payload) noexcept;
+    static int InvokeEntry(const Entry &entry, const void *payload);
 
     ModResourceRegistry &Resources() noexcept { return m_Resources; }
     const ModResourceRegistry &Resources() const noexcept { return m_Resources; }

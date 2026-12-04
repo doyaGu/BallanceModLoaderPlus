@@ -181,7 +181,7 @@ endif ()
 set(_bml_export_abi_args
         --binary "$<TARGET_FILE:BML>"
         --header "${BML_INCLUDE_DIR}/BML/BML.h")
-if (MSVC AND EXISTS "${BML_DUMPBIN}")
+if (MSVC)
     list(APPEND _bml_export_abi_args
             --dumpbin "${BML_DUMPBIN}"
             --import-lib "$<TARGET_LINKER_FILE:BML>")

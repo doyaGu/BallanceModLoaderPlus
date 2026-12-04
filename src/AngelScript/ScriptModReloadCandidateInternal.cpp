@@ -15,11 +15,8 @@ ScriptModReloadSourceSnapshot::~ScriptModReloadSourceSnapshot() {
 
 void ScriptModReloadSourceSnapshot::Reset() {
     Cleanup();
-    CompileCandidate = ScriptModLoadCandidate();
     CompileEntry = ScriptModEntry();
     CommitEntry = ScriptModEntry();
-    CompileEntryPathUtf8.clear();
-    CommitEntryPathUtf8.clear();
     EntrySectionNameUtf8.clear();
     SourceSections.clear();
     SourceLibraries.clear();

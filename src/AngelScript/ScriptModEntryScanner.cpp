@@ -109,12 +109,12 @@ ScriptModLoadCandidate MakeDirectoryScriptModCandidate(const std::wstring &rootD
 ScriptModEntry MakeScriptModEntry(const ScriptModLoadCandidate &candidate, const std::wstring &entryPath) {
     ScriptModEntry entry;
     entry.SourceKind = candidate.SourceKind;
-    entry.SourcePath = candidate.SourcePath;
-    entry.RootDirectory = candidate.RootDirectory;
-    entry.EntryPath = entryPath;
-    entry.ResourceRootDirectory = candidate.ResourceRootDirectory.empty()
+    entry.SourcePath = utils::Utf16ToUtf8(candidate.SourcePath);
+    entry.RootDirectory = utils::Utf16ToUtf8(candidate.RootDirectory);
+    entry.EntryPath = utils::Utf16ToUtf8(entryPath);
+    entry.ResourceRootDirectory = utils::Utf16ToUtf8(candidate.ResourceRootDirectory.empty()
                                       ? candidate.RootDirectory
-                                      : candidate.ResourceRootDirectory;
+                                      : candidate.ResourceRootDirectory);
     entry.EntryFilename = utils::Utf16ToUtf8(utils::GetFileNameW(entryPath));
     entry.SyntheticId = candidate.SyntheticId.empty()
                             ? MakeSyntheticScriptModId(candidate.RootDirectory)

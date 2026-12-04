@@ -274,6 +274,14 @@ bool PublishFile(const std::string &source, const std::string &destination,
     return published;
 #endif
 }
+bool RemoveEmptyDirectory(const std::string &path) {
+#ifdef _WIN32
+    return ::RemoveDirectoryW(utils::Utf8ToUtf16(path).c_str()) != FALSE;
+#else
+    return ::rmdir(path.c_str()) == 0;
+#endif
+}
+
 bool SetWorkingDirectory(const std::string &path) {
 #ifdef _WIN32
     return SetCurrentDirectoryW(utils::Utf8ToUtf16(path).c_str()) != 0;
