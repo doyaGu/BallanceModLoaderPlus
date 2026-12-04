@@ -41,28 +41,14 @@ namespace {
         return IM_COL32(color.red, color.green, color.blue, color.alpha);
     }
 
-    std::string NormalizeCandidateEncoding(const std::string &candidate) {
-        if (candidate.empty())
-            return candidate;
-
-        const auto *utf8Candidate = reinterpret_cast<const utf8_int8_t *>(candidate.c_str());
-        if (utf8valid(utf8Candidate) == nullptr)
-            return candidate;
-
-        return utils::Utf16ToUtf8(utils::AnsiToUtf16(candidate));
-    }
-
     void AddCompletionCandidate(std::vector<std::string> &candidates,
                                 const std::string &candidate) {
         if (candidates.size() >= BML::Shell::Limits::MaxCompletionCandidates ||
             candidate.empty() || candidate.size() > BML::Shell::Limits::MaxCompletionBytes ||
-            candidate.find('\0') != std::string::npos)
+            !utils::IsValidUtf8(candidate))
             return;
 
-        std::string normalized = NormalizeCandidateEncoding(candidate);
-        if (!normalized.empty() && normalized.size() <= BML::Shell::Limits::MaxCompletionBytes &&
-            utils::IsValidUtf8(normalized))
-            candidates.push_back(std::move(normalized));
+        candidates.push_back(candidate);
     }
 
     ImVec2 CenterText(const ImVec2 &minimum, const ImVec2 &maximum, const ImVec2 &size) {

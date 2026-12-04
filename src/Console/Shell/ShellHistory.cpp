@@ -160,7 +160,7 @@ namespace BML::Shell {
             }
             return;
         }
-        const std::vector<std::uint8_t> bytes = utils::ReadBinaryFileW(m_Path);
+        const std::vector<std::uint8_t> bytes = utils::ReadBinaryFileUtf8(m_Path);
         if (bytes.empty()) {
             if (!m_Entries.empty()) {
                 m_Entries.clear();
@@ -174,20 +174,20 @@ namespace BML::Shell {
     bool History::Save() const {
         if (m_Path.empty())
             return false;
-        const std::wstring tempPath = m_Path + L".tmp";
+        const std::string tempPath = m_Path + ".tmp";
         if (m_Entries.empty()) {
-            utils::DeleteFileW(tempPath);
-            utils::DeleteFileW(m_Path);
+            utils::DeleteFileUtf8(tempPath);
+            utils::DeleteFileUtf8(m_Path);
             return true;
         }
         const std::string content = ToText();
         const std::vector<std::uint8_t> bytes(content.begin(), content.end());
-        if (!utils::WriteBinaryFileW(tempPath, bytes)) {
-            utils::DeleteFileW(tempPath);
+        if (!utils::WriteBinaryFileUtf8(tempPath, bytes)) {
+            utils::DeleteFileUtf8(tempPath);
             return false;
         }
-        if (!utils::MoveFileW(tempPath, m_Path)) {
-            utils::DeleteFileW(tempPath);
+        if (!utils::MoveFileUtf8(tempPath, m_Path)) {
+            utils::DeleteFileUtf8(tempPath);
             return false;
         }
         return true;

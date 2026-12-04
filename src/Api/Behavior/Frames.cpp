@@ -284,10 +284,8 @@ private:
         record.Error = PublicError(frame.Fault.Code);
         record.Phase = BML_BEHAVIOR_PHASE_EXECUTION;
         record.NativeResult = frame.Fault.NativeCode;
-        std::string storage;
-        const auto &fault = frame.Fault.Message;
-        const std::string_view message = utils::IsValidUtf8(fault)
-            ? std::string_view(fault) : CKText::Utf8Text(fault, storage);
+        // Execution fault messages are UTF-8 (CK names are decoded at the CK boundary).
+        const std::string_view message = frame.Fault.Message;
         record.MessageLength = static_cast<std::uint32_t>(message.size());
         if (!Append(message.data(), message.size(), record.MessageOffset))
             return false;

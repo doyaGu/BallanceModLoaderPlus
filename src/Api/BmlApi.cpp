@@ -654,22 +654,7 @@ int BML_CDECL BML_Contains(const char *str, const char *substr, int caseSensitiv
     }
 }
 
-// String conversion functions - direct calls to C++ implementations
-wchar_t *BML_CDECL BML_ToWString(const char *str, int isUtf8) {
-    if (!str) return nullptr;
-
-    std::wstring result = utils::ToWString(str, isUtf8 != 0);
-    return CopyWString(result);
-}
-
-char *BML_CDECL BML_ToString(const wchar_t *wstr, int toUtf8) {
-    if (!wstr) return nullptr;
-
-    std::string result = utils::ToString(wstr, toUtf8 != 0);
-    return BML_Strdup(result.c_str());
-}
-
-// Legacy conversion functions - direct calls
+// Explicit UTF-8 / UTF-16 conversion functions
 wchar_t *BML_CDECL BML_Utf8ToUtf16(const char *str) {
     if (!str) return nullptr;
     std::wstring result = utils::Utf8ToUtf16(str);
@@ -679,18 +664,6 @@ wchar_t *BML_CDECL BML_Utf8ToUtf16(const char *str) {
 char *BML_CDECL BML_Utf16ToUtf8(const wchar_t *wstr) {
     if (!wstr) return nullptr;
     std::string result = utils::Utf16ToUtf8(wstr);
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_AnsiToUtf16(const char *str) {
-    if (!str) return nullptr;
-    std::wstring result = utils::AnsiToUtf16(str);
-    return CopyWString(result);
-}
-
-char *BML_CDECL BML_Utf16ToAnsi(const wchar_t *wstr) {
-    if (!wstr) return nullptr;
-    std::string result = utils::Utf16ToAnsi(wstr);
     return BML_Strdup(result.c_str());
 }
 
@@ -722,213 +695,58 @@ char *BML_CDECL BML_StripAnsiCodes(const char *str) {
     return BML_Strdup(result.c_str());
 }
 
-// File existence checks - direct calls
-int BML_CDECL BML_FileExistsA(const char *file) {
-    return file ? (utils::FileExistsA(file) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_FileExistsW(const wchar_t *file) {
-    return file ? (utils::FileExistsW(file) ? 1 : 0) : 0;
-}
-
+// UTF-8 file and directory operations
 int BML_CDECL BML_FileExistsUtf8(const char *file) {
     return file ? (utils::FileExistsUtf8(file) ? 1 : 0) : 0;
-}
-
-// Directory existence checks
-int BML_CDECL BML_DirectoryExistsA(const char *dir) {
-    return dir ? (utils::DirectoryExistsA(dir) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_DirectoryExistsW(const wchar_t *dir) {
-    return dir ? (utils::DirectoryExistsW(dir) ? 1 : 0) : 0;
 }
 
 int BML_CDECL BML_DirectoryExistsUtf8(const char *dir) {
     return dir ? (utils::DirectoryExistsUtf8(dir) ? 1 : 0) : 0;
 }
 
-// Path existence checks
-int BML_CDECL BML_PathExistsA(const char *path) {
-    return path ? (utils::PathExistsA(path) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_PathExistsW(const wchar_t *path) {
-    return path ? (utils::PathExistsW(path) ? 1 : 0) : 0;
-}
-
 int BML_CDECL BML_PathExistsUtf8(const char *path) {
     return path ? (utils::PathExistsUtf8(path) ? 1 : 0) : 0;
-}
-
-// Directory creation
-int BML_CDECL BML_CreateDirectoryA(const char *dir) {
-    return dir ? (utils::CreateDirectoryA(dir) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_CreateDirectoryW(const wchar_t *dir) {
-    return dir ? (utils::CreateDirectoryW(dir) ? 1 : 0) : 0;
 }
 
 int BML_CDECL BML_CreateDirectoryUtf8(const char *dir) {
     return dir ? (utils::CreateDirectoryUtf8(dir) ? 1 : 0) : 0;
 }
 
-// Create directory tree
-int BML_CDECL BML_CreateFileTreeA(const char *path) {
-    return path ? (utils::CreateFileTreeA(path) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_CreateFileTreeW(const wchar_t *path) {
-    return path ? (utils::CreateFileTreeW(path) ? 1 : 0) : 0;
-}
-
 int BML_CDECL BML_CreateFileTreeUtf8(const char *path) {
     return path ? (utils::CreateFileTreeUtf8(path) ? 1 : 0) : 0;
-}
-
-// File deletion
-int BML_CDECL BML_DeleteFileA(const char *path) {
-    return path ? (utils::DeleteFileA(path) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_DeleteFileW(const wchar_t *path) {
-    return path ? (utils::DeleteFileW(path) ? 1 : 0) : 0;
 }
 
 int BML_CDECL BML_DeleteFileUtf8(const char *path) {
     return path ? (utils::DeleteFileUtf8(path) ? 1 : 0) : 0;
 }
 
-// Directory deletion
-int BML_CDECL BML_DeleteDirectoryA(const char *path) {
-    return path ? (utils::DeleteDirectoryA(path) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_DeleteDirectoryW(const wchar_t *path) {
-    return path ? (utils::DeleteDirectoryW(path) ? 1 : 0) : 0;
-}
-
 int BML_CDECL BML_DeleteDirectoryUtf8(const char *path) {
     return path ? (utils::DeleteDirectoryUtf8(path) ? 1 : 0) : 0;
-}
-
-// File copying
-int BML_CDECL BML_CopyFileA(const char *path, const char *dest) {
-    return (path && dest) ? (utils::CopyFileA(path, dest) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_CopyFileW(const wchar_t *path, const wchar_t *dest) {
-    return (path && dest) ? (utils::CopyFileW(path, dest) ? 1 : 0) : 0;
 }
 
 int BML_CDECL BML_CopyFileUtf8(const char *path, const char *dest) {
     return (path && dest) ? (utils::CopyFileUtf8(path, dest) ? 1 : 0) : 0;
 }
 
-// File moving
-int BML_CDECL BML_MoveFileA(const char *path, const char *dest) {
-    return (path && dest) ? (utils::MoveFileA(path, dest) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_MoveFileW(const wchar_t *path, const wchar_t *dest) {
-    return (path && dest) ? (utils::MoveFileW(path, dest) ? 1 : 0) : 0;
-}
-
 int BML_CDECL BML_MoveFileUtf8(const char *path, const char *dest) {
     return (path && dest) ? (utils::MoveFileUtf8(path, dest) ? 1 : 0) : 0;
-}
-
-// Zip extraction
-int BML_CDECL BML_ExtractZipA(const char *path, const char *dest) {
-    return (path && dest) ? (utils::ExtractZipA(path, dest) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_ExtractZipW(const wchar_t *path, const wchar_t *dest) {
-    return (path && dest) ? (utils::ExtractZipW(path, dest) ? 1 : 0) : 0;
 }
 
 int BML_CDECL BML_ExtractZipUtf8(const char *path, const char *dest) {
     return (path && dest) ? (utils::ExtractZipUtf8(path, dest) ? 1 : 0) : 0;
 }
 
-// Path manipulation - direct calls
-char *BML_CDECL BML_GetDriveA(const char *path) {
-    if (!path) return nullptr;
-    std::string result = utils::GetDriveA(path);
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_GetDriveW(const wchar_t *path) {
-    if (!path) return nullptr;
-    std::wstring result = utils::GetDriveW(path);
-    return CopyWString(result);
-}
-
+// Lexical UTF-8 path manipulation
 char *BML_CDECL BML_GetDriveUtf8(const char *path) {
     if (!path) return nullptr;
     std::string result = utils::GetDriveUtf8(path);
     return BML_Strdup(result.c_str());
 }
 
-char *BML_CDECL BML_GetDirectoryA(const char *path) {
-    if (!path) return nullptr;
-    std::string result = utils::GetDirectoryA(path);
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_GetDirectoryW(const wchar_t *path) {
-    if (!path) return nullptr;
-    std::wstring result = utils::GetDirectoryW(path);
-    return CopyWString(result);
-}
-
 char *BML_CDECL BML_GetDirectoryUtf8(const char *path) {
     if (!path) return nullptr;
     std::string result = utils::GetDirectoryUtf8(path);
     return BML_Strdup(result.c_str());
-}
-
-// Drive and directory as separate outputs
-int BML_CDECL BML_GetDriveAndDirectoryA(const char *path, char **drive, char **directory) {
-    if (!drive || !directory) return 0;
-    ResetPointerPair(drive, directory);
-    if (!path) return 0;
-
-    auto result = utils::GetDriveAndDirectoryA(path);
-    char *tmpDrive = BML_Strdup(result.first.c_str());
-    char *tmpDir = BML_Strdup(result.second.c_str());
-
-    if (tmpDrive && tmpDir) {
-        *drive = tmpDrive;
-        *directory = tmpDir;
-        return 1;
-    }
-
-    free(tmpDrive);
-    free(tmpDir);
-    return 0;
-}
-
-int BML_CDECL BML_GetDriveAndDirectoryW(const wchar_t *path, wchar_t **drive, wchar_t **directory) {
-    if (!drive || !directory) return 0;
-    ResetPointerPair(drive, directory);
-    if (!path) return 0;
-
-    auto result = utils::GetDriveAndDirectoryW(path);
-
-    wchar_t *tmpDrive = CopyWString(result.first);
-    wchar_t *tmpDir = CopyWString(result.second);
-
-    if (tmpDrive && tmpDir) {
-        *drive = tmpDrive;
-        *directory = tmpDir;
-        return 1;
-    }
-
-    free(tmpDrive);
-    free(tmpDir);
-    return 0;
 }
 
 int BML_CDECL BML_GetDriveAndDirectoryUtf8(const char *path, char **drive, char **directory) {
@@ -951,34 +769,10 @@ int BML_CDECL BML_GetDriveAndDirectoryUtf8(const char *path, char **drive, char 
     return 0;
 }
 
-char *BML_CDECL BML_GetFileNameA(const char *path) {
-    if (!path) return nullptr;
-    std::string result = utils::GetFileNameA(path);
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_GetFileNameW(const wchar_t *path) {
-    if (!path) return nullptr;
-    std::wstring result = utils::GetFileNameW(path);
-    return CopyWString(result);
-}
-
 char *BML_CDECL BML_GetFileNameUtf8(const char *path) {
     if (!path) return nullptr;
     std::string result = utils::GetFileNameUtf8(path);
     return BML_Strdup(result.c_str());
-}
-
-char *BML_CDECL BML_GetExtensionA(const char *path) {
-    if (!path) return nullptr;
-    std::string result = utils::GetExtensionA(path);
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_GetExtensionW(const wchar_t *path) {
-    if (!path) return nullptr;
-    std::wstring result = utils::GetExtensionW(path);
-    return CopyWString(result);
 }
 
 char *BML_CDECL BML_GetExtensionUtf8(const char *path) {
@@ -987,34 +781,10 @@ char *BML_CDECL BML_GetExtensionUtf8(const char *path) {
     return BML_Strdup(result.c_str());
 }
 
-char *BML_CDECL BML_RemoveExtensionA(const char *path) {
-    if (!path) return nullptr;
-    std::string result = utils::RemoveExtensionA(path);
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_RemoveExtensionW(const wchar_t *path) {
-    if (!path) return nullptr;
-    std::wstring result = utils::RemoveExtensionW(path);
-    return CopyWString(result);
-}
-
 char *BML_CDECL BML_RemoveExtensionUtf8(const char *path) {
     if (!path) return nullptr;
     std::string result = utils::RemoveExtensionUtf8(path);
     return BML_Strdup(result.c_str());
-}
-
-char *BML_CDECL BML_CombinePathA(const char *path1, const char *path2) {
-    if (!path1 || !path2) return nullptr;
-    std::string result = utils::CombinePathA(path1, path2);
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_CombinePathW(const wchar_t *path1, const wchar_t *path2) {
-    if (!path1 || !path2) return nullptr;
-    std::wstring result = utils::CombinePathW(path1, path2);
-    return CopyWString(result);
 }
 
 char *BML_CDECL BML_CombinePathUtf8(const char *path1, const char *path2) {
@@ -1023,85 +793,26 @@ char *BML_CDECL BML_CombinePathUtf8(const char *path1, const char *path2) {
     return BML_Strdup(result.c_str());
 }
 
-char *BML_CDECL BML_NormalizePathA(const char *path) {
-    if (!path) return nullptr;
-    std::string result = utils::NormalizePathA(path);
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_NormalizePathW(const wchar_t *path) {
-    if (!path) return nullptr;
-    std::wstring result = utils::NormalizePathW(path);
-    return CopyWString(result);
-}
-
 char *BML_CDECL BML_NormalizePathUtf8(const char *path) {
     if (!path) return nullptr;
     std::string result = utils::NormalizePathUtf8(path);
     return BML_Strdup(result.c_str());
 }
 
-// Path validation
-int BML_CDECL BML_IsPathValidA(const char *path) {
-    return path ? (utils::IsPathValidA(path) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_IsPathValidW(const wchar_t *path) {
-    return path ? (utils::IsPathValidW(path) ? 1 : 0) : 0;
-}
-
 int BML_CDECL BML_IsPathValidUtf8(const char *path) {
     return path ? (utils::IsPathValidUtf8(path) ? 1 : 0) : 0;
-}
-
-// Path type checks
-int BML_CDECL BML_IsAbsolutePathA(const char *path) {
-    return path ? (utils::IsAbsolutePathA(path) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_IsAbsolutePathW(const wchar_t *path) {
-    return path ? (utils::IsAbsolutePathW(path) ? 1 : 0) : 0;
 }
 
 int BML_CDECL BML_IsAbsolutePathUtf8(const char *path) {
     return path ? (utils::IsAbsolutePathUtf8(path) ? 1 : 0) : 0;
 }
 
-int BML_CDECL BML_IsRelativePathA(const char *path) {
-    return path ? (utils::IsRelativePathA(path) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_IsRelativePathW(const wchar_t *path) {
-    return path ? (utils::IsRelativePathW(path) ? 1 : 0) : 0;
-}
-
 int BML_CDECL BML_IsRelativePathUtf8(const char *path) {
     return path ? (utils::IsRelativePathUtf8(path) ? 1 : 0) : 0;
 }
 
-int BML_CDECL BML_IsPathRootedA(const char *path) {
-    return path ? (utils::IsPathRootedA(path) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_IsPathRootedW(const wchar_t *path) {
-    return path ? (utils::IsPathRootedW(path) ? 1 : 0) : 0;
-}
-
 int BML_CDECL BML_IsPathRootedUtf8(const char *path) {
     return path ? (utils::IsPathRootedUtf8(path) ? 1 : 0) : 0;
-}
-
-// Path resolution
-char *BML_CDECL BML_ResolvePathA(const char *path) {
-    if (!path) return nullptr;
-    std::string result = utils::ResolvePathA(path);
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_ResolvePathW(const wchar_t *path) {
-    if (!path) return nullptr;
-    std::wstring result = utils::ResolvePathW(path);
-    return CopyWString(result);
 }
 
 char *BML_CDECL BML_ResolvePathUtf8(const char *path) {
@@ -1110,48 +821,16 @@ char *BML_CDECL BML_ResolvePathUtf8(const char *path) {
     return BML_Strdup(result.c_str());
 }
 
-char *BML_CDECL BML_MakeRelativePathA(const char *path, const char *basePath) {
-    if (!path || !basePath) return nullptr;
-    std::string result = utils::MakeRelativePathA(path, basePath);
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_MakeRelativePathW(const wchar_t *path, const wchar_t *basePath) {
-    if (!path || !basePath) return nullptr;
-    std::wstring result = utils::MakeRelativePathW(path, basePath);
-    return CopyWString(result);
-}
-
 char *BML_CDECL BML_MakeRelativePathUtf8(const char *path, const char *basePath) {
     if (!path || !basePath) return nullptr;
     std::string result = utils::MakeRelativePathUtf8(path, basePath);
     return BML_Strdup(result.c_str());
 }
 
-// System paths
-char *BML_CDECL BML_GetTempPathA() {
-    std::string result = utils::GetTempPathA();
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_GetTempPathW() {
-    std::wstring result = utils::GetTempPathW();
-    return CopyWString(result);
-}
-
+// System paths and attributes (UTF-8)
 char *BML_CDECL BML_GetTempPathUtf8() {
     std::string result = utils::GetTempPathUtf8();
     return BML_Strdup(result.c_str());
-}
-
-char *BML_CDECL BML_GetCurrentDirectoryA() {
-    std::string result = utils::GetCurrentDirectoryA();
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_GetCurrentDirectoryW() {
-    std::wstring result = utils::GetCurrentDirectoryW();
-    return CopyWString(result);
 }
 
 char *BML_CDECL BML_GetCurrentDirectoryUtf8() {
@@ -1159,26 +838,8 @@ char *BML_CDECL BML_GetCurrentDirectoryUtf8() {
     return BML_Strdup(result.c_str());
 }
 
-int BML_CDECL BML_SetCurrentDirectoryA(const char *path) {
-    return path ? (utils::SetCurrentDirectoryA(path) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_SetCurrentDirectoryW(const wchar_t *path) {
-    return path ? (utils::SetCurrentDirectoryW(path) ? 1 : 0) : 0;
-}
-
 int BML_CDECL BML_SetCurrentDirectoryUtf8(const char *path) {
     return path ? (utils::SetCurrentDirectoryUtf8(path) ? 1 : 0) : 0;
-}
-
-char *BML_CDECL BML_GetExecutablePathA() {
-    std::string result = utils::GetExecutablePathA();
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_GetExecutablePathW() {
-    std::wstring result = utils::GetExecutablePathW();
-    return CopyWString(result);
 }
 
 char *BML_CDECL BML_GetExecutablePathUtf8() {
@@ -1186,35 +847,8 @@ char *BML_CDECL BML_GetExecutablePathUtf8() {
     return BML_Strdup(result.c_str());
 }
 
-// File properties
-int64_t BML_CDECL BML_GetFileSizeA(const char *path) {
-    return path ? utils::GetFileSizeA(path) : -1;
-}
-
-int64_t BML_CDECL BML_GetFileSizeW(const wchar_t *path) {
-    return path ? utils::GetFileSizeW(path) : -1;
-}
-
 int64_t BML_CDECL BML_GetFileSizeUtf8(const char *path) {
     return path ? utils::GetFileSizeUtf8(path) : -1;
-}
-
-int BML_CDECL BML_GetFileTimeA(const char *path, int64_t *creationTime, int64_t *lastAccessTime, int64_t *lastWriteTime) {
-    if (!path || !utils::PathExistsA(path))
-        return StoreMissingFileTimeResult(creationTime, lastAccessTime, lastWriteTime);
-
-    utils::FileTime ft = utils::GetFileTimeA(path);
-    StoreFileTimeResult(ft, creationTime, lastAccessTime, lastWriteTime);
-    return 1;
-}
-
-int BML_CDECL BML_GetFileTimeW(const wchar_t *path, int64_t *creationTime, int64_t *lastAccessTime, int64_t *lastWriteTime) {
-    if (!path || !utils::PathExistsW(path))
-        return StoreMissingFileTimeResult(creationTime, lastAccessTime, lastWriteTime);
-
-    utils::FileTime ft = utils::GetFileTimeW(path);
-    StoreFileTimeResult(ft, creationTime, lastAccessTime, lastWriteTime);
-    return 1;
 }
 
 int BML_CDECL BML_GetFileTimeUtf8(const char *path, int64_t *creationTime, int64_t *lastAccessTime, int64_t *lastWriteTime) {
@@ -1226,27 +860,7 @@ int BML_CDECL BML_GetFileTimeUtf8(const char *path, int64_t *creationTime, int64
     return 1;
 }
 
-// File I/O
-char *BML_CDECL BML_ReadTextFileA(const char *path) {
-    if (!path) return nullptr;
-    const int64_t fileSize = utils::GetFileSizeA(path);
-    if (fileSize < 0) return nullptr;
-
-    std::string result = utils::ReadTextFileA(path);
-    if (result.empty() && fileSize > 0) return nullptr;
-    return BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_ReadTextFileW(const wchar_t *path) {
-    if (!path) return nullptr;
-    const int64_t fileSize = utils::GetFileSizeW(path);
-    if (fileSize < 0) return nullptr;
-
-    std::wstring result = utils::ReadTextFileW(path);
-    if (result.empty() && fileSize > 0) return nullptr;
-    return CopyWString(result);
-}
-
+// UTF-8 file I/O
 char *BML_CDECL BML_ReadTextFileUtf8(const char *path) {
     if (!path) return nullptr;
     const int64_t fileSize = utils::GetFileSizeUtf8(path);
@@ -1257,42 +871,8 @@ char *BML_CDECL BML_ReadTextFileUtf8(const char *path) {
     return BML_Strdup(result.c_str());
 }
 
-int BML_CDECL BML_WriteTextFileA(const char *path, const char *content) {
-    return (path && content) ? (utils::WriteTextFileA(path, content) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_WriteTextFileW(const wchar_t *path, const wchar_t *content) {
-    return (path && content) ? (utils::WriteTextFileW(path, content) ? 1 : 0) : 0;
-}
-
 int BML_CDECL BML_WriteTextFileUtf8(const char *path, const char *content) {
     return (path && content) ? (utils::WriteTextFileUtf8(path, content) ? 1 : 0) : 0;
-}
-
-int BML_CDECL BML_ReadBinaryFileA(const char *path, uint8_t **data, size_t *size) {
-    if (!data || !size) return 0;
-    ResetBinaryFileOutput(data, size);
-    if (!path) return 0;
-
-    const int64_t fileSize = utils::GetFileSizeA(path);
-    if (fileSize < 0) return 0;
-    if (fileSize == 0) return 0;
-
-    std::vector<uint8_t> result = utils::ReadBinaryFileA(path);
-    return result.empty() ? 0 : CopyBinaryFileResult(result, data, size);
-}
-
-int BML_CDECL BML_ReadBinaryFileW(const wchar_t *path, uint8_t **data, size_t *size) {
-    if (!data || !size) return 0;
-    ResetBinaryFileOutput(data, size);
-    if (!path) return 0;
-
-    const int64_t fileSize = utils::GetFileSizeW(path);
-    if (fileSize < 0) return 0;
-    if (fileSize == 0) return 0;
-
-    std::vector<uint8_t> result = utils::ReadBinaryFileW(path);
-    return result.empty() ? 0 : CopyBinaryFileResult(result, data, size);
 }
 
 int BML_CDECL BML_ReadBinaryFileUtf8(const char *path, uint8_t **data, size_t *size) {
@@ -1308,112 +888,20 @@ int BML_CDECL BML_ReadBinaryFileUtf8(const char *path, uint8_t **data, size_t *s
     return result.empty() ? 0 : CopyBinaryFileResult(result, data, size);
 }
 
-int BML_CDECL BML_WriteBinaryFileA(const char *path, const uint8_t *data, size_t size) {
-    if (!path || (!data && size != 0)) return 0;
-    std::vector<uint8_t> vec = MakeBinaryFileBuffer(data, size);
-    return utils::WriteBinaryFileA(path, vec) ? 1 : 0;
-}
-
-int BML_CDECL BML_WriteBinaryFileW(const wchar_t *path, const uint8_t *data, size_t size) {
-    if (!path || (!data && size != 0)) return 0;
-    std::vector<uint8_t> vec = MakeBinaryFileBuffer(data, size);
-    return utils::WriteBinaryFileW(path, vec) ? 1 : 0;
-}
-
 int BML_CDECL BML_WriteBinaryFileUtf8(const char *path, const uint8_t *data, size_t size) {
     if (!path || (!data && size != 0)) return 0;
     std::vector<uint8_t> vec = MakeBinaryFileBuffer(data, size);
     return utils::WriteBinaryFileUtf8(path, vec) ? 1 : 0;
 }
 
-// Create temporary files
-char *BML_CDECL BML_CreateTempFileA(const char *prefix) {
-    std::string prefixStr = prefix ? prefix : "";
-    std::string result = utils::CreateTempFileA(prefixStr);
-    return result.empty() ? nullptr : BML_Strdup(result.c_str());
-}
-
-wchar_t *BML_CDECL BML_CreateTempFileW(const wchar_t *prefix) {
-    std::wstring prefixStr = prefix ? prefix : L"";
-    std::wstring result = utils::CreateTempFileW(prefixStr);
-    if (result.empty()) return nullptr;
-
-    return CopyWString(result);
-}
-
+// Create temporary files (UTF-8)
 char *BML_CDECL BML_CreateTempFileUtf8(const char *prefix) {
     std::string prefixStr = prefix ? prefix : "";
     std::string result = utils::CreateTempFileUtf8(prefixStr);
     return result.empty() ? nullptr : BML_Strdup(result.c_str());
 }
 
-// Directory listing
-char **BML_CDECL BML_ListFilesA(const char *dir, const char *pattern, size_t *count) {
-    if (!dir || !count) {
-        if (count) *count = 0;
-        return nullptr;
-    }
-
-    std::string patternStr = pattern ? pattern : "*";
-    std::vector<std::string> result = utils::ListFilesA(dir, patternStr);
-    *count = result.size();
-
-    if (result.empty()) return nullptr;
-
-    char **arr = AllocatePointerArray<char>(result.size());
-    if (!arr) {
-        *count = 0;
-        return nullptr;
-    }
-
-    for (size_t i = 0; i < result.size(); ++i) {
-        arr[i] = BML_Strdup(result[i].c_str());
-        if (!arr[i]) {
-            for (size_t j = 0; j < i; ++j) {
-                free(arr[j]);
-            }
-            free(arr);
-            *count = 0;
-            return nullptr;
-        }
-    }
-
-    return arr;
-}
-
-wchar_t **BML_CDECL BML_ListFilesW(const wchar_t *dir, const wchar_t *pattern, size_t *count) {
-    if (!dir || !count) {
-        if (count) *count = 0;
-        return nullptr;
-    }
-
-    std::wstring patternStr = pattern ? pattern : L"*";
-    std::vector<std::wstring> result = utils::ListFilesW(dir, patternStr);
-    *count = result.size();
-
-    if (result.empty()) return nullptr;
-
-    wchar_t **arr = AllocatePointerArray<wchar_t>(result.size());
-    if (!arr) {
-        *count = 0;
-        return nullptr;
-    }
-
-    for (size_t i = 0; i < result.size(); ++i) {
-        arr[i] = CopyWString(result[i]);
-        if (!arr[i]) {
-            for (size_t j = 0; j < i; ++j) {
-                free(arr[j]);
-            }
-            free(arr);
-            *count = 0;
-            return nullptr;
-        }
-    }
-
-    return arr;
-}
-
+// UTF-8 directory listing
 int BML_CDECL BML_ListFilesUtf8Ex(const char *dir, const char *pattern,
                                     char ***outItems, size_t *outCount) {
     return ListDirectoryEntriesUtf8Ex(
@@ -1434,72 +922,6 @@ char **BML_CDECL BML_ListFilesUtf8(const char *dir, const char *pattern, size_t 
         return nullptr;
     }
     return items;
-}
-
-char **BML_CDECL BML_ListDirectoriesA(const char *dir, const char *pattern, size_t *count) {
-    if (!dir || !count) {
-        if (count) *count = 0;
-        return nullptr;
-    }
-
-    std::string patternStr = pattern ? pattern : "*";
-    std::vector<std::string> result = utils::ListDirectoriesA(dir, patternStr);
-    *count = result.size();
-
-    if (result.empty()) return nullptr;
-
-    char **arr = AllocatePointerArray<char>(result.size());
-    if (!arr) {
-        *count = 0;
-        return nullptr;
-    }
-
-    for (size_t i = 0; i < result.size(); ++i) {
-        arr[i] = BML_Strdup(result[i].c_str());
-        if (!arr[i]) {
-            for (size_t j = 0; j < i; ++j) {
-                free(arr[j]);
-            }
-            free(arr);
-            *count = 0;
-            return nullptr;
-        }
-    }
-
-    return arr;
-}
-
-wchar_t **BML_CDECL BML_ListDirectoriesW(const wchar_t *dir, const wchar_t *pattern, size_t *count) {
-    if (!dir || !count) {
-        if (count) *count = 0;
-        return nullptr;
-    }
-
-    std::wstring patternStr = pattern ? pattern : L"*";
-    std::vector<std::wstring> result = utils::ListDirectoriesW(dir, patternStr);
-    *count = result.size();
-
-    if (result.empty()) return nullptr;
-
-    wchar_t **arr = AllocatePointerArray<wchar_t>(result.size());
-    if (!arr) {
-        *count = 0;
-        return nullptr;
-    }
-
-    for (size_t i = 0; i < result.size(); ++i) {
-        arr[i] = CopyWString(result[i]);
-        if (!arr[i]) {
-            for (size_t j = 0; j < i; ++j) {
-                free(arr[j]);
-            }
-            free(arr);
-            *count = 0;
-            return nullptr;
-        }
-    }
-
-    return arr;
 }
 
 int BML_CDECL BML_ListDirectoriesUtf8Ex(const char *dir, const char *pattern,

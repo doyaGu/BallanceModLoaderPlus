@@ -33,9 +33,11 @@ public:
     // Whether palette is active (defaults or user palette loaded).
     bool IsActive() const;
 
-    // Get config file absolute path (UTF-16). Useful for logs.
+    // Get config file absolute path (UTF-8 / UTF-16). Useful for logs.
+    std::string GetConfigPath() const;
     std::wstring GetConfigPathW() const;
-    // Get themes directory absolute path (UTF-16).
+    // Get themes directory absolute path (UTF-8 / UTF-16).
+    std::string GetThemesDir() const;
     std::wstring GetThemesDirW() const;
 
     // Utility helpers (need to be public for parser helpers)

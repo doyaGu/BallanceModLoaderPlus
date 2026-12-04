@@ -38,8 +38,8 @@ public:
     void ApplyConfig();
     bool OnModifyConfig(const char *category, const char *key, Property *property);
 
-    void OnLoad(ModContext &bml, Logger &logger, const std::wstring &gameDirectory,
-                const std::wstring &loaderDirectory, const std::wstring &tempDirectory);
+    void OnLoad(ModContext &bml, Logger &logger, const std::string &gameDirectory,
+                const std::string &loaderDirectory, const std::string &tempDirectory);
     void OnUnload();
     void OnLoadObject(const char *filename);
     void OnLoadScript(CKBehavior *script);
@@ -61,11 +61,11 @@ private:
     };
 
     struct LoadAttempt;
-    bool LoadMap(const std::wstring &path);
-    bool BeginLoad(const std::wstring &path, LoadOrigin origin, std::string &error);
+    bool LoadMap(const std::string &path);
+    bool BeginLoad(const std::string &path, LoadOrigin origin, std::string &error);
     bool IsRuntimeReady() const;
     void BindMenuEntry();
-    bool PublishLoadMetadata(const std::wstring &path, std::uint64_t attempt);
+    bool PublishLoadMetadata(const std::string &path, std::uint64_t attempt);
     void PollLoadResult();
     void TryCompleteLoad();
     void CompleteLoadSuccess();
@@ -83,7 +83,7 @@ private:
     CKContext *m_CKContext = nullptr;
     Logger *m_Logger = nullptr;
     BML_DataShare *m_DataShare = nullptr;
-    std::wstring m_MapsDirectory;
+    std::string m_MapsDirectory;
     std::unique_ptr<LoadAttempt> m_LoadAttempt;
     std::uint64_t m_NextLoadAttempt = 1;
 

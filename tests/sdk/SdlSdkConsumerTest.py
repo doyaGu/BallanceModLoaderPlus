@@ -194,6 +194,40 @@ endif()
     c_manifest = bml_cli.read_mod_abi(c_module)
     assert c_manifest["extensions"] == {}
 
+    # Also build and execute a relocated-SDK pure-C utility consumer linked directly
+    # against BML::BML to verify dynamic linkage and runtime execution of retained BML.h exports.
+    c_util_source = work / "pure-c-util"
+    c_util_source.mkdir()
+    shutil.copy2(Path(__file__).resolve().parent.parent / "abi/BmlCAbiLinkTest.c",
+                 c_util_source / "BmlCAbiLinkTest.c")
+    rpath_dirs = ";".join(dict.fromkeys([
+        str(loader.parent),
+        str(host / "Bin"),
+        *(str(lib.parent) for lib in libraries),
+    ]))
+    (c_util_source / "CMakeLists.txt").write_text('''cmake_minimum_required(VERSION 3.25)
+project(RelocatedPureCUtilConsumer LANGUAGES C)
+find_package(BML CONFIG REQUIRED)
+add_executable(RelocatedPureCUtilConsumer BmlCAbiLinkTest.c)
+target_compile_features(RelocatedPureCUtilConsumer PRIVATE c_std_11)
+target_link_libraries(RelocatedPureCUtilConsumer PRIVATE BML::BML)
+if(NOT WIN32 AND RUNTIME_DIRS)
+    set_target_properties(RelocatedPureCUtilConsumer PROPERTIES BUILD_RPATH "${RUNTIME_DIRS}")
+endif()
+''', encoding="utf-8")
+    c_util_build = work / "pure-c-util-build"
+    print(run(args.cmake, *generator_options, "-S", str(c_util_source), "-B", str(c_util_build),
+              f"-DCMAKE_PREFIX_PATH={sdk}", f"-DCMAKE_BUILD_TYPE={args.configuration}",
+              f"-DRUNTIME_DIRS={rpath_dirs}"))
+    print(run(args.cmake, "--build", str(c_util_build), "--config", args.configuration))
+    c_util_exe = next(c_util_build.rglob(
+        "RelocatedPureCUtilConsumer.exe" if os.name == "nt" else "RelocatedPureCUtilConsumer"))
+    c_util_env = os.environ.copy()
+    if os.name == "nt":
+        extra_paths = os.pathsep.join(dict.fromkeys([str(loader.parent), *(str(lib.parent) for lib in libraries)]))
+        c_util_env["PATH"] = extra_paths + os.pathsep + c_util_env.get("PATH", "")
+    run(str(c_util_exe), env=c_util_env)
+
     friendly_build = work / "native-example-build"
     print(run(args.cmake, *generator_options, "-S", str(sdk / "examples/native-mod"), "-B", str(friendly_build),
               f"-DCMAKE_PREFIX_PATH={sdk}", f"-DCMAKE_BUILD_TYPE={args.configuration}"))

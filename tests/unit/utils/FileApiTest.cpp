@@ -103,6 +103,13 @@ TEST(FileApiTest, ReadWriteTextAndBytesWithUtf8AndEdgeCases) {
     auto emptySize = BML::File::Size(emptyPath);
     ASSERT_TRUE(emptySize);
     EXPECT_EQ(emptySize.Value(), 0);
+    {
+        uint8_t *rawEmpty = reinterpret_cast<uint8_t *>(0x1);
+        size_t rawEmptySize = 42u;
+        EXPECT_EQ(BML_ReadBinaryFileUtf8(emptyPath.c_str(), &rawEmpty, &rawEmptySize), 0);
+        EXPECT_EQ(rawEmpty, nullptr);
+        EXPECT_EQ(rawEmptySize, 0u);
+    }
     auto readEmpty = BML::File::ReadBytes(emptyPath);
     ASSERT_TRUE(readEmpty);
     EXPECT_TRUE(readEmpty.Value().empty());

@@ -142,6 +142,57 @@ target_compile_definitions(BehaviorBlockHeadersCompile PRIVATE "BML_EXPORTS")
 set_target_properties(BehaviorBlockHeadersCompile PROPERTIES FOLDER "Tests")
 set_property(TARGET BehaviorBlockHeadersCompile PROPERTY CXX_STANDARD 17)
 
+add_executable(BmlCAbiLinkTest BmlCAbiLinkTest.c)
+target_compile_features(BmlCAbiLinkTest PRIVATE c_std_11)
+target_link_libraries(BmlCAbiLinkTest PRIVATE BML::BML)
+set_target_properties(BmlCAbiLinkTest PROPERTIES
+        FOLDER "Tests"
+        LINKER_LANGUAGE C)
+if (NOT WIN32)
+    set(_bml_c_abi_rpaths "$<TARGET_FILE_DIR:BML>")
+    if (TARGET CK2)
+        list(APPEND _bml_c_abi_rpaths "$<TARGET_FILE_DIR:CK2>")
+    endif ()
+    if (TARGET VxMath)
+        list(APPEND _bml_c_abi_rpaths "$<TARGET_FILE_DIR:VxMath>")
+    endif ()
+    if (BML_RUNTIME_SDL AND TARGET SDL3::SDL3)
+        list(APPEND _bml_c_abi_rpaths "$<TARGET_FILE_DIR:SDL3::SDL3>")
+    endif ()
+    set_target_properties(BmlCAbiLinkTest PROPERTIES BUILD_RPATH "${_bml_c_abi_rpaths}")
+endif ()
+add_test(NAME BmlCAbiLinkTest COMMAND $<TARGET_FILE:BmlCAbiLinkTest>)
+set_tests_properties(BmlCAbiLinkTest PROPERTIES LABELS "abi")
+if (WIN32)
+    set(_bml_c_abi_path_mods "PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>")
+    if (TARGET CK2)
+        list(APPEND _bml_c_abi_path_mods "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>")
+    endif ()
+    if (TARGET VxMath)
+        list(APPEND _bml_c_abi_path_mods "PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>")
+    endif ()
+    if (BML_RUNTIME_SDL AND TARGET SDL3::SDL3)
+        list(APPEND _bml_c_abi_path_mods "PATH=path_list_prepend:$<TARGET_FILE_DIR:SDL3::SDL3>")
+    endif ()
+    set_tests_properties(BmlCAbiLinkTest PROPERTIES
+            ENVIRONMENT_MODIFICATION "${_bml_c_abi_path_mods}")
+endif ()
+
+set(_bml_export_abi_args
+        --binary "$<TARGET_FILE:BML>"
+        --header "${BML_INCLUDE_DIR}/BML/BML.h")
+if (MSVC AND EXISTS "${BML_DUMPBIN}")
+    list(APPEND _bml_export_abi_args
+            --dumpbin "${BML_DUMPBIN}"
+            --import-lib "$<TARGET_LINKER_FILE:BML>")
+endif ()
+add_test(
+        NAME BmlExportAbiTest
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/BmlExportAbiTest.py"
+        ${_bml_export_abi_args}
+)
+set_tests_properties(BmlExportAbiTest PROPERTIES LABELS "abi")
+
 if (MSVC AND EXISTS "${BML_DUMPBIN}")
     add_test(
             NAME ImcDllExportAbiTest
@@ -161,6 +212,4 @@ if (MSVC AND EXISTS "${BML_DUMPBIN}")
     )
     set_tests_properties(InterfaceDllExportAbiTest PROPERTIES
             LABELS "interface;abi")
-
-
 endif ()

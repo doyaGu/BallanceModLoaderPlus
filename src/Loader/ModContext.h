@@ -34,6 +34,7 @@ struct SDL_IOStream;
 #include "Api/InputApi.h"
 #include "Api/BuiApi.h"
 #include "Loader/ModLoader.h"
+#include "Loader/ModDataPathRegistry.h"
 #include "DataShare/DataShare.h"
 #include "Console/CommandContext.h"
 #include "Console/Shell/ShellEnvironment.h"
@@ -195,7 +196,7 @@ public:
     void FlushConfigChanges(bool saveAll = false, bool dispatchNotifications = true);
     bool UnregisterNativeCommands(const void *module) noexcept;
     void ClearCommands();
-    void SetModDataPath(const ModRecord *mod, const std::wstring &root);
+    void SetModDataPath(const ModRecord *mod, const std::string &rootUtf8);
     void RemoveModDataPath(const ModRecord *mod);
 
     ModLoader &GetModLoader() { return m_Loader; }
@@ -281,7 +282,6 @@ public:
     Logger *GetLogger() const { return m_Logger; }
     void WriteLogLine(const std::string &line);
 
-    const wchar_t *GetDirectory(DirectoryType type);
     const char *GetDirectoryUtf8(DirectoryType type);
 
     BML::CommandContext &GetCommandContext() { return m_CommandContext; }
@@ -313,6 +313,7 @@ public:
 
     CKTimeManager *GetTimeManager() { return m_TimeManager; }
 #ifdef BML_TEST
+    void SetPathManagerForTest(CKPathManager *manager) { m_PathManager = manager; }
     void SetTimeManagerForTest(CKTimeManager *tm) noexcept { m_TimeManager = tm; }
 #endif
 
@@ -582,14 +583,7 @@ private:
         const std::string &ownerId, BehaviorRetirement mode) noexcept;
     bool CleanupModRegistrations(const std::string &ownerId) noexcept;
     bool CanScheduleTimer() const;
-    using ModDataPathKey = std::pair<int, std::string>;
-    struct ModDataPathRegistration {
-        std::size_t Owners = 0;
-        bool Added = false;
-    };
-    void ReleaseModDataPath(const ModDataPathKey &path);
-    std::map<ModDataPathKey, ModDataPathRegistration> m_ModDataPathRegistrations;
-    std::unordered_map<const ModRecord *, std::array<ModDataPathKey, 5>> m_ModDataPaths;
+    BML::ModDataPathRegistry m_ModDataPathRegistry;
     bool m_Inited = false;
     bool m_ApiAccessClosed = false;
     InitStages m_InitStages{};
@@ -614,17 +608,11 @@ private:
     std::shared_ptr<BML::ScriptExtensionState> m_ScriptExtensionState;
 #endif
 
-    std::wstring m_WorkingDir;
-    std::wstring m_TempDir;
-    std::wstring m_GameDir;
-    std::wstring m_LoaderDir;
-    std::wstring m_ConfigDir;
-
-    std::string m_WorkingDirUtf8;
-    std::string m_TempDirUtf8;
-    std::string m_GameDirUtf8;
-    std::string m_LoaderDirUtf8;
-    std::string m_ConfigDirUtf8;
+    std::string m_WorkingDir;
+    std::string m_TempDir;
+    std::string m_GameDir;
+    std::string m_LoaderDir;
+    std::string m_ConfigDir;
 
     BML::CommandContext m_CommandContext;
     std::unique_ptr<BML::Api::CommandApi> m_CommandApi;

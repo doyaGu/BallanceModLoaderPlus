@@ -101,7 +101,7 @@ false 结束。失败的 Result 取值抛出 `BML::ResultError`（派生自 `std
 | `Imc.h/.hpp`、`ImcWire.hpp` | 生成的跨 Mod RPC、future、Topic |
 | `Interface.h/.hpp` | 声明 provider 依赖的进程内 C 表（通过 `BML_GetModInterfaceFor` 查询） |
 | `File.hpp` | `BML::File` 与 `BML::Path` UTF-8 文件、目录与路径工具（由 `Mod.hpp` 自动包含） |
-| BML.h | 既有 C 内存、编码、路径、文件、ZIP 工具 |
+| `BML.h` | 独立 C 内存分配、UTF-8 文件/路径/ZIP、终端 ANSI 与显式 UTF-8/UTF-16 工具 |
 | Engine.h/.hpp、ImGui.h/.hpp | 显式选择的 CK2/VxMath 和宿主 ImGui 互操作 |
 
 服务 `.h` 可用纯 C11 编译（不含 C++ 包装命名空间），`.hpp` 提供模块内 C++20 包装

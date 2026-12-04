@@ -40,8 +40,8 @@ struct ScriptModReloadSourceSnapshot {
     std::vector<ScriptLibraryUse> SourceLibraries;
     std::vector<ScriptSourceDependency> SourceDependencies;
     std::vector<ScriptSourceIncludeEdge> SourceIncludeEdges;
-    std::wstring StagedRoot;
-    std::string DiagnosticStagedRootUtf8;
+    std::string StagedRoot;
+    bool OwnsStagedRoot = false;
     std::string DiagnosticDisplayRootUtf8;
 
     ScriptModReloadSourceSnapshot() = default;

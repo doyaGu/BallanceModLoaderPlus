@@ -142,6 +142,7 @@ set(BML_PUBLIC_HEADERS
 set(BML_LOADER_PRIVATE_HEADERS
         Loader/LoaderServices.h
         Loader/ModContext.h
+        Loader/ModDataPathRegistry.h
         Loader/ModDefinitionValidation.h
         Loader/ModRecord.h
         Loader/ModVersion.h
@@ -158,6 +159,7 @@ set(BML_LOADER_SOURCES
         Loader/ModCallFrame.cpp
         Loader/ModRecord.cpp
         Loader/ModContext.cpp
+        Loader/ModDataPathRegistry.cpp
         Loader/ModDefinitionValidation.cpp
         Loader/ModLoader.cpp
         Loader/ModManager.cpp
@@ -426,6 +428,7 @@ set(BML_HOOK_PRIVATE_HEADERS
         Hooks/InputCursor.h
         Hooks/RenderHook.h
         Hooks/VTablePatch.h
+        Hooks/VTablePatchWin32PageQuery.h
 )
 
 set(BML_HOOK_SOURCES

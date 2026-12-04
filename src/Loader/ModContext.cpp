@@ -19,6 +19,7 @@
 
 #include "BML/BML.h"
 #include "Api/BuiltinCapabilities.h"
+#include "Engine/Text.h"
 #include "Timer/TimerScheduler.h"
 #include "Api/InterfaceRegistry.h"
 #include "Api/CommandApi.h"
@@ -381,6 +382,7 @@ void ModContext::ClearManagers() noexcept {
     m_RenderManager = nullptr;
     m_SoundManager = nullptr;
     m_TimeManager = nullptr;
+    m_ModDataPathRegistry.Clear();
 }
 
 void ModContext::RollbackInit() noexcept {
@@ -418,9 +420,8 @@ void ModContext::RollbackInit() noexcept {
     }
     if (m_InitStages.Directories) {
         if (!m_TempDir.empty()) {
-            utils::DeleteDirectoryW(m_TempDir);
+            utils::DeleteDirectoryUtf8(m_TempDir);
             m_TempDir.clear();
-            m_TempDirUtf8.clear();
         }
         m_InitStages.Directories = false;
     }
@@ -435,7 +436,7 @@ bool ModContext::Init() {
         m_InitStages.Directories = true;
 
         m_UiFonts = std::make_unique<BML::UI::FontRuntime>(
-            utils::CombinePathUtf8(m_LoaderDirUtf8, "Fonts"));
+            utils::CombinePathUtf8(m_LoaderDir, "Fonts"));
         m_InitStages.UiFonts = true;
 
         InitLogger();
@@ -595,9 +596,8 @@ bool ModContext::Shutdown() {
 
     if (m_InitStages.Directories) {
         if (!m_TempDir.empty()) {
-            utils::DeleteDirectoryW(m_TempDir);
+            utils::DeleteDirectoryUtf8(m_TempDir);
             m_TempDir.clear();
-            m_TempDirUtf8.clear();
         }
         m_InitStages.Directories = false;
     }
@@ -1110,7 +1110,7 @@ void ModContext::WriteShellError(std::string_view message) {
 std::wstring ModContext::GetShellEnvironmentPath() const {
     if (m_LoaderDir.empty())
         return {};
-    return utils::CombinePathW(m_LoaderDir, kShellStateFileName);
+    return utils::CombinePathW(utils::Utf8ToUtf16(m_LoaderDir), kShellStateFileName);
 }
 
 void ModContext::LoadShellEnvironment() {
@@ -1220,9 +1220,8 @@ bool ModContext::LoadConfig(::Config *config) {
     if (modId.empty())
         return false;
 
-    const std::wstring configPath = utils::CombinePathW(
-        utils::CombinePathW(m_LoaderDir, L"Configs"),
-        utils::ToWString(modId) + L".cfg");
+    const std::wstring configPath = utils::Utf8ToUtf16(
+        utils::CombinePathUtf8(utils::CombinePathUtf8(m_LoaderDir, "Configs"), modId + ".cfg"));
     const bool loaded = config->Load(configPath.c_str());
     if (config->GetLoadStatus() == ::Config::LoadStatus::Failed && m_Logger) {
         m_Logger->Error("Could not load config for mod %s (error %lu). Existing values are preserved; "
@@ -1243,9 +1242,8 @@ bool ModContext::SaveConfig(::Config *config, bool snapshotModMetadata) {
     if (modId.empty())
         return false;
 
-    const std::wstring configPath = utils::CombinePathW(
-        utils::CombinePathW(m_LoaderDir, L"Configs"),
-        utils::ToWString(modId) + L".cfg");
+    const std::wstring configPath = utils::Utf8ToUtf16(
+        utils::CombinePathUtf8(utils::CombinePathUtf8(m_LoaderDir, "Configs"), modId + ".cfg"));
     return config->Save(configPath.c_str());
 }
 
@@ -1335,7 +1333,7 @@ void ModContext::FlushConfigChanges(bool saveAll, bool dispatchNotifications) {
         m_Services->FlushConfig(saveAll, dispatchNotifications);
 }
 
-const wchar_t *ModContext::GetDirectory(DirectoryType type) {
+const char *ModContext::GetDirectoryUtf8(DirectoryType type) {
     switch (type) {
     case BML_DIR_WORKING:
         return m_WorkingDir.c_str();
@@ -1347,25 +1345,6 @@ const wchar_t *ModContext::GetDirectory(DirectoryType type) {
         return m_LoaderDir.c_str();
     case BML_DIR_CONFIG:
         return m_ConfigDir.c_str();
-    default:
-        break;
-    }
-
-    return nullptr;
-}
-
-const char *ModContext::GetDirectoryUtf8(DirectoryType type) {
-    switch (type) {
-    case BML_DIR_WORKING:
-        return m_WorkingDirUtf8.c_str();
-    case BML_DIR_TEMP:
-        return m_TempDirUtf8.c_str();
-    case BML_DIR_GAME:
-        return m_GameDirUtf8.c_str();
-    case BML_DIR_LOADER:
-        return m_LoaderDirUtf8.c_str();
-    case BML_DIR_CONFIG:
-        return m_ConfigDirUtf8.c_str();
     default:
         break;
     }
@@ -1893,34 +1872,32 @@ void ModContext::OnPostLifeUp() {
 }
 
 void ModContext::InitDirectories() {
-    m_WorkingDir = utils::GetCurrentDirectoryW();
-    m_WorkingDirUtf8 = utils::Utf16ToUtf8(m_WorkingDir);
-    m_GameDir = ResolveGameDirectoryFromExecutable(utils::GetExecutablePathW());
-    m_GameDirUtf8 = utils::Utf16ToUtf8(m_GameDir);
+    m_WorkingDir = utils::GetCurrentDirectoryUtf8();
+    const std::wstring gameDirW = ResolveGameDirectoryFromExecutable(utils::GetExecutablePathW());
+    m_GameDir = utils::Utf16ToUtf8(gameDirW);
 
     // Set up loader directory
-    m_LoaderDir = ResolveLoaderDirectory(m_GameDir);
-    utils::CreateFileTreeW(m_LoaderDir);
-    m_LoaderDirUtf8 = utils::ToString(m_LoaderDir);
+    const std::wstring loaderDirW = ResolveLoaderDirectory(gameDirW);
+    utils::CreateFileTreeW(loaderDirW);
+    m_LoaderDir = utils::Utf16ToUtf8(loaderDirW);
 
     // Set up temp directory
-    m_TempDir = CreateInstanceTempDirectory(
-        m_LoaderDir,
+    const std::wstring tempDirW = CreateInstanceTempDirectory(
+        loaderDirW,
         static_cast<unsigned long>(BML::Platform::ProcessId()));
-    m_TempDirUtf8 = utils::ToString(m_TempDir);
+    m_TempDir = utils::Utf16ToUtf8(tempDirW);
 
     // Set up config directory
-    m_ConfigDir = utils::CombinePathW(m_LoaderDir, L"Configs");
-    utils::CreateFileTreeW(m_ConfigDir);
-    m_ConfigDirUtf8 = utils::ToString(m_ConfigDir);
+    m_ConfigDir = utils::CombinePathUtf8(m_LoaderDir, "Configs");
+    utils::CreateFileTreeUtf8(m_ConfigDir);
 }
 
 void ModContext::InitLogger() {
-    std::wstring logfilePath = utils::CombinePathW(m_LoaderDir, L"ModLoader.log");
+    const std::string logfilePath = utils::CombinePathUtf8(m_LoaderDir, "ModLoader.log");
 #if BML_RUNTIME_SDL
-    m_LogStream = SDL_IOFromFile(utils::Utf16ToUtf8(logfilePath).c_str(), "wb");
+    m_LogStream = SDL_IOFromFile(logfilePath.c_str(), "wb");
 #else
-    m_LogStream = _wfopen(logfilePath.c_str(), L"wb");
+    m_LogStream = _wfopen(utils::Utf8ToUtf16(logfilePath).c_str(), L"wb");
 #endif
     auto *logger = new Logger("ModLoader");
     Logger::SetDefault(logger);
@@ -2290,108 +2267,16 @@ void ModContext::ClearCommands() {
     m_CommandContext.ClearCommands();
 }
 
-void ModContext::SetModDataPath(const ModRecord *mod, const std::wstring &root) {
-    if (!mod || !m_PathManager)
-        return;
-
-    constexpr std::array<int, 5> categories{
-        DATA_PATH_IDX, DATA_PATH_IDX, DATA_PATH_IDX, BITMAP_PATH_IDX, SOUND_PATH_IDX};
-    constexpr std::array<const wchar_t *, 5> suffixes{
-        L"", L"3D Entities", L"3D Entities/PH", L"Textures", L"Sounds"};
-    const std::wstring base = root.empty() ? std::wstring() : utils::ResolvePathW(root);
-    std::array<ModDataPathKey, 5> desired;
-    for (std::size_t i = 0; i < desired.size(); ++i) {
-        desired[i].first = categories[i];
-        const auto directory = utils::CombinePathW(base, suffixes[i]);
-        if (!base.empty() && utils::DirectoryExistsW(directory)) {
-            std::string path;
-#if BML_RUNTIME_SDL
-            path = utils::Utf16ToUtf8(directory);
-#else
-            if (!utils::TryEncodePathForActiveCodePage(directory, path) &&
-                !utils::TryEncodePathForActiveCodePage(utils::GetShortPathW(directory), path))
-                continue;
-#endif
-            if (!path.empty() && path.back() != '\\' && path.back() != '/') {
-#ifdef _WIN32
-                path += '\\';
-#else
-                path += '/';
-#endif
-            }
-            desired[i].second = path;
-            // Use the engine's spelling for an existing path so aliases share
-            // the same registration and cannot remove each other's entry.
-            XString name = path.c_str();
-            const int index = m_PathManager->GetPathIndex(categories[i], name);
-            if (index >= 0 && m_PathManager->GetPathName(categories[i], index, name) == CK_OK)
-                desired[i].second = name.CStr();
-        }
-    }
-    auto &current = m_ModDataPaths[mod];
-    for (std::size_t i = 0; i < desired.size(); ++i) {
-        if (current[i] == desired[i])
-            continue;
-        if (desired[i].second.empty()) {
-            ReleaseModDataPath(current[i]);
-            current[i] = std::move(desired[i]);
-            continue;
-        }
-        XString next = desired[i].second.c_str();
-        const auto old = m_ModDataPathRegistrations.find(current[i]);
-        // Preserve search priority when an exclusively owned path moves. Shared
-        // or pre-existing engine paths stay in place for their other users.
-        if (old != m_ModDataPathRegistrations.end() && old->second.Added &&
-            old->second.Owners == 1 && !m_ModDataPathRegistrations.contains(desired[i]) &&
-            m_PathManager->GetPathIndex(desired[i].first, next) < 0) {
-            XString previous = current[i].second.c_str();
-            const int index = m_PathManager->GetPathIndex(current[i].first, previous);
-            if (index >= 0) {
-                m_ModDataPathRegistrations.emplace(desired[i], old->second);
-                if (m_PathManager->RenamePath(desired[i].first, index, next) == CK_OK) {
-                    m_ModDataPathRegistrations.erase(old);
-                    current[i] = std::move(desired[i]);
-                    continue;
-                }
-                m_ModDataPathRegistrations.erase(desired[i]);
-            }
-        }
-        auto [registration, inserted] = m_ModDataPathRegistrations.try_emplace(desired[i]);
-        if (inserted && m_PathManager->GetPathIndex(desired[i].first, next) < 0) {
-            if (m_PathManager->AddPath(desired[i].first, next) < 0) {
-                m_ModDataPathRegistrations.erase(registration);
-                if (m_Logger)
-                    m_Logger->Error("Could not register Mod resource path: %s", next.CStr());
-                continue;
-            }
-            registration->second.Added = true;
-        }
-        ++registration->second.Owners;
-        ReleaseModDataPath(current[i]);
-        current[i] = std::move(desired[i]);
-    }
-}
-
-void ModContext::ReleaseModDataPath(const ModDataPathKey &path) {
-    const auto registration = m_ModDataPathRegistrations.find(path);
-    if (registration == m_ModDataPathRegistrations.end() || --registration->second.Owners != 0)
-        return;
-    if (registration->second.Added && m_PathManager) {
-        XString name = path.second.c_str();
-        const int index = m_PathManager->GetPathIndex(path.first, name);
-        if (index >= 0)
-            (void) m_PathManager->RemovePath(path.first, index);
-    }
-    m_ModDataPathRegistrations.erase(registration);
+void ModContext::SetModDataPath(const ModRecord *mod, const std::string &rootUtf8) {
+    m_ModDataPathRegistry.Set(
+        m_PathManager, mod, rootUtf8, [this](const std::string &message) {
+            if (m_Logger)
+                m_Logger->Error("%s", message.c_str());
+        });
 }
 
 void ModContext::RemoveModDataPath(const ModRecord *mod) {
-    const auto owner = m_ModDataPaths.find(mod);
-    if (owner == m_ModDataPaths.end())
-        return;
-    for (const ModDataPathKey &path : owner->second)
-        ReleaseModDataPath(path);
-    m_ModDataPaths.erase(owner);
+    m_ModDataPathRegistry.Remove(m_PathManager, mod);
 }
 
 #if BML_ENABLE_ANGELSCRIPT

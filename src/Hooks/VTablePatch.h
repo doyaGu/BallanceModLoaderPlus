@@ -2,6 +2,7 @@
 #define BML_HOOKS_VTABLE_PATCH_H
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 enum class VTablePatchError {
@@ -66,5 +67,32 @@ private:
     int m_OriginalProtection = 0;
     std::vector<Entry> m_Entries;
 };
+
+#ifdef BML_TEST
+struct VTablePatchTestRegion {
+    std::uintptr_t Begin = 0;
+    std::uintptr_t End = 0;
+    const void *AllocationBase = nullptr;
+    int Protection = 0;
+    bool Committed = true;
+};
+
+struct VTablePatchTestHooks {
+    bool (*Query)(const void *address, VTablePatchTestRegion &region, bool &ok) = nullptr;
+    bool (*Protect)(void *address, std::size_t size, int protection, bool &ok) = nullptr;
+};
+
+class ScopedVTablePatchTestHooks {
+public:
+    explicit ScopedVTablePatchTestHooks(const VTablePatchTestHooks &hooks);
+    ~ScopedVTablePatchTestHooks();
+    ScopedVTablePatchTestHooks(const ScopedVTablePatchTestHooks &) = delete;
+    ScopedVTablePatchTestHooks &operator=(const ScopedVTablePatchTestHooks &) = delete;
+
+private:
+    const VTablePatchTestHooks *m_Previous = nullptr;
+    VTablePatchTestHooks m_Current;
+};
+#endif
 
 #endif // BML_HOOKS_VTABLE_PATCH_H

@@ -25,19 +25,21 @@ void ScriptModReloadSourceSnapshot::Reset() {
     SourceLibraries.clear();
     SourceDependencies.clear();
     SourceIncludeEdges.clear();
-    DiagnosticStagedRootUtf8.clear();
+    StagedRoot.clear();
+    OwnsStagedRoot = false;
     DiagnosticDisplayRootUtf8.clear();
 }
 
 void ScriptModReloadSourceSnapshot::Cleanup() {
-    if (!StagedRoot.empty()) {
-        utils::DeleteDirectoryW(StagedRoot);
-        StagedRoot.clear();
+    if (OwnsStagedRoot && !StagedRoot.empty()) {
+        utils::DeleteDirectoryUtf8(StagedRoot);
     }
+    OwnsStagedRoot = false;
+    StagedRoot.clear();
 }
 
 void ScriptModReloadSourceSnapshot::KeepStagedRoot() {
-    StagedRoot.clear();
+    OwnsStagedRoot = false;
 }
 
 const char *ScriptReloadRollbackBoundary() {
@@ -85,23 +87,23 @@ static void ReplacePathPrefixText(std::string &value, const std::string &from, c
 
 void RewriteReloadSnapshotDiagnosticPaths(const ScriptModReloadSourceSnapshot &snapshot,
                                           ScriptDiagnostic &diagnostic) {
-    if (snapshot.DiagnosticStagedRootUtf8.empty() ||
+    if (snapshot.StagedRoot.empty() ||
         snapshot.DiagnosticDisplayRootUtf8.empty()) {
         return;
     }
 
     ReplacePathPrefixText(diagnostic.EntryPath,
-                          snapshot.DiagnosticStagedRootUtf8,
+                          snapshot.StagedRoot,
                           snapshot.DiagnosticDisplayRootUtf8);
     ReplacePathPrefixText(diagnostic.RawMessage,
-                          snapshot.DiagnosticStagedRootUtf8,
+                          snapshot.StagedRoot,
                           snapshot.DiagnosticDisplayRootUtf8);
     ReplacePathPrefixText(diagnostic.StackTrace,
-                          snapshot.DiagnosticStagedRootUtf8,
+                          snapshot.StagedRoot,
                           snapshot.DiagnosticDisplayRootUtf8);
     for (ScriptCompilerMessage &message : diagnostic.CompilerMessages) {
         ReplacePathPrefixText(message.Section,
-                              snapshot.DiagnosticStagedRootUtf8,
+                              snapshot.StagedRoot,
                               snapshot.DiagnosticDisplayRootUtf8);
     }
 }

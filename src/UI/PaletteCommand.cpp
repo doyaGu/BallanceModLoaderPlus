@@ -3,7 +3,6 @@
 #include <cctype>
 #include <cstdio>
 
-#include "BML/BML.h"
 #include "Loader/ModContext.h"
 #include "Console/Shell/ShellIo.h"
 #include "UI/AnsiPalette.h"
@@ -15,34 +14,28 @@ void PaletteCommand::Execute(ModContext *bml, const std::vector<std::string> &ar
 
     if (args.size() <= 1 || args[1] == "reload") {
         const bool loaded = palette.ReloadFromFile();
-        const std::wstring path = palette.GetConfigPathW();
+        const std::string path = palette.GetConfigPath();
         if (loaded) {
-            char *pathAnsi = BML_Utf16ToAnsi(path.c_str());
-            bml->SendIngameMessage((std::string("[palette] reloaded from ") + pathAnsi + "\n").c_str());
-            delete[] pathAnsi;
+            bml->SendIngameMessage((std::string("[palette] reloaded from ") + path + "\n").c_str());
         } else {
             bml->SendIngameMessage("[palette] no config found, using default.\n");
         }
     } else if (args[1] == "sample") {
-        const bool written = palette.ReloadFromFile();
-        const std::wstring path = palette.GetConfigPathW();
-        char *pathAnsi = BML_Utf16ToAnsi(path.c_str());
+        const bool written = palette.SaveSampleIfMissing();
+        const std::string path = palette.GetConfigPath();
         if (written) {
-            bml->SendIngameMessage((std::string("[palette] sample created: ") + pathAnsi + "\n").c_str());
+            bml->SendIngameMessage((std::string("[palette] sample created: ") + path + "\n").c_str());
         } else {
-            bml->SendIngameMessage((std::string("[palette] sample exists: ") + pathAnsi + "\n").c_str());
+            bml->SendIngameMessage((std::string("[palette] sample exists: ") + path + "\n").c_str());
         }
-        delete[] pathAnsi;
     } else if (args[1] == "list") {
         // List available themes using palette API
         AnsiPalette pal;
         auto names = pal.GetAvailableThemes();
         std::string activeTheme = pal.GetActiveThemeName();
         if (names.empty()) {
-            std::wstring themesDir = pal.GetThemesDirW();
-            char *dirAnsi = BML_Utf16ToAnsi(themesDir.c_str());
-            std::string msg = std::string("[palette] no themes found in ") + (dirAnsi ? dirAnsi : "(null)") + ".";
-            if (dirAnsi) delete[] dirAnsi;
+            const std::string themesDir = pal.GetThemesDir();
+            std::string msg = std::string("[palette] no themes found in ") + themesDir + ".";
             msg += " active: ";
             msg += (activeTheme.empty() ? "none*" : activeTheme.c_str());
             msg += "\n";

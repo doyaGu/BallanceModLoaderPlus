@@ -30,7 +30,7 @@ loader state and one set of host services shared with scripts.
 | Small named bytes shared by Mods | DataShare |
 | Typed services between native and scripts | Generated IMC RPC/Topics/futures |
 | Native provider's process-local C table | Interface.hpp and a declared provider dependency |
-| Existing filesystem/ZIP/encoding/allocation utility | BML.h; release with the documented BML_Free family |
+| UTF-8 filesystem/ZIP, explicit UTF-8/UTF-16, and allocation utilities | `BML.h` (`BML_*Utf8` / `BML_Utf8ToUtf16` / `BML_Utf16ToUtf8`); release with the matching `BML_Free*` family |
 
 `BMLAll.h` is a core aggregate. Engine-dependent Blocks, Guids,
 TypeConvert and raw CK/ImGui access require explicit optional targets. IMod,

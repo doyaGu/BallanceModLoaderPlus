@@ -7,7 +7,7 @@
 #include "PathUtils.h"
 #include "StringUtils.h"
 
-bool MapMenuState::BeginLoad(const std::wstring &path) {
+bool MapMenuState::BeginLoad(const std::string &path) {
     if (m_LoadState != LoadState::Idle || !m_LoadMap)
         return false;
 
@@ -60,25 +60,25 @@ bool MapMenuState::SetMaxDepth(int depth) {
     return true;
 }
 
-void MapMenuState::BindCatalog(std::wstring mapsDirectory, Logger &logger) {
+void MapMenuState::BindCatalog(std::string mapsDirectory, Logger &logger) {
     m_MapsDirectory = std::move(mapsDirectory);
     m_Logger = &logger;
 }
 
 void MapMenuState::RefreshMaps() {
-    const bool directoryExists = utils::DirectoryExistsW(m_MapsDirectory);
+    const bool directoryExists = utils::DirectoryExistsUtf8(m_MapsDirectory);
 
     if (!m_Catalog.Refresh(m_MapsDirectory, m_MaxDepth, m_Logger)) {
         if (m_Logger) {
             m_Logger->Error("Failed to refresh maps directory: %s",
-                            utils::Utf16ToUtf8(m_MapsDirectory).c_str());
+                            m_MapsDirectory.c_str());
         }
         return;
     }
 
     if (!directoryExists && m_Logger) {
         m_Logger->Info("Maps directory does not exist: %s",
-                       utils::Utf16ToUtf8(m_MapsDirectory).c_str());
+                       m_MapsDirectory.c_str());
     }
 
     ++m_CatalogRevision;

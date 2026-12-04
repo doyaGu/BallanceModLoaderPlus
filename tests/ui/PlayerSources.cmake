@@ -39,12 +39,17 @@ set(BML_UI_PLAYER_SOURCES
         "${CMAKE_CURRENT_LIST_DIR}/session/UiAutomationSession.cpp"
         ${BML_UI_SCENARIO_SOURCES}
 )
-target_sources(BML PRIVATE
+target_sources(BML_Objects PRIVATE
         ${BML_UI_PLAYER_SOURCES}
         ${IMGUI_TEST_ENGINE_SOURCES}
         "${CMAKE_CURRENT_LIST_DIR}/player/UiAutomation.h"
         "${CMAKE_CURRENT_LIST_DIR}/player/UiTestFramework.h"
         "${CMAKE_CURRENT_LIST_DIR}/session/UiAutomationSession.h"
+)
+target_include_directories(BML_Objects PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}"
+        ${imgui_test_engine_SOURCE_DIR}
+        ${IMGUI_TEST_ENGINE_DIR}
 )
 target_include_directories(BML PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}"

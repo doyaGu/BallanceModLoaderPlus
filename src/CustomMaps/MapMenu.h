@@ -40,7 +40,7 @@ public:
     explicit MapMenu(MapMenuState::MapLoader loader);
     ~MapMenu();
 
-    void Init(const std::wstring &mapsDirectory, Logger &logger);
+    void Init(const std::string &mapsDirectory, Logger &logger);
     void Shutdown();
 
     bool Open(const std::string &id);

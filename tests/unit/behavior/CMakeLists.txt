@@ -148,15 +148,16 @@ list(FILTER behavior_sources INCLUDE REGEX "^Behavior/.*[.]cpp$")
 list(FILTER behavior_sources EXCLUDE REGEX "/(CKPrototypeSource|Message|Sessions|Script|Text2DView|PhysicsForce)[.]cpp$")
 list(TRANSFORM behavior_sources PREPEND "${BML_SOURCE_DIR}/")
 add_bml_test(BehaviorTransactionFailureTest
-        SOURCES BehaviorTransactionFailureTest.cpp ${behavior_sources}
-        DEPENDENCIES CK2 VxMath
+        SOURCES BehaviorTransactionFailureTest.cpp ${behavior_sources} ${BML_SOURCE_DIR}/Engine/Text.cpp
+        DEPENDENCIES CK2 VxMath BML_StringUtils
 )
 
 add_bml_test(BehaviorLiveAccessTest
         SOURCES
         BehaviorLiveAccessTest.cpp
         ${behavior_sources}
+        ${BML_SOURCE_DIR}/Engine/Text.cpp
         ${BML_SOURCE_DIR}/Behavior/Engine/Message.cpp
         ${BML_SOURCE_DIR}/Behavior/Sessions.cpp
-        DEPENDENCIES CK2 VxMath
+        DEPENDENCIES CK2 VxMath BML_StringUtils
 )

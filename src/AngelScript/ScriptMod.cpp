@@ -723,8 +723,9 @@ void ScriptMod::PublishStagedActivation() {
         m_Context->GetModLoader().ReplaceScriptModDependencies(&m_Record, m_Definition);
         m_Context->SetModDataPath(
             &m_Record,
-            m_Entry.ResourceRootDirectory.empty() ? m_Entry.RootDirectory
-                                                  : m_Entry.ResourceRootDirectory);
+            utils::Utf16ToUtf8(m_Entry.ResourceRootDirectory.empty()
+                                   ? m_Entry.RootDirectory
+                                   : m_Entry.ResourceRootDirectory));
         m_Context->GetModLoader().EnsureScriptModDispatchable(&m_Record);
     } else {
         m_Record.RefreshMetadata(*this);

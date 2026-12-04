@@ -28,7 +28,7 @@ C11 作者直接使用同一份 .h 表。原生和脚本共享同一份 Loader �
 | 命名字节共享 | DataShare |
 | 原生/脚本类型化服务 | 生成的 IMC RPC/Topic/future |
 | 原生 provider 进程内 C 表 | Interface.hpp，并声明 provider 依赖 |
-| 既有文件/ZIP/编码/内存工具 | BML.h，按各自约定 BML_Free |
+| UTF-8 文件/路径/ZIP、显式 UTF-8/UTF-16 与堆分配工具 | `BML.h`（`BML_*Utf8` / `BML_Utf8ToUtf16` / `BML_Utf16ToUtf8`），按对应 `BML_Free*` 释放 |
 
 BMLAll.h 汇总核心。引擎相关 Blocks、Guids、TypeConvert 和直接 CK/ImGui
 访问需要显式扩展目标。IMod、IBML、ScriptHelper 和旧服务虚表已连同私有实现移除。内部身份使用组合的

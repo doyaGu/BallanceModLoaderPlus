@@ -1,4 +1,5 @@
 #include "Behavior/Blocks/Text2DView.h"
+#include "Engine/Text.h"
 
 #include "BML/Guids/Interface.h"
 #include <string>
@@ -73,8 +74,12 @@ Status View::SetFont(int index) {
 }
 
 Status View::SetText(const char *text) {
-    return Write(PinSlot(TextPin, CKPGUID_STRING),
-                 Value::String(text ? text : ""));
+    std::string native;
+    if (!CKText::EncodeNativeText(text ? std::string_view(text) : std::string_view(), native)) {
+        return Failure(Error::InvalidArgument,
+                       "The 2D Text string cannot be encoded for the engine.");
+    }
+    return Write(PinSlot(TextPin, CKPGUID_STRING), Value::String(native));
 }
 
 Status View::SetAlignment(int alignment) {

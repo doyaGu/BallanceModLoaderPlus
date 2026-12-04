@@ -194,7 +194,7 @@ C++ `Interfaces::Reference<Traits>::Open(ctx)` 从 consumer 的 Context 查询�
 | 系统路径及属性 | `GetTempPath`、`GetCurrentDirectory`、`SetCurrentDirectory`、`GetExecutablePath`、`GetFileSize`、`GetFileTime` |
 | 文件内容及枚举 | `ReadTextFile`、`WriteTextFile`、`ReadBinaryFile`、`WriteBinaryFile`、`CreateTempFile`、`ListFiles`、`ListDirectories` |
 
-同时移除公开 `BML_AnsiToUtf16`、`BML_Utf16ToAnsi` 和带编码选择开关的 `BML_ToWString/BML_ToString`。保留显式 `BML_Utf8ToUtf16/BML_Utf16ToUtf8` 与对应释放函数 `BML_FreeWString/BML_FreeString`，以及 `BML_FreeWStringArray`、`BML_HashWString`。它们不隐式选择 ACP。`BML_StripAnsiCodes` 处理终端转义序列，继续保留。按本基线仅做上述删除，应留下 **66** 个 `BML.h` 导出。与其他头的导出分别校验。
+同时移除公开 `BML_AnsiToUtf16`、`BML_Utf16ToAnsi` 和带编码选择开关的 `BML_ToWString/BML_ToString`。保留显式 `BML_Utf8ToUtf16/BML_Utf16ToUtf8` 与对应释放函数 `BML_FreeWString/BML_FreeString`，以及 `BML_FreeWStringArray`、`BML_HashWString`。它们不隐式选择 ACP。`BML_StripAnsiCodes` 处理终端转义序列，继续保留。按本基线做上述 78 项删除（37×2 + 4），加上基线后新增的 2 项 UTF-8 错误透传枚举导出 `BML_ListFilesUtf8Ex` / `BML_ListDirectoriesUtf8Ex`（原基线 66 + 2），应留下 **68** 个 `BML.h` 导出。与其他头的导出分别校验。
 
 | 消费者 | 必须验证的链接与运行语义 |
 | --- | --- |

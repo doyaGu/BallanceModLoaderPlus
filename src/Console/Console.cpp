@@ -16,7 +16,7 @@
 #include "StringUtils.h"
 #include "UI/Ime/Presentation.h"
 
-inline constexpr wchar_t HistoryFileName[] = L"CommandBar.history";
+inline constexpr char HistoryFileName[] = "CommandBar.history";
 inline constexpr char CommandBarCategory[] = "CommandBar";
 
 const Console::Setting *Console::GetSettings(size_t &count) {
@@ -185,9 +185,9 @@ void Console::OnLoad(ModContext &bml, BML::CommandContext &commands, Logger &log
     RegisterCommands(bml);
     AnsiText::Renderer::DefaultPalette().SaveSampleIfMissing();
 
-    const wchar_t *loaderDirectory = bml.GetDirectory(BML_DIR_LOADER);
-    if (loaderDirectory && loaderDirectory[0] != L'\0')
-        m_History.SetPath(utils::CombinePathW(loaderDirectory, HistoryFileName));
+    const char *loaderDirectory = bml.GetDirectoryUtf8(BML_DIR_LOADER);
+    if (loaderDirectory && loaderDirectory[0] != '\0')
+        m_History.SetPath(utils::CombinePathUtf8(loaderDirectory, HistoryFileName));
     m_History.Load();
     m_CommandBar.SetHistory(&m_History);
 }

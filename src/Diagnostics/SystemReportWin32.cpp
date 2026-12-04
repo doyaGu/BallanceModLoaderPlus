@@ -1,4 +1,5 @@
 #include "Diagnostics/SystemReport.h"
+#include "Engine/Text.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -89,25 +90,26 @@ namespace BML::Diagnostics {
             std::string RendererHash;
         };
 
-        InstallFingerprint BuildInstallFingerprint(const std::wstring &gameRoot) {
+        InstallFingerprint BuildInstallFingerprint(const std::string &gameRoot) {
             InstallFingerprint fingerprint;
+            const std::wstring gameRootW = utils::Utf8ToUtf16(gameRoot);
             std::string encodedPath;
-            fingerprint.AnsiSafe = utils::TryEncodePathForActiveCodePage(gameRoot, encodedPath);
+            fingerprint.AnsiSafe = utils::TryEncodePathForActiveCodePage(gameRootW, encodedPath);
             if (!fingerprint.AnsiSafe) {
-                const std::wstring shortPath = utils::GetShortPathW(gameRoot);
-                fingerprint.ShortPathAvailable = !shortPath.empty() && shortPath != gameRoot &&
+                const std::wstring shortPath = utils::GetShortPathW(gameRootW);
+                fingerprint.ShortPathAvailable = !shortPath.empty() && shortPath != gameRootW &&
                     utils::TryEncodePathForActiveCodePage(shortPath, encodedPath);
             }
-            fingerprint.PlayerHash = ShortHash(utils::CombinePathW(gameRoot, L"Bin\\Player.exe"));
-            fingerprint.Ck2Hash = ShortHash(utils::CombinePathW(gameRoot, L"Bin\\CK2.dll"));
+            fingerprint.PlayerHash = ShortHash(utils::CombinePathW(gameRootW, L"Bin\\Player.exe"));
+            fingerprint.Ck2Hash = ShortHash(utils::CombinePathW(gameRootW, L"Bin\\CK2.dll"));
             fingerprint.RendererHash = ShortHash(
-                utils::CombinePathW(gameRoot, L"RenderEngines\\CK2_3D.dll"));
+                utils::CombinePathW(gameRootW, L"RenderEngines\\CK2_3D.dll"));
             return fingerprint;
         }
 
-        InstallFingerprint GetInstallFingerprint(const std::wstring &gameRoot) {
+        InstallFingerprint GetInstallFingerprint(const std::string &gameRoot) {
             static std::mutex mutex;
-            static std::wstring cachedRoot;
+            static std::string cachedRoot;
             static InstallFingerprint cached;
 
             std::lock_guard<std::mutex> lock(mutex);
@@ -128,8 +130,9 @@ namespace BML::Diagnostics {
         std::string DriverText(const char *text) {
             if (!text || !*text)
                 return "unknown";
-            const std::string converted = utils::Utf16ToUtf8(utils::AnsiToUtf16(text));
-            return converted.empty() ? "unknown" : converted;
+            std::string storage;
+            const std::string_view converted = BML::CKText::Utf8Text(text, storage);
+            return converted.empty() ? "unknown" : std::string(converted);
         }
 
         std::string JoinFontSources(const UI::FontRuntimeSnapshot &snapshot) {
@@ -217,7 +220,8 @@ namespace BML::Diagnostics {
             data.Locale.Name = LocaleName();
             data.Locale.AnsiCodePage = ::GetACP();
             data.Locale.KeyboardLayout = reinterpret_cast<std::uintptr_t>(::GetKeyboardLayout(0));
-            data.Install = GetInstallFingerprint(context.GetDirectory(BML_DIR_GAME));
+            const char *gameDir = context.GetDirectoryUtf8(BML_DIR_GAME);
+            data.Install = GetInstallFingerprint(gameDir ? std::string(gameDir) : std::string());
 
             CKRenderContext *renderContext = context.GetRenderContext();
             CKRenderManager *renderManager = context.GetRenderManager();

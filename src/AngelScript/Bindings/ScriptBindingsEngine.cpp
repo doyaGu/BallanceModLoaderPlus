@@ -21,6 +21,7 @@
 #include "BML/Engine.hpp"
 #include "Behavior/Block.h"
 #include "Engine/DataArray.h"
+#include "Engine/Text.h"
 #include "Loader/ModContext.h"
 #include "UI/GameFontCatalog.h"
 
@@ -342,7 +343,10 @@ public:
         if (access.Code() != BML_OK || !object)
             return {};
         CKSTRING name = object->GetName();
-        return name ? std::string(name) : std::string();
+        if (!name)
+            return {};
+        std::string storage;
+        return std::string(BML::CKText::Utf8Text(name, storage));
     }
 
     int GetClassId(CKObject *object) const {
@@ -521,9 +525,18 @@ public:
         if (access.CheckMutatingAdmission() != BML_OK || !access.Context().AreModsLoaded())
             return CreateObjectLoadResult(Ticket.Scope.lock(), false, {}, {});
 
+        const auto encodedFile = BML::CKText::EncodeEnginePath(options.File);
+        if (!encodedFile.Ok)
+            return CreateObjectLoadResult(Ticket.Scope.lock(), false, {}, {});
+        std::string encodedMaster;
+        if (!options.MasterName.empty() &&
+            !BML::CKText::EncodeNativeText(options.MasterName, encodedMaster)) {
+            return CreateObjectLoadResult(Ticket.Scope.lock(), false, {}, {});
+        }
+
         BML::Behavior::Blocks::ObjectLoad::Options definition;
-        definition.File = options.File;
-        definition.MasterName = options.MasterName;
+        definition.File = encodedFile.EncodedPath;
+        definition.MasterName = encodedMaster;
         definition.FilterClass = static_cast<CK_CLASSID>(options.FilterClass);
         definition.AddToScene = options.AddToScene ? TRUE : FALSE;
         definition.ReuseMeshes = options.ReuseMeshes ? TRUE : FALSE;
@@ -761,10 +774,13 @@ public:
             !access.Context().AreModsLoaded()) {
             return nullptr;
         }
+        std::string encodedText;
+        if (!BML::CKText::EncodeNativeText(definition.Text, encodedText))
+            return nullptr;
         BML::Behavior::Blocks::Text2D::Options recipe;
         recipe.Target = target;
         recipe.FontIndex = access.Context().GetGameFonts().Resolve(ToGameFont(definition.Font));
-        recipe.Text = definition.Text;
+        recipe.Text = encodedText;
         recipe.Alignment = definition.Align;
         recipe.Margin = definition.Margin.ToNative();
         recipe.Offset = definition.Offset;

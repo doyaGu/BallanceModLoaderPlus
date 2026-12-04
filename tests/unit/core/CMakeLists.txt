@@ -525,3 +525,47 @@ set_target_properties(BuiltinModsBehaviorTest PROPERTIES
 )
 add_dependencies(BuiltinModsBehaviorTest BML_BuildVersionHeader)
 add_test(NAME BuiltinModsBehaviorTest COMMAND $<TARGET_FILE:BuiltinModsBehaviorTest>)
+
+if (BML_BUILD_UI_AUTOMATION)
+    foreach (_bml_obj_test IN ITEMS
+            GateC1HostContractTest
+            EventApiContractTest
+            HostLifecycleTest
+            UiFrameProtocolTest
+            BuiltinModsBehaviorTest)
+        target_include_directories(${_bml_obj_test} PRIVATE
+                "${PROJECT_SOURCE_DIR}/tests/ui"
+                ${imgui_test_engine_SOURCE_DIR}
+                ${IMGUI_TEST_ENGINE_DIR}
+        )
+    endforeach ()
+endif ()
+
+if (BML_RUNTIME_SDL)
+    add_bml_test(VTablePatchTest
+        SOURCES
+            VTablePatchTest.cpp
+            ${BML_SOURCE_DIR}/Hooks/VTablePatchSdl.cpp
+        DEPENDENCIES
+            SDL3::SDL3
+    )
+else ()
+    add_bml_test(VTablePatchTest
+        SOURCES
+            VTablePatchTest.cpp
+            ${BML_SOURCE_DIR}/Hooks/VTablePatchWin32.cpp
+    )
+endif ()
+target_compile_definitions(VTablePatchTest PRIVATE BML_RUNTIME_SDL=${BML_RUNTIME_SDL})
+
+add_bml_test(ModDataPathTest
+    SOURCES
+        ModDataPathTest.cpp
+        ${BML_SOURCE_DIR}/Loader/ModDataPathRegistry.cpp
+        ${BML_SOURCE_DIR}/Engine/Text.cpp
+    DEPENDENCIES
+        CK2
+        VxMath
+        BMLUtils
+)
+target_compile_definitions(ModDataPathTest PRIVATE BML_RUNTIME_SDL=${BML_RUNTIME_SDL})

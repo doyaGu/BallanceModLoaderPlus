@@ -12,6 +12,6 @@ cmake --install build --config Release --prefix "/path/to/game/ModLoader"
 ```
 
 `BMLExampleValue::Interface` 只包含头文件和 BML SDK 依赖，不包含或链接
-`BMLExampleValueProvider.bmodp`。须将提供方的模块和 ABI 描述也安装进同一个游戏。
+`BMLExampleValueProvider.bmodp`。须将提供方的 `.bmodp` 模块（内嵌 ABI 描述）安装进同一个游戏。
 `Definition::Dependencies` 声明运行时依赖，`Interfaces::Reference` 在 `OnLoad`
 查询、在 `OnUnload` 重置。本例不需要引擎/ImGui 扩展。

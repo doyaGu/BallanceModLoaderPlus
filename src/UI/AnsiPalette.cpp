@@ -98,6 +98,10 @@ std::wstring AnsiPalette::GetFilePathW() const {
     return utils::CombinePathW(GetLoaderDirW(), L"palette.ini");
 }
 
+std::string AnsiPalette::GetThemesDir() const {
+    return utils::Utf16ToUtf8(GetThemesDirW());
+}
+
 std::wstring AnsiPalette::GetThemesDirW() const {
     return utils::CombinePathW(GetLoaderDirW(), L"Themes");
 }
@@ -799,6 +803,7 @@ bool AnsiPalette::IsActive() const {
     return m_Active;
 }
 
+std::string AnsiPalette::GetConfigPath() const { return utils::Utf16ToUtf8(GetFilePathW()); }
 std::wstring AnsiPalette::GetConfigPathW() const { return GetFilePathW(); }
 
 std::wstring AnsiPalette::ResolveThemePathW(const std::wstring &name) const {

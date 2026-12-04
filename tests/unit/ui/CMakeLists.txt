@@ -124,6 +124,30 @@ add_bml_test(AnsiTextTest
 target_include_directories(AnsiTextTest BEFORE PRIVATE ${IMGUI_SOURCE_DIR})
 target_compile_definitions(AnsiTextTest PRIVATE IMGUI_EXPORT)
 
+add_bml_test(PaletteCommandTest
+        SOURCES
+        PaletteCommandTest.cpp
+        ${BML_SOURCE_DIR}/UI/PaletteCommand.cpp
+        ${BML_SOURCE_DIR}/UI/AnsiText.cpp
+        ${BML_SOURCE_DIR}/UI/AnsiPalette.cpp
+        ${BML_SOURCE_DIR}/Console/Shell/ShellIo.cpp
+        ${_bml_imgui_file}
+        ${IMGUI_SOURCE_DIR}/imgui.cpp
+        ${IMGUI_SOURCE_DIR}/imgui_draw.cpp
+        ${IMGUI_SOURCE_DIR}/imgui_tables.cpp
+        ${IMGUI_SOURCE_DIR}/imgui_widgets.cpp
+        DEPENDENCIES
+        CK2
+        VxMath
+        BMLUtils
+        ${_bml_imgui_deps}
+)
+target_include_directories(PaletteCommandTest BEFORE PRIVATE ${IMGUI_SOURCE_DIR})
+target_compile_definitions(PaletteCommandTest PRIVATE
+        IMGUI_EXPORT
+        BML_RUNTIME_SDL=${BML_RUNTIME_SDL}
+)
+
 add_bml_test(ImGuiStateRecoveryTest
         SOURCES
         ImGuiStateRecoveryTest.cpp

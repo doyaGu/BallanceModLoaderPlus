@@ -1,7 +1,7 @@
 #include "CustomMaps/MapCatalog.h"
 
 #include <algorithm>
-#include <cwchar>
+#include <cctype>
 #include <filesystem>
 #if BML_RUNTIME_SDL
 #include <SDL3/SDL_filesystem.h>
@@ -11,6 +11,15 @@
 #include "Logging/Logger.h"
 #include "PathUtils.h"
 #include "StringUtils.h"
+
+namespace {
+
+std::filesystem::path Utf8ToFsPath(const std::string &path) {
+    return std::filesystem::path(
+        std::u8string_view(reinterpret_cast<const char8_t *>(path.data()), path.size()));
+}
+
+} // namespace
 
 MapEntry::~MapEntry() {
     if (m_BeingDeleted)
@@ -40,8 +49,8 @@ bool MapEntry::operator<(const MapEntry &rhs) const {
 
 MapCatalog::MapCatalog() : m_Root(std::make_unique<MapEntry>(nullptr, MAP_ENTRY_DIR)) {}
 
-bool MapCatalog::ResolveFile(const std::wstring &mapsDirectory, std::string_view relativePath,
-                             std::wstring &path, std::string &error) {
+bool MapCatalog::ResolveFile(const std::string &mapsDirectory, std::string_view relativePath,
+                             std::string &path, std::string &error) {
     path.clear();
     error.clear();
     if (mapsDirectory.empty() || relativePath.empty()) {
@@ -49,52 +58,56 @@ bool MapCatalog::ResolveFile(const std::wstring &mapsDirectory, std::string_view
         return false;
     }
 
-    std::wstring widePath;
-    if (!utils::TryUtf8ToUtf16(relativePath, widePath)) {
+    if (!utils::IsValidUtf8(relativePath)) {
         error = "the map path is not valid UTF-8";
         return false;
     }
 
-    std::replace(widePath.begin(), widePath.end(), L'\\', L'/');
-    if (utils::IsPathRootedW(widePath) || widePath.find(L':') != std::wstring::npos) {
+    std::string normalized(relativePath);
+    std::replace(normalized.begin(), normalized.end(), '\\', '/');
+    if (utils::IsPathRootedUtf8(normalized) || normalized.find(':') != std::string::npos) {
         error = "use a path relative to ModLoader/Maps";
         return false;
     }
-    for (std::size_t begin = 0; begin < widePath.size();) {
-        auto end = widePath.find(L'/', begin);
-        if (end == std::wstring::npos) end = widePath.size();
-        if (widePath.substr(begin, end - begin) == L"..") {
+    for (std::size_t begin = 0; begin < normalized.size();) {
+        auto end = normalized.find('/', begin);
+        if (end == std::string::npos)
+            end = normalized.size();
+        if (normalized.substr(begin, end - begin) == "..") {
             error = "parent-directory paths are not allowed";
             return false;
         }
         begin = end + 1;
     }
-    if (!IsSupportedFileType(widePath)) {
+    if (!IsSupportedFileType(normalized)) {
         error = "only .nmo and .cmo maps can be loaded";
         return false;
     }
 
-    const std::wstring candidate = utils::CombinePathW(mapsDirectory, widePath);
+    const std::string candidate = utils::CombinePathUtf8(mapsDirectory, normalized);
     return ValidateFile(mapsDirectory, candidate, path, error);
 }
 
-bool MapCatalog::ValidateFile(const std::wstring &mapsDirectory, const std::wstring &candidate,
-                              std::wstring &path, std::string &error) {
+bool MapCatalog::ValidateFile(const std::string &mapsDirectory, const std::string &candidate,
+                              std::string &path, std::string &error) {
     path.clear();
     error.clear();
     if (mapsDirectory.empty() || candidate.empty() || !IsSupportedFileType(candidate)) {
         error = "only .nmo and .cmo maps can be loaded";
         return false;
     }
-    if (!utils::FileExistsW(candidate)) {
+    if (!utils::FileExistsUtf8(candidate)) {
         error = "map file was not found";
         return false;
     }
-    std::wstring filePath;
-    if (!utils::TryGetFinalPathInsideRootW(candidate, mapsDirectory, filePath)) {
+    std::wstring filePathW;
+    if (!utils::TryGetFinalPathInsideRootW(utils::Utf8ToUtf16(candidate),
+                                           utils::Utf8ToUtf16(mapsDirectory),
+                                           filePathW)) {
         error = "the map could not be resolved inside ModLoader/Maps";
         return false;
     }
+    std::string filePath = utils::Utf16ToUtf8(filePathW);
     if (!IsSupportedFileType(filePath)) {
         error = "the resolved map path is not a supported file";
         return false;
@@ -104,8 +117,8 @@ bool MapCatalog::ValidateFile(const std::wstring &mapsDirectory, const std::wstr
     return true;
 }
 
-bool MapCatalog::Refresh(const std::wstring &path, int maxDepth, Logger *logger) {
-    if (path.empty())
+bool MapCatalog::Refresh(const std::string &path, int maxDepth, Logger *logger) {
+    if (path.empty() || !utils::IsValidUtf8(path))
         return false;
     auto newRoot = std::unique_ptr<MapEntry>(new(std::nothrow) MapEntry(nullptr, MAP_ENTRY_DIR));
     if (!newRoot) {
@@ -117,23 +130,22 @@ bool MapCatalog::Refresh(const std::wstring &path, int maxDepth, Logger *logger)
     newRoot->name = "Maps";
     newRoot->path = path;
 
-    const auto nativePath = utils::Utf16ToUtf8(path);
     std::error_code error;
-    const auto status = std::filesystem::status(std::filesystem::u8path(nativePath), error);
+    const auto status = std::filesystem::status(Utf8ToFsPath(path), error);
     if (status.type() != std::filesystem::file_type::not_found) {
         if (error) {
             if (logger)
-                logger->Error("Failed to inspect maps directory: %s (error %d)", nativePath.c_str(), error.value());
+                logger->Error("Failed to inspect maps directory: %s (error %d)", path.c_str(), error.value());
             return false;
         }
         if (!std::filesystem::is_directory(status)) {
             if (logger)
-                logger->Error("Maps path is not a directory: %s", nativePath.c_str());
+                logger->Error("Maps path is not a directory: %s", path.c_str());
             return false;
         }
-        std::wstring rootPath;
-        if (!utils::TryGetFinalPathW(path, rootPath) ||
-            ExploreMaps(newRoot.get(), maxDepth, logger, rootPath) == ScanResult::Failure)
+        std::wstring rootPathW;
+        if (!utils::TryGetFinalPathW(utils::Utf8ToUtf16(path), rootPathW) ||
+            ExploreMaps(newRoot.get(), maxDepth, logger, utils::Utf16ToUtf8(rootPathW)) == ScanResult::Failure)
             return false;
     }
     m_Root = std::move(newRoot);
@@ -158,35 +170,40 @@ std::vector<std::string> MapCatalog::ListFiles(std::string_view fragment, std::s
 
         if (entry->path.size() <= m_Root->path.size())
             continue;
-        std::wstring relative = entry->path.substr(m_Root->path.size());
-        if (!relative.empty() && (relative.front() == L'\\' || relative.front() == L'/'))
+        std::string relative = entry->path.substr(m_Root->path.size());
+        if (!relative.empty() && (relative.front() == '\\' || relative.front() == '/'))
             relative.erase(relative.begin());
 
-        const std::string name = utils::Utf16ToUtf8(relative);
-        if (!utils::ContainsUtf8CaseInsensitive(name, search))
+        if (!utils::ContainsUtf8CaseInsensitive(relative, search))
             continue;
-        paths.push_back(name);
+        paths.push_back(std::move(relative));
     }
     return paths;
 }
 
 MapCatalog::ScanResult MapCatalog::ExploreMaps(MapEntry *maps, int depth, Logger *logger,
-                                               const std::wstring &rootPath) {
+                                               const std::string &rootPath) {
     if (!maps || maps->type != MAP_ENTRY_DIR || maps->path.empty())
         return ScanResult::Failure;
     if (depth <= 0)
         return ScanResult::Success;
 
-    auto scanEntry = [&](const std::wstring &filename) {
+    const std::wstring rootPathW = utils::Utf8ToUtf16(rootPath);
+    auto scanEntry = [&](const std::string &name) {
         try {
-            const auto name = utils::Utf16ToUtf8(filename);
-            auto path = utils::CombinePathW(maps->path, filename);
-            std::wstring finalPath;
-            if (!utils::TryGetFinalPathInsideRootW(path, rootPath, finalPath)) return true;
-            const bool dir = utils::DirectoryExistsW(path);
-            if (!dir && (!IsSupportedFileType(path) || !IsSupportedFileType(finalPath))) return true;
+            if (name.empty() || !utils::IsValidUtf8(name))
+                return true;
+            std::string path = utils::CombinePathUtf8(maps->path, name);
+            std::wstring finalPathW;
+            if (!utils::TryGetFinalPathInsideRootW(utils::Utf8ToUtf16(path), rootPathW, finalPathW))
+                return true;
+            const std::string finalPath = utils::Utf16ToUtf8(finalPathW);
+            const bool dir = utils::DirectoryExistsUtf8(path);
+            if (!dir && (!IsSupportedFileType(path) || !IsSupportedFileType(finalPath)))
+                return true;
             // Do not recurse through directory links (cycles and repeated subtrees).
-            if (dir && BML::Platform::IsLink(utils::Utf16ToUtf8(path))) return true;
+            if (dir && BML::Platform::IsLink(path))
+                return true;
             auto entry = std::make_unique<MapEntry>(maps, dir ? MAP_ENTRY_DIR : MAP_ENTRY_FILE);
             entry->name = dir ? name : utils::RemoveExtensionUtf8(name);
             entry->path = std::move(path);
@@ -195,28 +212,30 @@ MapCatalog::ScanResult MapCatalog::ExploreMaps(MapEntry *maps, int depth, Logger
             if (dir && ExploreMaps(child, depth - 1, logger, rootPath) == ScanResult::Failure)
                 return false;
             return true;
-        } catch (...) { return false; }
+        } catch (...) {
+            return false;
+        }
     };
 #if BML_RUNTIME_SDL
-    const auto directory = utils::Utf16ToUtf8(maps->path);
-    const bool ok = SDL_EnumerateDirectory(directory.c_str(), [](void *data, const char *, const char *name) {
+    const bool ok = SDL_EnumerateDirectory(maps->path.c_str(), [](void *data, const char *, const char *name) {
         try {
             const auto &scan = *static_cast<const decltype(scanEntry) *>(data);
-            return scan(utils::Utf8ToUtf16(name)) ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
+            return scan(name ? std::string(name) : std::string()) ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
         } catch (...) {
             return SDL_ENUM_FAILURE;
         }
     }, &scanEntry);
 #else
     std::error_code error;
-    std::filesystem::directory_iterator it(maps->path, error), end;
+    std::filesystem::directory_iterator it(Utf8ToFsPath(maps->path), error), end;
     for (; !error && it != end; it.increment(error)) {
-        if (!scanEntry(it->path().filename().native()))
+        if (!scanEntry(utils::Utf16ToUtf8(it->path().filename().wstring())))
             return ScanResult::Failure;
     }
     const bool ok = !error;
 #endif
-    if (!ok) return ScanResult::Failure;
+    if (!ok)
+        return ScanResult::Failure;
     if (!maps->children.empty()) {
         try {
             std::sort(maps->children.begin(), maps->children.end(),
@@ -232,12 +251,14 @@ MapCatalog::ScanResult MapCatalog::ExploreMaps(MapEntry *maps, int depth, Logger
     return ScanResult::Success;
 }
 
-bool MapCatalog::IsSupportedFileType(const std::wstring &path) {
-    const size_t dotPos = path.find_last_of(L'.');
-    if (path.empty() || dotPos == std::wstring::npos || dotPos >= path.length() - 1)
+bool MapCatalog::IsSupportedFileType(std::string_view path) {
+    const std::size_t dotPos = path.find_last_of('.');
+    if (path.empty() || dotPos == std::string_view::npos || dotPos >= path.length() - 1)
         return false;
 
-    std::wstring extension = path.substr(dotPos);
-    std::transform(extension.begin(), extension.end(), extension.begin(), ::towlower);
-    return extension == L".nmo" || extension == L".cmo";
+    std::string extension(path.substr(dotPos));
+    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::tolower(ch));
+    });
+    return extension == ".nmo" || extension == ".cmo";
 }

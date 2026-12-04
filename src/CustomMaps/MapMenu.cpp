@@ -31,7 +31,7 @@ MapMenu::~MapMenu() {
     Shutdown();
 }
 
-void MapMenu::Init(const std::wstring &mapsDirectory, Logger &logger) {
+void MapMenu::Init(const std::string &mapsDirectory, Logger &logger) {
     m_State.BindCatalog(mapsDirectory, logger);
     if (!m_Initialized) {
         if (!m_Routes.CreatePage<MapListPage>("Custom Maps", m_State)) {

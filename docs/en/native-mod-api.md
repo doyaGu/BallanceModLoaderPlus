@@ -131,7 +131,7 @@ and native registration RAII contracts remain unchanged. See the
 | `Imc.h/.hpp`, `ImcWire.hpp` | Generated inter-Mod RPC, futures and Topics |
 | `Interface.h/.hpp` | Required-provider process-local C tables (`BML_GetModInterfaceFor`) |
 | `File.hpp` | `BML::File` and `BML::Path` UTF-8 file, directory and path utilities (included by `Mod.hpp`) |
-| `BML.h` | Existing C allocation, encoding, path, file and ZIP utilities |
+| `BML.h` | Standalone C allocation, UTF-8 filesystem/path/ZIP, terminal ANSI, and explicit UTF-8/UTF-16 utilities |
 | `Engine.h/.hpp`, `ImGui.h/.hpp` | Explicit optional CK2/VxMath and host ImGui interoperability |
 
 `.h` service tables compile as pure C11 (without C++ wrapper namespaces). `.hpp`

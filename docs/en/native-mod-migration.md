@@ -60,10 +60,17 @@ and `DECLARE_BML_VERSION` macros are removed. Use `BML_DEFINE_MOD` for C++ or
 | BML_GetCommandInput | `Command::Call::Input()` |
 | BML_Get/SetConfigPropertyEditor, BML_GetConfigPropertyChoiceCount/Choice, BML_SetConfigPropertyChoices | `Config::Property::Read()` / `SetEditor()` / `SetChoices()` |
 | ExecuteBB C++ exports | Behavior Session/Blocks/Call/Task/Instance |
+| `BML_*A` / `BML_*W` file, lexical path, system path, attribute, I/O, and directory listing exports (37 stems, 74 functions) | Matching `BML_*Utf8` exports (plus `BML_ListFilesUtf8Ex` / `BML_ListDirectoriesUtf8Ex` or `BML::File` / `BML::Path` in `File.hpp`) |
+| `BML_AnsiToUtf16`, `BML_Utf16ToAnsi`, `BML_ToWString`, `BML_ToString` | Explicit `BML_Utf8ToUtf16` / `BML_Utf16ToUtf8` (no implicit active code page selection) |
 
-The `BML_DIR_*` ids remain available from `Mod.h`. Standalone allocation,
-filesystem, ZIP and encoding utilities in `BML.h` remain available. Script
-interfaces and configuration data formats are unchanged.
+The `BML_DIR_*` ids remain available from `Mod.h`. Standalone UTF-8 allocation,
+filesystem, lexical path (`BML_GetDriveUtf8`, `BML_GetDriveAndDirectoryUtf8`),
+ZIP, terminal ANSI stripping (`BML_StripAnsiCodes`), and explicit UTF-8/UTF-16
+utilities (`BML_Utf8ToUtf16`, `BML_Utf16ToUtf8`, `BML_FreeWString`,
+`BML_FreeWStringArray`, `BML_HashWString`) remain available in `BML.h` (68
+exports total). Always release BML-allocated buffers with the matching
+`BML_Free*` function rather than `free`/`delete[]`. Script interfaces and
+configuration data formats are unchanged.
 
 ## Recommended ownership pattern
 

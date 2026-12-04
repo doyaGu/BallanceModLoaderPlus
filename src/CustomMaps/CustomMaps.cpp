@@ -21,6 +21,7 @@
 #include "CustomMaps/LevelLoader.h"
 #include "CustomMaps/MapCatalog.h"
 #include "CustomMaps/MapCommand.h"
+#include "Engine/Text.h"
 #include "PathUtils.h"
 #include "StringUtils.h"
 
@@ -55,7 +56,7 @@ struct CustomMaps::LoadAttempt {
     bool ObjectLoaded = false;
     bool LevelStarted = false;
     LoadOrigin Origin = LoadOrigin::Menu;
-    std::wstring SourcePath;
+    std::string SourcePath;
     LevelLoader::Transaction Runtime;
     std::chrono::steady_clock::time_point Started;
 
@@ -116,7 +117,7 @@ struct CustomMaps::LoadAttempt {
 };
 
 CustomMaps::CustomMaps()
-    : m_Menu([this](const std::wstring &path) { return LoadMap(path); }),
+    : m_Menu([this](const std::string &path) { return LoadMap(path); }),
       m_LevelLoader(std::make_unique<LevelLoader>()) {}
 
 CustomMaps::~CustomMaps() {
@@ -164,13 +165,13 @@ bool CustomMaps::OnModifyConfig(const char *category, const char *key, Property 
     return property == m_LevelNumber && std::strcmp(key ? key : "", "LevelNumber") == 0;
 }
 
-void CustomMaps::OnLoad(ModContext &bml, Logger &logger, const std::wstring &gameDirectory,
-                        const std::wstring &loaderDirectory, const std::wstring &tempDirectory) {
+void CustomMaps::OnLoad(ModContext &bml, Logger &logger, const std::string &gameDirectory,
+                        const std::string &loaderDirectory, const std::string &tempDirectory) {
     m_BML = &bml;
     m_CKContext = bml.GetCKContext();
     m_Logger = &logger;
     m_Staging.Initialize(gameDirectory, tempDirectory);
-    m_MapsDirectory = utils::CombinePathW(loaderDirectory, L"Maps");
+    m_MapsDirectory = utils::CombinePathUtf8(loaderDirectory, "Maps");
     auto behavior = Behavior::Session::Open(bml.LoaderContextHandle());
     if (behavior) {
         m_Behavior = std::move(behavior).Value();
@@ -369,7 +370,7 @@ bool CustomMaps::LoadFromCommand(std::string_view relativePath, std::string &err
         return false;
     }
 
-    std::wstring path;
+    std::string path;
     if (!MapCatalog::ResolveFile(m_MapsDirectory, relativePath, path, error))
         return false;
     return BeginLoad(path, LoadOrigin::Command, error);
@@ -392,20 +393,20 @@ std::vector<std::string> CustomMaps::ListMaps(std::string_view fragment,
     return catalog.ListFiles(fragment, 21);
 }
 
-bool CustomMaps::LoadMap(const std::wstring &requestedPath) {
-    std::wstring path;
+bool CustomMaps::LoadMap(const std::string &requestedPath) {
+    std::string path;
     std::string error;
     if (!MapCatalog::ValidateFile(m_MapsDirectory, requestedPath, path, error)) {
         if (m_Logger) {
             m_Logger->Error("Custom map is unavailable: %s: %s",
-                            utils::Utf16ToUtf8(requestedPath).c_str(), error.c_str());
+                            requestedPath.c_str(), error.c_str());
         }
         return false;
     }
     return BeginLoad(path, LoadOrigin::Menu, error);
 }
 
-bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
+bool CustomMaps::BeginLoad(const std::string &path, LoadOrigin origin,
                            std::string &error) {
     error.clear();
 
@@ -449,16 +450,16 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
                 error = "could not prepare a private copy of the map";
             if (m_Logger) {
                 m_Logger->Error("Failed to prepare custom map %s: %s",
-                                utils::Utf16ToUtf8(path).c_str(), error.c_str());
+                                path.c_str(), error.c_str());
             }
             ClearLoadMetadata();
             return false;
         }
         stagedAttempt = stagedMap.Attempt;
-        // The staged path is in the active code page, and Behavior values
-        // are UTF-8.
-        std::string filename =
-            utils::Utf16ToUtf8(utils::AnsiToUtf16(stagedMap.LoadPath));
+        // Decode the engine-encoded staged path according to runtime encoding
+        // (UTF-8 on SDL, active code page on retail Win32) for Behavior values.
+        std::string filenameStorage;
+        std::string filename(BML::CKText::Utf8Text(stagedMap.LoadPath, filenameStorage));
 
         int level = m_LevelNumber->GetInteger();
         if (level < 1 || level > 13) {
@@ -535,7 +536,7 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
             m_Logger->Info(
                 "Dispatch custom map load #%llu: %s (level %d)",
                 static_cast<unsigned long long>(attemptId),
-                utils::Utf16ToUtf8(path).c_str(), level);
+                path.c_str(), level);
         }
 
         const CKMessageType loadLevel = messageManager->AddMessageType((CKSTRING) "Load Level");
@@ -590,15 +591,14 @@ bool CustomMaps::IsRuntimeReady() const {
            m_LevelButton && m_ExitStart;
 }
 
-bool CustomMaps::PublishLoadMetadata(const std::wstring &path,
+bool CustomMaps::PublishLoadMetadata(const std::string &path,
                                      std::uint64_t attempt) {
     if (!m_DataShare || attempt == 0)
         return false;
 
     ClearLoadMetadata();
-    const std::string mapPath = utils::Utf16ToUtf8(path);
     if (!BML_DataShare_Set(m_DataShare, CustomMapLoad::NameKey,
-                           mapPath.c_str(), mapPath.size() + 1)) {
+                           path.c_str(), path.size() + 1)) {
         return false;
     }
     if (!CustomMapLoad::WriteRequest(m_DataShare, attempt)) {
@@ -625,7 +625,7 @@ void CustomMaps::PollLoadResult() {
         m_Logger->Info(
             "Custom map object load #%llu completed; waiting for StartLevel: %s",
             static_cast<unsigned long long>(m_LoadAttempt->Id),
-            utils::Utf16ToUtf8(m_LoadAttempt->SourcePath).c_str());
+            m_LoadAttempt->SourcePath.c_str());
     }
     ClearLoadMetadata();
     TryCompleteLoad();
@@ -644,11 +644,11 @@ void CustomMaps::CompleteLoadSuccess() {
         m_Logger->Info(
             "Custom map load #%llu completed: %s (level %d)",
             static_cast<unsigned long long>(m_LoadAttempt->Id),
-            utils::Utf16ToUtf8(m_LoadAttempt->SourcePath).c_str(),
+            m_LoadAttempt->SourcePath.c_str(),
             m_LoadAttempt->Level);
     }
     const bool fromCommand = m_LoadAttempt->Origin == LoadOrigin::Command;
-    const std::wstring sourcePath = m_LoadAttempt->SourcePath;
+    const std::string sourcePath = m_LoadAttempt->SourcePath;
     const std::uint64_t attempt = m_LoadAttempt->Id;
     m_LoadAttempt.reset();
     if (!m_Staging.Complete(attempt, CustomMap::StagedMapCompletion::Loaded) && m_Logger)
@@ -657,8 +657,7 @@ void CustomMaps::CompleteLoadSuccess() {
     m_Menu.CompleteLoad(true);
     ClearLoadMetadata();
     if (fromCommand && m_BML) {
-        const std::string message = "map load: loaded " +
-                                    utils::Utf16ToUtf8(utils::GetFileNameW(sourcePath));
+        const std::string message = "map load: loaded " + utils::GetFileNameUtf8(sourcePath);
         m_BML->SendIngameMessage(message.c_str());
     }
 }
@@ -669,7 +668,7 @@ void CustomMaps::CompleteLoadFailure(const char *reason) {
 
     const std::uint64_t attempt = m_LoadAttempt->Id;
     const bool fromCommand = m_LoadAttempt->Origin == LoadOrigin::Command;
-    const std::string sourcePath = utils::Utf16ToUtf8(m_LoadAttempt->SourcePath);
+    const std::string sourcePath = m_LoadAttempt->SourcePath;
     auto restored = RollbackLoad();
 
     if (m_Logger) {

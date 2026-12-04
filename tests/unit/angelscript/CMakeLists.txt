@@ -135,6 +135,13 @@ if (BML_WITH_ANGELSCRIPT)
                 "${CKANGELSCRIPT_INCLUDE_DIR}"
                 "${CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR}"
         )
+        if(BML_BUILD_UI_AUTOMATION)
+            target_include_directories(${_script_object_test} PRIVATE
+                    "${PROJECT_SOURCE_DIR}/tests/ui"
+                    ${imgui_test_engine_SOURCE_DIR}
+                    ${IMGUI_TEST_ENGINE_DIR}
+            )
+        endif()
         target_link_libraries(${_script_object_test} PRIVATE
                 gtest_main
                 gmock

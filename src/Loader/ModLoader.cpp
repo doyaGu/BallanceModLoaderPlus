@@ -518,7 +518,10 @@ bool ModLoader::LoadMods() {
             modSet.emplace(id);
         }
 
-        std::wstring path = utils::CombinePathW(m_Context.GetDirectory(BML_DIR_LOADER), L"Mods");
+        const char *loaderDir = m_Context.GetDirectoryUtf8(BML_DIR_LOADER);
+        std::wstring path = loaderDir && *loaderDir
+            ? utils::Utf8ToUtf16(utils::CombinePathUtf8(loaderDir, "Mods"))
+            : std::wstring();
         if (utils::DirectoryExistsW(path)) {
 #if BML_ENABLE_ANGELSCRIPT
             CleanupStaleScriptReloadArtifacts(path, m_Context.GetLogger());
@@ -539,7 +542,7 @@ bool ModLoader::LoadMods() {
                     }
                     modSet.emplace(id);
 
-                    m_Context.SetModDataPath(mod, utils::GetParentDirectoryW(modPath));
+                    m_Context.SetModDataPath(mod, utils::Utf16ToUtf8(utils::GetParentDirectoryW(modPath)));
                 }
             }
 
@@ -558,8 +561,10 @@ bool ModLoader::LoadMods() {
                         }
                         modSet.emplace(id);
 
-                        m_Context.SetModDataPath(mod, scriptCandidate.ResourceRootDirectory.empty()
-                            ? scriptCandidate.RootDirectory : scriptCandidate.ResourceRootDirectory);
+                        m_Context.SetModDataPath(mod, utils::Utf16ToUtf8(
+                            scriptCandidate.ResourceRootDirectory.empty()
+                                ? scriptCandidate.RootDirectory
+                                : scriptCandidate.ResourceRootDirectory));
                     }
                 }
             }
@@ -1176,7 +1181,9 @@ size_t ModLoader::ExploreMods(const std::wstring &path, std::vector<std::wstring
 #else
         if (_stricmp(ext.c_str(), ".zip") == 0) {
 #endif
-            const auto dest = BuildZipExtractionDirectory(m_Context.GetDirectory(BML_DIR_TEMP), fullPath, nextPackage);
+            const char *tempDir = m_Context.GetDirectoryUtf8(BML_DIR_TEMP);
+            const auto dest = BuildZipExtractionDirectory(
+                tempDir ? utils::Utf8ToUtf16(tempDir) : std::wstring(), fullPath, nextPackage);
             if (!dest.empty() && utils::CreateFileTreeW(dest) && utils::ExtractZipW(fullPath, dest)) {
                 packages.emplace(fullPath, dest);
                 ExploreMods(dest, mods, packages, nextPackage);

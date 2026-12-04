@@ -10,10 +10,10 @@ namespace BML {
 std::wstring GetScriptLibraryRootDirectory(ModContext *context) {
     if (!context)
         return {};
-    const wchar_t *loaderDir = context->GetDirectory(BML_DIR_LOADER);
+    const char *loaderDir = context->GetDirectoryUtf8(BML_DIR_LOADER);
     if (!loaderDir || !*loaderDir)
         return {};
-    return utils::CombinePathW(loaderDir, L"ScriptLibs");
+    return utils::Utf8ToUtf16(utils::CombinePathUtf8(loaderDir, "ScriptLibs"));
 }
 
 std::string ScriptLibraryPackageKey(const std::string &id, const std::string &version) {

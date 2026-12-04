@@ -1,4 +1,5 @@
 #include "Behavior/Core/Layout.h"
+#include "Engine/Text.h"
 
 #include <cstdint>
 #include <cstring>
@@ -78,6 +79,15 @@ std::string GuidText(CKGUID guid) {
 
 const char *SafeName(CKObject *object, const char *fallback = "") {
     return object && object->GetName() ? object->GetName() : fallback;
+}
+
+std::string SafeUtf8Name(CKObject *object, const char *fallback = "") {
+    if (!object || !object->GetName())
+        return fallback ? std::string(fallback) : std::string();
+    std::string storage;
+    const std::string_view decoded = CKText::Utf8Text(object->GetName(), storage);
+    return decoded.empty() ? (fallback ? std::string(fallback) : std::string())
+                           : std::string(decoded);
 }
 
 bool IsSetting(CKBehavior *behavior, CKBehaviorPrototype *prototype,
@@ -487,7 +497,7 @@ Status LiveLayout::Resolve(const Slot &selector, SlotInfo &slot) const {
                         ? "'" + selector.Name + "'"
                         : "#" + std::to_string(selector.Index))
                 << " was not found on Building Block '"
-                << SafeName(m_Behavior, "<unnamed>") << "'."
+                << SafeUtf8Name(m_Behavior, "<unnamed>") << "'."
                 << CandidateList(candidates);
         return fail(Error::SlotNotFound, message.str());
     }

@@ -572,10 +572,26 @@ TEST(PathEncodingTest, HandlesUtf8ActiveCodePageRules) {
         L"C:\\Maps\\\u5730\u56FE-\U0001F600.nmo", 65001, encoded));
     EXPECT_EQ(encoded, "C:\\Maps\\\xE5\x9C\xB0\xE5\x9B\xBE-\xF0\x9F\x98\x80.nmo");
 
+    // CP_ACP (0) and GB18030 (54936) must both succeed without ERROR_INVALID_FLAGS.
+    EXPECT_TRUE(utils::TryEncodePathForCodePage(L"C:\\Maps\\ascii.nmo", 0, encoded));
+    EXPECT_EQ(encoded, "C:\\Maps\\ascii.nmo");
+    EXPECT_TRUE(utils::TryEncodePathForCodePage(
+        L"C:\\Maps\\\u5730\u56FE-\U0001F600.nmo", 54936, encoded));
+    EXPECT_FALSE(encoded.empty());
+
     const wchar_t malformed[] = {L'C', L':', L'\\', 0xD800, L'.', L'n', L'm', L'o'};
     EXPECT_FALSE(utils::TryEncodePathForCodePage(
         std::wstring_view(malformed, sizeof(malformed) / sizeof(malformed[0])), 65001, encoded));
     EXPECT_TRUE(encoded.empty());
+}
+
+TEST_F(PathUtilsTest, ReadAndWriteTextFileUtf8HandleNonAsciiPaths) {
+    const std::string dirUtf8 = utils::CombinePathUtf8(utils::Utf16ToUtf8(testDirW), "\xE4\xB8\xAD\xE6\x96\x87");
+    ASSERT_TRUE(utils::CreateFileTreeUtf8(dirUtf8));
+    const std::string fileUtf8 = utils::CombinePathUtf8(dirUtf8, "\xE9\x85\x8D\xE7\xBD\xAE.txt");
+    const std::string content = "hello \xE4\xB8\x96\xE7\x95\x8C";
+    ASSERT_TRUE(utils::WriteTextFileUtf8(fileUtf8, content));
+    EXPECT_EQ(utils::ReadTextFileUtf8(fileUtf8), content);
 }
 
 TEST_F(PathUtilsTest, AtomicWriteCreatesAndReplacesUnicodeFileWithoutTemporaryResidue) {

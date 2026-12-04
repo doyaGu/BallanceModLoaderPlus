@@ -49,13 +49,8 @@ std::uint32_t PublicPhase(Phase phase) noexcept {
 }
 
 void WriteMessage(BML_BehaviorStatus &out, const std::string &message) noexcept {
-    std::string storage;
-    std::string_view text = message;
-    try {
-        if (!utils::IsValidUtf8(message))
-            text = CKText::Utf8Text(message, storage);
-    } catch (...) {
-    }
+    // Behavior diagnostic messages are already UTF-8 (CK names are decoded at the CK boundary).
+    const std::string_view text = message;
     out.MessageLength = text.size() > UINT32_MAX
         ? UINT32_MAX : static_cast<std::uint32_t>(text.size());
     std::size_t count = (std::min)(

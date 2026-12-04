@@ -1,4 +1,5 @@
 #include "Hooks/VTablePatch.h"
+#include "Hooks/VTablePatchWin32PageQuery.h"
 
 #include <algorithm>
 #include <cassert>
@@ -10,12 +11,7 @@
 
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_stdinc.h>
-#if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <Windows.h>
-#else
+#if !defined(_WIN32)
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
@@ -25,6 +21,10 @@
 #endif
 
 namespace {
+#ifdef BML_TEST
+thread_local const VTablePatchTestHooks *g_TestHooks = nullptr;
+#endif
+
 enum MemoryAccess { Read = 1, Write = 2, Execute = 4 };
 
 int Access(int protection) {
@@ -54,19 +54,29 @@ int Writable(int protection) {
 struct MemoryRegion {
     std::uintptr_t Begin = 0;
     std::uintptr_t End = 0;
+    const void *AllocationBase = nullptr;
     int Protection = 0;
 };
 
 bool Query(const void *address, MemoryRegion &region) {
+#ifdef BML_TEST
+    if (g_TestHooks && g_TestHooks->Query) {
+        VTablePatchTestRegion injected{};
+        bool ok = false;
+        if (g_TestHooks->Query(address, injected, ok)) {
+            if (!ok || !injected.Committed)
+                return false;
+            region = {injected.Begin, injected.End, injected.AllocationBase, injected.Protection};
+            return true;
+        }
+    }
+#endif
     const auto target = reinterpret_cast<std::uintptr_t>(address);
 #if defined(_WIN32)
-    MEMORY_BASIC_INFORMATION info{};
-    if (!VirtualQuery(address, &info, sizeof(info)) || info.State != MEM_COMMIT)
+    BML::Hooks::Win32PageInfo page{};
+    if (!BML::Hooks::QueryWin32Page(address, page) || page.State != MEM_COMMIT)
         return false;
-    const auto begin = reinterpret_cast<std::uintptr_t>(info.BaseAddress);
-    if (info.RegionSize > (std::numeric_limits<std::uintptr_t>::max)() - begin)
-        return false;
-    region = {begin, begin + info.RegionSize, static_cast<int>(info.Protect)};
+    region = {page.BaseAddress, page.RegionEnd, page.AllocationBase, static_cast<int>(page.Protect)};
     return true;
 #elif defined(__APPLE__)
     mach_vm_address_t begin = target;
@@ -81,7 +91,7 @@ bool Query(const void *address, MemoryRegion &region) {
     if (result != KERN_SUCCESS || target < begin || target - begin >= size)
         return false;
     region = {static_cast<std::uintptr_t>(begin), static_cast<std::uintptr_t>(begin + size),
-              static_cast<int>(info.protection)};
+              nullptr, static_cast<int>(info.protection)};
     return true;
 #elif defined(__linux__)
     // PT_LOAD flags do not describe the final RELRO protection. Stream the
@@ -103,6 +113,7 @@ bool Query(const void *address, MemoryRegion &region) {
         if (std::sscanf(line, "%llx-%llx %4s", &begin, &end, flags) == 3 &&
             target >= begin && target < end) {
             region = {static_cast<std::uintptr_t>(begin), static_cast<std::uintptr_t>(end),
+                nullptr,
                 (flags[0] == 'r' ? PROT_READ : 0) | (flags[1] == 'w' ? PROT_WRITE : 0) |
                 (flags[2] == 'x' ? PROT_EXEC : 0)};
             return true;
@@ -124,15 +135,17 @@ bool Range(const void *address, std::size_t size, int required, int *uniform = n
         return false;
     const auto end = begin + size;
     bool first = true;
+    const void *allocationBase = nullptr;
     for (auto cursor = begin; cursor < end;) {
         MemoryRegion region;
         if (!Query(reinterpret_cast<const void *>(cursor), region) || region.End <= cursor ||
             (Access(region.Protection) & required) != required)
             return false;
         if (uniform) {
-            if (!first && *uniform != region.Protection)
+            if (!first && (*uniform != region.Protection || allocationBase != region.AllocationBase))
                 return false;
             *uniform = region.Protection;
+            allocationBase = region.AllocationBase;
         }
         first = false;
         cursor = (std::min)(region.End, end);
@@ -141,6 +154,13 @@ bool Range(const void *address, std::size_t size, int required, int *uniform = n
 }
 
 bool Protect(void *address, std::size_t size, int protection) {
+#ifdef BML_TEST
+    if (g_TestHooks && g_TestHooks->Protect) {
+        bool ok = false;
+        if (g_TestHooks->Protect(address, size, protection, ok))
+            return ok;
+    }
+#endif
 #if defined(_WIN32)
     DWORD oldProtection = 0;
     return VirtualProtect(address, size, static_cast<DWORD>(protection), &oldProtection) != FALSE;
@@ -150,7 +170,7 @@ bool Protect(void *address, std::size_t size, int protection) {
         return false;
     const auto begin = reinterpret_cast<std::uintptr_t>(address);
     const auto page = begin - begin % static_cast<std::uintptr_t>(pageSize);
-    if (size > (std::numeric_limits<std::size_t>::max)() - (begin - page))
+    if (size > (std::numeric_limits<std::uintptr_t>::max)() - (begin - page))
         return false;
 #if defined(__APPLE__)
     // Dyld may map __DATA_CONST read-only with copy-on-write maximum access.
@@ -166,6 +186,17 @@ VTablePatchResult Failure(VTablePatchError code, std::size_t index = static_cast
     return {code, index};
 }
 } // namespace
+
+#ifdef BML_TEST
+ScopedVTablePatchTestHooks::ScopedVTablePatchTestHooks(const VTablePatchTestHooks &hooks)
+    : m_Previous(g_TestHooks), m_Current(hooks) {
+    g_TestHooks = &m_Current;
+}
+
+ScopedVTablePatchTestHooks::~ScopedVTablePatchTestHooks() {
+    g_TestHooks = m_Previous;
+}
+#endif
 
 VTablePatch::~VTablePatch() { assert(!IsInstalled()); }
 

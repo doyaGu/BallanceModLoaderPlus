@@ -207,55 +207,92 @@ namespace AnsiText {
         return *this;
     }
 
-    static bool IsValidUtf8Z(const char *s) {
-        if (!s) return true;
-        return utf8valid(reinterpret_cast<const utf8_int8_t *>(s)) == nullptr;
+    // Host UI/console text is UTF-8. Replace malformed byte sequences with U+FFFD
+    // instead of guessing a legacy code page.
+    static std::string SanitizeUtf8(std::string_view text) {
+        std::string out;
+        out.reserve(text.size());
+        std::size_t i = 0;
+        while (i < text.size()) {
+            const auto lead = static_cast<unsigned char>(text[i]);
+            if (lead < 0x80u) {
+                out.push_back(static_cast<char>(lead));
+                ++i;
+                continue;
+            }
+            std::size_t expected = 0;
+            unsigned minCode = 0;
+            if (lead >= 0xC2u && lead <= 0xDFu) {
+                expected = 2;
+                minCode = 0x80u;
+            } else if (lead >= 0xE0u && lead <= 0xEFu) {
+                expected = 3;
+                minCode = 0x800u;
+            } else if (lead >= 0xF0u && lead <= 0xF4u) {
+                expected = 4;
+                minCode = 0x10000u;
+            }
+            bool valid = expected > 0 && (i + expected) <= text.size();
+            unsigned cp = 0;
+            if (valid) {
+                cp = lead & ((1u << (7u - expected)) - 1u);
+                for (std::size_t j = 1; j < expected; ++j) {
+                    const auto cont = static_cast<unsigned char>(text[i + j]);
+                    if ((cont & 0xC0u) != 0x80u) {
+                        valid = false;
+                        break;
+                    }
+                    cp = (cp << 6u) | (cont & 0x3Fu);
+                }
+                if (valid && (cp < minCode || cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)))
+                    valid = false;
+            }
+            if (valid) {
+                out.append(text.data() + i, expected);
+                i += expected;
+            } else {
+                out.append("\xEF\xBF\xBD", 3);
+                ++i;
+            }
+        }
+        return out;
     }
 
-    static std::string NormalizeToUtf8(const char *s) {
+    static std::string EnsureUtf8(const char *s) {
         if (!s) return std::string();
-        // Fast path: already valid UTF-8
-        if (IsValidUtf8Z(s)) return std::string(s);
-        // Fallback: treat input as ANSI/ACP and convert to UTF-8
-        // This covers cases where callers pass local-encoded strings.
-        std::wstring w = utils::AnsiToUtf16(s);
-        return utils::Utf16ToUtf8(w);
+        const std::string_view view(s);
+        return utils::IsValidUtf8(view) ? std::string(view) : SanitizeUtf8(view);
     }
 
-    static std::string NormalizeToUtf8(const std::string &s) {
+    static std::string EnsureUtf8(const std::string &s) {
         if (s.empty()) return s;
-        if (utf8valid(reinterpret_cast<const utf8_int8_t*>(s.c_str())) == nullptr) return s;
-        std::wstring w = utils::AnsiToUtf16(s.c_str());
-        return utils::Utf16ToUtf8(w);
+        return utils::IsValidUtf8(s) ? s : SanitizeUtf8(s);
     }
 
     void AnsiString::SetText(const char *text) {
         if (!text) { Clear(); return; }
-        AssignAndParse(NormalizeToUtf8(text));
+        AssignAndParse(EnsureUtf8(text));
     }
 
     void AnsiString::SetText(const std::string &text) {
-        AssignAndParse(NormalizeToUtf8(text));
+        AssignAndParse(EnsureUtf8(text));
     }
 
     void AnsiString::SetText(std::string &&text) {
         if (text.empty()) { Clear(); return; }
-        // Validate and normalize without extra copies when possible
-        if (utf8valid(reinterpret_cast<const utf8_int8_t*>(text.c_str())) == nullptr) {
+        if (utils::IsValidUtf8(text)) {
             AssignAndParse(std::move(text));
         } else {
-            std::wstring w = utils::AnsiToUtf16(text.c_str());
-            AssignAndParse(utils::Utf16ToUtf8(w));
+            AssignAndParse(SanitizeUtf8(text));
         }
     }
 
     void AnsiString::SetText(std::string &&text, const ConsoleColor &initialColor) {
         if (text.empty()) { Clear(); return; }
-        if (utf8valid(reinterpret_cast<const utf8_int8_t *>(text.c_str())) == nullptr) {
+        if (utils::IsValidUtf8(text)) {
             AssignAndParse(std::move(text), initialColor);
         } else {
-            std::wstring w = utils::AnsiToUtf16(text.c_str());
-            AssignAndParse(utils::Utf16ToUtf8(w), initialColor);
+            AssignAndParse(SanitizeUtf8(text), initialColor);
         }
     }
 

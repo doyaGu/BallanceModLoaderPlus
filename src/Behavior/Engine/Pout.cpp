@@ -9,12 +9,17 @@
 #include <string>
 
 #include "Behavior/Core/Parameter.h"
+#include "Engine/Text.h"
 
 namespace BML::Behavior::Internal::Engine {
 namespace {
 
-const char *SafeName(CKObject *object) {
-    return object && object->GetName() ? object->GetName() : "<unnamed>";
+std::string SafeName(CKObject *object) {
+    if (!object || !object->GetName())
+        return "<unnamed>";
+    std::string storage;
+    const std::string_view decoded = CKText::Utf8Text(object->GetName(), storage);
+    return decoded.empty() ? std::string("<unnamed>") : std::string(decoded);
 }
 
 bool Fail(int nativeCode, std::string message, ExecutionFault &fault) {

@@ -287,8 +287,13 @@ bool LoaderServices::Stop() {
 }
 
 void LoaderServices::StartFeatures() {
-    m_CustomMaps.OnLoad(m_Context, m_Logger, m_Context.GetDirectory(BML_DIR_GAME),
-                        m_Context.GetDirectory(BML_DIR_LOADER), m_Context.GetDirectory(BML_DIR_TEMP));
+    const char *gameDir = m_Context.GetDirectoryUtf8(BML_DIR_GAME);
+    const char *loaderDir = m_Context.GetDirectoryUtf8(BML_DIR_LOADER);
+    const char *tempDir = m_Context.GetDirectoryUtf8(BML_DIR_TEMP);
+    m_CustomMaps.OnLoad(m_Context, m_Logger,
+                        gameDir ? std::string(gameDir) : std::string(),
+                        loaderDir ? std::string(loaderDir) : std::string(),
+                        tempDir ? std::string(tempDir) : std::string());
     m_GameEventHooks.OnLoad(m_Context, m_Logger);
     m_GameplayTweaks.OnLoad(m_Context, m_Logger);
     m_Console.OnLoad(m_Context, m_Context.GetCommandContext(), m_Logger);

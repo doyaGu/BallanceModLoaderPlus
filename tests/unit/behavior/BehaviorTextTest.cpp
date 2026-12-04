@@ -82,5 +82,137 @@ TEST(BehaviorText, InterpretsOverlappingSequencesByRuntime) {
 #endif
 }
 
+TEST(BehaviorText, RejectsEmbeddedNulAndExposesTryUtf8Status) {
+    const std::string withNul("abc\0def", 7);
+    std::string native = "keep";
+    EXPECT_FALSE(EncodeNativeText(withNul, native, Chinese));
+    EXPECT_EQ(native, "keep");
+
+    std::string utf8 = "stale";
+    EXPECT_FALSE(TryUtf8Text(withNul, utf8, Chinese));
+    EXPECT_TRUE(utf8.empty());
+    EXPECT_TRUE(Utf8Text(withNul, utf8, Chinese).empty());
+
+    utf8 = "stale";
+    EXPECT_TRUE(TryUtf8Text("", utf8, Chinese));
+    EXPECT_TRUE(utf8.empty());
+
+#if BML_RUNTIME_SDL
+    utf8 = "stale";
+    EXPECT_FALSE(TryUtf8Text("caf\xe9", utf8, Western));
+    EXPECT_TRUE(utf8.empty());
+#else
+    constexpr unsigned Gb18030 = 54936;
+    const std::string supplementary = "\xe5\x9c\xb0\xe5\x9b\xbe-\xf0\x9f\x98\x80";
+    std::string gb18030Bytes;
+    ASSERT_TRUE(EncodeNativeText(supplementary, gb18030Bytes, Gb18030));
+    ASSERT_TRUE(TryUtf8Text(gb18030Bytes, utf8, Gb18030));
+    EXPECT_EQ(utf8, supplementary);
+#endif
+}
+
+TEST(BehaviorText, EncodeEnginePathValidatesAndExercisesFallbackBoundaries) {
+    const auto emptyRes = EncodeEnginePath("");
+    EXPECT_FALSE(emptyRes.Ok);
+    EXPECT_EQ(emptyRes.Strategy, EnginePathStrategy::Failed);
+
+    const std::string withNul("maps/\0a.nmo", 11);
+    const auto nulRes = EncodeEnginePath(withNul);
+    EXPECT_FALSE(nulRes.Ok);
+
+    const auto badUtf8Res = EncodeEnginePath("maps/\xFF\xFE.nmo");
+    EXPECT_FALSE(badUtf8Res.Ok);
+
+    const std::string utf8Path = "C:/Maps/\xe6\xb5\x8b\xe8\xaf\x95/\xe5\x85\xb3\xe5\x8d\xa1.nmo";
+#if BML_RUNTIME_SDL
+    const auto sdlRes = EncodeEnginePath(utf8Path);
+    EXPECT_TRUE(sdlRes.Ok);
+    EXPECT_EQ(sdlRes.Strategy, EnginePathStrategy::Utf8);
+    EXPECT_EQ(sdlRes.EncodedPath, utf8Path);
+#endif
+
+    auto asciiOnlyAcp = [](std::string_view path, unsigned, std::string &encoded) -> bool {
+        for (char ch : path) {
+            if (static_cast<unsigned char>(ch) >= 0x80u)
+                return false;
+        }
+        encoded.assign(path);
+        return true;
+    };
+
+    // 1) Simulated retail Win32: ACP succeeds directly for ASCII
+    {
+        EnginePathTestHooks hooks{};
+        hooks.SimulateRetailWin32 = true;
+        hooks.TryEncodeAcp = asciiOnlyAcp;
+        ScopedEnginePathTestHooks guard(hooks);
+
+        const auto res = EncodeEnginePath("C:/Maps/Level01.nmo", Western);
+        EXPECT_TRUE(res.Ok);
+        EXPECT_EQ(res.Strategy, EnginePathStrategy::ActiveCodePage);
+        EXPECT_EQ(res.EncodedPath, "C:/Maps/Level01.nmo");
+    }
+
+    // 2) Simulated retail Win32: ACP fails, path exists, 8.3 short path succeeds
+    {
+        EnginePathTestHooks hooks{};
+        hooks.SimulateRetailWin32 = true;
+        hooks.TryEncodeAcp = asciiOnlyAcp;
+        hooks.PathExists = [](std::string_view) { return true; };
+        hooks.ResolveShortPathUtf8 = [](std::string_view) { return std::string("C:/Maps/TEST~1/MAP~1.NMO"); };
+        ScopedEnginePathTestHooks guard(hooks);
+
+        const auto res = EncodeEnginePath(utf8Path, Western);
+        EXPECT_TRUE(res.Ok);
+        EXPECT_EQ(res.Strategy, EnginePathStrategy::ShortPath);
+        EXPECT_EQ(res.EncodedPath, "C:/Maps/TEST~1/MAP~1.NMO");
+    }
+
+    // 3) Simulated retail Win32: ACP fails and path missing on disk
+    {
+        EnginePathTestHooks hooks{};
+        hooks.SimulateRetailWin32 = true;
+        hooks.TryEncodeAcp = asciiOnlyAcp;
+        hooks.PathExists = [](std::string_view) { return false; };
+        ScopedEnginePathTestHooks guard(hooks);
+
+        const auto res = EncodeEnginePath(utf8Path, Western);
+        EXPECT_FALSE(res.Ok);
+        EXPECT_EQ(res.Strategy, EnginePathStrategy::Failed);
+        EXPECT_NE(res.Diagnostic.find(utf8Path), std::string::npos);
+        EXPECT_NE(res.Diagnostic.find("does not exist"), std::string::npos);
+    }
+
+    // 4) Simulated retail Win32: ACP fails and 8.3 short path disabled/unavailable
+    {
+        EnginePathTestHooks hooks{};
+        hooks.SimulateRetailWin32 = true;
+        hooks.TryEncodeAcp = asciiOnlyAcp;
+        hooks.PathExists = [](std::string_view) { return true; };
+        hooks.ResolveShortPathUtf8 = [](std::string_view) { return std::string(); };
+        ScopedEnginePathTestHooks guard(hooks);
+
+        const auto res = EncodeEnginePath(utf8Path, Western);
+        EXPECT_FALSE(res.Ok);
+        EXPECT_NE(res.Diagnostic.find(utf8Path), std::string::npos);
+        EXPECT_NE(res.Diagnostic.find("no 8.3 short path"), std::string::npos);
+    }
+
+    // 5) Simulated retail Win32: 8.3 short path also fails exact ACP round-trip
+    {
+        EnginePathTestHooks hooks{};
+        hooks.SimulateRetailWin32 = true;
+        hooks.TryEncodeAcp = asciiOnlyAcp;
+        hooks.PathExists = [](std::string_view) { return true; };
+        hooks.ResolveShortPathUtf8 = [](std::string_view p) { return std::string(p); };
+        ScopedEnginePathTestHooks guard(hooks);
+
+        const auto res = EncodeEnginePath(utf8Path, Western);
+        EXPECT_FALSE(res.Ok);
+        EXPECT_NE(res.Diagnostic.find(utf8Path), std::string::npos);
+        EXPECT_NE(res.Diagnostic.find("8.3 short path also failed"), std::string::npos);
+    }
+}
+
 } // namespace
 } // namespace BML::CKText

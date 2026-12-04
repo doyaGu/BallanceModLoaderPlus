@@ -346,8 +346,8 @@ static bool CaptureReloadSourceSnapshot(ModContext *context,
     }
 
     snapshot.CompileCandidate = std::move(candidate);
-    snapshot.StagedRoot = std::move(stagedRoot);
-    snapshot.DiagnosticStagedRootUtf8 = utils::Utf16ToUtf8(snapshot.StagedRoot);
+    snapshot.StagedRoot = utils::Utf16ToUtf8(stagedRoot);
+    snapshot.OwnsStagedRoot = !snapshot.StagedRoot.empty();
     if (entry.SourceKind == ScriptModEntrySourceKind::ZipPackage) {
         snapshot.DiagnosticDisplayRootUtf8 = utils::Utf16ToUtf8(entry.SourcePath.empty()
                                                                     ? entry.RootDirectory
@@ -374,7 +374,7 @@ static bool CaptureReloadSourceSnapshot(ModContext *context,
 
     if (entry.SourceKind == ScriptModEntrySourceKind::ZipPackage) {
         snapshot.CommitEntry = snapshot.CompileEntry;
-        snapshot.CommitEntry.ReloadStagingRoot = snapshot.StagedRoot;
+        snapshot.CommitEntry.ReloadStagingRoot = utils::Utf8ToUtf16(snapshot.StagedRoot);
     } else {
         snapshot.CommitEntry = MakeFilesystemCommitEntry(entry,
                                                          snapshot.CompileCandidate,

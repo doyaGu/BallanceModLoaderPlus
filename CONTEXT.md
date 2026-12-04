@@ -212,8 +212,28 @@ orchestration. Menu selection stays separate from loading, file staging, and
 Behavior edits.
 
 **Custom Map Staging** — The private Custom Maps Module that owns prepared map
-files and their directories. It stages files using SDL filesystem operations and
-passes UTF-8 paths to CK2. It retains failed cleanup for a later attempt.
+files and their directories in UTF-8. It prioritizes an ASCII relative staging
+path under `BMLPlus.Staging/<session>/` resolved through `CKPathManager`, then
+falls back to `<temp>/Maps/`. On SDL (including Windows SDL), validated UTF-8
+paths pass directly to CK2; on retail Win32 Virtools, paths go through exact
+active-code-page round-trip verification and verified 8.3 short-path fallback,
+returning a UTF-8 diagnostic with the original path and failure boundary if
+neither representation works. Cleanup removes only files owned by that staging
+instance and retains failed deletions for a later attempt.
+
+**Host Path & Encoding Boundaries** — Host directories, logs, diagnostics,
+console history, and map catalog/menu state are stored once as UTF-8 (no
+long-lived wide/narrow duplicates). Windows OS file, watcher, and module
+adapters convert UTF-8 to UTF-16 at the Win32 boundary. Every `CKSTRING`
+entry/exit converts explicitly according to runtime (validated UTF-8 on SDL,
+explicit active-code-page transcoding on retail Win32) without guessing UTF-8
+from byte validity. `BML::ModDataPathRegistry` tracks `CKPathManager` search
+paths by the exact encoded byte spelling registered with CK, refcounts shared
+owners, preserves engine preset paths, renames exclusively owned entries in
+place to preserve search priority, and retains previous registrations on
+encoding or `RenamePath` failure. Public `BML.h` exports only UTF-8 filesystem,
+path, ZIP, heap, string, terminal ANSI, and explicit UTF-8/UTF-16 conversion
+utilities (no `*A`/`*W` or implicit ACP exports).
 
 **Custom Map Level Loader** — The private Custom Maps Module that reads the
 values to be changed, installs a Behavior Plan, and restores the previous values
@@ -225,13 +245,17 @@ script bindings.
 **Built-in Game Event Hooks** — Adapters from retail script and menu transitions
 to Mod lifecycle and gameplay callbacks. They do not own tweak state.
 
-**Engine Hook Lifecycle** — Private transactional ownership of SDL input,
+**Engine Hook Lifecycle** — Private transactional ownership of SDL/Win32 input,
 Object Load, Physicalize, and render interception for one Runtime Context.
-Input virtual-table changes preserve original methods and restore only slots
-still owned by BML+. Object Load and Physicalize use CK Behavior prototypes.
-Physics keeps the engine's default scheduling; Mod callbacks follow the built-in
-managers. Render skipping and widescreen adjustment use CK2 render options.
-Failed teardown retains the Runtime Context while callbacks still refer to it.
+Virtual-table patches share low-level Win32 page querying
+(`VTablePatchWin32PageQuery.h`) while keeping upper-layer committed, protection,
+whole-range, and `AllocationBase` checks plus runtime-specific `Remove()`
+recovery/keepalive semantics intact. Input virtual-table changes preserve
+original methods and restore only slots still owned by BML+. Object Load and
+Physicalize use CK Behavior prototypes; retail Win32 keeps the original
+`CKIpionManager` physics post-process hook boundary. Render skipping and
+widescreen adjustment use CK2 render options. Failed teardown retains the
+Runtime Context while callbacks still refer to it.
 
 **Runtime Diagnostics** — `Updater.exe doctor` reports installation and process
 requirements before BML+ loads. The private `bml system` command reports live
@@ -403,10 +427,11 @@ and share the Behavior Runtime used by the owner-scoped authoring projection.
 - `src/Loader/ModLoader.*` owns Mod discovery, invocation, and lifecycle;
   `src/Loader/ModResourceRegistry.*` and `src/Loader/ModCallFrame.*` own
   non-blocking activation capabilities, registration leases, unified retirement,
-  and TLS reentrancy frames; `ModContext.*` owns runtime services,
-  `StartRuntime()`/`StopRuntime()`, and private host/script adapters;
-  `ModManager.*` connects both to CK manager lifecycle (retaining the renderer
-  if runtime stop fails).
+  and TLS reentrancy frames; `src/Loader/ModDataPathRegistry.*` owns
+  `CKPathManager` search-path registration, refcounting, and priority-preserving
+  updates; `ModContext.*` owns runtime services, `StartRuntime()`/`StopRuntime()`,
+  and private host/script adapters; `ModManager.*` connects both to CK manager
+  lifecycle (retaining the renderer if runtime stop fails).
 - src/Api/ adapts public BML interfaces to private implementations, including
   `EventRegistry.*` and `EventApi.*` for the unified `bml.event` host registry.
   src/Api/Behavior/ holds the Behavior C table and the Codec that reads and

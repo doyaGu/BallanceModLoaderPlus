@@ -374,7 +374,7 @@ namespace utils {
     }
 
     bool CreateFileTreeUtf8(const std::string &path) {
-        if (path.size() < 3) return false;
+        if (path.empty() || !IsValidUtf8(path)) return false;
         return CreateFileTreeW(Utf8ToUtf16(path));
     }
 
@@ -521,7 +521,7 @@ namespace utils {
     // ========================================================================
 
     bool ExtractZipA(const std::string &path, const std::string &dest) {
-        return ExtractZipW(Utf8ToUtf16(path), Utf8ToUtf16(dest));
+        return ExtractZipW(AnsiToUtf16(path), AnsiToUtf16(dest));
     }
 
     bool ExtractZipW(const std::wstring &path, const std::wstring &dest) {
@@ -766,64 +766,15 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
 
     bool TryEncodePathForCodePage(std::wstring_view path, std::uint32_t codePage,
                                   std::string &encodedPath) {
-        encodedPath.clear();
-        if (path.empty() || path.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)()) ||
-            path.find(L'\0') != std::wstring_view::npos || !::IsValidCodePage(codePage)) {
-            return false;
-        }
-
-        const bool utf8 = codePage == CP_UTF8;
-        const DWORD flags = utf8 ? WC_ERR_INVALID_CHARS : WC_NO_BEST_FIT_CHARS;
-        BOOL usedDefaultCharacter = FALSE;
-        BOOL *usedDefault = utf8 ? nullptr : &usedDefaultCharacter;
-        const int sourceLength = static_cast<int>(path.size());
-        const int encodedLength = ::WideCharToMultiByte(
-            codePage, flags, path.data(), sourceLength, nullptr, 0, nullptr, usedDefault);
-        if (encodedLength <= 0 || usedDefaultCharacter)
-            return false;
-
-        std::string candidate(static_cast<std::size_t>(encodedLength), '\0');
-        usedDefaultCharacter = FALSE;
-        if (::WideCharToMultiByte(codePage, flags, path.data(), sourceLength,
-                                  candidate.data(), encodedLength, nullptr, usedDefault) != encodedLength ||
-            usedDefaultCharacter) {
-            return false;
-        }
-
-        const DWORD decodeFlags = utf8 ? MB_ERR_INVALID_CHARS : 0;
-        const int decodedLength = ::MultiByteToWideChar(
-            codePage, decodeFlags, candidate.data(), encodedLength, nullptr, 0);
-        if (decodedLength != sourceLength)
-            return false;
-
-        std::wstring decoded(static_cast<std::size_t>(decodedLength), L'\0');
-        if (::MultiByteToWideChar(codePage, decodeFlags, candidate.data(), encodedLength,
-                                  decoded.data(), decodedLength) != decodedLength ||
-            decoded != path) {
-            return false;
-        }
-
-        encodedPath = std::move(candidate);
-        return true;
+        return BML::Platform::EncodePathForCodePage(path, codePage, encodedPath);
     }
 
     bool TryEncodePathForActiveCodePage(std::wstring_view path, std::string &encodedPath) {
-        return TryEncodePathForCodePage(path, ::GetACP(), encodedPath);
+        return TryEncodePathForCodePage(path, CP_ACP, encodedPath);
     }
 
     std::wstring GetShortPathW(const std::wstring &path) {
-        if (path.empty())
-            return {};
-
-        const DWORD required = ::GetShortPathNameW(path.c_str(), nullptr, 0);
-        if (required == 0)
-            return {};
-
-        std::vector<wchar_t> buffer(static_cast<std::size_t>(required), L'\0');
-        const DWORD written = ::GetShortPathNameW(path.c_str(), buffer.data(), required);
-        if (written == 0 || written >= required)
-            return {};
-        return std::wstring(buffer.data(), written);
+        return BML::Platform::ShortPath(path);
     }
 
     // ========================================================================
@@ -1031,7 +982,18 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
     }
 
     std::string ReadTextFileUtf8(const std::string &path) {
-        return ReadTextFileA(path);
+        if (path.empty() || !IsValidUtf8(path))
+            return "";
+        const std::wstring widePath = Utf8ToUtf16(path);
+        if (!FileExistsW(widePath))
+            return "";
+        std::ifstream file(widePath.c_str());
+        if (!file.is_open())
+            return "";
+        return std::string(
+            std::istreambuf_iterator<char>(file),
+            std::istreambuf_iterator<char>()
+        );
     }
 
     bool WriteTextFileA(const std::string &path, const std::string &content) {
@@ -1065,7 +1027,19 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
     }
 
     bool WriteTextFileUtf8(const std::string &path, const std::string &content) {
-        return WriteTextFileA(path, content);
+        if (path.empty() || !IsValidUtf8(path))
+            return false;
+        const std::wstring widePath = Utf8ToUtf16(path);
+        const std::wstring dir = GetDirectoryW(widePath);
+        if (!dir.empty() && !DirectoryExistsW(dir)) {
+            if (!CreateFileTreeW(dir))
+                return false;
+        }
+        std::ofstream file(widePath.c_str());
+        if (!file.is_open())
+            return false;
+        file.write(content.data(), static_cast<std::streamsize>(content.size()));
+        return file.good();
     }
 
     std::vector<uint8_t> ReadBinaryFileA(const std::string &path) {

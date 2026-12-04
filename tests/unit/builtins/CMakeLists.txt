@@ -49,17 +49,15 @@ add_bml_test(HUDAnimationTest
 )
 target_include_directories(HUDAnimationTest BEFORE PRIVATE ${IMGUI_SOURCE_DIR})
 
-if(WIN32)
-    add_bml_test(MapCatalogTest
-            SOURCES
-            MapCatalogTest.cpp
-            ${PROJECT_SOURCE_DIR}/tests/support/Logger.cpp
-            ${BML_SOURCE_DIR}/CustomMaps/MapCatalog.cpp
-            ${BML_SOURCE_DIR}/CustomMaps/MapCatalog.h
-            DEPENDENCIES
-            BMLUtils
-    )
-endif()
+add_bml_test(MapCatalogTest
+        SOURCES
+        MapCatalogTest.cpp
+        ${PROJECT_SOURCE_DIR}/tests/support/Logger.cpp
+        ${BML_SOURCE_DIR}/CustomMaps/MapCatalog.cpp
+        ${BML_SOURCE_DIR}/CustomMaps/MapCatalog.h
+        DEPENDENCIES
+        BMLUtils
+)
 
 add_bml_test(MapMenuStateTest
         SOURCES
@@ -75,6 +73,19 @@ add_bml_test(MapMenuStateTest
 target_include_directories(MapMenuStateTest BEFORE PRIVATE
         ${IMGUI_SOURCE_DIR}
 )
+
+add_bml_test(MapStagingTest
+        SOURCES
+        MapStagingTest.cpp
+        ${BML_SOURCE_DIR}/CustomMaps/MapStaging.cpp
+        ${BML_SOURCE_DIR}/CustomMaps/MapStaging.h
+        ${BML_SOURCE_DIR}/Engine/Text.cpp
+        DEPENDENCIES
+        CK2
+        VxMath
+        BMLUtils
+)
+target_compile_definitions(MapStagingTest PRIVATE BML_RUNTIME_SDL=${BML_RUNTIME_SDL})
 
 add_bml_test(SRTimerTest
         SOURCES

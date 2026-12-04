@@ -28,8 +28,8 @@ namespace BML::Shell {
         bool Erase(std::size_t number);
         void Clear();
 
-        void SetPath(std::wstring path) { m_Path = std::move(path); }
-        const std::wstring &Path() const { return m_Path; }
+        void SetPath(std::string path) { m_Path = std::move(path); }
+        const std::string &Path() const { return m_Path; }
         void Load();
         bool Save() const;
 
@@ -53,7 +53,7 @@ namespace BML::Shell {
 
     private:
         std::vector<std::string> m_Entries;
-        std::wstring m_Path;
+        std::string m_Path;
         std::uint64_t m_Revision = 0;
     };
 

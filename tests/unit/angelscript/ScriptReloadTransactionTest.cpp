@@ -1228,10 +1228,10 @@ TEST_F(ScriptReloadTransactionRuntimeTest,
     store.Remove("batch.a.ver");
     store.Remove("batch.b.ver");
 
-    const wchar_t *loaderDirW = host.Context().GetDirectory(BML_DIR_LOADER);
-    ASSERT_NE(nullptr, loaderDirW);
+    const char *loaderDir = host.Context().GetDirectoryUtf8(BML_DIR_LOADER);
+    ASSERT_NE(nullptr, loaderDir);
     const fs::path libPkgDir =
-        fs::path(utils::Utf16ToUtf8(loaderDirW)) / "ScriptLibs" / "com.test.shared";
+        fs::path(loaderDir) / "ScriptLibs" / "com.test.shared";
     struct ScopedLibCleanup {
         fs::path Dir;
         ~ScopedLibCleanup() {

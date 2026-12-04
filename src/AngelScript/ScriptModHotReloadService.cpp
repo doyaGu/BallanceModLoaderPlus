@@ -1066,19 +1066,19 @@ std::wstring ScriptModHotReloadService::GetWatchRoot(const ScriptMod *mod) const
 std::wstring ScriptModHotReloadService::GetModsRoot() const {
     if (!m_Context)
         return {};
-    const wchar_t *loaderDir = m_Context->GetDirectory(BML_DIR_LOADER);
+    const char *loaderDir = m_Context->GetDirectoryUtf8(BML_DIR_LOADER);
     if (!loaderDir || !*loaderDir)
         return {};
-    return utils::CombinePathW(loaderDir, L"Mods");
+    return utils::Utf8ToUtf16(utils::CombinePathUtf8(loaderDir, "Mods"));
 }
 
 std::wstring ScriptModHotReloadService::GetScriptLibsRoot() const {
     if (!m_Context)
         return {};
-    const wchar_t *loaderDir = m_Context->GetDirectory(BML_DIR_LOADER);
+    const char *loaderDir = m_Context->GetDirectoryUtf8(BML_DIR_LOADER);
     if (!loaderDir || !*loaderDir)
         return {};
-    return utils::CombinePathW(loaderDir, L"ScriptLibs");
+    return utils::Utf8ToUtf16(utils::CombinePathUtf8(loaderDir, "ScriptLibs"));
 }
 
 std::wstring ScriptModHotReloadService::MakeWatchKey(const std::wstring &root) const {

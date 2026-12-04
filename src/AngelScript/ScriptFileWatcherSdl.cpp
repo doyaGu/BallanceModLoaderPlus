@@ -63,8 +63,7 @@ bool Scan(const std::string &root, bool recursive, Snapshot &snapshot) {
 }
 
 struct ScriptFileWatcherSdl::WatchState {
-    std::wstring Root;
-    std::string Utf8Root;
+    std::string Root;
     bool Recursive = true;
     std::mutex Mutex;
     std::condition_variable Wake;
@@ -79,10 +78,9 @@ ScriptFileWatcherSdl::~ScriptFileWatcherSdl() { StopAll(); }
 bool ScriptFileWatcherSdl::Watch(const std::wstring &root, bool recursive) {
     if (root.empty()) return false;
     auto state = std::make_unique<WatchState>();
-    state->Root = utils::TrimTrailingSeparatorsW(utils::ResolvePathW(root));
-    state->Utf8Root = utils::Utf16ToUtf8(state->Root);
+    state->Root = utils::Utf16ToUtf8(utils::TrimTrailingSeparatorsW(utils::ResolvePathW(root)));
     state->Recursive = recursive;
-    if (Platform::IsLink(state->Utf8Root) || !Scan(state->Utf8Root, recursive, state->Files)) return false;
+    if (Platform::IsLink(state->Root) || !Scan(state->Root, recursive, state->Files)) return false;
     std::lock_guard lock(m_Mutex);
     for (const auto &existing : m_Watches)
         if (existing->Root == state->Root && existing->Recursive == recursive) return true;
@@ -104,7 +102,7 @@ void ScriptFileWatcherSdl::Stop(std::vector<std::unique_ptr<WatchState>> &states
 }
 
 bool ScriptFileWatcherSdl::Unwatch(const std::wstring &root) {
-    const auto resolved = utils::TrimTrailingSeparatorsW(utils::ResolvePathW(root));
+    const auto resolved = utils::Utf16ToUtf8(utils::TrimTrailingSeparatorsW(utils::ResolvePathW(root)));
     std::vector<std::unique_ptr<WatchState>> removed;
     {
         std::lock_guard lock(m_Mutex);
@@ -137,26 +135,30 @@ void ScriptFileWatcherSdl::WorkerLoop(WatchState &state) {
                 if (state.Wake.wait_for(lock, std::chrono::milliseconds(100), [&] { return state.Stopped; })) return;
             }
             Snapshot next;
-            if (!Scan(state.Utf8Root, state.Recursive, next)) {
-                if (!incomplete) PushEvent({state.Root, state.Root, 0, true, state.Recursive});
+            const std::wstring rootW = utils::Utf8ToUtf16(state.Root);
+            if (!Scan(state.Root, state.Recursive, next)) {
+                if (!incomplete) PushEvent({rootW, rootW, 0, true, state.Recursive});
                 incomplete = true;
                 continue; // Never manufacture removals from a partial scan.
             }
-            if (incomplete) PushEvent({state.Root, state.Root, 0, true, state.Recursive});
+            if (incomplete) PushEvent({rootW, rootW, 0, true, state.Recursive});
             incomplete = false;
             for (const auto &[path, stamp] : next) {
                 auto previous = state.Files.find(path);
                 const uint32_t action = previous == state.Files.end() ? ScriptFileAdded : ScriptFileModified;
                 if (previous == state.Files.end() || !(stamp == previous->second))
-                    PushEvent({state.Root, utils::NormalizePathW(utils::Utf8ToUtf16(path)), action, false, state.Recursive});
+                    PushEvent({rootW, utils::NormalizePathW(utils::Utf8ToUtf16(path)), action, false, state.Recursive});
             }
             for (const auto &[path, stamp] : state.Files)
-                if (!next.contains(path)) PushEvent({state.Root, utils::NormalizePathW(utils::Utf8ToUtf16(path)), ScriptFileRemoved, false, state.Recursive});
+                if (!next.contains(path)) PushEvent({rootW, utils::NormalizePathW(utils::Utf8ToUtf16(path)), ScriptFileRemoved, false, state.Recursive});
             state.Files.swap(next);
         }
     } catch (...) {
         // Request a full rescan after an unexpected worker failure.
-        try { PushEvent({state.Root, state.Root, 0, true, state.Recursive}); } catch (...) {}
+        try {
+            const std::wstring rootW = utils::Utf8ToUtf16(state.Root);
+            PushEvent({rootW, rootW, 0, true, state.Recursive});
+        } catch (...) {}
     }
 }
 

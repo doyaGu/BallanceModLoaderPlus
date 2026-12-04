@@ -5,6 +5,8 @@
 
 #include "BML/Behavior/Blocks/ObjectLoad.hpp"
 #include "BML/Behavior/Blocks/Physicalize.hpp"
+#include "Engine/DataArray.h"
+#include "Engine/Text.h"
 #include "Loader/ModContext.h"
 
 #include <cstdint>
@@ -19,7 +21,11 @@ template <class T>
 T *FindObject(CKContext *context, const char *name, CK_CLASSID classId) {
     if (!context || !name)
         return nullptr;
-    CKObject *object = context->GetObjectByNameAndClass(const_cast<CKSTRING>(name), classId);
+    std::string encoded;
+    if (!CKText::EncodeNativeText(name, encoded))
+        return nullptr;
+    CKObject *object = context->GetObjectByNameAndClass(
+        const_cast<CKSTRING>(encoded.c_str()), classId);
     return object && CKIsChildClassOf(object, classId) ? static_cast<T *>(object) : nullptr;
 }
 
@@ -577,7 +583,8 @@ void GameplayTypeRegistry::OnLoadBalls() {
                 {reference.Domain, reference.Slot, reference.Generation});
             if (!obj || !obj->GetName())
                 continue;
-            const char *name = obj->GetName();
+            std::string nameStorage;
+            const std::string_view name = CKText::Utf8Text(obj->GetName(), nameStorage);
             if (allGroup == name && CKIsChildClassOf(obj, CKCID_GROUP))
                 info.AllGroup = static_cast<CKGroup *>(obj);
             if (info.ObjName == name &&
@@ -611,11 +618,11 @@ void GameplayTypeRegistry::OnLoadBalls() {
         m_PhysicsBall->AddRow();
         int row = m_PhysicsBall->GetRowCount() - 1;
 
-        m_PhysicsBall->SetElementStringValue(row, 0, const_cast<CKSTRING>(info.ObjName.c_str()));
+        (void)CKData::WriteString(m_PhysicsBall, row, 0, info.ObjName);
         m_PhysicsBall->SetElementValue(row, 1, &info.Friction);
         m_PhysicsBall->SetElementValue(row, 2, &info.Elasticity);
         m_PhysicsBall->SetElementValue(row, 3, &info.Mass);
-        m_PhysicsBall->SetElementStringValue(row, 4, const_cast<CKSTRING>(info.CollGroup.c_str()));
+        (void)CKData::WriteString(m_PhysicsBall, row, 4, info.CollGroup);
         m_PhysicsBall->SetElementValue(row, 5, &info.LinearDamp);
         m_PhysicsBall->SetElementValue(row, 6, &info.RotDamp);
         m_PhysicsBall->SetElementValue(row, 7, &info.Force);
@@ -645,7 +652,7 @@ void GameplayTypeRegistry::OnLoadLevelinit() {
         info.Applied = true;
         phGroups->AddRow();
         int row = phGroups->GetRowCount() - 1;
-        phGroups->SetElementStringValue(row, 0, const_cast<CKSTRING>(info.Name.c_str()));
+        (void)CKData::WriteString(phGroups, row, 0, info.Name);
         int activation = 1;
         phGroups->SetElementValue(row, 2, &activation);
         phGroups->SetElementValue(row, 3, &info.Type);
@@ -655,11 +662,11 @@ void GameplayTypeRegistry::OnLoadLevelinit() {
         info.Applied = true;
         physFloors->AddRow();
         int row = physFloors->GetRowCount() - 1;
-        physFloors->SetElementStringValue(row, 0, const_cast<CKSTRING>(info.Name.c_str()));
+        (void)CKData::WriteString(physFloors, row, 0, info.Name);
         physFloors->SetElementValue(row, 1, &info.Friction);
         physFloors->SetElementValue(row, 2, &info.Elasticity);
         physFloors->SetElementValue(row, 3, &info.Mass);
-        physFloors->SetElementStringValue(row, 4, const_cast<CKSTRING>(info.CollGroup.c_str()));
+        (void)CKData::WriteString(physFloors, row, 4, info.CollGroup);
         physFloors->SetElementValue(row, 5, &info.EnableColl);
     }
 
@@ -667,12 +674,12 @@ void GameplayTypeRegistry::OnLoadLevelinit() {
         info.Applied = true;
         physConvexs->AddRow();
         int row = physConvexs->GetRowCount() - 1;
-        physConvexs->SetElementStringValue(row, 0, const_cast<CKSTRING>(info.Name.c_str()));
+        (void)CKData::WriteString(physConvexs, row, 0, info.Name);
         physConvexs->SetElementValue(row, 1, &info.Fixed);
         physConvexs->SetElementValue(row, 2, &info.Friction);
         physConvexs->SetElementValue(row, 3, &info.Elasticity);
         physConvexs->SetElementValue(row, 4, &info.Mass);
-        physConvexs->SetElementStringValue(row, 5, const_cast<CKSTRING>(info.CollGroup.c_str()));
+        (void)CKData::WriteString(physConvexs, row, 5, info.CollGroup);
         physConvexs->SetElementValue(row, 6, &info.Frozen);
         physConvexs->SetElementValue(row, 7, &info.EnableColl);
         physConvexs->SetElementValue(row, 8, &info.MassCenter);
@@ -681,7 +688,7 @@ void GameplayTypeRegistry::OnLoadLevelinit() {
 
         phGroups->AddRow();
         row = phGroups->GetRowCount() - 1;
-        phGroups->SetElementStringValue(row, 0, const_cast<CKSTRING>(info.Name.c_str()));
+        (void)CKData::WriteString(phGroups, row, 0, info.Name);
         int activation = 2, reset = 2;
         phGroups->SetElementValue(row, 2, &activation);
         phGroups->SetElementValue(row, 3, &reset);
@@ -691,12 +698,12 @@ void GameplayTypeRegistry::OnLoadLevelinit() {
         info.Applied = true;
         physBalls->AddRow();
         int row = physBalls->GetRowCount() - 1;
-        physBalls->SetElementStringValue(row, 0, const_cast<CKSTRING>(info.Name.c_str()));
+        (void)CKData::WriteString(physBalls, row, 0, info.Name);
         physBalls->SetElementValue(row, 1, &info.Fixed);
         physBalls->SetElementValue(row, 2, &info.Friction);
         physBalls->SetElementValue(row, 3, &info.Elasticity);
         physBalls->SetElementValue(row, 4, &info.Mass);
-        physBalls->SetElementStringValue(row, 5, const_cast<CKSTRING>(info.CollGroup.c_str()));
+        (void)CKData::WriteString(physBalls, row, 5, info.CollGroup);
         physBalls->SetElementValue(row, 6, &info.Frozen);
         physBalls->SetElementValue(row, 7, &info.EnableColl);
         physBalls->SetElementValue(row, 8, &info.MassCenter);
@@ -706,7 +713,7 @@ void GameplayTypeRegistry::OnLoadLevelinit() {
 
         phGroups->AddRow();
         row = phGroups->GetRowCount() - 1;
-        phGroups->SetElementStringValue(row, 0, const_cast<CKSTRING>(info.Name.c_str()));
+        (void)CKData::WriteString(phGroups, row, 0, info.Name);
         int activation = 3, reset = 2;
         phGroups->SetElementValue(row, 2, &activation);
         phGroups->SetElementValue(row, 3, &reset);
@@ -734,14 +741,14 @@ void GameplayTypeRegistry::OnLoadSounds() {
 
         ballSound->AddRow();
         int row = ballSound->GetRowCount() - 1;
-        ballSound->SetElementStringValue(row, 0, const_cast<CKSTRING>(info.ObjName.c_str()));
-        ballSound->SetElementStringValue(row, 1, const_cast<CKSTRING>((roll + "_Stone").c_str()));
-        ballSound->SetElementStringValue(row, 2, const_cast<CKSTRING>((roll + "_Wood").c_str()));
-        ballSound->SetElementStringValue(row, 3, const_cast<CKSTRING>((roll + "_Metal").c_str()));
-        ballSound->SetElementStringValue(row, 4, const_cast<CKSTRING>((hit + "_Stone").c_str()));
-        ballSound->SetElementStringValue(row, 5, const_cast<CKSTRING>((hit + "_Wood").c_str()));
-        ballSound->SetElementStringValue(row, 6, const_cast<CKSTRING>((hit + "_Metal").c_str()));
-        ballSound->SetElementStringValue(row, 7, const_cast<CKSTRING>((hit + "_Dome").c_str()));
+        (void)CKData::WriteString(ballSound, row, 0, info.ObjName);
+        (void)CKData::WriteString(ballSound, row, 1, roll + "_Stone");
+        (void)CKData::WriteString(ballSound, row, 2, roll + "_Wood");
+        (void)CKData::WriteString(ballSound, row, 3, roll + "_Metal");
+        (void)CKData::WriteString(ballSound, row, 4, hit + "_Stone");
+        (void)CKData::WriteString(ballSound, row, 5, hit + "_Wood");
+        (void)CKData::WriteString(ballSound, row, 6, hit + "_Metal");
+        (void)CKData::WriteString(ballSound, row, 7, hit + "_Dome");
     }
 
     m_Logger.Info("New Ball Sounds Registered");

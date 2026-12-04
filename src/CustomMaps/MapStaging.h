@@ -28,28 +28,36 @@ public:
     MapStaging(const MapStaging &) = delete;
     MapStaging &operator=(const MapStaging &) = delete;
 
-    void Initialize(const std::wstring &gameDirectory, const std::wstring &tempDirectory);
+    void Initialize(const std::string &gameDirectory, const std::string &tempDirectory);
+#ifdef BML_TEST
+    void InitializeWithStagingBaseForTest(const std::string &stagingBase,
+                                          const std::string &tempDirectory);
+#endif
     void Shutdown();
 
-    bool Prepare(const std::wstring &sourcePath, std::uint64_t attempt,
+    bool Prepare(const std::string &sourcePath, std::uint64_t attempt,
                  CKPathManager *pathManager, StagedMap &staged, std::string &error);
     bool Complete(std::uint64_t attempt, StagedMapCompletion completion);
     void ReleaseLoaded();
 
-private:
-    static bool CanResolve(CKPathManager *pathManager, const std::string &loadPath);
-    void DiscardFile(const std::wstring &path);
+    const std::string &SessionDirectory() const noexcept { return m_SessionDirectory; }
+    const std::string &RootDirectory() const noexcept { return m_RootDirectory; }
 
-    std::wstring m_TempDirectory;
-    std::wstring m_RootDirectory;
-    std::wstring m_SessionDirectory;
-    std::wstring m_RelativeDirectory;
+private:
+    void InitializeAtBase(const std::string &stagingBase, const std::string &tempDirectory);
+    static bool CanResolve(CKPathManager *pathManager, const std::string &loadPath);
+    void DiscardFile(const std::string &path);
+
+    std::string m_TempDirectory;
+    std::string m_RootDirectory;
+    std::string m_SessionDirectory;
+    std::string m_RelativeDirectory;
     std::uint64_t m_PendingAttempt = 0;
-    std::wstring m_PendingFile;
-    std::wstring m_LoadedFile;
-    std::vector<std::wstring> m_RetainedFiles;
+    std::string m_PendingFile;
+    std::string m_LoadedFile;
+    std::vector<std::string> m_RetainedFiles;
 };
 
-}
+} // namespace CustomMap
 
 #endif // BML_CUSTOM_MAPS_MAP_STAGING_H

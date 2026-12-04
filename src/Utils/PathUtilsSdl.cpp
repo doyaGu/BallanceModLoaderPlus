@@ -371,7 +371,10 @@ FileTime GetFileTimeA(const std::string &p) { return GetFileTimeW(Utf8ToUtf16(p)
 FileTime GetFileTimeUtf8(const std::string &p) { return GetFileTimeW(Utf8ToUtf16(p)); }
 std::vector<uint8_t> ReadBinaryFileA(const std::string &p) { return ReadBinaryFileW(Utf8ToUtf16(p)); }
 std::vector<uint8_t> ReadBinaryFileUtf8(const std::string &p) { return ReadBinaryFileW(Utf8ToUtf16(p)); }
-std::pair<std::string, std::string> GetDriveAndDirectoryA(const std::string &p) { return {GetDriveA(p), GetDirectoryA(p)}; }
+std::pair<std::string, std::string> GetDriveAndDirectoryA(const std::string &p) {
+    auto [drive, dir] = GetDriveAndDirectoryW(Utf8ToUtf16(p));
+    return {Utf16ToUtf8(drive), Utf16ToUtf8(dir)};
+}
 bool WriteBinaryFileA(const std::string &p, const std::vector<uint8_t> &data) { return WriteBinaryFileW(Utf8ToUtf16(p), data); }
 bool WriteTextFileA(const std::string &p, const std::string &data) { std::uint32_t e; return WriteFileBytesAtomicW(Utf8ToUtf16(p), data, e); }
 std::vector<std::string> ListFilesA(const std::string &p, const std::string &pattern) {
@@ -380,7 +383,10 @@ std::vector<std::string> ListFilesA(const std::string &p, const std::string &pat
 std::vector<std::string> ListDirectoriesA(const std::string &p, const std::string &pattern) {
     return ListDirectoriesUtf8(p, pattern);
 }
-std::pair<std::string, std::string> GetDriveAndDirectoryUtf8(const std::string &p) { return {GetDriveUtf8(p), GetDirectoryUtf8(p)}; }
+std::pair<std::string, std::string> GetDriveAndDirectoryUtf8(const std::string &p) {
+    auto [drive, dir] = GetDriveAndDirectoryW(Utf8ToUtf16(p));
+    return {Utf16ToUtf8(drive), Path(dir)};
+}
 bool WriteBinaryFileUtf8(const std::string &p, const std::vector<uint8_t> &data) { return WriteBinaryFileW(Utf8ToUtf16(p), data); }
 bool WriteTextFileUtf8(const std::string &p, const std::string &data) { std::uint32_t e; return WriteFileBytesAtomicW(Utf8ToUtf16(p), data, e); }
 bool ListFilesUtf8(const std::string &p, std::vector<std::string> &out, std::uint32_t &error, const std::string &pattern) {

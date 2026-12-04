@@ -68,6 +68,35 @@ inline bool WriteResult(BML_DataShare *share, std::uint64_t attempt,
         share, ResultKey, &result, sizeof(result)) != 0;
 }
 
+inline std::uint64_t HashPathUtf8(std::string_view path) {
+    std::uint64_t hash = 14695981039346656037ull;
+    for (char ch : path) {
+        const unsigned char value = ch == '/' ? static_cast<unsigned char>('\\')
+                                              : static_cast<unsigned char>(ch);
+        hash ^= value;
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
+inline void AppendHexUtf8(std::string &text, std::uint64_t value) {
+    constexpr char Digits[] = "0123456789ABCDEF";
+    for (int shift = 60; shift >= 0; shift -= 4)
+        text.push_back(Digits[(value >> shift) & 0x0fu]);
+}
+
+inline std::string MakeTempFileNameUtf8(std::string_view sourcePath,
+                                        std::string_view extension,
+                                        std::uint64_t attempt) {
+    std::string name;
+    name.reserve(16u + 1u + 16u + extension.size());
+    AppendHexUtf8(name, HashPathUtf8(sourcePath));
+    name.push_back('-');
+    AppendHexUtf8(name, attempt);
+    name.append(extension);
+    return name;
+}
+
 inline std::uint64_t HashPath(std::wstring_view path) {
     std::uint64_t hash = 14695981039346656037ull;
     for (wchar_t character : path) {

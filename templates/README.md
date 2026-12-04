@@ -12,8 +12,8 @@ Create it with `scripts/bml.py new native yourname.my-mod`. Generated projects c
 Player, and selects that Mod's log lines.
 
 Use `./bml` on Linux/macOS and `bml.cmd` on Windows. Core C ABI projects need a matching SDK; engine/ImGui extensions also need
-matching compiler/runtime and CK2/VxMath/SDL3 packages. `pack` puts the `.bmodp` and ABI
-descriptor together in a ZIP.
+matching compiler/runtime and CK2/VxMath/SDL3 packages. `pack` archives the `.bmodp` module
+(with its embedded schema-2 ABI descriptor) in a ZIP.
 
 ## Specialized native Mods
 

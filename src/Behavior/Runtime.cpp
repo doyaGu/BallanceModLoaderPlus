@@ -4,6 +4,7 @@
 #include "Behavior/Engine/Message.h"
 #include "Behavior/Engine/Pout.h"
 #include "Behavior/Engine/Scope.h"
+#include "Engine/Text.h"
 
 #include <algorithm>
 #include <sstream>
@@ -42,8 +43,12 @@ Status Annotate(Status status, Phase phase,
     return status;
 }
 
-const char *SafeName(CKObject *object) {
-    return object && object->GetName() ? object->GetName() : "<unnamed>";
+std::string SafeName(CKObject *object) {
+    if (!object || !object->GetName())
+        return "<unnamed>";
+    std::string storage;
+    const std::string_view decoded = CKText::Utf8Text(object->GetName(), storage);
+    return decoded.empty() ? std::string("<unnamed>") : std::string(decoded);
 }
 
 bool IsExecutionError(int result) {

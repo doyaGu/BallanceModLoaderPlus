@@ -12,19 +12,19 @@ class Logger;
 
 class MapMenuState {
 public:
-    using MapLoader = std::function<bool(const std::wstring &)>;
+    using MapLoader = std::function<bool(const std::string &)>;
 
     explicit MapMenuState(MapLoader loader)
         : m_LoadMap(std::move(loader)), m_Current(m_Catalog.GetRoot()) {}
 
-    bool BeginLoad(const std::wstring &path);
+    bool BeginLoad(const std::string &path);
     bool CompleteLoad(bool loaded);
     bool IsLoading() const;
     bool TakeCloseRequest();
     bool TakeMapLoaded();
     void ResetLoad();
 
-    void BindCatalog(std::wstring mapsDirectory, Logger &logger);
+    void BindCatalog(std::string mapsDirectory, Logger &logger);
     void RefreshMaps();
 
     MapEntry *GetCurrentMaps() const { return m_Current; }
@@ -50,7 +50,7 @@ private:
     LoadState m_LoadState = LoadState::Idle;
     bool m_ShowTooltip = true;
     int m_MaxDepth = 8;
-    std::wstring m_MapsDirectory;
+    std::string m_MapsDirectory;
     Logger *m_Logger = nullptr;
     MapCatalog m_Catalog;
     MapEntry *m_Current;

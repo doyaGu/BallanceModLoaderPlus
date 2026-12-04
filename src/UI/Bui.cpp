@@ -23,6 +23,7 @@
 #include "UI/BuiInternal.h"
 #include "UI/ColorCodec.h"
 #ifndef BML_UI_AUTOMATION_TEST
+#include "Engine/Text.h"
 #include "Hooks/InputHook.h"
 #include "Loader/ModContext.h"
 #include "UI/Overlay.h"
@@ -317,7 +318,12 @@ namespace BuiHost {
         if (!context || !id || !filename)
             return nullptr;
 
-        XString path((CKSTRING) filename);
+        const auto encodedFilename = BML::CKText::EncodeEnginePath(filename);
+        std::string encodedId;
+        if (!encodedFilename.Ok || !BML::CKText::EncodeNativeText(id, encodedId))
+            return nullptr;
+
+        XString path(encodedFilename.EncodedPath.c_str());
         if (path.Length() == 0)
             return nullptr;
 
@@ -325,7 +331,8 @@ namespace BuiHost {
         if (!pathManager || pathManager->ResolveFileName(path, BITMAP_PATH_IDX) != CK_OK)
             return nullptr;
 
-        auto *texture = static_cast<CKTexture *>(context->CreateObject(CKCID_TEXTURE, (CKSTRING) id));
+        auto *texture = static_cast<CKTexture *>(
+            context->CreateObject(CKCID_TEXTURE, const_cast<CKSTRING>(encodedId.c_str())));
         if (!texture)
             return nullptr;
 

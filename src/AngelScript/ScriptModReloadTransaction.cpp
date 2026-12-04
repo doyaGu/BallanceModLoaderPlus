@@ -216,9 +216,9 @@ void ScriptModReloadTransaction::SyncRuntimeMetadata() {
         &m_Mod.m_Record, m_Mod.m_Definition);
     m_Mod.m_Context->SetModDataPath(
         &m_Mod.m_Record,
-        m_Mod.m_Entry.ResourceRootDirectory.empty()
-            ? m_Mod.m_Entry.RootDirectory
-            : m_Mod.m_Entry.ResourceRootDirectory);
+        utils::Utf16ToUtf8(m_Mod.m_Entry.ResourceRootDirectory.empty()
+                               ? m_Mod.m_Entry.RootDirectory
+                               : m_Mod.m_Entry.ResourceRootDirectory));
 }
 
 void ScriptModReloadTransaction::InstallPreparedRuntime() {
@@ -228,7 +228,7 @@ void ScriptModReloadTransaction::InstallPreparedRuntime() {
         m_Mod.m_Record.RefreshMetadata(m_Mod);
     m_Mod.m_Runtime = std::move(m_State.CandidateRuntime);
     m_Mod.m_Runtime.SetOwner(&m_Mod);
-    m_Mod.SetRuntimeDiagnosticPathRewrite(m_State.Snapshot.DiagnosticStagedRootUtf8,
+    m_Mod.SetRuntimeDiagnosticPathRewrite(m_State.Snapshot.StagedRoot,
                                           m_State.Snapshot.DiagnosticDisplayRootUtf8);
     m_Mod.m_State.ClearFailure();
 }

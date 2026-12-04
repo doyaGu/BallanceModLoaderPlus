@@ -6,6 +6,7 @@
 
 #include "Logging/Logger.h"
 #include "CustomMaps/CustomMapLoad.h"
+#include "Engine/Text.h"
 #include "Hooks/BehaviorFunctionPatch.h"
 #include "Hooks/HookLifecycle.h"
 #include "Loader/ModContext.h"
@@ -74,10 +75,14 @@ int HookLifecycle::ObjectLoad(const CKBehaviorContext &behcontext) {
         beh->GetInputParameterValue(4, &reuseMeshes);
         beh->GetInputParameterValue(5, &reuseMaterials);
 
-        if (const auto *value = static_cast<const char *>(beh->GetInputParameterReadDataPtr(0)))
-            fname = value;
-        if (const auto *value = static_cast<const char *>(beh->GetInputParameterReadDataPtr(1)))
-            mastername = value;
+        if (const auto *value = static_cast<const char *>(beh->GetInputParameterReadDataPtr(0))) {
+            std::string storage;
+            fname = std::string(BML::CKText::Utf8Text(value, storage));
+        }
+        if (const auto *value = static_cast<const char *>(beh->GetInputParameterReadDataPtr(1))) {
+            std::string storage;
+            mastername = std::string(BML::CKText::Utf8Text(value, storage));
+        }
     }
 
     CKBehavior *ownerScript = beh->GetOwnerScript();

@@ -18,7 +18,7 @@ struct MapEntry {
     MapEntry *parent = nullptr;
     MapEntryType type;
     std::string name;
-    std::wstring path;
+    std::string path;
     std::vector<MapEntry *> children;
     bool m_BeingDeleted = false;
 
@@ -43,12 +43,12 @@ public:
 
     MapEntry *GetRoot() const { return m_Root.get(); }
 
-    bool Refresh(const std::wstring &path, int maxDepth, Logger *logger);
+    bool Refresh(const std::string &path, int maxDepth, Logger *logger);
     std::vector<std::string> ListFiles(std::string_view fragment, std::size_t limit) const;
-    static bool ResolveFile(const std::wstring &mapsDirectory, std::string_view relativePath,
-                            std::wstring &path, std::string &error);
-    static bool ValidateFile(const std::wstring &mapsDirectory, const std::wstring &candidate,
-                             std::wstring &path, std::string &error);
+    static bool ResolveFile(const std::string &mapsDirectory, std::string_view relativePath,
+                            std::string &path, std::string &error);
+    static bool ValidateFile(const std::string &mapsDirectory, const std::string &candidate,
+                             std::string &path, std::string &error);
 
 private:
     enum class ScanResult {
@@ -57,8 +57,8 @@ private:
     };
 
     static ScanResult ExploreMaps(MapEntry *maps, int depth, Logger *logger,
-                                  const std::wstring &rootPath);
-    static bool IsSupportedFileType(const std::wstring &path);
+                                  const std::string &rootPath);
+    static bool IsSupportedFileType(std::string_view path);
 
     std::unique_ptr<MapEntry> m_Root;
 };

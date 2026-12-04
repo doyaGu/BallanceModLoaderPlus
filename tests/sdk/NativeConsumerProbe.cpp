@@ -95,14 +95,35 @@ namespace {
         Require(release == std::to_string(major) + "." + std::to_string(minor) + "." + std::to_string(patch),
                 "SDK numeric version did not match Loader");
         for (const char *name : {"CKGetPluginInfoCount", "CKGetPluginInfo", "RegisterBehaviorDeclarations",
-                                 "BML_GetInterface", "BML_GetModInterfaceFor"})
+                                 "BML_GetInterface", "BML_GetModInterfaceFor", "BML_FreeWStringArray",
+                                 "BML_Utf8ToUtf16", "BML_Utf16ToUtf8", "BML_HashWString", "BML_StripAnsiCodes",
+                                 "BML_GetDriveUtf8", "BML_GetDriveAndDirectoryUtf8", "BML_ReadBinaryFileUtf8",
+                                 "BML_ListFilesUtf8Ex", "BML_ListDirectoriesUtf8Ex"})
             Require(loader.Symbol(name) != nullptr, name);
         for (const char *name : {"BML_GetLoaderPathW", "BML_GetLoaderPathUtf8", "BML_GetModRootW",
                 "BML_GetModRootUtf8", "BML_UnregisterCommand", "BML_SetCommandStatus", "BML_GetCommandInput",
                 "BML_GetConfigPropertyEditor", "BML_SetConfigPropertyEditor", "BML_GetConfigPropertyChoiceCount",
                 "BML_GetConfigPropertyChoice", "BML_SetConfigPropertyChoices", "_ZTI4IMod", "_ZTI4IBML",
-                "_ZTI9IProperty", "_ZTI7IConfig", "_ZTI7ILogger", "_ZTI16IMessageReceiver"})
+                "_ZTI9IProperty", "_ZTI7IConfig", "_ZTI7ILogger", "_ZTI16IMessageReceiver",
+                "BML_AnsiToUtf16", "BML_Utf16ToAnsi", "BML_ToWString", "BML_ToString"})
             Require(loader.Symbol(name) == nullptr, name);
+        for (const char *stem : {
+                "FileExists", "DirectoryExists", "PathExists", "CreateDirectory", "CreateFileTree",
+                "DeleteFile", "DeleteDirectory", "CopyFile", "MoveFile", "ExtractZip",
+                "GetDrive", "GetDirectory", "GetDriveAndDirectory", "GetFileName", "GetExtension",
+                "RemoveExtension", "CombinePath", "NormalizePath", "IsPathValid", "IsAbsolutePath",
+                "IsRelativePath", "IsPathRooted", "ResolvePath", "MakeRelativePath",
+                "GetTempPath", "GetCurrentDirectory", "SetCurrentDirectory", "GetExecutablePath",
+                "GetFileSize", "GetFileTime",
+                "ReadTextFile", "WriteTextFile", "ReadBinaryFile", "WriteBinaryFile",
+                "CreateTempFile", "ListFiles", "ListDirectories"}) {
+            const std::string symA = std::string("BML_") + stem + "A";
+            const std::string symW = std::string("BML_") + stem + "W";
+            const std::string symUtf8 = std::string("BML_") + stem + "Utf8";
+            Require(loader.Symbol(symA.c_str()) == nullptr, symA.c_str());
+            Require(loader.Symbol(symW.c_str()) == nullptr, symW.c_str());
+            Require(loader.Symbol(symUtf8.c_str()) != nullptr, symUtf8.c_str());
+        }
     }
 
     void CheckIsolation(const Path &first, const Path &second) {

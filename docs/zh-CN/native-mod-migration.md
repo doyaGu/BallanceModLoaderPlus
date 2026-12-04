@@ -53,8 +53,14 @@ ICommand.h、ILogger.h、InputHook.h、ExecuteBB.h、ScriptHelper.h、Gui.h、Mo
 | BML_GetCommandInput | `Command::Call::Input()` |
 | BML_Get/SetConfigPropertyEditor、BML_GetConfigPropertyChoiceCount/Choice、BML_SetConfigPropertyChoices | `Config::Property::Read()` / `SetEditor()` / `SetChoices()` |
 | ExecuteBB 的 C++ 导出 | Behavior Session/Blocks/Call/Task/Instance |
+| 37 组文件操作、词法路径、系统路径、属性、I/O 与目录枚举的 `BML_*A` / `BML_*W` 导出（共 74 项） | 同词干 `BML_*Utf8` 导出（含 `BML_ListFilesUtf8Ex` / `BML_ListDirectoriesUtf8Ex`，或 `File.hpp` 中的 `BML::File` / `BML::Path`） |
+| `BML_AnsiToUtf16`、`BML_Utf16ToAnsi`、`BML_ToWString`、`BML_ToString` | 显式 `BML_Utf8ToUtf16` / `BML_Utf16ToUtf8`（不隐式按活动代码页转换） |
 
-`BML_DIR_*` 目录编号保留在 `Mod.h`。`BML.h` 中独立的内存、文件、ZIP 和编码工具继续可用。
+`BML_DIR_*` 目录编号保留在 `Mod.h`。`BML.h` 保留 68 项纯 UTF-8 与显式编解码工具导出：
+堆分配/释放（含 `BML_FreeWString`、`BML_FreeWStringArray`）、字符串哈希（含 `BML_HashWString`）、
+终端转义剥离（`BML_StripAnsiCodes`）、显式 UTF-8/UTF-16 转换（`BML_Utf8ToUtf16`/`BML_Utf16ToUtf8`），
+以及 UTF-8 文件、词法路径（含 `BML_GetDriveUtf8`、`BML_GetDriveAndDirectoryUtf8`）与 ZIP 工具。
+跨堆返回缓冲区一律由对应的 `BML_Free*` 释放，禁止使用 `free` 或 `delete[]`。
 脚本接口和既有配置文件格式保持原样。
 
 推荐将 `BML::Scoped<Handle>`（或仅由宿主在卸载时清理的 `Handle`）放在 Instance 成员中。

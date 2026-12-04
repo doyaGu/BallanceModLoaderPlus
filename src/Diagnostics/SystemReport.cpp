@@ -73,13 +73,14 @@ namespace BML::Diagnostics {
             std::string RendererHash;
         };
 
-        InstallFingerprint BuildInstallFingerprint(const std::wstring &gameRoot) {
+        InstallFingerprint BuildInstallFingerprint(const std::string &gameRoot) {
             InstallFingerprint fingerprint;
+            const std::wstring gameRootW = utils::Utf8ToUtf16(gameRoot);
             std::string encodedPath;
-            fingerprint.AnsiSafe = utils::TryEncodePathForActiveCodePage(gameRoot, encodedPath);
+            fingerprint.AnsiSafe = utils::TryEncodePathForActiveCodePage(gameRootW, encodedPath);
             if (!fingerprint.AnsiSafe) {
-                const std::wstring shortPath = utils::GetShortPathW(gameRoot);
-                fingerprint.ShortPathAvailable = !shortPath.empty() && shortPath != gameRoot &&
+                const std::wstring shortPath = utils::GetShortPathW(gameRootW);
+                fingerprint.ShortPathAvailable = !shortPath.empty() && shortPath != gameRootW &&
                     utils::TryEncodePathForActiveCodePage(shortPath, encodedPath);
             }
             fingerprint.PlayerHash = ShortHash(utils::GetExecutablePathW());
@@ -88,9 +89,9 @@ namespace BML::Diagnostics {
             return fingerprint;
         }
 
-        InstallFingerprint GetInstallFingerprint(const std::wstring &gameRoot) {
+        InstallFingerprint GetInstallFingerprint(const std::string &gameRoot) {
             static std::mutex mutex;
-            static std::wstring cachedRoot;
+            static std::string cachedRoot;
             static InstallFingerprint cached;
 
             std::lock_guard<std::mutex> lock(mutex);
@@ -204,7 +205,8 @@ namespace BML::Diagnostics {
             data.Runtime.Windows = WindowsVersion();
             data.Locale.Name = LocaleName();
             data.Locale.AnsiCodePage = 65001;
-            data.Install = GetInstallFingerprint(context.GetDirectory(BML_DIR_GAME));
+            const char *gameDir = context.GetDirectoryUtf8(BML_DIR_GAME);
+            data.Install = GetInstallFingerprint(gameDir ? std::string(gameDir) : std::string());
 
             CKRenderContext *renderContext = context.GetRenderContext();
             CKRenderManager *renderManager = context.GetRenderManager();
