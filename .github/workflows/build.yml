@@ -2,9 +2,9 @@ name: SDL checks
 
 on:
   push:
-    branches: [ "sdl" ]
+    branches: [ "main", "sdl" ]
   pull_request:
-    branches: [ "sdl" ]
+    branches: [ "main", "sdl" ]
   workflow_dispatch:
 
 permissions:

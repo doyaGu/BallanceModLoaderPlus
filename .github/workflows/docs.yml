@@ -2,9 +2,9 @@ name: Docs
 
 on:
   push:
-    branches: [ "sdl" ]
+    branches: [ "main", "sdl" ]
   pull_request:
-    branches: [ "sdl" ]
+    branches: [ "main", "sdl" ]
   workflow_dispatch:
 
 permissions:
@@ -50,7 +50,7 @@ jobs:
           fi
 
       - name: Upload documentation site
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/sdl'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/sdl')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: documentation-site-${{ github.sha }}
