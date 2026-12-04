@@ -270,9 +270,19 @@ class BmlInstallerTest(unittest.TestCase):
             self.assertEqual((game / "ModLoader/Configs/user.cfg").read_text(encoding="utf-8"), "keep-me=1\n")
             self.assertTrue((game / "ModLoader/Mods/UserCustom.bmodp").is_file())
 
-            # Doctor passes
-            ok, _report = installer.run_doctor(installer.inspect_target(game))
+            # The fixture Updater has an ELF header for ABI checks and cannot be launched.
+            doctor_command = [str(game / "Bin/Updater"), "--game-root", str(game), "doctor"]
+            with (
+                patch.object(installer, "host_platform_and_arch", return_value=("linux", "x64")),
+                patch.object(installer.subprocess, "run", autospec=True) as run,
+            ):
+                run.return_value = subprocess.CompletedProcess(
+                    doctor_command, 0, stdout=b"Updater ready\n", stderr=b""
+                )
+                ok, report = installer.run_doctor(installer.inspect_target(game))
+            run.assert_called_once_with(doctor_command, capture_output=True, check=False)
             self.assertTrue(ok)
+            self.assertIn({"name": "updater.doctor", "ok": True, "detail": "Updater ready"}, report["checks"])
 
             # Uninstall preserves user configs, maps, and user mods; --remove-managed-mods removes only managed mods
             rc = installer.main(["uninstall", str(game), "--remove-managed-mods", "--sign-identity", "none"])
