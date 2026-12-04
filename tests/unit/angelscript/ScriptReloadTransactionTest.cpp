@@ -280,6 +280,38 @@ static bool HasPartialStateAndRestartAction(const std::vector<ScriptModReloadDia
     return hasPartial && hasRestart;
 }
 
+TEST_F(ScriptReloadTransactionRuntimeTest, PreflightRequiresPairedExportsAndBalancesSuccessfulEntry) {
+    CKAngelScriptAdapter adapter;
+    ASSERT_TRUE(adapter.Refresh(m_CKContext)) << adapter.GetDiagnostic();
+    const auto &api = adapter.GetApi();
+    auto *runtime = adapter.GetAngelScript();
+    CKAngelScriptResult result = {};
+    api.InitResult(&result);
+    asIScriptEngine *engine = nullptr;
+    ASSERT_EQ(CKAS_OK, api.BorrowEngine(runtime, &engine, &result));
+    ASSERT_NE(nullptr, engine);
+    ASSERT_GE(engine->SetEngineProperty(asEP_AUTO_GARBAGE_COLLECT, true), 0);
+
+    {
+        ScriptPreflightScope scope;
+        auto legacy = api;
+        legacy.EndGarbageCollectionSuppression = nullptr;
+        EXPECT_EQ(CKAS_UNSUPPORTED, scope.Begin(legacy, runtime, result));
+        EXPECT_EQ(CKAS_UNSUPPORTED, result.Status);
+        EXPECT_NE(nullptr, result.ErrorMessage);
+        EXPECT_EQ(1u, engine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT));
+        legacy = api;
+        legacy.BeginGarbageCollectionSuppression = nullptr;
+        EXPECT_EQ(CKAS_UNSUPPORTED, scope.Begin(legacy, runtime, result));
+
+        ASSERT_EQ(CKAS_OK, scope.Begin(api, runtime, result));
+        EXPECT_EQ(0u, engine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT));
+        EXPECT_EQ(CKAS_INVALIDSTATE, scope.Begin(api, runtime, result));
+        EXPECT_EQ(CKAS_INVALIDSTATE, result.Status);
+    }
+    EXPECT_EQ(1u, engine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT));
+}
+
 TEST_F(ScriptReloadTransactionRuntimeTest,
        InstallPreparedRuntimeForCommitFailsOnUnreleasedInputBlockPreservesRuntime) {
     ModContext modContext(m_CKContext);
@@ -736,6 +768,43 @@ std::string FindEventField(const ScriptDevEvent &event, const std::string &key) 
 
 } // namespace
 
+namespace {
+
+// Keep the observer in its own module so unloading a reload candidate cannot
+// release the observer's last reference. Only the VM collector can break the cycle.
+void QueueUnrelatedDestructor(asIScriptEngine &engine, int *&destructorCount) {
+    auto *observer = engine.GetModule("test.reload.gc.observer", asGM_ALWAYS_CREATE);
+    ASSERT_NE(nullptr, observer);
+    ASSERT_GE(observer->AddScriptSection("observer.as", R"AS(
+int finalized = 0;
+class Deferred {
+    Deferred@ next;
+    ~Deferred() { ++finalized; }
+}
+void MakeCycle() {
+    Deferred@ item = Deferred();
+    @item.next = item;
+}
+)AS"), 0);
+    ASSERT_GE(observer->Build(), 0);
+    const int index = observer->GetGlobalVarIndexByName("finalized");
+    ASSERT_GE(index, 0);
+    destructorCount = static_cast<int *>(observer->GetAddressOfGlobalVar(index));
+    ASSERT_NE(nullptr, destructorCount);
+    auto *context = engine.CreateContext();
+    ASSERT_NE(nullptr, context);
+    const auto previous = engine.GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT);
+    engine.SetEngineProperty(asEP_AUTO_GARBAGE_COLLECT, false);
+    const int prepared = context->Prepare(observer->GetFunctionByDecl("void MakeCycle()"));
+    const int executed = prepared >= 0 ? context->Execute() : prepared;
+    context->Release();
+    engine.SetEngineProperty(asEP_AUTO_GARBAGE_COLLECT, previous);
+    ASSERT_EQ(asEXECUTION_FINISHED, executed);
+    ASSERT_EQ(0, *destructorCount);
+}
+
+} // namespace
+
 TEST_F(ScriptReloadTransactionRuntimeTest,
        PrepareAndDryRunDoNotExecuteCandidateAndDryRunCannotMutateLiveState) {
     HeadlessReloadHost host(m_CKContext);
@@ -814,12 +883,20 @@ class DryRunMod {
 )AS";
     host.WriteText(scriptPath, candidateSource);
 
+    auto *engine = ScriptModTestAccess::Runtime(*record->Script).BorrowEngine(m_CKContext);
+    ASSERT_NE(nullptr, engine);
+    const auto autoGc = engine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT);
+    int *unrelatedDestructors = nullptr;
+    ASSERT_NO_FATAL_FAILURE(QueueUnrelatedDestructor(*engine, unrelatedDestructors));
+
     // Plain dry-run: validates entry class type metadata without instantiating or running OnLoad.
     ScriptModReloadOptions plainDryRun;
     plainDryRun.DryRun = true;
     plainDryRun.CheckStateHooks = false;
     ScriptModReloadResult plainResult = record->Script->TryHotReloadDryRun(plainDryRun);
     EXPECT_TRUE(plainResult.Success) << plainResult.Diagnostic;
+    EXPECT_EQ(0, *unrelatedDestructors);
+    EXPECT_EQ(autoGc, engine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT));
     EXPECT_EQ(-1, ReadDataShareInt(store, "dryrun.onload_ran", -1));
     EXPECT_EQ("v1", ReadDataShareString(store, "dryrun.live_tag"));
     EXPECT_TRUE(host.Context().GetCommandContext().HasCommand("tx_dryrun_live"));
@@ -846,6 +923,11 @@ class DryRunMod {
     EXPECT_FALSE(strictFailure.Success);
     EXPECT_NE(std::string::npos, strictFailure.Diagnostic.find("must have signature"))
         << strictFailure.Diagnostic;
+
+    EXPECT_EQ(0, *unrelatedDestructors);
+    EXPECT_EQ(autoGc, engine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT));
+    ASSERT_GE(engine->GarbageCollect(asGC_FULL_CYCLE), 0);
+    EXPECT_EQ(1, *unrelatedDestructors);
 
     ASSERT_NE(std::string::npos, candidateSource.find(trappingInitializer));
     candidateSource.erase(candidateSource.find(trappingInitializer), trappingInitializer.size());
@@ -1371,6 +1453,11 @@ class ConsumerBMod {
     hotReload.RegisterMod(modB->Script);
     hotReload.RegisterMod(modA->Script);
 
+    auto *engine = ScriptModTestAccess::Runtime(*modA->Script).BorrowEngine(m_CKContext);
+    ASSERT_NE(nullptr, engine);
+    int *unrelatedDestructors = nullptr;
+    ASSERT_NO_FATAL_FAILURE(QueueUnrelatedDestructor(*engine, unrelatedDestructors));
+
     // Case A: Prepare failure in consumer B blocks commit of consumer A completely.
     host.WriteText(libPath, "int SharedVersion() { return 3; }\n");
     host.WriteText(consumerBPath, R"AS(
@@ -1396,6 +1483,10 @@ class ConsumerBMod { syntax error here ;;; }
         }
         EXPECT_TRUE(sawRejected);
     }
+
+    EXPECT_EQ(0, *unrelatedDestructors);
+    ASSERT_GE(engine->GarbageCollect(asGC_FULL_CYCLE), 0);
+    EXPECT_EQ(1, *unrelatedDestructors);
 
     // Case B: Mid-batch commit failure in consumer B rolls back consumer A before publication.
     host.WriteText(libPath, "int SharedVersion() { return 2; }\n");

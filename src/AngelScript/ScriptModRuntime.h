@@ -85,6 +85,22 @@ struct ScriptRuntimeModuleInfo {
     std::vector<ScriptRuntimeIncludeInfo> IncludeEdges;
 };
 
+// Ends on the calling thread without running the collector.
+class ScriptPreflightScope final {
+public:
+    ScriptPreflightScope() = default;
+    ~ScriptPreflightScope();
+    ScriptPreflightScope(const ScriptPreflightScope &) = delete;
+    ScriptPreflightScope &operator=(const ScriptPreflightScope &) = delete;
+
+    CKAS_STATUS Begin(const CKAngelScriptAdapter::Api &api, CKAngelScript *runtime,
+                      CKAngelScriptResult &result);
+
+private:
+    CKAngelScript *m_Runtime = nullptr;
+    CKAngelScriptAdapter::GarbageCollectionSuppressionFn m_End = nullptr;
+};
+
 class ScriptModRuntime {
 public:
     ScriptModRuntime();
@@ -107,6 +123,8 @@ public:
     bool HasObject() const { return m_Object != nullptr; }
 
     bool Refresh(CKContext *context, ScriptDiagnostic &diagnostic);
+    bool BeginPreflight(CKContext *context, ScriptPreflightScope &scope, ScriptDiagnostic &diagnostic);
+    void AcceptPreparedModule() noexcept { m_Preflight = false; }
     bool LoadModule(CKContext *context, const std::string &entryPathUtf8, ScriptDiagnostic &diagnostic);
     bool LoadModuleFromCode(CKContext *context,
                             const std::string &sourceCode,
@@ -190,6 +208,8 @@ private:
     CKAngelScriptObject *m_Object = nullptr;
     bool m_ModuleLoaded = false;
     bool m_GlobalsPending = false;
+    // A deferred discard must reacquire suppression after the prepare scope ends.
+    bool m_Preflight = false;
     bool m_SuppressDestructorRelease = false;
     ScriptMod *m_Owner = nullptr;
 };

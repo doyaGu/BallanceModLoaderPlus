@@ -52,8 +52,9 @@ cmake --build build/sdl --config Release --parallel
 ctest --test-dir build/sdl -C Release --output-on-failure
 ```
 
-两种运行时默认启用脚本，并要求 AngelScript 2.39.0。设置 `CKANGELSCRIPT_ROOT` 可指定经过验收的 CKAngelScript 双运行时源码，设置 `-DBML_ENABLE_ANGELSCRIPT=OFF`
-可构建无脚本版本。匹配 SDK 的获取方式、组件安装和 Player 测试流程见开发指南。
+两种运行时默认启用脚本，并要求 AngelScript 2.39.0。使用 `CKANGELSCRIPT_ROOT` 指定经过验收的 CKAngelScript 双运行时源码。
+热重载和试运行要求插件提供 `CKAS_FEATURE_GC_SUPPRESSION`。设置 `-DBML_ENABLE_ANGELSCRIPT=OFF` 可构建无脚本版本。
+匹配 SDK 的获取方式、组件安装和 Player 测试流程见开发指南。
 
 ### 构建 BallancePlayer Win32 版
 

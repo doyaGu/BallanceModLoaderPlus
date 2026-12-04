@@ -140,6 +140,23 @@ template <class T>
     return BorrowObject<T>(ctx, ref.Raw());
 }
 
+[[nodiscard]] inline Result<void> SetCameraFovOverride(
+    const BML::Context &ctx, ObjectRef<CKCamera> camera, float fov, float restoreFov) noexcept {
+    const auto *api = Detail::Api();
+    return BML::Detail::ToResult(
+        BML_IFACE_HAS(api, BML_EngineInterface, SetCameraFovOverride)
+            ? api->SetCameraFovOverride(ctx.Handle(), camera.Raw(), fov, restoreFov)
+            : BML_ERROR_UNAVAILABLE);
+}
+
+[[nodiscard]] inline Result<void> ClearCameraFovOverride(
+    const BML::Context &ctx, ObjectRef<CKCamera> camera) noexcept {
+    const auto *api = Detail::Api();
+    return BML::Detail::ToResult(
+        BML_IFACE_HAS(api, BML_EngineInterface, ClearCameraFovOverride)
+            ? api->ClearCameraFovOverride(ctx.Handle(), camera.Raw()) : BML_ERROR_UNAVAILABLE);
+}
+
 // The name uses the engine's encoding. The returned pointer is borrowed.
 template <class T>
 [[nodiscard]] T *FindObjectByName(CKContext &context, const char *name) {

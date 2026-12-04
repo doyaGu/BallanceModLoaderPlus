@@ -276,6 +276,13 @@ ObjectRefs or CKObjectHandles, not raw pointers across world changes. Managers
 come from CKContext's existing methods. `Behavior/Blocks`, `Guids`
 and `TypeConvert` are engine-dependent conveniences.
 
+For a temporary camera FOV, use `Engine::SetCameraFovOverride` and
+`Engine::ClearCameraFovOverride` (`bml.engine` 1.1). Supply the camera ObjectRef,
+the new FOV, and the restoration FOV in radians. Repeated writes update the
+camera's current override. The Loader restores it when the owner retires or the
+world resets if the same camera still holds that override's last value. Another
+owner's override takes precedence, and a deleted camera expires the override.
+
 Direct ImGui additionally requires `BML::ImGui` and `ImGui.hpp`. Use the host
 context via `BML::ImGui::WithContext(frame, [&] { ... })`,
 `BML::ImGui::ContextScope(frame)`, or `BML::ImGui::BorrowContext(ctx, frame)`,

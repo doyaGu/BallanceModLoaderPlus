@@ -1197,9 +1197,68 @@ TEST(BuiltinModsBehavior, DynamicFovInstallsTapSynchronouslyAndRevertsCleanlyOnU
     invokeOnProcess();
     EXPECT_NEAR(cam->GetFov(), baselineFov, 1e-4f);
 
+    host.Host().DispatchLoadScript("3D Entities\\Gameplay.nmo", scripts.Ingame);
+    scripts.Ingame->Activate(TRUE);
+    scripts.DynPos->Activate(TRUE);
+    scripts.DynPos->ActivateOutput(1, FALSE);
+    invokeOnProcess();
+    woodBall->SetPosition3f(80.0f, 0.0f, 0.0f);
+    invokeOnProcess();
+    ASSERT_GT(cam->GetFov(), baselineFov + 1e-3f);
+
+    host.Host().StopModWork(mod.Record);
+    void *engine = nullptr;
+    ASSERT_EQ(BML::Engine::Detail::Api()->BorrowContext(mod.Context, &engine), BML_ERROR_FROZEN);
+    EXPECT_NEAR(cam->GetFov(), baselineFov, 1e-4f);
+
     host.UnloadMod(mod);
     EXPECT_EQ(scripts.Ingame->GetSubBehaviorCount(), baseNodes);
     EXPECT_EQ(scripts.Ingame->GetSubBehaviorLinkCount(), baseLinks);
+}
+
+TEST(BuiltinModsBehavior, CameraFovRetirementGuardsOwnerAndObjectGenerations) {
+    BuiltinModsHost host;
+    host.SetUp();
+    auto first = host.LoadBuiltinMod(&BML_GetModInterface_DynamicFov);
+    auto second = host.LoadBuiltinMod(&BML_GetModInterface_DebugUtilities);
+    const auto *engine = BML::Engine::Detail::Api();
+    ASSERT_TRUE(BML_IFACE_HAS(engine, BML_EngineInterface, SetCameraFovOverride));
+    ASSERT_TRUE(BML_IFACE_HAS(engine, BML_EngineInterface, ClearCameraFovOverride));
+    auto *camera = CKCamera::Cast(host.CK()->CreateObject(CKCID_TARGETCAMERA, "Old Camera"));
+    ASSERT_NE(camera, nullptr);
+    BML_ObjectRef old{};
+    ASSERT_EQ(engine->ReferenceObject(first.Context, camera, &old), BML_OK);
+    ASSERT_EQ(engine->SetCameraFovOverride(first.Context, old, 1.5f, 0.75f), BML_OK);
+    ASSERT_EQ(engine->SetCameraFovOverride(second.Context, old, 1.6f, 0.8f), BML_OK);
+    host.Host().StopModWork(first.Record);
+    host.Host().StopModWork(first.Record);
+    EXPECT_FLOAT_EQ(camera->GetFov(), 1.6f);
+    host.Host().RetireFailedModOwner(second.Record->GetID());
+    EXPECT_FLOAT_EQ(camera->GetFov(), 1.6f);
+
+    host.Host().ResetVirtoolsWorld();
+    EXPECT_FLOAT_EQ(camera->GetFov(), 0.8f);
+    camera->SetFov(0.9f);
+    EXPECT_EQ(engine->SetCameraFovOverride(second.Context, old, 1.7f, 0.8f),
+              BML_ERROR_OBJECT_INVALID);
+    BML_ObjectRef current{};
+    ASSERT_EQ(engine->ReferenceObject(second.Context, camera, &current), BML_OK);
+    EXPECT_NE(old.Generation, current.Generation);
+    ASSERT_EQ(engine->SetCameraFovOverride(second.Context, current, 1.7f, 0.9f), BML_OK);
+    const CK_ID removed = camera->GetID();
+    host.Host().VirtoolsObjectsToBeDeleted(&removed, 1);
+    ASSERT_EQ(host.CK()->DestroyObject(camera), CK_OK);
+    auto *replacement = CKCamera::Cast(host.CK()->CreateObject(CKCID_TARGETCAMERA, "New Camera"));
+    ASSERT_NE(replacement, nullptr);
+    replacement->SetFov(1.1f);
+
+    BML_ObjectRef replacementRef{};
+    ASSERT_EQ(engine->ReferenceObject(second.Context, replacement, &replacementRef), BML_OK);
+    ASSERT_EQ(engine->SetCameraFovOverride(second.Context, replacementRef, 1.5f, 1.1f), BML_OK);
+    replacement->SetFov(1.2f);
+    host.UnloadMod(first);
+    host.UnloadMod(second);
+    EXPECT_FLOAT_EQ(replacement->GetFov(), 1.2f);
 }
 
 void VerifyBallStickyAndDebugUtilitiesCoexistence(bool debugFirst) {

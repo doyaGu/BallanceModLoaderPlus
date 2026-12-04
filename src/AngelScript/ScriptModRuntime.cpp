@@ -1,5 +1,6 @@
 #include "ScriptModRuntime.h"
 
+#include <cstdio>
 #include <utility>
 
 #include "AngelScriptImGuiBindings.h"
@@ -125,6 +126,34 @@ private:
     bool m_Entered = false;
 };
 
+CKAS_STATUS ScriptPreflightScope::Begin(const CKAngelScriptAdapter::Api &api,
+                                       CKAngelScript *runtime, CKAngelScriptResult &result) {
+    api.InitResult(&result);
+    if (m_End) {
+        result.Status = CKAS_INVALIDSTATE;
+        result.ErrorMessage = "This preflight scope is already active.";
+        return result.Status;
+    }
+    if (!api.BeginGarbageCollectionSuppression || !api.EndGarbageCollectionSuppression) {
+        result.Status = CKAS_UNSUPPORTED;
+        result.ErrorMessage = "Install a CKAngelScript build with garbage collection suppression.";
+        return result.Status;
+    }
+
+    const CKAS_STATUS status = api.BeginGarbageCollectionSuppression(runtime, &result);
+    if (status == CKAS_OK) {
+        m_Runtime = runtime;
+        m_End = api.EndGarbageCollectionSuppression;
+    }
+    return status;
+}
+
+ScriptPreflightScope::~ScriptPreflightScope() {
+    // Leave the preceding CKAS operation's diagnostic intact.
+    if (m_End && m_End(m_Runtime, nullptr) != CKAS_OK)
+        std::fputs("BML: CKAngelScript could not end preflight garbage collection suppression.\n", stderr);
+}
+
 ScriptModRuntime::ScriptModRuntime() = default;
 
 ScriptModRuntime::ScriptModRuntime(std::string moduleName)
@@ -148,6 +177,7 @@ ScriptModRuntime::ScriptModRuntime(ScriptModRuntime &&other) noexcept
       m_Object(other.m_Object),
       m_ModuleLoaded(other.m_ModuleLoaded),
       m_GlobalsPending(other.m_GlobalsPending),
+      m_Preflight(other.m_Preflight),
       m_SuppressDestructorRelease(other.m_SuppressDestructorRelease),
       m_Owner(other.m_Owner) {
     RebindCachedPointersAfterMove();
@@ -169,6 +199,7 @@ ScriptModRuntime &ScriptModRuntime::operator=(ScriptModRuntime &&other) noexcept
     m_Object = other.m_Object;
     m_ModuleLoaded = other.m_ModuleLoaded;
     m_GlobalsPending = other.m_GlobalsPending;
+    m_Preflight = other.m_Preflight;
     m_SuppressDestructorRelease = other.m_SuppressDestructorRelease;
     m_Owner = other.m_Owner;
 
@@ -188,6 +219,7 @@ void ScriptModRuntime::ResetMovedFrom() noexcept {
     m_ModuleLoaded = false;
     m_GlobalsPending = false;
     m_SuppressDestructorRelease = false;
+    m_Preflight = false;
     m_Owner = nullptr;
 }
 
@@ -200,6 +232,25 @@ bool ScriptModRuntime::Refresh(CKContext *context, ScriptDiagnostic &diagnostic)
         return true;
     diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::CkasHost, m_Adapter.GetDiagnostic());
     return false;
+}
+
+bool ScriptModRuntime::BeginPreflight(CKContext *context, ScriptPreflightScope &scope,
+                                     ScriptDiagnostic &diagnostic) {
+    if (!Refresh(context, diagnostic))
+        return false;
+    const auto &api = m_Adapter.GetApi();
+    CKAngelScript *runtime = m_Adapter.GetAngelScript();
+    CKAngelScriptResult result = {};
+    const CKAS_STATUS status = scope.Begin(api, runtime, result);
+    if (status != CKAS_OK) {
+        diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::CkasHost, status, result,
+                                           "Cannot safely prepare an AngelScript candidate");
+        return false;
+    }
+    m_Preflight = true;
+    m_Api = &api;
+    m_AngelScript = runtime;
+    return true;
 }
 
 bool ScriptModRuntime::LoadModule(CKContext *context, const std::string &entryPathUtf8, ScriptDiagnostic &diagnostic) {
@@ -746,7 +797,19 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic,
         return true;
     }
 
+    ScriptPreflightScope preflight;
     CKAngelScriptResult result = {};
+    if (m_Preflight) {
+        const CKAS_STATUS status = preflight.Begin(*api, angelScript, result);
+        if (status != CKAS_OK) {
+            if (outRetryable)
+                *outRetryable = status == CKAS_INUSE;
+            if (diagnostic)
+                *diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload, status, result,
+                                                    "Cannot safely discard an AngelScript candidate");
+            return false;
+        }
+    }
     api->InitResult(&result);
     bool ok = true;
     bool retryable = true;

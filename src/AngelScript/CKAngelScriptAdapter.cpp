@@ -358,8 +358,15 @@ bool CKAngelScriptAdapter::ResolveRequiredExports(void *moduleHandle) {
         Resolve(module, "CKAngelScriptArrayRemoveLast", m_Api.ArrayRemoveLast, missing) &&
         Resolve(module, "CKAngelScriptArrayClear", m_Api.ArrayClear, missing);
 
-    if (ok)
+    if (ok) {
+        // Older CKAS builds can still load and run mods. Preflight requires
+        // both ends of the optional GC suppression API.
+        m_Api.BeginGarbageCollectionSuppression = reinterpret_cast<GarbageCollectionSuppressionFn>(
+            BML::ScriptRuntimeSymbol(module, "CKAngelScriptBeginGarbageCollectionSuppression"));
+        m_Api.EndGarbageCollectionSuppression = reinterpret_cast<GarbageCollectionSuppressionFn>(
+            BML::ScriptRuntimeSymbol(module, "CKAngelScriptEndGarbageCollectionSuppression"));
         return true;
+    }
 
     SetUnavailable(State::MissingExport, std::string("AngelScript.dll is missing required export ") + missing + ".");
     return false;

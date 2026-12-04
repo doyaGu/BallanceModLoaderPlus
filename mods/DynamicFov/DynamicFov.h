@@ -28,7 +28,6 @@ private:
     BML::Engine::ObjectRef<CKTargetCamera> m_InGameCam;
     BML::Engine::ObjectRef<CKDataArray> m_CurLevel;
 
-    float m_BaselineFov = 0.0f;
     bool m_AdjustedFov = false;
     bool m_IsActive = false;
     bool m_WasPaused = false;

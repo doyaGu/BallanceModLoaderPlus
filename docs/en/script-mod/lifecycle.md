@@ -119,9 +119,13 @@ hook declarations without calling lifecycle or state hooks. Adding
 `--check-state` also inspects every declared `SaveState`, `MigrateState`, and
 `RestoreState` on the active and candidate entry classes. A signature mismatch
 or an overload fails the check. Candidate global initialization, entry-object
-construction and state transfer occur only during a real reload. CKAngelScript
-may collect unrelated objects already awaiting destruction in the shared VM
-when it discards a temporary module.
+construction and state transfer occur only during a real reload. Preparation and
+discard of a private candidate run with automatic and CKAngelScript-triggered
+garbage collection suspended for that VM. The host restores the previous GC
+setting on exit, including a failed compile or a rejected library batch. Pending
+destructors run during normal collection. A CKAngelScript 2.39.0 plugin without
+this capability can load scripts at startup. Reload and dry-run report
+`CKAS_UNSUPPORTED` before compiling a candidate.
 
 Reload has these limits:
 

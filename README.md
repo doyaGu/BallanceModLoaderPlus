@@ -59,9 +59,11 @@ cmake --build build/sdl --config Release --parallel
 ctest --test-dir build/sdl -C Release --output-on-failure
 ```
 
-Both runtimes enable scripts by default and require AngelScript 2.39.0 when scripting is enabled. Set `CKANGELSCRIPT_ROOT` to use the
-reviewed dual-runtime CKAngelScript checkout, or `-DBML_ENABLE_ANGELSCRIPT=OFF` for a script-free build. See the
-contribution guide for SDK setup, installation and Player tests.
+Both runtimes enable scripts by default and require AngelScript 2.39.0. Set
+`CKANGELSCRIPT_ROOT` to the reviewed dual-runtime CKAngelScript checkout. For
+hot reload and dry runs, the plugin must provide `CKAS_FEATURE_GC_SUPPRESSION`.
+Use `-DBML_ENABLE_ANGELSCRIPT=OFF` for a script-free build. See the contribution
+guide for SDK setup, installation and Player tests.
 
 ### Build for BallancePlayer Win32
 

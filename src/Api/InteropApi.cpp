@@ -42,6 +42,20 @@ int BML_CDECL Object(BML_ModContextHandle h, BML_ObjectRef object, uint32_t expe
     });
 }
 
+int BML_CDECL SetCameraFovOverride(BML_ModContextHandle h, BML_ObjectRef camera,
+                                   float fov, float restoreFov) {
+    return WithModContext(h, [&](ModContext &ctx, ModRecord &owner) {
+        return ctx.SetCameraFovOverride(h, owner.GetID(), camera, fov, restoreFov);
+    });
+}
+
+int BML_CDECL ClearCameraFovOverride(BML_ModContextHandle h, BML_ObjectRef camera) {
+    return WithModContext(h, [&](ModContext &ctx, ModRecord &) {
+        ctx.ClearCameraFovOverride(h, camera);
+        return BML_OK;
+    });
+}
+
 int BorrowImGuiContextImpl(BML_ModContextHandle h, const BML_UiFrame *explicitFrame, void **out) {
     if (!out)
         return BML_ERROR_INVALID_PARAMETER;
@@ -111,8 +125,9 @@ int BML_CDECL AddDeferredDrawCommand(BML_ModContextHandle h, BML_UiFrame frame, 
 }
 
 const BML_EngineInterface engine{
-    BML_IFACE_HEADER(BML_EngineInterface, BML_ENGINE_INTERFACE_ID, 1, 0), Context, Reference,
-    Object};
+    BML_IFACE_HEADER(BML_EngineInterface, BML_ENGINE_INTERFACE_ID, BML_ENGINE_INTERFACE_MAJOR,
+                     BML_ENGINE_INTERFACE_MINOR),
+    Context, Reference, Object, SetCameraFovOverride, ClearCameraFovOverride};
 const BML_ImGuiInterface imgui{
     BML_IFACE_HEADER(BML_ImGuiInterface, BML_IMGUI_INTERFACE_ID, BML_IMGUI_INTERFACE_MAJOR,
                      BML_IMGUI_INTERFACE_MINOR),

@@ -41,6 +41,7 @@ private:
     ScriptMod &m_Mod;
     ScriptModReloadCandidate::State &m_State;
     const ScriptModReloadOptions &m_Options;
+    ScriptPreflightScope m_Preflight;
     ScriptCallbackDispatcher m_CandidateCallbacks;
     bool m_RuntimeOwned = false;
 };

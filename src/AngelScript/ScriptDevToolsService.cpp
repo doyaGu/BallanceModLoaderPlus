@@ -1334,9 +1334,11 @@ std::vector<std::string> ScriptDevToolsService::FormatLibCheck(const std::string
                         continue;
                     }
 
+                    ScriptPreflightScope preflight;
                     ScriptModRuntime runtime("BML.__libcheck." + ScriptLibraryPackageKey(id, version) +
                                              "." + std::to_string(rootIndex++));
-                    if (runtime.LoadModuleFromSections(m_Context->GetCKContext(), snapshot.Sections, root, diagnostic)) {
+                    if (runtime.BeginPreflight(m_Context->GetCKContext(), preflight, diagnostic) &&
+                        runtime.LoadModuleFromSections(m_Context->GetCKContext(), snapshot.Sections, root, diagnostic)) {
                         lines.push_back("    " + root + " ok sections=" + std::to_string(snapshot.Sections.size()));
                         ScriptRuntimeModuleInfo moduleInfo;
                         ScriptDiagnostic moduleDiagnostic;

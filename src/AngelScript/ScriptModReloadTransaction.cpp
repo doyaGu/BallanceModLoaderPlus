@@ -218,6 +218,7 @@ void ScriptModReloadTransaction::InstallPreparedRuntime() {
     m_Mod.m_Definition = std::move(m_State.CandidateDefinition);
     m_Mod.m_Entry = m_State.Snapshot.CommitEntry;
     m_Mod.m_Runtime = std::move(m_State.CandidateRuntime);
+    m_Mod.m_Runtime.AcceptPreparedModule();
     m_Mod.m_Runtime.SetOwner(&m_Mod);
     m_Mod.SetRuntimeDiagnosticPathRewrite(m_State.Snapshot.StagedRoot,
                                           m_State.Snapshot.DiagnosticDisplayRootUtf8);

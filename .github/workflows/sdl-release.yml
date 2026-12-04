@@ -100,7 +100,7 @@ jobs:
           ROOT: "${{ steps.paths.outputs.root }}"
         run: |
           ctest --test-dir "$ROOT/build" -C Release --output-on-failure \
-            -R '^(BmlExportAbiTest|NativeAbiGateTest|ScriptApiZeroDriftTest|ScriptExtensionLifecycleTest|SdlSdkConsumerTest|SdlUpdatePackageTest|BMLUpdaterSdlTest|BMLUpdaterSdlIntegrationTest)$'
+            -R '^(BmlExportAbiTest|NativeAbiGateTest|ScriptApiZeroDriftTest|ScriptExtensionLifecycleTest|ScriptReloadTransactionTest|BuiltinModsBehaviorTest|SdlSdkConsumerTest|SdlUpdatePackageTest|BMLUpdaterSdlTest|BMLUpdaterSdlIntegrationTest)$'
       - name: Start unpacked Player with packed Mods
         env:
           ROOT: "${{ steps.paths.outputs.root }}"

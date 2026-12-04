@@ -538,8 +538,13 @@ bool ScriptReloadCandidateBuilder::Build(ScriptModReloadResult &result, Failure 
     result.SourcePath = m_State.Snapshot.CommitEntry.EntryPath;
 
     m_State.CandidateRuntime = ScriptModRuntime(MakeReloadModuleName(m_Mod.m_Runtime));
+    CKContext *ckContext = m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr;
+    if (!m_State.CandidateRuntime.BeginPreflight(ckContext, m_Preflight, diagnostic)) {
+        diagnostic.EntryPath = m_State.Snapshot.CommitEntry.EntryPath;
+        return FailWithDiagnostic(diagnostic, failure, false);
+    }
     m_RuntimeOwned = true;
-    if (!m_State.CandidateRuntime.LoadModuleFromSections(m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
+    if (!m_State.CandidateRuntime.LoadModuleFromSections(ckContext,
                                                          m_State.Snapshot.SourceSections,
                                                          m_State.Snapshot.EntrySectionNameUtf8,
                                                          diagnostic)) {
@@ -547,7 +552,7 @@ bool ScriptReloadCandidateBuilder::Build(ScriptModReloadResult &result, Failure 
     }
 
     ScriptModDefinitionBuilder builder;
-    if (!builder.Build(m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
+    if (!builder.Build(ckContext,
                        m_State.Snapshot.CommitEntry,
                        m_State.CandidateRuntime,
                        m_State.CandidateDefinition,
@@ -559,7 +564,6 @@ bool ScriptReloadCandidateBuilder::Build(ScriptModReloadResult &result, Failure 
     m_State.CandidateDefinition.SourceIncludeEdges = m_State.Snapshot.SourceIncludeEdges;
 
     m_State.CandidateRuntime.SetOwner(&m_Mod);
-    CKContext *ckContext = m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr;
     if (!ValidateCandidateEntryType(ckContext,
                                     m_State.CandidateRuntime,
                                     m_State.CandidateDefinition.ClassNamespace,

@@ -9,6 +9,7 @@
 #include "BML/Command.h"
 #include "BML/DataShare.h"
 #include "BML/Events.h"
+#include "BML/Engine.h"
 #include "BML/Interface.h"
 #include "BML/Mod.h"
 #include "BML/ModMenu.h"
@@ -54,6 +55,17 @@ void ExpectGrowthRules(const char *id, std::size_t shippedSize32, std::size_t sh
     EXPECT_GE(sizeof(Interface), shippedSize) << id << " shrank below its shipped size";
     if (sizeof(Interface) > shippedSize)
         EXPECT_GT(currentMinor, shippedMinor) << id << " grew without a minor bump";
+}
+
+TEST(InterfaceStructOffsets, EngineInterface) {
+    EXPECT_GOLDEN_OFFSET(BML_EngineInterface, BorrowContext, 12, 24);
+    EXPECT_GOLDEN_OFFSET(BML_EngineInterface, ReferenceObject, 16, 32);
+    EXPECT_GOLDEN_OFFSET(BML_EngineInterface, BorrowObject, 20, 40);
+    EXPECT_GOLDEN_OFFSET(BML_EngineInterface, SetCameraFovOverride, 24, 48);
+    EXPECT_GOLDEN_OFFSET(BML_EngineInterface, ClearCameraFovOverride, 28, 56);
+    EXPECT_EQ(BML_ENGINE_INTERFACE_1_0_SIZE, AbiSize(24, 48));
+    EXPECT_EQ(BML_ENGINE_INTERFACE_1_1_SIZE, AbiSize(32, 64));
+    ExpectGrowthRules<BML_EngineInterface>("bml.engine", 24, 48, 0, BML_ENGINE_INTERFACE_MINOR);
 }
 
 TEST(InterfaceStructOffsets, TimeInterface) {

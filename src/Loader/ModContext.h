@@ -16,6 +16,7 @@ struct SDL_IOStream;
 #include <mutex>
 #include <shared_mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <unordered_map>
@@ -384,6 +385,10 @@ public:
 
     void ExitGame();
 
+    int SetCameraFovOverride(BML_ModContextHandle owner, std::string_view ownerId,
+                             BML_ObjectRef camera, float fov, float restoreFov);
+    void ClearCameraFovOverride(BML_ModContextHandle owner, BML_ObjectRef camera) noexcept;
+
     BML::ObjectRefs &ObjectRefs() noexcept { return m_ObjectRefs; }
     BML::Behavior::Internal::Sessions &BehaviorSessions() noexcept {
         return m_BehaviorSessions;
@@ -592,6 +597,17 @@ private:
     int m_FaultRemaining = 0;
     enum class GamePhase { FrontEnd, Transitioning, ActiveLevel, PausedLevel };
     GamePhase m_GamePhase = GamePhase::FrontEnd;
+    struct CameraFovOverride {
+        BML_ObjectRef Camera{};
+        BML_ModContextHandle Owner = 0;
+        std::string OwnerId;
+        float LastFov = 0.0f;
+        float RestoreFov = 0.0f;
+    };
+    void RestoreCameraFov(const CameraFovOverride &entry) noexcept;
+    void RetireCameraFovOverrides(std::string_view ownerId) noexcept;
+    std::vector<CameraFovOverride> m_CameraFovOverrides;
+
     BML::ObjectRefs m_ObjectRefs;
     BML::Behavior::Internal::PrototypeCatalog m_BehaviorPrototypes;
     BML::Behavior::Internal::Runtime m_Behaviors;

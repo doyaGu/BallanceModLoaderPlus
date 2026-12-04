@@ -122,14 +122,8 @@ void DynamicFov::OnLoad(const BML::Context &ctx) {
 }
 
 void DynamicFov::RestoreFov(const BML::Context &ctx) {
-    if (m_AdjustedFov) {
-        if (auto *cam = BML::Engine::Borrow(ctx, m_InGameCam).ValueOr(nullptr)) {
-            const auto rc = BML::Engine::BorrowRenderContext(ctx);
-            if (rc && rc.Value()->GetHeight() > 0)
-                m_BaselineFov = 0.75f * rc.Value()->GetWidth() / rc.Value()->GetHeight();
-            cam->SetFov(m_BaselineFov);
-        }
-    }
+    if (m_AdjustedFov)
+        (void)BML::Engine::ClearCameraFovOverride(ctx, m_InGameCam);
     m_AdjustedFov = false;
     m_IsActive = false;
     m_WasPaused = false;
@@ -161,11 +155,11 @@ void DynamicFov::OnProcess(const BML::Context &ctx) {
             VxVector position;
             ball->GetPosition(&position);
             CKRenderContext *rc = rcResult.Value();
-            m_BaselineFov = 0.75f * rc->GetWidth() / rc->GetHeight();
+            const float baseline = 0.75f * rc->GetWidth() / rc->GetHeight();
+            float fov = baseline;
 
             if (!m_IsActive) {
                 m_LastPos = position;
-                inGameCam->SetFov(m_BaselineFov);
             } else {
                 auto *engine = BML::Engine::BorrowContext(ctx).ValueOr(nullptr);
                 auto *time = engine ? engine->GetTimeManager() : nullptr;
@@ -175,11 +169,16 @@ void DynamicFov::OnProcess(const BML::Context &ctx) {
                     float newfov = (0.75f + speed) * rc->GetWidth() / rc->GetHeight();
                     newfov = (std::min)(newfov, PI / 2);
                     float curfov = inGameCam->GetFov();
-                    inGameCam->SetFov(
-                        (newfov - curfov) * (std::min)(delta, 20.0f) / 1000 + curfov);
+                    fov = (newfov - curfov) * (std::min)(delta, 20.0f) / 1000 + curfov;
+                } else {
+                    fov = inGameCam->GetFov();
                 }
             }
 
+            if (!BML::Engine::SetCameraFovOverride(ctx, m_InGameCam, fov, baseline)) {
+                RestoreFov(ctx);
+                return;
+            }
             m_AdjustedFov = true;
             m_IsActive = true;
             m_LastPos = position;

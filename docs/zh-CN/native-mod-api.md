@@ -219,6 +219,11 @@ Begin/End 必须配对，折叠时同样如此；其他 owner 或嵌套绘制作
 管理器查询复用 CKContext 已有方法。`Behavior/Blocks`、`Guids`、`TypeConvert`
 属于引擎相关便利层。
 
+临时调整相机视场角时，可使用 `Engine::SetCameraFovOverride` 和
+`Engine::ClearCameraFovOverride`（`bml.engine` 1.1）。传入相机 ObjectRef、目标视场角和恢复值，
+角度均以弧度表示。重复写入会更新当前覆盖。如果同一相机仍保有该覆盖的最后写入值，
+Loader 会在 Mod 退役或世界重置时恢复视场角。其他 owner 可以接管覆盖，相机删除时覆盖失效。
+
 直接使用宿主 ImGui 需链接 BML::ImGui 并包含 ImGui.hpp，通过
 `BML::ImGui::WithContext(frame, [&] { ... })`、`BML::ImGui::ContextScope(frame)`
 或 `BML::ImGui::BorrowContext(ctx, frame)` 在游戏线程的当前 `OnGUI` / 菜单页绘制回调内借用宿主上下文（帧外或嵌套普通回调返回 `BML_ERROR_FROZEN`，

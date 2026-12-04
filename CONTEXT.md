@@ -415,6 +415,10 @@ BML_ObjectRef values across the C and script seams. It observes CK deletion and
 world reset, rejecting stale identities. Destruction without CK notification is
 outside what it can observe.
 
+The `bml.engine` 1.1 camera FOV override records the writer's activation and
+the last value applied to a checked camera. When that activation retires, the
+host restores the supplied baseline if the camera still has the recorded FOV.
+
 **Script Engine Calls** — The private script convenience calls that run Blocks
 on the Loader's `"BML"` Behavior Session. They exist only with script support
 and share the Behavior Runtime used by the owner-scoped authoring projection.
@@ -444,6 +448,9 @@ and share the Behavior Runtime used by the owner-scoped authoring projection.
   script views (`ctx.Engine()`, `ctx.Physics()`, `ctx.Text()`, `ctx.Behavior()`,
   `frame.Bui()`), `ScriptEngineCalls`, and hot-reload candidate staging,
   state-hook isolation, placeholder promotion, and atomic batch rollback.
+  Candidate preparation and disposal use CKAngelScript's per-engine garbage
+  collection suppression so pending destructors in live Mods cannot run during
+  validation. A runtime without that capability rejects preflight before compilation.
   Per-owner Behavior authoring remains a client of the public facade without
   including internal Loader Behavior or Detail headers. When built with
   `BML_WITH_ANGELSCRIPT=OFF`, `AngelScriptBindingsDisabled.cpp` supplies the

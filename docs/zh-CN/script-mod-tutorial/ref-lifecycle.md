@@ -131,7 +131,7 @@ script panel
 
 关键规则：
 
-- `--dry-run` 检查编译、元数据、兼容性和必要的状态钩子。加上 `--check-state` 还会通过反射核对新旧入口类声明的全部 `SaveState`、`MigrateState`、`RestoreState`，签名错误或重载均会失败。候选脚本的全局初始化、入口对象构造和状态迁移只在实际重载时执行。CKAngelScript 丢弃临时模块时可能回收共享 VM 中已等待析构的其他对象。
+- `--dry-run` 检查编译、元数据、兼容性和必要的状态钩子。加上 `--check-state` 还会通过反射核对新旧入口类声明的全部 `SaveState`、`MigrateState`、`RestoreState`，签名错误或重载均会失败。候选脚本的全局初始化、入口对象构造和状态迁移只在实际重载时执行。准备或丢弃私有候选模块期间，宿主暂停该 VM 的自动 GC 与 CKAngelScript 主动触发的 GC，离开时恢复先前设置。编译或库批次预检失败也走同一清理路径，已排队的析构器留给正常 GC。缺少此能力的 CKAngelScript 2.39.0 仍可正常启动脚本，重载与 dry-run 会在编译候选前返回 `CKAS_UNSUPPORTED`。
 - 编译失败或 metadata 失败时，如果旧 runtime 存在，旧 runtime 会继续运行。
 - 启动时首次编译失败时，修正文件后重启 Player，确保重新执行完整发现和依赖排序。
 - 运行中放入新的 `*.mod.as` 不会新增 mod。新增 mod 需要重启 Player。

@@ -43,6 +43,7 @@ public:
                                                   const char *,
                                                   CKDWORD,
                                                   CKAngelScriptResult *);
+    typedef CKAS_STATUS(BML_CDECL *GarbageCollectionSuppressionFn)(CKAngelScript *, CKAngelScriptResult *);
     typedef CKAS_STATUS(BML_CDECL *UnloadModuleFn)(CKAngelScript *, const char *, CKAngelScriptResult *);
     typedef CKBOOL(BML_CDECL *HasModuleFn)(CKAngelScript *, const char *);
     typedef CKDWORD(BML_CDECL *GetModuleGenerationFn)(CKAngelScript *, const char *);
@@ -167,6 +168,8 @@ public:
         LoadModuleFn LoadModule = nullptr;
         CompileModuleFn CompileModule = nullptr;
         UnloadModuleFn UnloadModule = nullptr;
+        GarbageCollectionSuppressionFn BeginGarbageCollectionSuppression = nullptr;
+        GarbageCollectionSuppressionFn EndGarbageCollectionSuppression = nullptr;
         HasModuleFn HasModule = nullptr;
         GetModuleGenerationFn GetModuleGeneration = nullptr;
         EnumerateMetadataFn EnumerateMetadata = nullptr;

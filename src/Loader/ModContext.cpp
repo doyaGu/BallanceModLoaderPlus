@@ -2,6 +2,8 @@
 #include "Api/ModApi.h"
 #include "Loader/ModContext.h"
 
+#include <algorithm>
+#include <cmath>
 #include <exception>
 #include <stdexcept>
 #include <thread>
@@ -799,6 +801,76 @@ void ModContext::Abandon() noexcept {
     (void) g_ModContext.compare_exchange_strong(expected, nullptr, std::memory_order_release);
 }
 
+namespace {
+
+bool SameCamera(BML_ObjectRef left, BML_ObjectRef right) noexcept {
+    return left.Domain == right.Domain && left.Slot == right.Slot &&
+           left.Generation == right.Generation;
+}
+
+CKCamera *ResolveFovCamera(const BML::ObjectRefs &refs, BML_ObjectRef reference) noexcept {
+    auto *object = refs.Resolve(reference);
+    if (!object || !CKIsChildClassOf(object->GetClassID(), CKCID_CAMERA))
+        return nullptr;
+    return static_cast<CKCamera *>(object);
+}
+
+} // namespace
+
+int ModContext::SetCameraFovOverride(BML_ModContextHandle owner, std::string_view ownerId,
+                                      BML_ObjectRef reference, float fov, float restoreFov) {
+    if (!std::isfinite(fov) || !std::isfinite(restoreFov) || fov <= 0.0f || restoreFov <= 0.0f)
+        return BML_ERROR_INVALID_PARAMETER;
+    auto *camera = ResolveFovCamera(m_ObjectRefs, reference);
+    if (!camera)
+        return BML_ERROR_OBJECT_INVALID;
+    auto matches = [&](const CameraFovOverride &entry) { return SameCamera(entry.Camera, reference); };
+    auto entry = std::find_if(m_CameraFovOverrides.begin(), m_CameraFovOverrides.end(), matches);
+    if (entry == m_CameraFovOverrides.end()) {
+        entry = m_CameraFovOverrides.insert(entry, {reference, owner, std::string(ownerId)});
+    } else if (entry->Owner != owner) {
+        entry->OwnerId = ownerId;
+        entry->Owner = owner;
+    }
+    camera->SetFov(fov);
+    entry->LastFov = camera->GetFov();
+    entry->RestoreFov = restoreFov;
+    return BML_OK;
+}
+
+void ModContext::RestoreCameraFov(const CameraFovOverride &entry) noexcept {
+    auto *camera = ResolveFovCamera(m_ObjectRefs, entry.Camera);
+    if (camera && camera->GetFov() == entry.LastFov)
+        camera->SetFov(entry.RestoreFov);
+}
+
+void ModContext::ClearCameraFovOverride(BML_ModContextHandle owner, BML_ObjectRef reference) noexcept {
+    auto matches = [&](const CameraFovOverride &entry) {
+        return entry.Owner == owner && SameCamera(entry.Camera, reference);
+    };
+    const auto found = std::find_if(m_CameraFovOverrides.begin(), m_CameraFovOverrides.end(), matches);
+    if (found != m_CameraFovOverrides.end()) {
+        auto entry = std::move(*found);
+        m_CameraFovOverrides.erase(found);
+        RestoreCameraFov(entry);
+    }
+}
+
+void ModContext::RetireCameraFovOverrides(std::string_view ownerId) noexcept {
+    std::erase_if(m_CameraFovOverrides, [&](const CameraFovOverride &entry) {
+        if (entry.OwnerId != ownerId)
+            return false;
+        // An ID can also name a fresh activation or a staging capability.
+        // The actual writer must have stopped admitting work before retirement.
+        BML::ModResourceRegistry::OwnerLease lease;
+        const int status = m_Loader.Resources().TryAcquireOwnerLease(entry.Owner, false, lease);
+        if (status != BML_ERROR_FROZEN && status != BML_ERROR_INVALID_HANDLE)
+            return false;
+        RestoreCameraFov(entry);
+        return true;
+    });
+}
+
 void ModContext::ResetVirtoolsWorld() {
     RenderHook::ResetPendingSkip(m_CKContext);
     Overlay::ResetPublishedCaptureSnapshot();
@@ -820,6 +892,11 @@ void ModContext::ResetVirtoolsWorld() {
     m_BehaviorInstallations.ResetWorld();
     m_BehaviorSessions.ResetWorld();
     m_BuiApi.Reset();
+    // Release callbacks from native teardown have already run or been queued.
+    // Resolve only the old world's checked references, immediately before reset.
+    for (const auto &entry : m_CameraFovOverrides)
+        RestoreCameraFov(entry);
+    m_CameraFovOverrides.clear();
     m_ObjectRefs.Reset();
 }
 
@@ -848,6 +925,11 @@ void ModContext::VirtoolsObjectsToBeDeleted(const CK_ID *ids, int count) {
     }
     m_BehaviorSessions.ObjectsToBeDeleted(ids, count);
     m_Behaviors.ObjectsToBeDeleted(ids, count);
+    if (ids && count > 0) {
+        std::erase_if(m_CameraFovOverrides, [&](const CameraFovOverride &entry) {
+            return std::find(ids, ids + count, static_cast<CK_ID>(entry.Camera.Slot)) != ids + count;
+        });
+    }
     m_ObjectRefs.Invalidate(ids, count);
 }
 
@@ -2186,12 +2268,15 @@ void ModContext::StopModWork(ModRecord *owner) noexcept {
         if (owner) {
             m_BehaviorSessions.StopOwnerAdmission(owner->GetID());
             m_Loader.Resources().FreezeOwnerById(owner->GetID());
+            if (IsMainThread())
+                RetireCameraFovOverrides(owner->GetID());
         }
     } catch (...) {
     }
 }
 
 void ModContext::RetireFailedModOwner(const std::string &ownerId) noexcept {
+    RetireCameraFovOverrides(ownerId);
     if (m_EventApi)
         (void)m_EventApi->CleanupOwner(ownerId);
     BML::DataShareStore::RetireOwnerById(ownerId);
@@ -2199,6 +2284,7 @@ void ModContext::RetireFailedModOwner(const std::string &ownerId) noexcept {
 }
 
 bool ModContext::PrepareModUnload(const std::string &ownerId) {
+    RetireCameraFovOverrides(ownerId);
     // 1. Retire Behavior state first: Installations -> Scripts -> Sessions/Runs/Watches.
     if (!RetireBehaviorState(ownerId, BehaviorRetirement::Unload))
         return false;
