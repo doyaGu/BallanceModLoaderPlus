@@ -262,7 +262,8 @@ inline int BML_BEHAVIOR_CALL InspectImpl(BML_BehaviorSession, BML_ObjectRef root
 }
 
 inline int BML_BEHAVIOR_CALL ReadNodeStateImpl(BML_BehaviorSession, BML_ObjectRef nodeRef,
-                                               uint64_t, uint32_t queryKind, int32_t queryIndex,
+                                               uint64_t expectedLayoutGen, uint32_t queryKind,
+                                               int32_t queryIndex,
                                                BML_BehaviorNodeState *outState,
                                                BML_BehaviorStatus *status) {
     if (status && status->StructSize >= sizeof(*status))
@@ -270,9 +271,10 @@ inline int BML_BEHAVIOR_CALL ReadNodeStateImpl(BML_BehaviorSession, BML_ObjectRe
     CKBehavior *beh = ResolveBehavior(nodeRef);
     if (!beh || !outState || outState->StructSize < sizeof(*outState))
         return BML_ERROR_INVALID_PARAMETER;
-    const uint32_t sz = outState->StructSize;
-    std::memset(outState, 0, sz);
-    outState->StructSize = sz;
+    if (queryKind != 0 && expectedLayoutGen == 0)
+        return BML_ERROR_INVALID_PARAMETER;
+    *outState = {};
+    outState->StructSize = sizeof(*outState);
     outState->Active = beh->IsActive() ? 1u : 0u;
     outState->InputCount = static_cast<uint32_t>(beh->GetInputCount());
     outState->OutputCount = static_cast<uint32_t>(beh->GetOutputCount());

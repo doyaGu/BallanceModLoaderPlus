@@ -91,9 +91,12 @@ public:
     public:
         ScopedLoadWindow() = default;
         ScopedLoadWindow(CKEdit *edit, CKBehavior *root) noexcept
-            : m_Edit(edit), m_Previous(edit ? edit->m_LoadWindowRoot : nullptr) {
-            if (m_Edit)
-                m_Edit->m_LoadWindowRoot = root;
+            : m_Edit(edit), m_Previous(edit ? edit->m_LoadWindowRoot : LoadWindowRoot{}) {
+            if (m_Edit) {
+                m_Edit->m_LoadWindowRoot = root
+                    ? LoadWindowRoot{root->GetID(), root}
+                    : LoadWindowRoot{};
+            }
         }
         ~ScopedLoadWindow() {
             if (m_Edit)
@@ -103,20 +106,27 @@ public:
         ScopedLoadWindow &operator=(const ScopedLoadWindow &) = delete;
         ScopedLoadWindow(ScopedLoadWindow &&other) noexcept
             : m_Edit(std::exchange(other.m_Edit, nullptr)),
-              m_Previous(std::exchange(other.m_Previous, nullptr)) {}
+              m_Previous(std::exchange(other.m_Previous, LoadWindowRoot{})) {}
         ScopedLoadWindow &operator=(ScopedLoadWindow &&other) noexcept {
             if (this != &other) {
                 if (m_Edit)
                     m_Edit->m_LoadWindowRoot = m_Previous;
                 m_Edit = std::exchange(other.m_Edit, nullptr);
-                m_Previous = std::exchange(other.m_Previous, nullptr);
+                m_Previous = std::exchange(other.m_Previous, LoadWindowRoot{});
             }
             return *this;
         }
 
     private:
+        struct LoadWindowRoot {
+            CK_ID Id = 0;
+            CKObject *Address = nullptr;
+        };
+
         CKEdit *m_Edit = nullptr;
-        CKBehavior *m_Previous = nullptr;
+        LoadWindowRoot m_Previous{};
+
+        friend class CKEdit;
     };
 
     [[nodiscard]] ScopedLoadWindow EnterLoadWindow(CKBehavior *script) noexcept {
@@ -230,8 +240,9 @@ private:
     // A native teardown or EDITED callback that reaches Apply or Close from
     // inside it is treated like a request made during dispatch.
     int m_Publishing = 0;
-    // Newly deserialized inactive script currently inside DispatchLoadScript.
-    CKBehavior *m_LoadWindowRoot = nullptr;
+    // Stamped identity of the newly deserialized inactive script currently
+    // inside DispatchLoadScript; resolved through CKContext before use.
+    ScopedLoadWindow::LoadWindowRoot m_LoadWindowRoot{};
 };
 
 } // namespace BML::Behavior::Internal

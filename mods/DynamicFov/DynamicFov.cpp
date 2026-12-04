@@ -73,7 +73,7 @@ void DynamicFov::OnLoad(const BML::Context &ctx) {
                              graph.GetStatus().Message);
                 return;
             }
-            m_IngameNode = graph->Root().Live();
+            m_IngameNode = BML::Behavior::LiveNode::FromScript(event.Script);
 
             if (auto ballMgr = graph->FindFirst("BallManager")) {
                 BML::Behavior::Edit edit;
@@ -106,7 +106,7 @@ void DynamicFov::OnLoad(const BML::Context &ctx) {
             if (event.Category == "Misc" && event.Key == "Enable" && !m_Enabled.Get()) {
                 auto *cam = BML::Engine::Borrow(c, m_InGameCam).ValueOr(nullptr);
                 auto rc = BML::Engine::BorrowRenderContext(c);
-                if (cam && rc)
+                if (cam && rc && rc.Value()->GetHeight() > 0)
                     cam->SetFov(0.75f * rc.Value()->GetWidth() / rc.Value()->GetHeight());
                 m_IsActive = false;
             }
@@ -128,9 +128,12 @@ void DynamicFov::OnProcess(const BML::Context &ctx) {
     if (ingameActive && dynState && dynState->Active && !dynState->QuerySlotActive) {
         auto *ball = static_cast<CK3dObject *>(curLevel->GetElementObject(0, 1));
         if (ball != nullptr) {
+            auto rcResult = BML::Engine::BorrowRenderContext(ctx);
+            if (!rcResult || rcResult.Value()->GetHeight() <= 0)
+                return;
             VxVector position;
             ball->GetPosition(&position);
-            CKRenderContext *rc = BML::Engine::BorrowRenderContext(ctx).Value();
+            CKRenderContext *rc = rcResult.Value();
 
             if (!m_IsActive) {
                 m_LastPos = position;
@@ -138,11 +141,14 @@ void DynamicFov::OnProcess(const BML::Context &ctx) {
             } else {
                 CKContext *engine = BML::Engine::BorrowContext(ctx).Value();
                 float delta = engine->GetTimeManager()->GetLastDeltaTime();
-                float speed = (position - m_LastPos).Magnitude() / delta * 6;
-                float newfov = (0.75f + speed) * rc->GetWidth() / rc->GetHeight();
-                newfov = (std::min)(newfov, PI / 2);
-                float curfov = inGameCam->GetFov();
-                inGameCam->SetFov((newfov - curfov) * (std::min)(delta, 20.0f) / 1000 + curfov);
+                if (delta > 0.0f) {
+                    float speed = (position - m_LastPos).Magnitude() / delta * 6;
+                    float newfov = (0.75f + speed) * rc->GetWidth() / rc->GetHeight();
+                    newfov = (std::min)(newfov, PI / 2);
+                    float curfov = inGameCam->GetFov();
+                    inGameCam->SetFov(
+                        (newfov - curfov) * (std::min)(delta, 20.0f) / 1000 + curfov);
+                }
             }
 
             m_IsActive = true;

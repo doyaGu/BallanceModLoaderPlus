@@ -108,21 +108,25 @@ bool CKEdit::Deferred() const noexcept {
 }
 
 bool CKEdit::CanEditLoadWindowGraph(CKBehavior *graph) const noexcept {
-    if (!m_LoadWindowRoot || !graph || CallbackInvocation::Active() ||
+    if (!m_Context || !m_LoadWindowRoot.Id || !graph || CallbackInvocation::Active() ||
         m_Processing || m_Publishing > 0) {
         return false;
     }
-    if (m_LoadWindowRoot->IsActive() != FALSE)
+    CKBehavior *windowRoot = Resolve<CKBehavior>(
+        m_Context, Stamp{m_LoadWindowRoot.Id, m_LoadWindowRoot.Address}, CKCID_BEHAVIOR);
+    if (!windowRoot || windowRoot->IsActive() != FALSE)
         return false;
-    CKBehaviorManager *manager = m_Context ? m_Context->GetBehaviorManager() : nullptr;
+    if (graph->IsToBeDeleted() || m_Context->GetObject(graph->GetID()) != graph)
+        return false;
+    CKBehaviorManager *manager = m_Context->GetBehaviorManager();
     if (manager && manager->m_CurrentBehavior != nullptr) {
         for (CKBehavior *cur = manager->m_CurrentBehavior; cur; cur = cur->GetParent()) {
-            if (cur == m_LoadWindowRoot)
+            if (cur == windowRoot)
                 return false;
         }
     }
     for (CKBehavior *cur = graph; cur; cur = cur->GetParent()) {
-        if (cur == m_LoadWindowRoot)
+        if (cur == windowRoot)
             return true;
     }
     return false;
@@ -692,6 +696,8 @@ void CKEdit::ObjectsToBeDeleted(const CK_ID *ids, int count) {
     if (!ids || count <= 0 || !Ready())
         return;
     const std::set<CK_ID> deleting(ids, ids + count);
+    if (m_LoadWindowRoot.Id && deleting.contains(m_LoadWindowRoot.Id))
+        m_LoadWindowRoot = {};
 
     for (auto request = m_Queue.begin(); request != m_Queue.end();) {
         const auto &journal = request->Journal;

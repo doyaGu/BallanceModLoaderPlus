@@ -735,10 +735,11 @@ public:
     }
     void Reset() noexcept { *this = {}; }
 
+    [[nodiscard]] Result<NodeState> ReadState(const Session &session) const;
     [[nodiscard]] Result<NodeState> ReadState(
         const Session &session,
-        SlotKind queryKind = static_cast<SlotKind>(0),
-        std::int32_t queryIndex = -1) const;
+        SlotKind queryKind,
+        std::int32_t queryIndex) const;
     [[nodiscard]] Result<bool> IsActive(const Session &session) const;
     [[nodiscard]] Result<bool> IsInputActive(const Session &session,
                                              std::int32_t index) const;
@@ -754,6 +755,13 @@ public:
 private:
     LiveNode(ObjectRef object, std::uint64_t layoutGeneration) noexcept
         : m_Object(object), m_LayoutGeneration(layoutGeneration) {}
+
+    [[nodiscard]] Result<NodeState> ReadStateRaw(
+        const Session &session, std::uint32_t rawKind,
+        std::int32_t queryIndex) const;
+    [[nodiscard]] Result<void> SendActivate(
+        const Session &session, std::int32_t inputIndex,
+        std::uint32_t flags) const;
 
     ObjectRef m_Object{};
     std::uint64_t m_LayoutGeneration = 0;
@@ -800,6 +808,9 @@ private:
         : m_Node(node), m_LayoutGeneration(layoutGeneration), m_Kind(kind),
           m_Index(index), m_Source(source),
           m_DestinationIndex(destinationIndex) {}
+
+    [[nodiscard]] BML_BehaviorSlotTarget MakeWireTarget(
+        const Selector &slotSelector, std::uint32_t flags) const noexcept;
 
     ObjectRef m_Node{};
     std::uint64_t m_LayoutGeneration = 0;

@@ -2,7 +2,7 @@
 
 `BML/Behavior.hpp` 是 Native Mod 使用 Virtools Behavior 的稳定 C++ interface。它能创建和执行使用受支持参数类型的已注册 Building Block、从零创建顶层 Script graph、读取和修改 Behavior graph，也能对既有 live 节点和参数槽进行受检的运行期状态读取、激活和参数读写。`BML/Behavior.h` 暴露版本化的 `bml.behavior` C seam（当前 `2.1`，与 `2.0` 尾部二进制兼容）；一般 C++ 作者不需要直接操作其中的 wire DTO。Native Mod 必须使用匹配宿主平台与 ABI 的 SDL SDK。
 
-`BML::Behavior` 中的领域类型和 `BML/Behavior.h` 中的 1.0 C function table 是公开接口。`BML::Behavior::Detail` 只承载 header-only 实现；Mod 不应直接引用其中的名称，其源码兼容性不作保证。
+`BML::Behavior` 中的领域类型和 `BML/Behavior.h` 中的版本化 C function table 是公开接口。`BML::Behavior::Detail` 只承载 header-only 实现；Mod 不应直接引用其中的名称，其源码兼容性不作保证。
 
 ### C seam 的位置
 
@@ -394,7 +394,7 @@ if (auto sector = sectorSlot.ReadAs<std::int32_t>(session))
     (void)sectorSlot.Write(session, sector.Value() + 1);
 ```
 
-- `LiveNode`（由 `Node::Live()`、`LiveNode::FromNode(ref, layoutGen)` 或 `LiveNode::FromScript(ref)` 构造）提供 `ReadState(session, queryKind, queryIndex)`、`IsActive`、`IsInputActive`、`IsOutputActive`、`Activate`、`ActivateInput(session, index, activateNode, activateParent)` 和 `ActivateSceneReset`（用于顶层脚本）。每次调用都会校验游戏线程、对象存活、layout generation 和端口边界。
+- `LiveNode`（由 `Node::Live()`、`LiveNode::FromNode(ref, layoutGen)` 或 `LiveNode::FromScript(ref)` 构造）提供 `ReadState(session)`（读取整节点状态，兼容 `FromScript`）、`ReadState(session, queryKind, queryIndex)`（按索引查询 `In`/`Out` 端口，要求非零 `LayoutGeneration`）、`IsActive`、`IsInputActive`、`IsOutputActive`、`Activate`、`ActivateInput(session, index, activateNode, activateParent)` 和 `ActivateSceneReset`（用于顶层脚本）。每次调用都会校验游戏线程、对象存活、layout generation 和端口边界。
 - `LiveSlot`（由 `Port::Live(SlotSource)` 或 `Port::Destination(index)` 构造）提供 `Read`、`ReadAs<T>` 与 `Write(session, value, propagate)`。`SlotSource` 显式区分 `Real`（默认）、`Direct`、`Shared` 与 `Destination`（`Pout` 目标参数）。对 `CKParameterOperation` 输出的直接写入会被 `SourceConflict` 拒绝；`Pout` 写入默认 `propagate = false`（仅更新该 `Pout` 自身），显式传入 `propagate = true` 时才向目标传播。
 
 Watch 每个 game frame 采样一次 graph、layout 或 value。callback 或观察失败后，Watch 保留第一条 `Status`，进入 `Failed` 并停止后续 callback。被观察的 graph 或 Node 被删除时，Watch 同样失败，不会跟随之后复用该 CK_ID 的对象。采样值按存储的 bit 比较，NaN 不会被每帧报告为变化。

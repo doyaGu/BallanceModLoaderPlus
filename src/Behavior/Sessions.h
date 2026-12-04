@@ -131,17 +131,15 @@ public:
                           ReadMode mode, GraphValue &out);
     Status ReadNodeState(std::uintptr_t sessionId, void *node,
                          std::uint64_t expectedLayoutGeneration,
-                         SlotKind querySlotKind, std::int32_t querySlotIndex,
+                         std::optional<PortQuery> query,
                          LiveNodeState &out);
     Status ActivateNode(std::uintptr_t sessionId, void *node,
                         const ActivateRequest &request);
     Status ReadSlotValue(std::uintptr_t sessionId, void *node,
-                         std::uint64_t layoutGeneration, const Slot &slot,
-                         SlotSource source, std::int32_t destinationIndex,
+                         const SlotTarget &target,
                          GraphValue &out);
     Status WriteSlotValue(std::uintptr_t sessionId, void *node,
-                          std::uint64_t layoutGeneration, const Slot &slot,
-                          SlotSource source, std::int32_t destinationIndex,
+                          const SlotTarget &target,
                           bool propagate, const Parameter::Binding &value);
     Status OpenWatch(std::uintptr_t sessionId, void *root, void *node,
                      WatchSpec spec, PlanCallbackState state,
@@ -162,6 +160,8 @@ public:
     [[nodiscard]] GraphSource *Graph() noexcept { return m_Graph.get(); }
 
 private:
+    Status ResolveLiveNode(std::uintptr_t sessionId, void *node,
+                           GraphSource *&outGraph, NativeRef &outReference);
     struct Owner {
         std::string Id;
         std::uint64_t Generation = 0;

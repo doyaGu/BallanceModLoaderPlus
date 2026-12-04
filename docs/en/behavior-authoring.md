@@ -2,7 +2,7 @@
 
 `BML/Behavior.hpp` is the stable C++ interface for Native Mods that use Virtools Behaviors. It can create and execute registered Building Blocks whose parameters use supported value domains, create a top-level Script graph, inspect or edit Behavior graphs, and read, write, or activate existing live nodes and parameter slots. `BML/Behavior.h` exposes the versioned `bml.behavior` C seam (current `2.1`, tail-compatible with `2.0`); C++ authors normally do not need its wire DTOs. Native Mods must use the SDL SDK matching the host platform and ABI.
 
-The domain types in `BML::Behavior` and the 1.0 C function table in `BML/Behavior.h` are public APIs. `BML::Behavior::Detail` contains the header-only implementation; Mods must not name it directly, and it carries no source-compatibility guarantee.
+The domain types in `BML::Behavior` and the versioned C function table in `BML/Behavior.h` are public APIs. `BML::Behavior::Detail` contains the header-only implementation; Mods must not name it directly, and it carries no source-compatibility guarantee.
 
 ### Where the C seam fits
 
@@ -412,7 +412,7 @@ if (auto sector = sectorSlot.ReadAs<std::int32_t>(session))
     (void)sectorSlot.Write(session, sector.Value() + 1);
 ```
 
-- `LiveNode` (from `Node::Live()`, `LiveNode::FromNode(ref, layoutGen)`, or `LiveNode::FromScript(ref)`) exposes `ReadState(session, queryKind, queryIndex)`, `IsActive`, `IsInputActive`, `IsOutputActive`, `Activate`, `ActivateInput(session, index, activateNode, activateParent)`, and `ActivateSceneReset` (for top-level scripts). Every call validates game-thread ownership, live world identity, layout generation, and IO bounds.
+- `LiveNode` (from `Node::Live()`, `LiveNode::FromNode(ref, layoutGen)`, or `LiveNode::FromScript(ref)`) exposes `ReadState(session)` (whole-node state, usable with `FromScript`), `ReadState(session, queryKind, queryIndex)` (indexed `In`/`Out` port query, requiring a non-zero `LayoutGeneration`), `IsActive`, `IsInputActive`, `IsOutputActive`, `Activate`, `ActivateInput(session, index, activateNode, activateParent)`, and `ActivateSceneReset` (for top-level scripts). Every call validates game-thread ownership, live world identity, layout generation, and IO bounds.
 - `LiveSlot` (from `Port::Live(SlotSource)` or `Port::Destination(index)`) exposes `Read`, `ReadAs<T>`, and `Write(session, value, propagate)`. `SlotSource` selects `Real` (default), `Direct`, `Shared`, or `Destination` (for `Pout` destinations). Writes to `CKParameterOperation` outputs are rejected with `SourceConflict`; `Pout` writes default to `propagate = false` (updating only that `Pout`) and propagate to destinations only when `propagate = true`.
 
 Watches sample a graph, Layout, or value once per game frame. Observation or callback failure retains the first `Status`, moves the Watch to `Failed`, and stops later callbacks. Deleting the watched graph or Node also fails the Watch; it never follows a later object that reuses the CK_ID. Samples compare by their stored bits, so a NaN value is not reported as a change on every frame.

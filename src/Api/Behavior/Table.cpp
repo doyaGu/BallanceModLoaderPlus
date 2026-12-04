@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <new>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -18,8 +19,10 @@ using BML::Behavior::Internal::ActivateRequest;
 using BML::Behavior::Internal::LiveNodeState;
 using BML::Behavior::Internal::Phase;
 using BML::Behavior::Internal::PlanCallbackState;
+using BML::Behavior::Internal::PortQuery;
 using BML::Behavior::Internal::ReleaseScope;
 using BML::Behavior::Internal::SlotSource;
+using BML::Behavior::Internal::SlotTarget;
 namespace HookBlock = BML::Behavior::Internal::HookBlock;
 
 // Every entry checks its own pointers first. Enter then takes the
@@ -1598,30 +1601,33 @@ int BML_BEHAVIOR_CALL ReadNodeState(
     BML_BehaviorStatus *status) {
     if (!PrepareStatus(status) || !session || !HasStructSize(outState))
         return BML_ERROR_INVALID_PARAMETER;
-    SlotKind queryKind = SlotKind::Local;
+    std::optional<PortQuery> query;
     if (querySlotKind == BML_BEHAVIOR_SLOT_IN) {
-        queryKind = SlotKind::Input;
+        query = PortQuery{SlotKind::Input, querySlotIndex};
     } else if (querySlotKind == BML_BEHAVIOR_SLOT_OUT) {
-        queryKind = SlotKind::Output;
+        query = PortQuery{SlotKind::Output, querySlotIndex};
     } else if (querySlotKind != 0) {
         return BML_ERROR_INVALID_PARAMETER;
     }
-    if (querySlotKind != 0 && querySlotIndex < 0)
+    if (query && query->Index < 0)
         return BML_ERROR_INVALID_PARAMETER;
 
     return Enter(status, [&](ModContext &context, Status &result) {
+        if (query && expectedLayoutGeneration == 0) {
+            result = InvalidValue(
+                "An indexed Behavior port query requires its Layout generation.");
+            return BML_ERROR_INVALID_PARAMETER;
+        }
         CKBehavior *native = ReadBehavior(node, context, result);
         if (!native)
             return BML_ERROR_OBJECT_INVALID;
         LiveNodeState state;
         result = context.BehaviorSessions().ReadNodeState(
-            SessionId(session), native, expectedLayoutGeneration,
-            queryKind, querySlotIndex, state);
+            SessionId(session), native, expectedLayoutGeneration, query, state);
         if (!result)
             return ResultCode(result);
-        const std::uint32_t size = outState->StructSize;
-        std::memset(outState, 0, size);
-        outState->StructSize = size;
+        *outState = {};
+        outState->StructSize = sizeof(*outState);
         outState->Active = state.Active ? 1u : 0u;
         outState->InputCount = state.InputCount;
         outState->OutputCount = state.OutputCount;
@@ -1668,6 +1674,35 @@ int BML_BEHAVIOR_CALL ActivateNode(
     });
 }
 
+int DecodeLiveSlotTarget(
+    const BML_BehaviorSlotTarget &wire,
+    ModContext &context,
+    CKBehavior *&outNative,
+    SlotTarget &outTarget,
+    Status &result) {
+    outNative = nullptr;
+    outTarget = SlotTarget{};
+    SlotKind kind;
+    if (!ReadDataSlotKind(wire.SlotKind, kind))
+        return BML_ERROR_INVALID_PARAMETER;
+    if (!ReadSlotSourceMode(wire.SourceMode, outTarget.Source))
+        return BML_ERROR_INVALID_PARAMETER;
+    if (wire.Slot.Kind == BML_BEHAVIOR_SELECTOR_INDEX &&
+        wire.LayoutGeneration == 0) {
+        result = InvalidValue(
+            "An indexed graph port requires its Layout generation.");
+        return BML_ERROR_INVALID_PARAMETER;
+    }
+    if (!ReadSelector(wire.Slot, kind, CKGUID(), outTarget.Selector, result))
+        return BML_ERROR_INVALID_PARAMETER;
+    outNative = ReadBehavior(wire.Node, context, result);
+    if (!outNative)
+        return BML_ERROR_OBJECT_INVALID;
+    outTarget.LayoutGeneration = wire.LayoutGeneration;
+    outTarget.DestinationIndex = wire.DestinationIndex;
+    return BML_OK;
+}
+
 int BML_BEHAVIOR_CALL ReadSlotValue(
     BML_BehaviorSession session,
     const BML_BehaviorSlotTarget *target,
@@ -1681,30 +1716,17 @@ int BML_BEHAVIOR_CALL ReadSlotValue(
         (payloadCapacity && !payload) || target->Flags != 0) {
         return BML_ERROR_INVALID_PARAMETER;
     }
-    SlotSource source = SlotSource::Real;
-    if (!ReadSlotSourceMode(target->SourceMode, source))
-        return BML_ERROR_INVALID_PARAMETER;
 
     return Enter(status, [&](ModContext &context, Status &result) {
-        SlotKind kind;
-        if (!ReadDataSlotKind(target->SlotKind, kind))
-            return BML_ERROR_INVALID_PARAMETER;
-        if (target->Slot.Kind == BML_BEHAVIOR_SELECTOR_INDEX &&
-            target->LayoutGeneration == 0) {
-            result = InvalidValue(
-                "An indexed graph port requires its Layout generation.");
-            return BML_ERROR_INVALID_PARAMETER;
-        }
-        Slot selector;
-        if (!ReadSelector(target->Slot, kind, CKGUID(), selector, result))
-            return BML_ERROR_INVALID_PARAMETER;
-        CKBehavior *native = ReadBehavior(target->Node, context, result);
-        if (!native)
-            return BML_ERROR_OBJECT_INVALID;
+        CKBehavior *native = nullptr;
+        SlotTarget decoded;
+        const int decodeCode = DecodeLiveSlotTarget(
+            *target, context, native, decoded, result);
+        if (decodeCode != BML_OK)
+            return decodeCode;
         GraphValue graphValue;
         result = context.BehaviorSessions().ReadSlotValue(
-            SessionId(session), native, target->LayoutGeneration, selector,
-            source, target->DestinationIndex, graphValue);
+            SessionId(session), native, decoded, graphValue);
         if (!result)
             return ResultCode(result);
         return WriteGraphValueResult(graphValue, value, payload,
@@ -1722,33 +1744,20 @@ int BML_BEHAVIOR_CALL WriteSlotValue(
         return BML_ERROR_INVALID_PARAMETER;
     if ((target->Flags & ~std::uint32_t{BML_BEHAVIOR_WRITE_PROPAGATE}) != 0)
         return BML_ERROR_INVALID_PARAMETER;
-    SlotSource source = SlotSource::Real;
-    if (!ReadSlotSourceMode(target->SourceMode, source))
-        return BML_ERROR_INVALID_PARAMETER;
 
     return Enter(status, [&](ModContext &context, Status &result) {
-        SlotKind kind;
-        if (!ReadDataSlotKind(target->SlotKind, kind))
-            return BML_ERROR_INVALID_PARAMETER;
-        if (target->Slot.Kind == BML_BEHAVIOR_SELECTOR_INDEX &&
-            target->LayoutGeneration == 0) {
-            result = InvalidValue(
-                "An indexed graph port requires its Layout generation.");
-            return BML_ERROR_INVALID_PARAMETER;
-        }
-        Slot selector;
-        if (!ReadSelector(target->Slot, kind, CKGUID(), selector, result))
-            return BML_ERROR_INVALID_PARAMETER;
+        CKBehavior *native = nullptr;
+        SlotTarget decoded;
+        const int decodeCode = DecodeLiveSlotTarget(
+            *target, context, native, decoded, result);
+        if (decodeCode != BML_OK)
+            return decodeCode;
         Parameter::Binding binding;
         if (!ReadValue(*value, context, binding, result))
             return ReadFailure(result, BML_ERROR_INVALID_PARAMETER);
-        CKBehavior *native = ReadBehavior(target->Node, context, result);
-        if (!native)
-            return BML_ERROR_OBJECT_INVALID;
         const bool propagate = (target->Flags & BML_BEHAVIOR_WRITE_PROPAGATE) != 0;
         result = context.BehaviorSessions().WriteSlotValue(
-            SessionId(session), native, target->LayoutGeneration, selector,
-            source, target->DestinationIndex, propagate, binding);
+            SessionId(session), native, decoded, propagate, binding);
         return ResultCode(result);
     });
 }

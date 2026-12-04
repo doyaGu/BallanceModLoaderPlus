@@ -8,6 +8,7 @@
 
 #include "Api/BehaviorApi.h"
 #include "Behavior/Blocks/HookBlock.h"
+#include "Config/Config.h"
 #include "Loader/ModContext.h"
 #include "Loader/ModLoader.h"
 #include "Loader/ModManager.h"
@@ -20,6 +21,8 @@
 #define ONIG_ESCAPE_REGEX_T_COLLISION
 #include <oniguruma.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -217,6 +220,179 @@ public:
 private:
     float m_Fov = 1.0f;
     CK3dEntity *m_Target = nullptr;
+};
+
+class HeadlessRenderContext final : public CKRenderContext {
+public:
+    HeadlessRenderContext(CKContext *ctx, int width, int height)
+        : CKRenderContext(ctx, const_cast<char *>("HeadlessRenderContext")),
+          m_Width(width),
+          m_Height(height),
+          m_Identity(VxMatrix::Identity()) {}
+
+    void AddObject(CKRenderObject *) override {}
+    void AddObjectWithHierarchy(CKRenderObject *) override {}
+    void RemoveObject(CKRenderObject *) override {}
+    CKBOOL IsObjectAttached(CKRenderObject *) override { return FALSE; }
+    const XObjectArray &Compute3dRootObjects() override { return m_EmptyObjects; }
+    const XObjectArray &Compute2dRootObjects() override { return m_EmptyObjects; }
+    CK2dEntity *Get2dRoot(CKBOOL) override { return nullptr; }
+    void DetachAll() override {}
+    void ForceCameraSettingsUpdate() override {}
+    void PrepareCameras(CK_RENDER_FLAGS) override {}
+    CKERROR Clear(CK_RENDER_FLAGS, CKDWORD) override { return CK_OK; }
+    CKERROR DrawScene(CK_RENDER_FLAGS) override { return CK_OK; }
+    CKERROR BackToFront(CK_RENDER_FLAGS) override { return CK_OK; }
+    CKERROR Render(CK_RENDER_FLAGS) override { return CK_OK; }
+    void AddPreRenderCallBack(CK_RENDERCALLBACK, void *, CKBOOL) override {}
+    void RemovePreRenderCallBack(CK_RENDERCALLBACK, void *) override {}
+    void AddPostRenderCallBack(CK_RENDERCALLBACK, void *, CKBOOL, CKBOOL) override {}
+    void RemovePostRenderCallBack(CK_RENDERCALLBACK, void *) override {}
+    void AddPostSpriteRenderCallBack(CK_RENDERCALLBACK, void *, CKBOOL) override {}
+    void RemovePostSpriteRenderCallBack(CK_RENDERCALLBACK, void *) override {}
+    VxDrawPrimitiveData *GetDrawPrimitiveStructure(CKRST_DPFLAGS, int) override { return nullptr; }
+    CKWORD *GetDrawPrimitiveIndices(int) override { return nullptr; }
+    void Transform(VxVector *, VxVector *, CK3dEntity *) override {}
+    void TransformVertices(int, VxTransformData *, CK3dEntity *) override {}
+    CKERROR GoFullScreen(int, int, int, int, int) override { return CK_OK; }
+    CKERROR StopFullScreen() override { return CK_OK; }
+    CKBOOL IsFullScreen() override { return FALSE; }
+    int GetDriverIndex() override { return 0; }
+    CKBOOL ChangeDriver(int) override { return FALSE; }
+    WIN_HANDLE GetWindowHandle() override { return nullptr; }
+    void ScreenToClient(Vx2DVector *) override {}
+    void ClientToScreen(Vx2DVector *) override {}
+    CKERROR SetWindowRect(VxRect &, CKDWORD) override { return CK_OK; }
+    void GetWindowRect(VxRect &r, CKBOOL) override {
+        r.SetCorners(0.0f, 0.0f, static_cast<float>(m_Width), static_cast<float>(m_Height));
+    }
+    int GetHeight() override { return m_Height; }
+    int GetWidth() override { return m_Width; }
+    CKERROR Resize(int, int, int, int, CKDWORD) override { return CK_OK; }
+    void SetViewRect(VxRect &) override {}
+    void GetViewRect(VxRect &r) override {
+        r.SetCorners(0.0f, 0.0f, static_cast<float>(m_Width), static_cast<float>(m_Height));
+    }
+    VX_PIXELFORMAT GetPixelFormat(int *, int *, int *) override { return _32_ARGB8888; }
+    void SetState(VXRENDERSTATETYPE, CKDWORD) override {}
+    CKDWORD GetState(VXRENDERSTATETYPE) override { return 0; }
+    CKBOOL SetTexture(CKTexture *, CKBOOL, int) override { return TRUE; }
+#if BML_RUNTIME_SDL
+    CKTexture *GetTexture(int) override { return nullptr; }
+#endif
+    CKBOOL SetTextureStageState(CKRST_TEXTURESTAGESTATETYPE, CKDWORD, int) override { return TRUE; }
+    CKDWORD GetTextureStageState(CKRST_TEXTURESTAGESTATETYPE, int) override { return 0; }
+    CKRasterizerContext *GetRasterizerContext() override { return nullptr; }
+    void SetClearBackground(CKBOOL) override {}
+    CKBOOL GetClearBackground() override { return FALSE; }
+    void SetClearZBuffer(CKBOOL) override {}
+    CKBOOL GetClearZBuffer() override { return FALSE; }
+    void GetGlobalRenderMode(VxShadeType *, CKBOOL *, CKBOOL *) override {}
+    void SetGlobalRenderMode(VxShadeType, CKBOOL, CKBOOL) override {}
+    void SetCurrentRenderOptions(CKDWORD) override {}
+    CKDWORD GetCurrentRenderOptions() override { return 0; }
+    void ChangeCurrentRenderOptions(CKDWORD, CKDWORD) override {}
+    void SetCurrentExtents(VxRect &) override {}
+    void GetCurrentExtents(VxRect &) override {}
+    void SetAmbientLight(float, float, float) override {}
+    void SetAmbientLight(CKDWORD) override {}
+    CKDWORD GetAmbientLight() override { return 0; }
+    void SetFogMode(VXFOG_MODE) override {}
+    void SetFogStart(float) override {}
+    void SetFogEnd(float) override {}
+    void SetFogDensity(float) override {}
+    void SetFogColor(CKDWORD) override {}
+    VXFOG_MODE GetFogMode() override { return VXFOG_NONE; }
+    float GetFogStart() override { return 0.0f; }
+    float GetFogEnd() override { return 0.0f; }
+    float GetFogDensity() override { return 0.0f; }
+    CKDWORD GetFogColor() override { return 0; }
+    CKBOOL DrawPrimitive(VXPRIMITIVETYPE, CKWORD *, int, VxDrawPrimitiveData *) override {
+        return TRUE;
+    }
+    void SetWorldTransformationMatrix(const VxMatrix &) override {}
+    void SetProjectionTransformationMatrix(const VxMatrix &) override {}
+    void SetViewTransformationMatrix(const VxMatrix &) override {}
+    const VxMatrix &GetWorldTransformationMatrix() override { return m_Identity; }
+    const VxMatrix &GetProjectionTransformationMatrix() override { return m_Identity; }
+    const VxMatrix &GetViewTransformationMatrix() override { return m_Identity; }
+    CKBOOL SetUserClipPlane(CKDWORD, const VxPlane &) override { return FALSE; }
+    CKBOOL GetUserClipPlane(CKDWORD, VxPlane &) override { return FALSE; }
+    CKRenderObject *Pick(int, int, CKPICKRESULT *, CKBOOL) override { return nullptr; }
+    CKRenderObject *Pick(CKPOINT, CKPICKRESULT *, CKBOOL) override { return nullptr; }
+    CKERROR RectPick(const VxRect &, XObjectPointerArray &, CKBOOL) override { return CK_OK; }
+    void AttachViewpointToCamera(CKCamera *) override {}
+    void DetachViewpointFromCamera() override {}
+    CKCamera *GetAttachedCamera() override { return nullptr; }
+    CK3dEntity *GetViewpoint() override { return nullptr; }
+    CKMaterial *GetBackgroundMaterial() override { return nullptr; }
+    void GetBoundingBox(VxBbox *) override {}
+    void GetStats(VxStats *) override {}
+    void SetCurrentMaterial(CKMaterial *, CKBOOL) override {}
+    void Activate(CKBOOL) override {}
+    int DumpToMemory(const VxRect *, VXBUFFER_TYPE, VxImageDescEx &) override { return 0; }
+    int CopyToVideo(const VxRect *, VXBUFFER_TYPE, VxImageDescEx &) override { return 0; }
+    CKERROR DumpToFile(CKSTRING, const VxRect *, VXBUFFER_TYPE) override { return CK_OK; }
+    VxDirectXData *GetDirectXInfo() override { return nullptr; }
+    void WarnEnterThread() override {}
+    void WarnExitThread() override {}
+    CK2dEntity *Pick2D(const Vx2DVector &) override { return nullptr; }
+    CKBOOL SetRenderTarget(CKTexture *, int) override { return FALSE; }
+    void AddRemoveSequence(CKBOOL) override {}
+    void SetTransparentMode(CKBOOL) override {}
+    void AddDirtyRect(CKRECT *) override {}
+    void RestoreScreenBackup() override {}
+    CKDWORD GetStencilFreeMask() override { return 0; }
+    void UsedStencilBits(CKDWORD) override {}
+    int GetFirstFreeStencilBits() override { return 0; }
+    VxDrawPrimitiveData *LockCurrentVB(CKDWORD) override { return nullptr; }
+    CKBOOL ReleaseCurrentVB() override { return TRUE; }
+    void SetTextureMatrix(const VxMatrix &, int) override {}
+    const VxMatrix &GetTextureMatrix(int) override { return m_Identity; }
+    void SetStereoParameters(float, float) override {}
+    void GetStereoParameters(float &, float &) override {}
+#if BML_RUNTIME_SDL
+    CKBOOL SetRenderOptionsCallBack(CK_RENDEROPTIONSCALLBACK, void *) override { return TRUE; }
+    CKBOOL RemoveRenderOptionsCallBack(CK_RENDEROPTIONSCALLBACK, void *) override { return TRUE; }
+#endif
+
+private:
+    int m_Width = 1280;
+    int m_Height = 720;
+    VxMatrix m_Identity{};
+    XObjectArray m_EmptyObjects;
+};
+
+class HeadlessRenderManager final : public CKRenderManager {
+public:
+    HeadlessRenderManager(CKContext *ctx, CKRenderContext *rc)
+        : CKRenderManager(ctx, const_cast<char *>("HeadlessRenderManager")), m_RC(rc) {}
+
+    int GetRenderDriverCount() override { return 0; }
+    VxDriverDesc *GetRenderDriverDescription(int) override { return nullptr; }
+    void GetDesiredTexturesVideoFormat(VxImageDescEx &) override {}
+    void SetDesiredTexturesVideoFormat(VxImageDescEx &) override {}
+    CKRenderContext *GetRenderContext(int pos) override { return pos == 0 ? m_RC : nullptr; }
+    CKRenderContext *GetRenderContextFromPoint(CKPOINT &) override { return nullptr; }
+    int GetRenderContextCount() override { return m_RC ? 1 : 0; }
+    void Process() override {}
+    void FlushTextures() override {}
+    CKRenderContext *CreateRenderContext(void *, int, CKRECT *, CKBOOL, int, int, int,
+                                         int) override {
+        return nullptr;
+    }
+    CKERROR DestroyRenderContext(CKRenderContext *) override { return CK_OK; }
+    void RemoveRenderContext(CKRenderContext *) override {}
+    CKVertexBuffer *CreateVertexBuffer() override { return nullptr; }
+    void DestroyVertexBuffer(CKVertexBuffer *) override {}
+    void SetRenderOptions(CKSTRING, CKDWORD) override {}
+    const VxEffectDescription &GetEffectDescription(int) override { return m_Effect; }
+    int GetEffectCount() override { return 0; }
+    int AddEffect(const VxEffectDescription &) override { return 0; }
+
+private:
+    CKRenderContext *m_RC = nullptr;
+    VxEffectDescription m_Effect{};
 };
 
 CKObject *Create3dEntity(CKContext *ctx) { return new Headless3dObject(ctx, CKCID_3DENTITY); }
@@ -461,6 +637,11 @@ public:
         level->AddScene(scene);
         ASSERT_EQ(level->LaunchScene(scene), CK_OK);
 
+        m_RenderContext = new HeadlessRenderContext(m_CK, 1280, 720);
+        m_RenderManager = new HeadlessRenderManager(m_CK, m_RenderContext);
+        m_CK->m_RenderManager = m_RenderManager;
+        ASSERT_EQ(m_CK->GetPlayerRenderContext(), m_RenderContext);
+
         m_Manager = new TestModManager(m_CK);
         ASSERT_NE(m_Manager, nullptr);
         ASSERT_NE(m_Manager->Context(), nullptr);
@@ -494,6 +675,11 @@ public:
             m_OnigOwned = false;
         }
         if (m_CK) {
+            m_CK->m_RenderManager = nullptr;
+            delete m_RenderManager;
+            m_RenderManager = nullptr;
+            delete m_RenderContext;
+            m_RenderContext = nullptr;
             CKCloseContext(m_CK);
             m_CK = nullptr;
             m_Manager = nullptr;
@@ -790,6 +976,8 @@ public:
 
 private:
     CKContext *m_CK = nullptr;
+    HeadlessRenderContext *m_RenderContext = nullptr;
+    HeadlessRenderManager *m_RenderManager = nullptr;
     TestModManager *m_Manager = nullptr;
     std::filesystem::path m_PreviousCwd;
     std::filesystem::path m_WorkDir;
@@ -817,14 +1005,104 @@ std::vector<CKParameterLocal *> FindLocalsNamed(CKBehavior *graph, const char *n
     return out;
 }
 
+TEST(BuiltinModsBehavior, Behavior21ReadNodeStateEnforcesGenerationGuardAndStructSizeBounds) {
+    BuiltinModsHost host;
+    host.SetUp();
+    auto mod = host.LoadBuiltinMod(&BML_GetModInterface_DynamicFov);
+
+    const BML_BehaviorInterface *iface = &BML::Api::BehaviorInterface();
+    ASSERT_NE(iface, nullptr);
+    ASSERT_TRUE(BML_BEHAVIOR_HAS_2_1(iface));
+
+    BML_BehaviorSession session = nullptr;
+    BML_BehaviorStatus status{};
+    status.StructSize = sizeof(status);
+    ASSERT_EQ(iface->OpenSession(mod.Context, &session, &status), BML_OK);
+    ASSERT_NE(session, nullptr);
+
+    auto *node = CKBehavior::Cast(
+        host.CK()->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("StateProbe")));
+    ASSERT_NE(node, nullptr);
+    node->UseFunction();
+    ASSERT_GE(node->AddOutput("Out0"), 0);
+    ASSERT_GE(node->AddOutput("Out1"), 0);
+    node->Activate(TRUE);
+    node->ActivateOutput(1, TRUE);
+
+    const BML_ObjectRef nodeRef = host.Host().ObjectRefs().Issue(node);
+    ASSERT_NE(nodeRef.Domain, 0u);
+
+    // Indexed IN/OUT port queries must reject expectedLayoutGeneration == 0.
+    BML_BehaviorNodeState indexedState{};
+    indexedState.StructSize = sizeof(indexedState);
+    status = {};
+    status.StructSize = sizeof(status);
+    EXPECT_EQ(
+        iface->ReadNodeState(session, nodeRef, 0, BML_BEHAVIOR_SLOT_OUT, 1, &indexedState, &status),
+        BML_ERROR_INVALID_PARAMETER);
+
+    // Oversized StructSize must not zero memory past sizeof(BML_BehaviorNodeState).
+    struct PaddedNodeState {
+        BML_BehaviorNodeState State{};
+        std::array<std::uint8_t, 32> Canary{};
+    } padded;
+    padded.Canary.fill(0xA5);
+    padded.State.StructSize = sizeof(padded);
+    status = {};
+    status.StructSize = sizeof(status);
+    ASSERT_EQ(
+        iface->ReadNodeState(session, nodeRef, 0, 0, -1, &padded.State, &status),
+        BML_OK);
+    EXPECT_EQ(padded.State.StructSize, sizeof(BML_BehaviorNodeState));
+    EXPECT_EQ(padded.State.Active, 1u);
+    EXPECT_EQ(padded.State.OutputCount, 2u);
+    EXPECT_EQ(padded.State.ActiveOutputsMask, (std::uint64_t{1} << 1));
+    for (std::uint8_t byte : padded.Canary)
+        EXPECT_EQ(byte, 0xA5);
+
+    ASSERT_EQ(iface->CloseSession(session), BML_OK);
+    host.UnloadMod(mod);
+}
+
 TEST(BuiltinModsBehavior, DynamicFovInstallsTapSynchronouslyAndRevertsCleanlyOnUnload) {
     BuiltinModsHost host;
     host.SetUp();
     auto mod = host.LoadBuiltinMod(&BML_GetModInterface_DynamicFov);
     auto scripts = host.BuildGameplayScripts();
 
+    auto *cam = CKTargetCamera::Cast(
+        host.CK()->CreateObject(CKCID_TARGETCAMERA, const_cast<char *>("InGameCam")));
+    auto *curLevel = CKDataArray::Cast(
+        host.CK()->CreateObject(CKCID_DATAARRAY, const_cast<char *>("CurrentLevel")));
+    auto *woodBall = CK3dObject::Cast(
+        host.CK()->CreateObject(CKCID_3DOBJECT, const_cast<char *>("Ball_Wood")));
+    ASSERT_NE(cam, nullptr);
+    ASSERT_NE(curLevel, nullptr);
+    ASSERT_NE(woodBall, nullptr);
+    curLevel->InsertColumn(-1, CKARRAYTYPE_INT, const_cast<char *>("Id"));
+    curLevel->InsertColumn(-1, CKARRAYTYPE_OBJECT, const_cast<char *>("Ball"));
+    curLevel->AddRow();
+    curLevel->SetElementObject(0, 1, woodBall);
+    woodBall->SetPosition3f(0.0f, 0.0f, 0.0f);
+
+    host.Host().DispatchLoadObject(
+        "3D Entities\\Camera.nmo", FALSE, nullptr, 0, FALSE, FALSE, FALSE, FALSE, nullptr, nullptr);
+    host.Host().DispatchLoadObject(
+        "3D Entities\\Gameplay.nmo", FALSE, nullptr, 0, FALSE, FALSE, FALSE, FALSE, nullptr,
+        nullptr);
+
+    Config *cfg = host.Host().GetConfig(mod.Record);
+    ASSERT_NE(cfg, nullptr);
+    Property *enableProp = cfg->GetProperty("Misc", "Enable");
+    ASSERT_NE(enableProp, nullptr);
+    enableProp->SetBoolean(true);
+    host.Host().FlushConfigChanges(false, true);
+
     const int baseNodes = scripts.Ingame->GetSubBehaviorCount();
     const int baseLinks = scripts.Ingame->GetSubBehaviorLinkCount();
+    std::vector<CKBehavior *> initialSubBehaviors;
+    for (int i = 0; i < baseNodes; ++i)
+        initialSubBehaviors.push_back(scripts.Ingame->GetSubBehavior(i));
 
     // Simulate HookLifecycle::ObjectLoad (m_CurrentBehavior != nullptr) to verify ScopedLoadWindow.
     auto *loaderBB = CKBehavior::Cast(
@@ -837,8 +1115,68 @@ TEST(BuiltinModsBehavior, DynamicFovInstallsTapSynchronouslyAndRevertsCleanlyOnU
     bm->m_CurrentBehavior = prevCurrent;
 
     // Tap block and link must be applied synchronously during OnLoadScript.
-    EXPECT_EQ(scripts.Ingame->GetSubBehaviorCount(), baseNodes + 1);
+    ASSERT_EQ(scripts.Ingame->GetSubBehaviorCount(), baseNodes + 1);
     EXPECT_EQ(scripts.Ingame->GetSubBehaviorLinkCount(), baseLinks + 1);
+
+    CKBehavior *tapBlock = nullptr;
+    for (int i = 0; i < scripts.Ingame->GetSubBehaviorCount(); ++i) {
+        CKBehavior *sub = scripts.Ingame->GetSubBehavior(i);
+        if (std::find(initialSubBehaviors.begin(), initialSubBehaviors.end(), sub) ==
+            initialSubBehaviors.end()) {
+            tapBlock = sub;
+            break;
+        }
+    }
+    ASSERT_NE(tapBlock, nullptr);
+
+    const float baselineFov = 0.75f * 1280.0f / 720.0f;
+    cam->SetFov(0.5f);
+    scripts.Ingame->Activate(TRUE);
+    scripts.DynPos->Activate(TRUE);
+    scripts.DynPos->ActivateOutput(1, FALSE);
+    host.CK()->GetTimeManager()->SetLastDeltaTime(16.0f);
+
+    auto invokeOnProcess = [&]() {
+        ASSERT_NE(mod.Native->Callbacks().OnProcess, nullptr);
+        auto inv = host.Loader().EnterModCall();
+        EXPECT_EQ(BML_OK, mod.Native->Callbacks().OnProcess(mod.Native->Instance(), mod.Context));
+    };
+
+    // Frame 1 initializes baseline FOV and activates dynamic tracking.
+    invokeOnProcess();
+    EXPECT_NEAR(cam->GetFov(), baselineFov, 1e-4f);
+
+    // Mutate Gameplay_Ingame root locals (bumping root LayoutGeneration); DynamicFov's
+    // script-level LiveNode::FromScript handle must remain valid and continue updating FOV.
+    ASSERT_NE(scripts.Ingame->CreateLocalParameter("ForeignLocal", CKPGUID_INT), nullptr);
+    woodBall->SetPosition3f(10.0f, 0.0f, 0.0f);
+    host.CK()->GetTimeManager()->SetLastDeltaTime(16.0f);
+    invokeOnProcess();
+    EXPECT_GT(cam->GetFov(), baselineFov + 1e-3f);
+
+    // Triggering the BallManager.Out(0) Tap hook schedules SetInactive for the next tick,
+    // which resets m_IsActive so the next OnProcess snaps FOV back to baseline.
+    host.CK()->GetTimeManager()->OnCKPlay();
+    const CKDWORD tickBefore = host.CK()->GetTimeManager()->GetMainTickCount();
+    tapBlock->Activate(TRUE);
+    tapBlock->ActivateInput(0, TRUE);
+    tapBlock->Execute(16.0f);
+    host.CK()->GetTimeManager()->PreProcess();
+    EXPECT_GT(host.CK()->GetTimeManager()->GetMainTickCount(), tickBefore);
+    host.CK()->GetTimeManager()->SetLastDeltaTime(16.0f);
+    host.Host().OnProcess();
+    invokeOnProcess();
+    EXPECT_NEAR(cam->GetFov(), baselineFov, 1e-4f);
+
+    // Raise FOV again, then disable Misc/Enable and verify OnConfigChanged restores baseline FOV.
+    woodBall->SetPosition3f(25.0f, 0.0f, 0.0f);
+    host.CK()->GetTimeManager()->SetLastDeltaTime(16.0f);
+    invokeOnProcess();
+    EXPECT_GT(cam->GetFov(), baselineFov + 1e-3f);
+
+    enableProp->SetBoolean(false);
+    host.Host().FlushConfigChanges(false, true);
+    EXPECT_NEAR(cam->GetFov(), baselineFov, 1e-4f);
 
     // Unloading DynamicFov reverts the HookBlock and tap link completely.
     host.UnloadMod(mod);
@@ -863,6 +1201,23 @@ void VerifyBallStickyAndDebugUtilitiesCoexistence(bool debugFirst) {
     ASSERT_NE(stickyBall, nullptr);
     ASSERT_NE(woodBall, nullptr);
     curLevel->SetElementObject(0, 1, stickyBall);
+
+    auto *physBalls = CKDataArray::Cast(
+        host.CK()->CreateObject(CKCID_DATAARRAY, const_cast<char *>("Physicalize_GameBall")));
+    ASSERT_NE(physBalls, nullptr);
+    physBalls->InsertColumn(-1, CKARRAYTYPE_STRING, const_cast<char *>("Name"));
+    for (int col = 1; col <= 7; ++col) {
+        std::string colName = "Col" + std::to_string(col);
+        physBalls->InsertColumn(-1, CKARRAYTYPE_FLOAT, const_cast<char *>(colName.c_str()));
+    }
+    physBalls->AddRow();
+    physBalls->SetElementStringValue(0, 0, const_cast<char *>("Ball_Sticky"));
+    float stickyBaseForce = 10.0f;
+    physBalls->SetElementValue(0, 7, &stickyBaseForce, sizeof(stickyBaseForce));
+    physBalls->AddRow();
+    physBalls->SetElementStringValue(1, 0, const_cast<char *>("Ball_Wood"));
+    float woodBaseForce = 12.0f;
+    physBalls->SetElementValue(1, 7, &woodBaseForce, sizeof(woodBaseForce));
 
     BuiltinModsHost::ActiveMod debugMod;
     BuiltinModsHost::ActiveMod stickyMod;
@@ -954,6 +1309,17 @@ void VerifyBallStickyAndDebugUtilitiesCoexistence(bool debugFirst) {
     EXPECT_EQ(kUp, static_cast<int>(BML::Key::F1));
     EXPECT_EQ(kDown, static_cast<int>(BML::Key::F2));
 
+    // Verify DebugUtilities::ChangeBallSpeed updates Ball Navigation Pin 0 real source
+    // even after both DebugUtilities and BallSticky mutated Ball Navigation locals.
+    EXPECT_EQ(host.Host().ExecuteCommandLine("speed 3"), 0);
+    float ballSpeedForce = 0.0f;
+    ASSERT_EQ(scripts.BallSpeedForce->GetValue(&ballSpeedForce), CK_OK);
+    EXPECT_FLOAT_EQ(ballSpeedForce, 30.0f);
+
+    EXPECT_EQ(host.Host().ExecuteCommandLine("speed 1"), 0);
+    ASSERT_EQ(scripts.BallSpeedForce->GetValue(&ballSpeedForce), CK_OK);
+    EXPECT_FLOAT_EQ(ballSpeedForce, 10.0f);
+
     host.Host().EnableCheat(false);
     ASSERT_EQ(upKeys[0]->GetValue(&kUp), CK_OK);
     ASSERT_EQ(downKeys[0]->GetValue(&kDown), CK_OK);
@@ -961,6 +1327,12 @@ void VerifyBallStickyAndDebugUtilitiesCoexistence(bool debugFirst) {
     EXPECT_EQ(kDown, 0);
 
     // Verify level reload on a fresh Gameplay_Ingame produces exact same counts (zero duplicates).
+    // Destroy the previous scripts first so TryFind("Gameplay_Ingame") resolves the current script.
+    CK_ID oldIds[2] = {scripts.Ingame->GetID(), scripts.Events->GetID()};
+    host.Host().VirtoolsObjectsToBeDeleted(oldIds, 2);
+    ASSERT_EQ(host.CK()->DestroyObject(scripts.Ingame), CK_OK);
+    ASSERT_EQ(host.CK()->DestroyObject(scripts.Events), CK_OK);
+
     auto scripts2 = host.BuildGameplayScripts();
     const int baseNodes2 = scripts2.BallNav->GetSubBehaviorCount();
     const int baseLinks2 = scripts2.BallNav->GetSubBehaviorLinkCount();
@@ -972,11 +1344,22 @@ void VerifyBallStickyAndDebugUtilitiesCoexistence(bool debugFirst) {
     EXPECT_EQ(scripts2.BallNav->GetSubBehaviorLinkCount(), baseLinks2 + 46);
     EXPECT_EQ(scripts2.BallNav->GetLocalParameterCount(), baseLocals2 + 8);
 
-    // Unload both mods and verify clean full revert on the active graph.
+    // Unload BallSticky (removes 4 locals from Ball Navigation, bumping LayoutGeneration again)
+    // and verify DebugUtilities::ChangeBallSpeed still rebinds and writes speed cleanly.
     host.UnloadMod(stickyMod);
     EXPECT_EQ(scripts2.BallNav->GetSubBehaviorCount(), baseNodes2 + 4);
     EXPECT_EQ(scripts2.BallNav->GetSubBehaviorLinkCount(), baseLinks2 + 14);
     EXPECT_EQ(scripts2.BallNav->GetLocalParameterCount(), baseLocals2 + 4);
+
+    host.Host().EnableCheat(true);
+    EXPECT_EQ(host.Host().ExecuteCommandLine("speed 2"), 0);
+    ASSERT_EQ(scripts2.BallSpeedForce->GetValue(&ballSpeedForce), CK_OK);
+    EXPECT_FLOAT_EQ(ballSpeedForce, 20.0f);
+
+    // Disabling cheat must restore speed to 1x via OnCheatChanged.
+    host.Host().EnableCheat(false);
+    ASSERT_EQ(scripts2.BallSpeedForce->GetValue(&ballSpeedForce), CK_OK);
+    EXPECT_FLOAT_EQ(ballSpeedForce, 10.0f);
 
     host.UnloadMod(debugMod);
     EXPECT_EQ(scripts2.BallNav->GetSubBehaviorCount(), baseNodes2);
@@ -999,6 +1382,57 @@ TEST(BuiltinModsBehavior, NewSpawnAndDualBallControlBindLiveHandlesAcrossScripts
     auto dualBall = host.LoadBuiltinMod(&BML_GetModInterface_DualBallControl);
     auto scripts = host.BuildGameplayScripts();
 
+    // Register Coll Detection ID attribute and Physicalize_GameBall rows so DualBallControl's
+    // Balls.nmo handler exercises BML::Engine::SetAttributeInt on the copied dual balls.
+    CKAttributeManager *am = host.CK()->GetAttributeManager();
+    ASSERT_NE(am, nullptr);
+    const CKAttributeType collIdAttr = am->RegisterNewAttributeType(
+        const_cast<char *>("Coll Detection ID"), CKPGUID_INT);
+    ASSERT_GE(collIdAttr, 0);
+
+    auto *paperBall = CK3dObject::Cast(
+        host.CK()->CreateObject(CKCID_3DOBJECT, const_cast<char *>("Ball_Paper")));
+    auto *woodBall = CK3dObject::Cast(
+        host.CK()->CreateObject(CKCID_3DOBJECT, const_cast<char *>("Ball_Wood")));
+    auto *stoneBall = CK3dObject::Cast(
+        host.CK()->CreateObject(CKCID_3DOBJECT, const_cast<char *>("Ball_Stone")));
+    ASSERT_NE(paperBall, nullptr);
+    ASSERT_NE(woodBall, nullptr);
+    ASSERT_NE(stoneBall, nullptr);
+
+    auto *physBalls = CKDataArray::Cast(
+        host.CK()->CreateObject(CKCID_DATAARRAY, const_cast<char *>("Physicalize_GameBall")));
+    ASSERT_NE(physBalls, nullptr);
+    physBalls->InsertColumn(-1, CKARRAYTYPE_STRING, const_cast<char *>("Name"));
+    for (int col = 1; col <= 7; ++col) {
+        std::string colName = "Col" + std::to_string(col);
+        physBalls->InsertColumn(-1, CKARRAYTYPE_FLOAT, const_cast<char *>(colName.c_str()));
+    }
+    const char *ballNames[3] = {"Ball_Paper", "Ball_Wood", "Ball_Stone"};
+    for (int r = 0; r < 3; ++r) {
+        physBalls->AddRow();
+        physBalls->SetElementStringValue(r, 0, const_cast<char *>(ballNames[r]));
+        float v = 1.0f;
+        for (int col = 1; col <= 7; ++col)
+            physBalls->SetElementValue(r, col, &v, sizeof(v));
+    }
+
+    host.Host().DispatchLoadObject(
+        "3D Entities\\Balls.nmo", FALSE, nullptr, 0, FALSE, FALSE, FALSE, FALSE, nullptr, nullptr);
+
+    auto *woodDual = host.Host().Get3dObjectByName("Ball_Wood_Dual");
+    auto *stoneDual = host.Host().Get3dObjectByName("Ball_Stone_Dual");
+    ASSERT_NE(woodDual, nullptr);
+    ASSERT_NE(stoneDual, nullptr);
+    ASSERT_TRUE(woodDual->HasAttribute(collIdAttr));
+    ASSERT_TRUE(stoneDual->HasAttribute(collIdAttr));
+    int woodCollId = -1;
+    int stoneCollId = -1;
+    ASSERT_EQ(woodDual->GetAttributeParameter(collIdAttr)->GetValue(&woodCollId), CK_OK);
+    ASSERT_EQ(stoneDual->GetAttributeParameter(collIdAttr)->GetValue(&stoneCollId), CK_OK);
+    EXPECT_EQ(woodCollId, 1);
+    EXPECT_EQ(stoneCollId, 2);
+
     // Dispatch both Gameplay_Ingame and Gameplay_Events under ScopedLoadWindow.
     auto *loaderBB = CKBehavior::Cast(
         host.CK()->CreateObject(CKCID_BEHAVIOR, const_cast<char *>("ObjectLoadSim")));
@@ -1009,6 +1443,31 @@ TEST(BuiltinModsBehavior, NewSpawnAndDualBallControlBindLiveHandlesAcrossScripts
     host.Host().DispatchLoadScript("3D Entities\\Gameplay.nmo", scripts.Ingame);
     host.Host().DispatchLoadScript("3D Entities\\Gameplay.nmo", scripts.Events);
     bm->m_CurrentBehavior = prevCurrent;
+
+    // Exercise NewSpawn's OnPostStartMenu and `nsp` command reading Gameplay_Events CurSector.
+    auto *camRef = CK3dEntity::Cast(
+        host.CK()->CreateObject(CKCID_3DENTITY, const_cast<char *>("Cam_OrientRef")));
+    auto *curLevel = CKDataArray::Cast(
+        host.CK()->CreateObject(CKCID_DATAARRAY, const_cast<char *>("CurrentLevel")));
+    auto *ingameParam = CKDataArray::Cast(
+        host.CK()->CreateObject(CKCID_DATAARRAY, const_cast<char *>("IngameParameter")));
+    ASSERT_NE(camRef, nullptr);
+    ASSERT_NE(curLevel, nullptr);
+    ASSERT_NE(ingameParam, nullptr);
+    curLevel->InsertColumn(-1, CKARRAYTYPE_INT, const_cast<char *>("Id"));
+    curLevel->InsertColumn(-1, CKARRAYTYPE_OBJECT, const_cast<char *>("Ball"));
+    curLevel->AddRow();
+    curLevel->SetElementObject(0, 1, woodBall);
+    for (int col = 0; col < 3; ++col) {
+        std::string colName = "P" + std::to_string(col);
+        ingameParam->InsertColumn(-1, CKARRAYTYPE_INT, const_cast<char *>(colName.c_str()));
+    }
+    ingameParam->AddRow();
+
+    host.Host().OnPostStartMenu();
+    host.Host().OnStartLevel();
+    host.Host().EnableCheat(true);
+    EXPECT_EQ(host.Host().ExecuteCommandLine("nsp"), 0);
 
     // Verify BML::Behavior 2.1 LiveNode / LiveSlot directly through the production interface.
     auto opened = BML::Behavior::Session::Open(newSpawn.Context);
@@ -1051,6 +1510,14 @@ TEST(BuiltinModsBehavior, NewSpawnAndDualBallControlBindLiveHandlesAcrossScripts
     ASSERT_TRUE(mgrRef);
     ASSERT_TRUE(BML::Behavior::LiveNode::FromScript(mgrRef.Value()).ActivateSceneReset(session));
     EXPECT_TRUE(host.CK()->GetCurrentScene()->IsObjectActive(scripts.SectorMgr));
+
+    // Destroying Gameplay_Events invalidates previously bound LiveSlot and LiveNode handles.
+    const auto evLive = evGraph->Root().Live();
+    CK_ID eventsId = scripts.Events->GetID();
+    host.Host().VirtoolsObjectsToBeDeleted(&eventsId, 1);
+    ASSERT_EQ(host.CK()->DestroyObject(scripts.Events), CK_OK);
+    EXPECT_EQ(sectorSlot.ReadAs<std::int32_t>(session).Code(), BML_ERROR_OBJECT_INVALID);
+    EXPECT_EQ(evLive.IsActive(session).Code(), BML_ERROR_OBJECT_INVALID);
 
     host.UnloadMod(dualBall);
     host.UnloadMod(newSpawn);

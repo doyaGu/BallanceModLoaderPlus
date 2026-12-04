@@ -1240,20 +1240,28 @@ inline Result<Node> Graph::FindNext(
         Node(m_Data, m_Data->Ports[target.m_Index].Node));
 }
 
+inline Result<NodeState> LiveNode::ReadState(const Session &session) const {
+    return ReadStateRaw(session, 0u, -1);
+}
+
 inline Result<NodeState> LiveNode::ReadState(
     const Session &session, SlotKind queryKind,
+    std::int32_t queryIndex) const {
+    const std::uint32_t rawKind = static_cast<std::uint32_t>(queryKind);
+    if ((rawKind != BML_BEHAVIOR_SLOT_IN && rawKind != BML_BEHAVIOR_SLOT_OUT) ||
+        queryIndex < 0)
+        return Result<NodeState>::Failure(BML_ERROR_INVALID_PARAMETER);
+    return ReadStateRaw(session, rawKind, queryIndex);
+}
+
+inline Result<NodeState> LiveNode::ReadStateRaw(
+    const Session &session, std::uint32_t rawKind,
     std::int32_t queryIndex) const {
     if (!*this || !session)
         return Result<NodeState>::Failure(BML_ERROR_INVALID_HANDLE);
     const BML_BehaviorInterface *api = session.Api();
     if (!api || !BML_BEHAVIOR_HAS_2_1(api))
         return Result<NodeState>::Failure(BML_ERROR_VERSION_MISMATCH);
-    const std::uint32_t rawKind = static_cast<std::uint32_t>(queryKind);
-    if (rawKind != 0 && rawKind != BML_BEHAVIOR_SLOT_IN &&
-        rawKind != BML_BEHAVIOR_SLOT_OUT)
-        return Result<NodeState>::Failure(BML_ERROR_INVALID_PARAMETER);
-    if (rawKind != 0 && queryIndex < 0)
-        return Result<NodeState>::Failure(BML_ERROR_INVALID_PARAMETER);
 
     BML_BehaviorNodeState wire{};
     wire.StructSize = sizeof(wire);
@@ -1300,7 +1308,9 @@ inline Result<bool> LiveNode::IsOutputActive(const Session &session,
                  : Result<bool>::Failure(state.Code(), state.GetStatus());
 }
 
-inline Result<void> LiveNode::Activate(const Session &session) const {
+inline Result<void> LiveNode::SendActivate(const Session &session,
+                                           std::int32_t inputIndex,
+                                           std::uint32_t flags) const {
     if (!*this || !session)
         return Result<void>::Failure(BML_ERROR_INVALID_HANDLE);
     const BML_BehaviorInterface *api = session.Api();
@@ -1310,60 +1320,48 @@ inline Result<void> LiveNode::Activate(const Session &session) const {
     request.StructSize = sizeof(request);
     request.Node = m_Object;
     request.LayoutGeneration = m_LayoutGeneration;
-    request.InputIndex = -1;
-    request.Flags = BML_BEHAVIOR_ACTIVATE_NODE;
+    request.InputIndex = inputIndex;
+    request.Flags = flags;
     BML_BehaviorStatus status = Detail::EmptyStatus();
     const int code = Detail::WireCode(
         api->ActivateNode(session.Handle(), &request, &status), status);
     return code == BML_OK
         ? Result<void>::Success(Detail::ReadStatus(status))
         : Result<void>::Failure(code, Detail::ReadStatus(status));
+}
+
+inline Result<void> LiveNode::Activate(const Session &session) const {
+    return SendActivate(session, -1, BML_BEHAVIOR_ACTIVATE_NODE);
 }
 
 inline Result<void> LiveNode::ActivateInput(const Session &session,
                                             std::int32_t index,
                                             bool activateNode,
                                             bool activateParent) const {
-    if (!*this || !session)
-        return Result<void>::Failure(BML_ERROR_INVALID_HANDLE);
     if (index < 0)
         return Result<void>::Failure(BML_ERROR_INVALID_PARAMETER);
-    const BML_BehaviorInterface *api = session.Api();
-    if (!api || !BML_BEHAVIOR_HAS_2_1(api))
-        return Result<void>::Failure(BML_ERROR_VERSION_MISMATCH);
-    BML_BehaviorActivateRequest request{};
-    request.StructSize = sizeof(request);
-    request.Node = m_Object;
-    request.LayoutGeneration = m_LayoutGeneration;
-    request.InputIndex = index;
-    request.Flags = (activateNode ? BML_BEHAVIOR_ACTIVATE_NODE : 0u) |
-                    (activateParent ? BML_BEHAVIOR_ACTIVATE_PARENT : 0u);
-    BML_BehaviorStatus status = Detail::EmptyStatus();
-    const int code = Detail::WireCode(
-        api->ActivateNode(session.Handle(), &request, &status), status);
-    return code == BML_OK
-        ? Result<void>::Success(Detail::ReadStatus(status))
-        : Result<void>::Failure(code, Detail::ReadStatus(status));
+    const std::uint32_t flags =
+        (activateNode ? BML_BEHAVIOR_ACTIVATE_NODE : 0u) |
+        (activateParent ? BML_BEHAVIOR_ACTIVATE_PARENT : 0u);
+    return SendActivate(session, index, flags);
 }
 
 inline Result<void> LiveNode::ActivateSceneReset(const Session &session) const {
-    if (!*this || !session)
-        return Result<void>::Failure(BML_ERROR_INVALID_HANDLE);
-    const BML_BehaviorInterface *api = session.Api();
-    if (!api || !BML_BEHAVIOR_HAS_2_1(api))
-        return Result<void>::Failure(BML_ERROR_VERSION_MISMATCH);
-    BML_BehaviorActivateRequest request{};
-    request.StructSize = sizeof(request);
-    request.Node = m_Object;
-    request.LayoutGeneration = m_LayoutGeneration;
-    request.InputIndex = -1;
-    request.Flags = BML_BEHAVIOR_ACTIVATE_SCENE_RESET;
-    BML_BehaviorStatus status = Detail::EmptyStatus();
-    const int code = Detail::WireCode(
-        api->ActivateNode(session.Handle(), &request, &status), status);
-    return code == BML_OK
-        ? Result<void>::Success(Detail::ReadStatus(status))
-        : Result<void>::Failure(code, Detail::ReadStatus(status));
+    return SendActivate(session, -1, BML_BEHAVIOR_ACTIVATE_SCENE_RESET);
+}
+
+inline BML_BehaviorSlotTarget LiveSlot::MakeWireTarget(
+    const Selector &slotSelector, std::uint32_t flags) const noexcept {
+    BML_BehaviorSlotTarget target{};
+    target.StructSize = sizeof(target);
+    target.Node = m_Node;
+    target.LayoutGeneration = m_LayoutGeneration;
+    target.SlotKind = static_cast<std::uint32_t>(m_Kind);
+    target.SourceMode = static_cast<std::uint32_t>(m_Source);
+    target.DestinationIndex = m_DestinationIndex;
+    target.Flags = flags;
+    target.Slot = Detail::Wire::From(slotSelector);
+    return target;
 }
 
 inline Result<ObservedValue> LiveSlot::Read(const Session &session) const {
@@ -1373,16 +1371,19 @@ inline Result<ObservedValue> LiveSlot::Read(const Session &session) const {
     if (!api || !BML_BEHAVIOR_HAS_2_1(api))
         return Result<ObservedValue>::Failure(BML_ERROR_VERSION_MISMATCH);
     try {
-        BML_BehaviorSlotTarget target{};
-        target.StructSize = sizeof(target);
-        target.Node = m_Node;
-        target.LayoutGeneration = m_LayoutGeneration;
-        target.SlotKind = static_cast<std::uint32_t>(m_Kind);
-        target.SourceMode = static_cast<std::uint32_t>(m_Source);
-        target.DestinationIndex = m_DestinationIndex;
-        target.Flags = BML_BEHAVIOR_WRITE_NONE;
         const Selector slotSelector = Selector::At(m_Index);
-        target.Slot = Detail::Wire::From(slotSelector);
+        const BML_BehaviorSlotTarget target = MakeWireTarget(
+            slotSelector, BML_BEHAVIOR_WRITE_NONE);
+        const auto decode = [](const BML_BehaviorGraphValue &wire,
+                               const auto &bytes,
+                               const BML_BehaviorStatus &wireStatus) {
+            ObservedValue observed;
+            if (!Detail::ReadObserved(wire, bytes, observed))
+                return Result<ObservedValue>::Failure(
+                    BML_ERROR_MALFORMED_MESSAGE, Detail::ReadStatus(wireStatus));
+            return Result<ObservedValue>::Success(
+                std::move(observed), Detail::ReadStatus(wireStatus));
+        };
 
         alignas(8) std::uint8_t stackBuffer[128];
         BML_BehaviorGraphValue wire{};
@@ -1398,13 +1399,7 @@ inline Result<ObservedValue> LiveSlot::Read(const Session &session) const {
             if (payloadSize > sizeof(stackBuffer))
                 return Result<ObservedValue>::Failure(
                     BML_ERROR_MALFORMED_MESSAGE, Detail::ReadStatus(status));
-            ObservedValue observed;
-            if (!Detail::ReadObserved(
-                    wire, Detail::PayloadView{stackBuffer, payloadSize}, observed))
-                return Result<ObservedValue>::Failure(
-                    BML_ERROR_MALFORMED_MESSAGE, Detail::ReadStatus(status));
-            return Result<ObservedValue>::Success(
-                std::move(observed), Detail::ReadStatus(status));
+            return decode(wire, Detail::PayloadView{stackBuffer, payloadSize}, status);
         }
         if (code != BML_ERROR_BUFFER_TOO_SMALL)
             return Result<ObservedValue>::Failure(code, Detail::ReadStatus(status));
@@ -1426,12 +1421,7 @@ inline Result<ObservedValue> LiveSlot::Read(const Session &session) const {
         if (written != payload.size())
             return Result<ObservedValue>::Failure(
                 BML_ERROR_MALFORMED_MESSAGE, Detail::ReadStatus(status));
-        ObservedValue observed;
-        if (!Detail::ReadObserved(wire, payload, observed))
-            return Result<ObservedValue>::Failure(
-                BML_ERROR_MALFORMED_MESSAGE, Detail::ReadStatus(status));
-        return Result<ObservedValue>::Success(
-            std::move(observed), Detail::ReadStatus(status));
+        return decode(wire, payload, status);
     } catch (const std::bad_alloc &) {
         return Result<ObservedValue>::Failure(BML_ERROR_OUT_OF_MEMORY);
     } catch (...) {
@@ -1455,17 +1445,10 @@ inline Result<void> LiveSlot::Write(const Session &session,
     const BML_BehaviorInterface *api = session.Api();
     if (!api || !BML_BEHAVIOR_HAS_2_1(api))
         return Result<void>::Failure(BML_ERROR_VERSION_MISMATCH);
-    BML_BehaviorSlotTarget target{};
-    target.StructSize = sizeof(target);
-    target.Node = m_Node;
-    target.LayoutGeneration = m_LayoutGeneration;
-    target.SlotKind = static_cast<std::uint32_t>(m_Kind);
-    target.SourceMode = static_cast<std::uint32_t>(m_Source);
-    target.DestinationIndex = m_DestinationIndex;
-    target.Flags = propagate ? BML_BEHAVIOR_WRITE_PROPAGATE
-                             : BML_BEHAVIOR_WRITE_NONE;
     const Selector slotSelector = Selector::At(m_Index);
-    target.Slot = Detail::Wire::From(slotSelector);
+    const BML_BehaviorSlotTarget target = MakeWireTarget(
+        slotSelector, propagate ? BML_BEHAVIOR_WRITE_PROPAGATE
+                                : BML_BEHAVIOR_WRITE_NONE);
 
     const BML_BehaviorValue wire = Detail::Wire::From(value);
     BML_BehaviorStatus status = Detail::EmptyStatus();

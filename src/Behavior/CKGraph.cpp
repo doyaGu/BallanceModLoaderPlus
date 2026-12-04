@@ -110,19 +110,21 @@ public:
             return Failure(Error::ObserverUnavailable,
                            "Only non-forcing Behavior value reads are portable.");
         }
-        return ReadSlotValue(node, layoutGeneration, slot, SlotSource::Real, 0, out);
+        return ReadSlotValue(node, {layoutGeneration, slot, SlotSource::Real, 0}, out);
     }
 
     Status ReadNodeState(const NativeRef &node,
                          std::uint64_t expectedLayoutGeneration,
-                         SlotKind querySlotKind,
-                         std::int32_t querySlotIndex,
+                         std::optional<PortQuery> query,
                          LiveNodeState &out) override {
         out = {};
         CKBehavior *behavior = ResolveBehavior(node);
         if (!behavior)
             return Failure(Error::InvalidState,
                            "The inspected Behavior node is stale.");
+        if (query && expectedLayoutGeneration == 0)
+            return Failure(Error::InvalidArgument,
+                           "An indexed port query requires its Layout generation.");
         const std::uint64_t liveGeneration = TrackLayout(behavior);
         if (expectedLayoutGeneration && liveGeneration != expectedLayoutGeneration)
             return Failure(Error::StaleLayout,
@@ -131,16 +133,21 @@ public:
         const int inputCount = (std::max)(0, behavior->GetInputCount());
         const int outputCount = (std::max)(0, behavior->GetOutputCount());
         bool queryActive = false;
-        if (querySlotKind == SlotKind::Input) {
-            if (querySlotIndex < 0 || querySlotIndex >= inputCount)
+        if (query) {
+            if (query->Kind == SlotKind::Input) {
+                if (query->Index < 0 || query->Index >= inputCount)
+                    return Failure(Error::SlotNotFound,
+                                   "Behavior input IO index is out of range.");
+                queryActive = behavior->IsInputActive(query->Index) != FALSE;
+            } else if (query->Kind == SlotKind::Output) {
+                if (query->Index < 0 || query->Index >= outputCount)
+                    return Failure(Error::SlotNotFound,
+                                   "Behavior output IO index is out of range.");
+                queryActive = behavior->IsOutputActive(query->Index) != FALSE;
+            } else {
                 return Failure(Error::SlotNotFound,
-                               "Behavior input IO index is out of range.");
-            queryActive = behavior->IsInputActive(querySlotIndex) != FALSE;
-        } else if (querySlotKind == SlotKind::Output) {
-            if (querySlotIndex < 0 || querySlotIndex >= outputCount)
-                return Failure(Error::SlotNotFound,
-                               "Behavior output IO index is out of range.");
-            queryActive = behavior->IsOutputActive(querySlotIndex) != FALSE;
+                               "ReadNodeState port queries apply only to Behavior In or Out slots.");
+            }
         }
 
         out.Active = behavior->IsActive() != FALSE;
@@ -221,17 +228,13 @@ public:
     }
 
     Status ReadSlotValue(const NativeRef &node,
-                         std::uint64_t layoutGeneration,
-                         const Slot &slot,
-                         SlotSource source,
-                         std::int32_t destinationIndex,
+                         const SlotTarget &target,
                          GraphValue &out) override {
         out = {};
         CKParameter *parameter = nullptr;
         ValueRelation relation = ValueRelation::Stored;
         Status status = ResolveSlotParameter(
-            node, layoutGeneration, slot, source, destinationIndex, false,
-            parameter, relation);
+            node, target, false, parameter, relation);
         if (!status)
             return status;
         out.Relation = relation;
@@ -260,17 +263,13 @@ public:
     }
 
     Status WriteSlotValue(const NativeRef &node,
-                          std::uint64_t layoutGeneration,
-                          const Slot &slot,
-                          SlotSource source,
-                          std::int32_t destinationIndex,
+                          const SlotTarget &target,
                           bool propagate,
                           const Parameter::Binding &value) override {
         CKParameter *parameter = nullptr;
         ValueRelation relation = ValueRelation::Stored;
         Status status = ResolveSlotParameter(
-            node, layoutGeneration, slot, source, destinationIndex, true,
-            parameter, relation);
+            node, target, true, parameter, relation);
         if (!status)
             return status;
         if (!parameter) {
@@ -1023,10 +1022,7 @@ private:
     }
 
     Status ResolveSlotParameter(const NativeRef &node,
-                                std::uint64_t layoutGeneration,
-                                const Slot &slot,
-                                SlotSource source,
-                                std::int32_t destinationIndex,
+                                const SlotTarget &target,
                                 bool requireWritable,
                                 CKParameter *&outParameter,
                                 ValueRelation &outRelation) {
@@ -1036,19 +1032,19 @@ private:
         if (!behavior)
             return Failure(Error::InvalidState,
                            "The inspected Behavior node is stale.");
-        if (layoutGeneration && TrackLayout(behavior) != layoutGeneration)
+        if (target.LayoutGeneration && TrackLayout(behavior) != target.LayoutGeneration)
             return Failure(Error::StaleLayout,
                            "The inspected port belongs to an older Behavior Layout.");
 
         SlotInfo resolved;
-        Status status = m_Runtime.Resolve(behavior, slot, resolved);
+        Status status = m_Runtime.Resolve(behavior, target.Selector, resolved);
         if (!status)
             return status;
 
         switch (resolved.Kind) {
         case SlotKind::InputParameter:
         case SlotKind::Target: {
-            if (source == SlotSource::Destination) {
+            if (target.Source == SlotSource::Destination) {
                 return Failure(Error::InvalidState,
                                "Destination resolution applies only to Behavior Pout slots.");
             }
@@ -1062,10 +1058,10 @@ private:
                 }
                 return {};
             }
-            if (source == SlotSource::Direct) {
+            if (target.Source == SlotSource::Direct) {
                 outRelation = ValueRelation::Direct;
                 outParameter = input->GetDirectSource();
-            } else if (source == SlotSource::Shared) {
+            } else if (target.Source == SlotSource::Shared) {
                 outRelation = ValueRelation::Shared;
                 CKParameterIn *shared = input->GetSharedSource();
                 outParameter = shared ? shared->GetRealSource() : nullptr;
@@ -1079,7 +1075,8 @@ private:
             return {};
         }
         case SlotKind::OutputParameter: {
-            if (source != SlotSource::Real && source != SlotSource::Destination) {
+            if (target.Source != SlotSource::Real &&
+                target.Source != SlotSource::Destination) {
                 return Failure(Error::InvalidState,
                                "Behavior Pout slots support only Real or Destination resolution.");
             }
@@ -1091,14 +1088,14 @@ private:
                 }
                 return {};
             }
-            if (source == SlotSource::Destination) {
+            if (target.Source == SlotSource::Destination) {
                 const int destCount = (std::max)(0, output->GetDestinationCount());
-                if (destinationIndex < 0 || destinationIndex >= destCount) {
+                if (target.DestinationIndex < 0 || target.DestinationIndex >= destCount) {
                     return Failure(Error::SlotNotFound,
                                    "Behavior Pout destination index is out of range.");
                 }
                 outRelation = ValueRelation::Stored;
-                outParameter = output->GetDestination(destinationIndex);
+                outParameter = output->GetDestination(target.DestinationIndex);
                 return {};
             }
             outParameter = output;
@@ -1106,7 +1103,7 @@ private:
         }
         case SlotKind::Setting:
         case SlotKind::Local:
-            if (source != SlotSource::Real) {
+            if (target.Source != SlotSource::Real) {
                 return Failure(Error::InvalidState,
                                "Behavior Local and Setting slots support only Real resolution.");
             }

@@ -99,7 +99,7 @@ TEST_F(BehaviorLiveAccessTest, ReadNodeStateReportsActiveBitsHighPortIndicesAndG
 
     const std::uint64_t gen = CurrentLayout(node);
     LiveNodeState state;
-    ASSERT_TRUE(sessions->ReadNodeState(sessionId, node, gen, SlotKind::Local, -1, state));
+    ASSERT_TRUE(sessions->ReadNodeState(sessionId, node, gen, std::nullopt, state));
     EXPECT_TRUE(state.Active);
     EXPECT_EQ(state.InputCount, 70u);
     EXPECT_EQ(state.OutputCount, 70u);
@@ -108,21 +108,35 @@ TEST_F(BehaviorLiveAccessTest, ReadNodeStateReportsActiveBitsHighPortIndicesAndG
     EXPECT_EQ(state.LayoutGeneration, gen);
     EXPECT_FALSE(state.QuerySlotActive);
 
+    // Whole-node state read allows expectedLayoutGeneration == 0 (script handles).
+    ASSERT_TRUE(sessions->ReadNodeState(sessionId, node, 0, std::nullopt, state));
+    EXPECT_TRUE(state.Active);
+
     // Exact query works beyond the 64-bit mask cap.
-    ASSERT_TRUE(sessions->ReadNodeState(sessionId, node, gen, SlotKind::Input, 68, state));
+    ASSERT_TRUE(sessions->ReadNodeState(
+        sessionId, node, gen, PortQuery{SlotKind::Input, 68}, state));
     EXPECT_TRUE(state.QuerySlotActive);
-    ASSERT_TRUE(sessions->ReadNodeState(sessionId, node, gen, SlotKind::Input, 67, state));
+    ASSERT_TRUE(sessions->ReadNodeState(
+        sessionId, node, gen, PortQuery{SlotKind::Input, 67}, state));
     EXPECT_FALSE(state.QuerySlotActive);
-    ASSERT_TRUE(sessions->ReadNodeState(sessionId, node, gen, SlotKind::Output, 69, state));
+    ASSERT_TRUE(sessions->ReadNodeState(
+        sessionId, node, gen, PortQuery{SlotKind::Output, 69}, state));
     EXPECT_TRUE(state.QuerySlotActive);
 
+    // Indexed port query requires a non-zero layout generation.
+    Status zeroGenIndexed = sessions->ReadNodeState(
+        sessionId, node, 0, PortQuery{SlotKind::Output, 1}, state);
+    EXPECT_FALSE(zeroGenIndexed);
+    EXPECT_EQ(zeroGenIndexed.Code, Error::InvalidArgument);
+
     // Out-of-bounds query index fails with SlotNotFound.
-    Status oob = sessions->ReadNodeState(sessionId, node, gen, SlotKind::Output, 70, state);
+    Status oob = sessions->ReadNodeState(
+        sessionId, node, gen, PortQuery{SlotKind::Output, 70}, state);
     EXPECT_FALSE(oob);
     EXPECT_EQ(oob.Code, Error::SlotNotFound);
 
     // Stale layout generation fails with StaleLayout.
-    Status staleGen = sessions->ReadNodeState(sessionId, node, gen + 1, SlotKind::Local, -1, state);
+    Status staleGen = sessions->ReadNodeState(sessionId, node, gen + 1, std::nullopt, state);
     EXPECT_FALSE(staleGen);
     EXPECT_EQ(staleGen.Code, Error::StaleLayout);
 
@@ -131,7 +145,7 @@ TEST_F(BehaviorLiveAccessTest, ReadNodeStateReportsActiveBitsHighPortIndicesAndG
     std::thread worker([&]() {
         LiveNodeState workerState;
         threadStatus = sessions->ReadNodeState(
-            sessionId, node, gen, SlotKind::Local, -1, workerState);
+            sessionId, node, gen, std::nullopt, workerState);
     });
     worker.join();
     EXPECT_FALSE(threadStatus);
@@ -139,7 +153,7 @@ TEST_F(BehaviorLiveAccessTest, ReadNodeStateReportsActiveBitsHighPortIndicesAndG
 
     // Deleted node is rejected cleanly.
     ASSERT_EQ(context->DestroyObject(node), CK_OK);
-    Status deleted = sessions->ReadNodeState(sessionId, node, 0, SlotKind::Local, -1, state);
+    Status deleted = sessions->ReadNodeState(sessionId, node, 0, std::nullopt, state);
     EXPECT_FALSE(deleted);
     EXPECT_EQ(deleted.Code, Error::InvalidState);
 }
@@ -346,50 +360,53 @@ TEST_F(BehaviorLiveAccessTest, ReadAndWriteSlotValueRespectsSourcesPropagationAn
     // 1. Pin 0 Direct read & write string.
     GraphValue read;
     ASSERT_TRUE(sessions->ReadSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::InputParameter, 0),
-        SlotSource::Direct, -1, read));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::InputParameter, 0), SlotSource::Direct, -1},
+        read));
     EXPECT_EQ(read.State, ValueState::Available);
     EXPECT_EQ(read.Relation, ValueRelation::Direct);
     EXPECT_EQ(std::get<std::string>(read.Data), "wood");
 
     ASSERT_TRUE(sessions->WriteSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::InputParameter, 0),
-        SlotSource::Direct, -1, false,
-        Parameter::Binding(Value::String("paper"))));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::InputParameter, 0), SlotSource::Direct, -1},
+        false, Parameter::Binding(Value::String("paper"))));
     EXPECT_STREQ(static_cast<const char *>(trafoLocal->GetReadDataPtr(FALSE)), "paper");
 
     // 2. Pin 1 Shared: Direct yields Indeterminate on read and SourceInvalid on write,
     // while Shared and Real resolve parentLocal.
     ASSERT_TRUE(sessions->ReadSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::InputParameter, 1),
-        SlotSource::Direct, -1, read));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::InputParameter, 1), SlotSource::Direct, -1},
+        read));
     EXPECT_EQ(read.State, ValueState::Indeterminate);
 
     Status directWriteErr = sessions->WriteSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::InputParameter, 1),
-        SlotSource::Direct, -1, false,
-        Parameter::Binding(Value::From(CKPGUID_FLOAT, 1.0f)));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::InputParameter, 1), SlotSource::Direct, -1},
+        false, Parameter::Binding(Value::From(CKPGUID_FLOAT, 1.0f)));
     EXPECT_FALSE(directWriteErr);
 
     ASSERT_TRUE(sessions->ReadSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::InputParameter, 1),
-        SlotSource::Shared, -1, read));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::InputParameter, 1), SlotSource::Shared, -1},
+        read));
     EXPECT_EQ(read.State, ValueState::Available);
     EXPECT_FLOAT_EQ(std::get<float>(read.Data), 12.5f);
 
     ASSERT_TRUE(sessions->WriteSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::InputParameter, 1),
-        SlotSource::Real, -1, false,
-        Parameter::Binding(Value::From(CKPGUID_FLOAT, 25.0f))));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::InputParameter, 1), SlotSource::Real, -1},
+        false, Parameter::Binding(Value::From(CKPGUID_FLOAT, 25.0f))));
     float updatedSpeed = 0.0f;
     ASSERT_EQ(parentLocal->GetValue(&updatedSpeed), CK_OK);
     EXPECT_FLOAT_EQ(updatedSpeed, 25.0f);
 
     // 3. Pin 2 backed by CKParameterOperation rejects writes with zero mutation.
     Status opWriteErr = sessions->WriteSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::InputParameter, 2),
-        SlotSource::Real, -1, false,
-        Parameter::Binding(Value::From(CKPGUID_INT, std::int32_t{123})));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::InputParameter, 2), SlotSource::Real, -1},
+        false, Parameter::Binding(Value::From(CKPGUID_INT, std::int32_t{123})));
     EXPECT_FALSE(opWriteErr);
     EXPECT_EQ(opWriteErr.Code, Error::SourceConflict);
     int opValAfter = 0;
@@ -398,31 +415,33 @@ TEST_F(BehaviorLiveAccessTest, ReadAndWriteSlotValueRespectsSourcesPropagationAn
 
     // 4. Pout Destination(0) read/write and out-of-bounds rejection.
     ASSERT_TRUE(sessions->ReadSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::OutputParameter, 0),
-        SlotSource::Destination, 0, read));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::OutputParameter, 0), SlotSource::Destination, 0},
+        read));
     EXPECT_EQ(read.State, ValueState::Available);
     EXPECT_EQ(std::get<std::int32_t>(read.Data), 2);
 
     ASSERT_TRUE(sessions->WriteSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::OutputParameter, 0),
-        SlotSource::Destination, 0, false,
-        Parameter::Binding(Value::From(CKPGUID_INT, std::int32_t{4}))));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::OutputParameter, 0), SlotSource::Destination, 0},
+        false, Parameter::Binding(Value::From(CKPGUID_INT, std::int32_t{4}))));
     int destAfter = 0;
     ASSERT_EQ(destLocal->GetValue(&destAfter), CK_OK);
     EXPECT_EQ(destAfter, 4);
 
     Status oobDest = sessions->ReadSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::OutputParameter, 0),
-        SlotSource::Destination, 5, read);
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::OutputParameter, 0), SlotSource::Destination, 5},
+        read);
     EXPECT_FALSE(oobDest);
     EXPECT_EQ(oobDest.Code, Error::SlotNotFound);
 
     // 5. Pout non-propagating write updates Pout without modifying destLocal,
     // and keeps destinations connected; propagating write pushes to destLocal.
     ASSERT_TRUE(sessions->WriteSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::OutputParameter, 0),
-        SlotSource::Real, -1, false,
-        Parameter::Binding(Value::From(CKPGUID_INT, std::int32_t{10}))));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::OutputParameter, 0), SlotSource::Real, -1},
+        false, Parameter::Binding(Value::From(CKPGUID_INT, std::int32_t{10}))));
     int poutVal = 0;
     ASSERT_EQ(pout->GetValue(&poutVal), CK_OK);
     ASSERT_EQ(destLocal->GetValue(&destAfter), CK_OK);
@@ -432,9 +451,9 @@ TEST_F(BehaviorLiveAccessTest, ReadAndWriteSlotValueRespectsSourcesPropagationAn
     EXPECT_EQ(pout->GetDestination(0), destLocal);
 
     ASSERT_TRUE(sessions->WriteSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::OutputParameter, 0),
-        SlotSource::Real, -1, true,
-        Parameter::Binding(Value::From(CKPGUID_INT, std::int32_t{11}))));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::OutputParameter, 0), SlotSource::Real, -1},
+        true, Parameter::Binding(Value::From(CKPGUID_INT, std::int32_t{11}))));
     ASSERT_EQ(pout->GetValue(&poutVal), CK_OK);
     ASSERT_EQ(destLocal->GetValue(&destAfter), CK_OK);
     EXPECT_EQ(poutVal, 11);
@@ -442,17 +461,17 @@ TEST_F(BehaviorLiveAccessTest, ReadAndWriteSlotValueRespectsSourcesPropagationAn
 
     // 6. Local CKPGUID_KEY read/write and type mismatch zero-mutation.
     ASSERT_TRUE(sessions->WriteSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::Local, 0),
-        SlotSource::Real, -1, false,
-        Parameter::Binding(Value::From(CKPGUID_KEY, std::int32_t{CKKEY_SPACE}))));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::Local, 0), SlotSource::Real, -1},
+        false, Parameter::Binding(Value::From(CKPGUID_KEY, std::int32_t{CKKEY_SPACE}))));
     int keyAfter = 0;
     ASSERT_EQ(keyLocal->GetValue(&keyAfter), CK_OK);
     EXPECT_EQ(keyAfter, CKKEY_SPACE);
 
     Status typeMismatch = sessions->WriteSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::Local, 0),
-        SlotSource::Real, -1, false,
-        Parameter::Binding(Value::From(CKPGUID_FLOAT, 1.5f)));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::Local, 0), SlotSource::Real, -1},
+        false, Parameter::Binding(Value::From(CKPGUID_FLOAT, 1.5f)));
     EXPECT_FALSE(typeMismatch);
     EXPECT_EQ(typeMismatch.Code, Error::TypeMismatch);
     ASSERT_EQ(keyLocal->GetValue(&keyAfter), CK_OK);
@@ -470,9 +489,9 @@ TEST_F(BehaviorLiveAccessTest, ReadAndWriteSlotValueRespectsSourcesPropagationAn
     ASSERT_EQ(node->GetTargetParameter()->SetDirectSource(groupTargetLocal), CK_OK);
 
     Status wrongClass = sessions->WriteSlotValue(
-        sessionId, node, gen, Slot::At(SlotKind::Target, 0),
-        SlotSource::Direct, -1, false,
-        Parameter::Binding::Object(CKPGUID_DATAARRAY, dataArray));
+        sessionId, node,
+        SlotTarget{gen, Slot::At(SlotKind::Target, 0), SlotSource::Direct, -1},
+        false, Parameter::Binding::Object(CKPGUID_DATAARRAY, dataArray));
     EXPECT_FALSE(wrongClass);
     EXPECT_EQ(groupTargetLocal->GetValueObject(FALSE), group);
 }
@@ -594,6 +613,122 @@ TEST_F(BehaviorLiveAccessTest, ScopedLoadWindowAppliesSubtreeSynchronouslyWhileE
     ASSERT_TRUE(edits.CloseSubmission(owner, execSubmission));
     ASSERT_TRUE(edits.CloseSubmission(owner, afterSubmission));
     ASSERT_TRUE(edits.CloseSubmission(owner, activeSubmission));
+    EXPECT_EQ(subGraph->GetLocalParameterCount(), 0);
+}
+
+TEST_F(BehaviorLiveAccessTest, ScopedLoadWindowSupportsNestedScopeAndHandlesDestroyedScript) {
+    Installations edits(
+        context, *runtime, nullptr, *graphSource,
+        [&](const ObjectRef &ref) { return context->GetObject(ref.Slot); }, Issue);
+
+    CKBehavior *executingGraph = MakeGraph("LoaderBB");
+    CKBehavior *loadedScript = MakeGraph("Gameplay_Ingame");
+    CKBehavior *subGraph = MakeGraph("Ball Navigation");
+    ASSERT_NE(executingGraph, nullptr);
+    ASSERT_NE(loadedScript, nullptr);
+    ASSERT_NE(subGraph, nullptr);
+    ASSERT_EQ(loadedScript->AddSubBehavior(subGraph), CK_OK);
+    loadedScript->Activate(FALSE);
+    subGraph->Activate(FALSE);
+
+    auto *manager = context->GetBehaviorManager();
+    ASSERT_NE(manager, nullptr);
+    CKBehavior *previousCurrent = manager->m_CurrentBehavior;
+    manager->m_CurrentBehavior = executingGraph;
+
+    SessionOwner owner{"mod.loadwindow.nested", 1};
+
+    // Nested-scope edit authored on loadedScript entering subGraph applies synchronously
+    // and accepts immediate SetInputs inside the load window.
+    std::uintptr_t nestedSubmission = 0;
+    {
+        auto window = edits.EnterLoadWindow(loadedScript);
+
+        auto program = std::make_shared<Program>();
+        const Node subNode = program->UseNode(Issue(subGraph));
+        Program &nested = program->Enter(subNode, 2);
+        const Port nestedLocal = nested.AppendLocal(nested.Graph(), "NestedForce", CKPGUID_FLOAT);
+        nested.Bind(nestedLocal, Parameter::Binding(Value::From(CKPGUID_FLOAT, 15.0f)));
+
+        Installations::Target target;
+        target.Graph = Issue(loadedScript);
+        target.Body = program;
+        target.Binding = 1;
+        target.Values = std::make_shared<Installations::Inputs>();
+        target.Symbols[{1, 2, 11}] = {Installations::SymbolKind::Port, {}, nestedLocal};
+        ASSERT_TRUE(edits.SubmitEdit(owner, "nested-sync", false, {target}, {}, nestedSubmission));
+
+        Installations::SubmissionInfo info;
+        ASSERT_TRUE(edits.ReadSubmission(owner, nestedSubmission, info));
+        EXPECT_EQ(info.State, Installations::SubmissionState::Applied);
+        ASSERT_EQ(subGraph->GetLocalParameterCount(), 1);
+
+        Installations::PortQuery query;
+        query.Binding = 1;
+        query.Scope = 2;
+        query.Handle = 11;
+        ASSERT_TRUE(edits.SetInputs(
+            owner, nestedSubmission, std::span<const Installations::PortQuery>(&query, 1),
+            Parameter::Binding(Value::From(CKPGUID_FLOAT, 42.0f))));
+        float val = 0.0f;
+        ASSERT_EQ(subGraph->GetLocalParameter(0)->GetValue(&val), CK_OK);
+        EXPECT_FLOAT_EQ(val, 42.0f);
+    }
+
+    // Destroying the loaded script while EnterLoadWindow is active must never dereference
+    // a dangling CKBehavior* — both when ObjectsToBeDeleted runs and when destroyed directly.
+    CKBehavior *doomedNotified = MakeGraph("DoomedNotified");
+    CKBehavior *doomedDirect = MakeGraph("DoomedDirect");
+    CKBehavior *unrelatedGraph = MakeGraph("UnrelatedGraph");
+    ASSERT_NE(doomedNotified, nullptr);
+    ASSERT_NE(doomedDirect, nullptr);
+    ASSERT_NE(unrelatedGraph, nullptr);
+    doomedNotified->Activate(FALSE);
+    doomedDirect->Activate(FALSE);
+    unrelatedGraph->Activate(FALSE);
+
+    std::uintptr_t deferred1 = 0;
+    {
+        auto window = edits.EnterLoadWindow(doomedNotified);
+        CK_ID doomedId = doomedNotified->GetID();
+        edits.ObjectsToBeDeleted(&doomedId, 1);
+        ASSERT_EQ(context->DestroyObject(doomedNotified), CK_OK);
+
+        auto prog = std::make_shared<Program>();
+        prog->AddGraph("DeferredChild1");
+        Installations::Target target;
+        target.Graph = Issue(unrelatedGraph);
+        target.Body = prog;
+        target.Binding = 1;
+        ASSERT_TRUE(edits.SubmitEdit(owner, "after-notified-destroy", false, {target}, {}, deferred1));
+        Installations::SubmissionInfo info;
+        ASSERT_TRUE(edits.ReadSubmission(owner, deferred1, info));
+        EXPECT_EQ(info.State, Installations::SubmissionState::Pending);
+    }
+
+    std::uintptr_t deferred2 = 0;
+    {
+        auto window = edits.EnterLoadWindow(doomedDirect);
+        ASSERT_EQ(context->DestroyObject(doomedDirect), CK_OK);
+
+        auto prog = std::make_shared<Program>();
+        prog->AddGraph("DeferredChild2");
+        Installations::Target target;
+        target.Graph = Issue(unrelatedGraph);
+        target.Body = prog;
+        target.Binding = 2;
+        ASSERT_TRUE(edits.SubmitEdit(owner, "after-direct-destroy", false, {target}, {}, deferred2));
+        Installations::SubmissionInfo info;
+        ASSERT_TRUE(edits.ReadSubmission(owner, deferred2, info));
+        EXPECT_EQ(info.State, Installations::SubmissionState::Pending);
+    }
+
+    manager->m_CurrentBehavior = previousCurrent;
+    edits.ProcessFrame();
+
+    ASSERT_TRUE(edits.CloseSubmission(owner, nestedSubmission));
+    ASSERT_TRUE(edits.CloseSubmission(owner, deferred1));
+    ASSERT_TRUE(edits.CloseSubmission(owner, deferred2));
     EXPECT_EQ(subGraph->GetLocalParameterCount(), 0);
 }
 

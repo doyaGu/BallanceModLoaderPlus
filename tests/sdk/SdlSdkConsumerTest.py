@@ -230,6 +230,8 @@ public:
         if (!opened)
             return;
         auto session = std::move(opened).Value();
+        if (auto graph = session.Inspect(static_cast<CKBehavior *>(nullptr)))
+            (void)graph->FindFirst("Nop");
         BML::Behavior::LiveNode liveNode;
         BML::Behavior::LiveSlot liveSlot;
         (void)liveNode.ReadState(session);

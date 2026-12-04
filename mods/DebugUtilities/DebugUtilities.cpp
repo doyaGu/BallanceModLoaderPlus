@@ -359,14 +359,24 @@ void DebugUtilities::ChangeBallSpeed(const BML::Context &ctx, float times) {
             }
         }
     }
-    if (!m_Force && EnsureSession(ctx)) {
-        if (CKBehavior *ingame = BML::Engine::TryFind<CKBehavior>(ctx, "Gameplay_Ingame")) {
-            if (auto graph = m_Behaviors.Inspect(ingame)) {
-                if (auto ballNav = graph->FindFirst("Ball Navigation"))
-                    m_Force = ballNav->Pin(0).Live(BML::Behavior::SlotSource::Real);
-            }
-        }
-    }
+    auto rebindForce = [&]() -> bool {
+        m_Force.Reset();
+        if (!EnsureSession(ctx))
+            return false;
+        CKBehavior *ingame = BML::Engine::TryFind<CKBehavior>(ctx, "Gameplay_Ingame");
+        if (!ingame)
+            return false;
+        auto graph = m_Behaviors.Inspect(ingame);
+        if (!graph)
+            return false;
+        auto ballNav = graph->FindFirst("Ball Navigation");
+        if (!ballNav)
+            return false;
+        m_Force = ballNav->Pin(0).Live(BML::Behavior::SlotSource::Real);
+        return static_cast<bool>(m_Force);
+    };
+    if (!m_Force)
+        (void)rebindForce();
 
     if (physicsBall && EnsureSession(ctx) && m_Force && curLevel) {
         CKObject *curBall = curLevel->GetElementObject(0, 1);
@@ -374,10 +384,20 @@ void DebugUtilities::ChangeBallSpeed(const BML::Context &ctx, float times) {
             auto iter = m_Forces.find(curBall->GetName());
             if (iter != m_Forces.end()) {
                 float force = iter->second * times;
-                if (auto current = m_Force.ReadAs<float>(m_Behaviors);
-                    current && force == current.Value())
+                auto current = m_Force.ReadAs<float>(m_Behaviors);
+                if (!current &&
+                    current.GetStatus().Error == BML::Behavior::Error::LayoutChanged &&
+                    rebindForce()) {
+                    current = m_Force.ReadAs<float>(m_Behaviors);
+                }
+                if (current && force == current.Value())
                     notify = false;
-                (void)m_Force.Write(m_Behaviors, force);
+                auto written = m_Force.Write(m_Behaviors, force);
+                if (!written &&
+                    written.GetStatus().Error == BML::Behavior::Error::LayoutChanged &&
+                    rebindForce()) {
+                    (void)m_Force.Write(m_Behaviors, force);
+                }
             }
         }
 
@@ -631,6 +651,12 @@ void DebugUtilities::OnEditScript_Gameplay_Ingame(const BML::Context &ctx, CKBeh
                     const bool cheatEnabled = ctx.Gameplay().CheatEnabled().ValueOr(false);
                     UpdateBallForceKey(ctx, 0, cheatEnabled);
                     UpdateBallForceKey(ctx, 1, cheatEnabled);
+                    // Appending Up/Down locals bumps Ball Navigation's LayoutGeneration,
+                    // so refresh m_Force against the post-edit layout.
+                    if (auto refreshed = m_Behaviors.Inspect(script)) {
+                        if (auto refreshedNav = refreshed->FindFirst("Ball Navigation"))
+                            m_Force = refreshedNav->Pin(0).Live(BML::Behavior::SlotSource::Real);
+                    }
                 } else {
                     ctx.Log().Warn("Failed to apply DebugUtilities Ball Navigation edit: " +
                                    submitted.GetStatus().Message);

@@ -188,6 +188,18 @@ enum class SlotSource : std::uint32_t {
     Destination = 3,
 };
 
+struct PortQuery {
+    SlotKind Kind = SlotKind::Input;
+    std::int32_t Index = 0;
+};
+
+struct SlotTarget {
+    std::uint64_t LayoutGeneration = 0;
+    Slot Selector = Slot();
+    SlotSource Source = SlotSource::Real;
+    std::int32_t DestinationIndex = -1;
+};
+
 struct LiveNodeState {
     bool Active = false;
     std::uint32_t InputCount = 0;
@@ -222,8 +234,7 @@ public:
                              ReadMode mode, GraphValue &out) = 0;
     virtual Status ReadNodeState(const NativeRef &,
                                  std::uint64_t,
-                                 SlotKind,
-                                 std::int32_t,
+                                 std::optional<PortQuery>,
                                  LiveNodeState &) {
         return {Error::Unavailable, CKERR_INVALIDOBJECT, CKBR_PARAMETERERROR,
                 "Live Behavior node state inspection is unavailable."};
@@ -233,19 +244,13 @@ public:
                 "Live Behavior node activation is unavailable."};
     }
     virtual Status ReadSlotValue(const NativeRef &,
-                                 std::uint64_t,
-                                 const Slot &,
-                                 SlotSource,
-                                 std::int32_t,
+                                 const SlotTarget &,
                                  GraphValue &) {
         return {Error::Unavailable, CKERR_INVALIDOBJECT, CKBR_PARAMETERERROR,
                 "Live Behavior slot read is unavailable."};
     }
     virtual Status WriteSlotValue(const NativeRef &,
-                                  std::uint64_t,
-                                  const Slot &,
-                                  SlotSource,
-                                  std::int32_t,
+                                  const SlotTarget &,
                                   bool,
                                   const Parameter::Binding &) {
         return {Error::Unavailable, CKERR_INVALIDOBJECT, CKBR_PARAMETERERROR,
