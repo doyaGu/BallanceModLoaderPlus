@@ -14,6 +14,7 @@ public:
         ScriptDiagnostic Diagnostic;
         std::vector<ScriptModReloadDiagnosticField> Fields;
         bool PublishDiagnostic = false;
+        bool RetryLater = false;
     };
 
     ScriptModReloadTransaction(ScriptMod &mod, ScriptModReloadCandidate &candidate);
@@ -21,7 +22,7 @@ public:
     bool CaptureStateForCommit(ScriptStateBagHandle &savedState, Failure &failure);
     bool PromoteFailedPlaceholder(Failure &failure);
     bool InstallPreparedRuntimeForCommit(Failure &failure);
-    void RestoreFailedPlaceholderAfterRejectedRecovery(const std::string &candidateId);
+    bool RestoreFailedPlaceholderAfterRejectedRecovery(const std::string &candidateId);
     void RestoreRetainedRuntimeForRollback();
     bool RestoreCommittedRuntimeToRetained(const ScriptModEntry &committedEntry, Failure &failure);
     bool LoadRuntimeForPhase(ScriptModReloadPhase phase,
@@ -29,7 +30,8 @@ public:
                              ScriptStateBag *restoreState,
                              const std::string &restoreFromVersion,
                              bool migrateState,
-                             std::vector<ScriptModReloadDiagnosticField> *failureFields);
+                             std::vector<ScriptModReloadDiagnosticField> *failureFields,
+                             bool stageActivation = true);
 
 private:
     bool DeactivateCurrentRuntime(Failure &failure);

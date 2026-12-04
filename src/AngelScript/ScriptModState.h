@@ -43,6 +43,7 @@ public:
     void ClearFailure();
     void MarkPartiallyReleased(ScriptRecoveryAction action, const ScriptDiagnostic &diagnostic);
     void ClearPartiallyReleased();
+    void DisableDispatch();
 
 private:
     ModAdmissionState m_State;

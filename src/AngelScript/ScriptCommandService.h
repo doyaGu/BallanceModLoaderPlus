@@ -109,7 +109,9 @@ public:
     ScriptCommandService();
     ~ScriptCommandService();
 
-    bool Bind(ModContext *context, ScriptMod *owner, ScriptModContextView *contextView);
+    bool Bind(ModContext *context, ScriptMod *owner, ScriptModContextView *contextView,
+              bool staged = false);
+    void PublishStaged();
     void Freeze();
     int Register(const ScriptCommandDefinition &definition, asIScriptFunction *execute,
                  asIScriptFunction *complete, ScriptCommandRef *&out);

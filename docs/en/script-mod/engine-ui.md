@@ -23,7 +23,7 @@ of building overlapping wrappers:
 | Patch engine internals or expose a native service | Native plugin with a guarded CKAS extension if scripts need it |
 
 BML+ callbacks receive `BML::Context`, not `ScriptContext` or
-`CKBehaviorContext`. Use `BML::Engine::BorrowContext(ctx, ck)` only with APIs that accept a
+`CKBehaviorContext`. Use `ctx.Engine().BorrowContext(ck)` (or `BML::Engine::BorrowContext(ctx, ck)`) only with APIs that accept a
 `CKContext@`. Do not fake one context as another.
 
 Raw `NativePointer`, `NativeBuffer`, DynCall/DynLoad/DynCallback, and writable
@@ -34,7 +34,7 @@ the matching CKAngelScript build; the default BML build does not enable DynCall.
 ## CK objects and durable identity
 
 Start with CKAngelScript `Scene`, `Behavior`, `BB`, and `Param`. BML+
-Scene lookup and `BML::Engine::Borrow*` provide checked object references and manager access,
+Scene lookup and `ctx.Engine()` provide checked object references and manager access,
 but those handles are non-owning.
 
 Prefer CKAS references for identity that crosses callbacks:
@@ -44,13 +44,13 @@ Entity3DRef@ ball;
 
 void OnLoad(const BML::Context &in ctx) {
   CKContext@ ck;
-  if (BML::Engine::BorrowContext(ctx, ck) != BML::ERROR_OK) return;
+  if (ctx.Engine().BorrowContext(ck) != BML::ERROR_OK) return;
   @ball = Scene::FindEntity3D(ck, "Ball");
 }
 
 void OnProcess(const BML::Context &in ctx) {
   CKContext@ ck;
-  if (BML::Engine::BorrowContext(ctx, ck) != BML::ERROR_OK) return;
+  if (ctx.Engine().BorrowContext(ck) != BML::ERROR_OK) return;
   if (ck is null || ball is null || !ball.valid)
     return;
 
@@ -66,25 +66,25 @@ checked identity, not an `Entity3D()` raw-pointer method. After checking `valid`
 resolve its `id` through the current CKContext and cast the borrowed result.
 
 Resolve raw CK handles close to the operation. Revalidate after deletion, level
-changes, and CK reset. `BML::CK::IsValid()` checks the handle address against
+changes, and CK reset. `ctx.Engine().IsValid(object)` checks the handle address against
 the current CK object table without first dereferencing the candidate; call it
-before passing a stored raw handle to the other `BML::CK` helpers.
+before passing a stored raw handle to the other `ctx.Engine()` helpers.
 
-`BML::CK` contains small stateless helpers, not a second complete Virtools API:
+`ctx.Engine()` (`BML::Engine::View@`) contains small context-bound helpers, not a second complete Virtools API:
 
 ```angelscript
 void OnLoad(const BML::Context &in ctx) {
   BML::ObjectRef reference;
   CKObject@ object;
   if (ctx.Scene().FindObject("Some_Array", CKCID_DATAARRAY, reference) != BML::ERROR_OK ||
-      BML::Engine::BorrowObject(ctx, reference, CKCID_DATAARRAY, object) != BML::ERROR_OK) return;
+      ctx.Engine().BorrowObject(reference, CKCID_DATAARRAY, object) != BML::ERROR_OK) return;
   CKDataArray@ data = cast<CKDataArray>(object);
-  int column = BML::CK::FindColumn(data, "Name");
-  string value = BML::CK::GetString(data, 0, column, "");
+  int column = ctx.Engine().FindColumn(data, "Name");
+  string value = ctx.Engine().GetString(data, 0, column, "");
 
   BML::ObjectLoadOptions options;
   options.File = "3D Entities/Example.nmo";
-  BML::ObjectLoadResult@ loaded = BML::CK::LoadObject(options);
+  BML::ObjectLoadResult@ loaded = ctx.Engine().LoadObject(options);
   CKObject@ main = loaded is null ? null : loaded.BorrowMainObject();
 }
 ```
@@ -116,12 +116,13 @@ Definitions are value objects. Keep asset paths mod-relative.
 
 ## Behavior authoring
 
-`BML::Behavior` is the Script Mod projection of the same Behavior authoring model
-used by Native Mods. There is no Session to open: `Use`, `Find`, `Describe`,
-`Inspect`, `Edit`, and `CreateScript` bind to the current Script Mod and retire
-before unload or hot reload. A Script Patch currently targets one Graph and a
-Script Plan contains one Script rule. Use the Native C++ facade when one handle
-must compose multiple Graphs or multiple Script rules atomically.
+`ctx.Behavior()` (`BML::Behavior::Session@`) is the Script Mod projection of the
+same Behavior authoring model used by Native Mods. Obtain it explicitly from
+`ctx`: `Use`, `Find`, `Describe`, `Inspect`, `Edit`, `CreateScript`, and hook
+block creation bind to that Script Mod and retire before unload or hot reload.
+A Script Patch currently targets one Graph and a Script Plan contains one
+Script rule. Use the Native C++ facade when one handle must compose multiple
+Graphs or multiple Script rules atomically.
 
 CKAngelScript `Behavior`/`BB`/`Param` remains available for low-level CK2 work.
 It does not provide BML owner retirement, Patch journals, or cross-world Plan
@@ -130,12 +131,12 @@ semantics. See [Behavior authoring](../behavior-authoring.md) section 10.
 ## Hook Block
 
 Hook Block inserts a callback at a known point in an existing Virtools behavior
-graph. `BML::Hook::InsertAfter` / `InsertBefore` / `InsertBetween` place the
-block through the Script Mod's Behavior Session and splice it into one Link with
-a Patch, so removing the hook or unloading the Mod restores the original Link.
-Prefer `BML::Behavior` Hook / Before / After when the change belongs to a larger
-Patch or must follow a Script into later worlds through a Plan. CKAngelScript
-should find the owner script and Building Blocks.
+graph. `ctx.Behavior().InsertHookAfter` / `InsertHookBefore` / `InsertHookBetween`
+place the block through the Script Mod's Behavior Session and splice it into one
+Link with a Patch, so removing the hook or unloading the Mod restores the
+original Link. Prefer `BML::Behavior` Hook / Before / After when the change
+belongs to a larger Patch or must follow a Script into later worlds through a
+Plan. CKAngelScript should find the owner script and Building Blocks.
 
 ```angelscript
 BML::HookBlockRef@ hook;
@@ -150,7 +151,7 @@ void OnLoad(const BML::Context &in ctx) {
   BML::ObjectRef ownerRef;
   CKObject@ ownerObject;
   if (ctx.Scene().FindObject("Gameplay_Ingame", CKCID_BEHAVIOR, ownerRef) != BML::ERROR_OK ||
-      BML::Engine::BorrowObject(ctx, ownerRef, CKCID_BEHAVIOR, ownerObject) != BML::ERROR_OK)
+      ctx.Engine().BorrowObject(ownerRef, CKCID_BEHAVIOR, ownerObject) != BML::ERROR_OK)
     return;
   CKBehavior@ owner = cast<CKBehavior>(ownerObject);
   if (owner is null)
@@ -159,7 +160,7 @@ void OnLoad(const BML::Context &in ctx) {
   CKBehavior@ source = null;
   for (int i = 0; i < owner.GetSubBehaviorCount(); ++i) {
     CKBehavior@ candidate = owner.GetSubBehavior(i);
-    if (candidate !is null && BML::CK::GetName(candidate) == "Some_Behavior") {
+    if (candidate !is null && ctx.Engine().GetName(candidate) == "Some_Behavior") {
       @source = candidate;
       break;
     }
@@ -167,7 +168,7 @@ void OnLoad(const BML::Context &in ctx) {
   if (source is null)
     return;
 
-  @hook = BML::Hook::InsertAfter(owner, source, BML::HookBlockCallback(OnBallHook), "example hook");
+  @hook = ctx.Behavior().InsertHookAfter(owner, source, BML::HookBlockCallback(OnBallHook), "example hook");
 }
 ```
 
@@ -176,9 +177,10 @@ The example searches direct children with existing CKBehavior methods; replace
 `FindSubBehaviorByName` helper. For nested or ambiguous graphs, use the existing
 Behavior inspection/selectors to choose the exact node.
 
-`BML::Hook::Create` creates an unattached block. `BML::Hook::InsertAfter`,
-`InsertBefore`, and `InsertBetween` cover common one-input, one-output patches. If several links match, find a more specific source or
-target before insertion.
+`ctx.Behavior().CreateHook` creates an unattached block.
+`ctx.Behavior().InsertHookAfter`, `InsertHookBefore`, and `InsertHookBetween`
+cover common one-input, one-output patches. If several links match, find a more
+specific source or target before insertion.
 
 By default the block activates all outputs after the callback. Set
 `AutoActivateOutputs` to `false` when the callback selects a branch through
@@ -193,9 +195,9 @@ handles from a Hook Block event.
 
 ## Physics and text helpers
 
-`BML::Physics` wraps BML+'s runtime physics actions. Calls return `false` when
-no level is loaded or the target is null. It does not expose private PhysicsRT
-manager types.
+`ctx.Physics()` (`BML::Physics::View@`) wraps BML+'s runtime physics actions.
+Calls return `false` when no level is loaded or the target is null. It does not
+expose private PhysicsRT manager types.
 
 ```angelscript
 void MakeBallPhysical(const BML::Context &in ctx, CK3dEntity@ target) {
@@ -207,25 +209,28 @@ void MakeBallPhysical(const BML::Context &in ctx, CK3dEntity@ target) {
   def.CollisionGroup = "Ball";
   def.EnableCollision = true;
 
-  if (!BML::Physics::PhysicalizeBall(
+  if (!ctx.Physics().PhysicalizeBall(
           target, def, VxVector(0.0f, 0.0f, 0.0f), 2.0f))
     ctx.Log().Warn("physicalize failed");
 }
 ```
 
-`BML::Text` creates a `2D Text` behavior under an owner script and returns a
-borrowed behavior handle. Keep `Text2DDefinition` value-only and pass required
-materials explicitly.
+`ctx.Text()` (`BML::Text::View@`) creates a `2D Text` behavior under an owner
+script and returns a borrowed behavior handle. Keep `Text2DDefinition`
+value-only and pass required materials explicitly.
 
 ## BML Bui
 
 Use `ctx.HUD()` for messages, HUD mode/overrides, and published input-capture
 queries (`ReadInputCapture()`), `ctx.Menu()` for built-in menu open/close and
 Mod details pages, `ctx.Scene()` for `SkipNextRender()` and
-`SetWidescreenAdjustment(...)`, and `BML::Bui` immediate drawing controls
-inside your entry class's `OnGUI(const BML::Context &in ctx)` (or
-`OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame)` /
-`ctx.Events().OnGUI(...)` / a Mod Menu page draw callback).
+`SetWidescreenAdjustment(...)`, and `frame.Bui()` (`BML::Bui::View@`) for
+Ballance-styled immediate drawing controls inside
+`OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame)`,
+`ctx.Events().OnGUI(...)`, or a Mod Menu page draw callback
+(`Draw(BML::MenuPageFrame &inout frame)`). Pure formatting and layout helpers
+such as `BML::Bui::KeyChordToString` and `ImGui::GetKeyName` remain callable
+outside draw callbacks.
 
 ```angelscript
 bool enabled = true;
@@ -233,21 +238,22 @@ int count = 3;
 string search = "";
 ImVec4 accent = ImVec4(0.38f, 0.69f, 0.94f, 1.0f);
 
-void OnGUI(const BML::Context &in ctx) {
-  BML::Bui::Title("Example Script");
-  BML::Bui::WrappedText("BML controls", 360.0f);
-  if (BML::Bui::MainButton("Click"))
+void OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+  BML::Bui::View@ bui = frame.Bui();
+  bui.Title("Example Script");
+  bui.WrappedText("BML controls", 360.0f);
+  if (bui.MainButton("Click"))
     ctx.Log().Info("clicked");
-  BML::Bui::YesNoButton("Enabled", enabled);
-  BML::Bui::InputIntButton("Count", count);
-  BML::Bui::ColorButton("Accent", accent);
-  BML::Bui::SearchBar(search);
+  bui.YesNoButton("Enabled", enabled);
+  bui.InputIntButton("Count", count);
+  bui.ColorButton("Accent", accent);
+  bui.SearchBar(search);
 }
 ```
 
-Calls made outside an active UI draw callback (`OnGUI` or Mod Menu page
-`Draw`) return defaults or draw nothing. This guard prevents host corruption;
-it does not make the call correct.
+Calls made on a retained `BML::Bui::View@` outside its active UI draw callback
+(`OnGUI` or Mod Menu page `Draw`) return defaults or draw nothing. This guard
+prevents host corruption; it does not make the call correct.
 
 ## Advanced ImGui
 

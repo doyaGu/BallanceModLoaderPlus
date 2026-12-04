@@ -1844,21 +1844,4 @@ const BML_BehaviorInterface &BehaviorInterface() noexcept {
     return Behavior::kBehaviorInterface;
 }
 
-int OpenBehaviorSessionFor(std::string_view ownerId,
-                           BML_BehaviorSession *outSession,
-                           BML_BehaviorStatus *status) noexcept {
-    if (!Behavior::PrepareStatus(status) || !outSession || ownerId.empty())
-        return BML_ERROR_INVALID_PARAMETER;
-    *outSession = nullptr;
-    return Behavior::Enter(status, [&](ModContext &context,
-                                       Behavior::Status &result) {
-        std::uintptr_t id = 0;
-        result = context.BehaviorSessions().OpenSession(std::string(ownerId), id);
-        if (!result)
-            return Behavior::ResultCode(result);
-        *outSession = Behavior::SessionHandle(id);
-        return BML_OK;
-    });
-}
-
 } // namespace BML::Api

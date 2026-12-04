@@ -21,8 +21,8 @@
 #include "UI/Overlay.h"
 #include "imgui.h"
 
-#if BML_ENABLE_ANGELSCRIPT
 #include "AngelScript/AngelScriptBindings.h"
+#if BML_ENABLE_ANGELSCRIPT
 #include "AngelScript/ScriptMod.h"
 #include "AngelScript/ScriptModEntryScanner.h"
 #include "Utils/StringUtils.h"
@@ -1204,6 +1204,19 @@ TEST(HostLifecycleTest, ScriptConsumerBlocksProviderUnloadUntilScriptConsumerRet
     EXPECT_EQ(loader.GetModCount(), 0);
 
     g_ScriptDepState = nullptr;
+}
+#else
+TEST(HostLifecycleTest, AngelScriptDisabledStubReturnsSafeContract) {
+    LifecycleHostFixture fixture;
+    fixture.SetUpHeadless(/*startRuntime=*/true);
+    ModContext &host = fixture.Host();
+
+    EXPECT_FALSE(BML_RegisterAngelScriptBindingsForContext(&host));
+    EXPECT_FALSE(BML_RegisterAngelScriptBindingsForContext(nullptr));
+    EXPECT_FALSE(BML_TryRegisterAngelScriptBindings(&host));
+    EXPECT_FALSE(BML_TryRegisterAngelScriptBindings(nullptr));
+    EXPECT_TRUE(BML_UnregisterAngelScriptBindings(&host));
+    EXPECT_TRUE(BML_UnregisterAngelScriptBindings(nullptr));
 }
 #endif
 

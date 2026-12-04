@@ -81,11 +81,11 @@ class ScriptAccessProbe {
         BML::Context ctx;
         if (!event.BorrowContext(ctx)) return 1;
         if (!config.IsValid() || !input.IsValid() || !timers.IsValid() || !commands.IsValid() || timerCalls != 1 ||
-            once.Cancel() != BML::ERROR_OK || once.Cancel() != BML::ERROR_OK) { ctx.Log().Error("Cached service or completed ticket invalid"); return 1; }
+            once.Cancel() != BML::ERROR_INVALID_HANDLE || once.Cancel() != BML::ERROR_INVALID_HANDLE) { ctx.Log().Error("Cached service or completed ticket invalid"); return 1; }
         string argument;
         event.ReadArgument(0, argument);
         if (argument == "deleted") {
-            if (borrowed !is null && !BML::CK::IsValid(borrowed)) {
+            if (borrowed !is null && !ctx.Engine().IsValid(borrowed)) {
                 @borrowed = null;
                 Mark(ctx, "bml_probe_script_access_deleted", BML::CommandHandler(this.OnMarker));
             }
@@ -110,33 +110,34 @@ class ScriptAccessProbe {
     }
 
     bool CheckObjects(const BML::Context &in ctx) {
-        if (BML::CK::IsValid(null) || BML::CK::GetId(null) != 0 ||
-            BML::CK::GetName(null) != "" || BML::CK::GetClassId(null) != 0 ||
-            BML::CK::IsVisible(null) || BML::CK::IsDynamic(null) ||
-            BML::CK::GetPriority(null) != 0 || BML::CK::GetScriptCount(null) != 0 ||
-            BML::CK::GetAttributeCount(null) != 0 || BML::CK::GetChildCount(null) != 0 ||
-            BML::CK::BorrowParent(null) !is null)
+        BML::Engine::View@ engine = ctx.Engine();
+        if (engine is null || engine.IsValid(null) || engine.GetId(null) != 0 ||
+            engine.GetName(null) != "" || engine.GetClassId(null) != 0 ||
+            engine.IsVisible(null) || engine.IsDynamic(null) ||
+            engine.GetPriority(null) != 0 || engine.GetScriptCount(null) != 0 ||
+            engine.GetAttributeCount(null) != 0 || engine.GetChildCount(null) != 0 ||
+            engine.BorrowParent(null) !is null)
             return false;
-        VxVector zero = BML::CK::GetPosition(null);
-        VxVector scale = BML::CK::GetScale(null);
+        VxVector zero = engine.GetPosition(null);
+        VxVector scale = engine.GetScale(null);
         if (zero.x != 0 || zero.y != 0 || zero.z != 0 ||
             scale.x != 0 || scale.y != 0 || scale.z != 0)
             return false;
         BML::ObjectRef reference;
         CKObject@ object;
         if (ctx.Scene().FindObject("BML_ScriptAccess_借用", reference) != BML::ERROR_OK ||
-            BML::Engine::BorrowObject(ctx, reference, CKCID_3DENTITY, object) != BML::ERROR_OK) return false;
+            engine.BorrowObject(reference, CKCID_3DENTITY, object) != BML::ERROR_OK) return false;
         CK3dEntity@ entity = cast<CK3dEntity>(object);
         @borrowed = entity;
-        if (entity is null || !BML::CK::IsValid(entity) || BML::CK::GetId(entity) <= 0 ||
-            BML::CK::GetName(entity) != "BML_ScriptAccess_借用" ||
-            BML::CK::GetClassId(entity) <= 0 || BML::CK::GetPriority(entity) != 17 ||
-            !BML::CK::IsVisible(entity) || !BML::CK::IsDynamic(entity) ||
-            BML::CK::GetScriptCount(entity) != 0 || BML::CK::GetChildCount(entity) != 0 ||
-            BML::CK::BorrowParent(entity) !is null)
+        if (entity is null || !engine.IsValid(entity) || engine.GetId(entity) <= 0 ||
+            engine.GetName(entity) != "BML_ScriptAccess_借用" ||
+            engine.GetClassId(entity) <= 0 || engine.GetPriority(entity) != 17 ||
+            !engine.IsVisible(entity) || !engine.IsDynamic(entity) ||
+            engine.GetScriptCount(entity) != 0 || engine.GetChildCount(entity) != 0 ||
+            engine.BorrowParent(entity) !is null)
             return false;
-        VxVector position = BML::CK::GetPosition(entity);
-        scale = BML::CK::GetScale(entity);
+        VxVector position = engine.GetPosition(entity);
+        scale = engine.GetScale(entity);
         return position.x == 1 && position.y == 2 && position.z == 3 &&
                scale.x == 2 && scale.y == 3 && scale.z == 4;
     }
@@ -161,7 +162,7 @@ class ScriptAccessProbe {
         if (snapshot.ReadKey(256, state) != BML::ERROR_INVALID_PARAMETER || !snapshot.IsKeyUp(256) || snapshot.IsKeyDown(256)) return false;
         input.BlockCount(BML::INPUT_DEVICE_KEYBOARD, count);
         bool ok = count == keyboard + 2;
-        if (first.Release() != BML::ERROR_OK || first.Release() != BML::ERROR_OK) return false;
+        if (first.Release() != BML::ERROR_OK || first.Release() != BML::ERROR_INVALID_HANDLE) return false;
         input.BlockCount(BML::INPUT_DEVICE_MOUSE, count); ok = ok && count == mouse;
         if (second.Release() != BML::ERROR_OK) return false;
         input.BlockCount(BML::INPUT_DEVICE_KEYBOARD, count);

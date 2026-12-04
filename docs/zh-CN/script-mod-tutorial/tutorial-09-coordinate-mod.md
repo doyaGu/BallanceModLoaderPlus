@@ -77,15 +77,15 @@ class CoordMod {
         CKObject@ currentLevelObject;
         @currentLevel = null;
         if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
             @currentLevel = cast<CKDataArray>(currentLevelObject);
         activeBallColumn = currentLevel is null
             ? -1
-            : BML::CK::FindColumn(currentLevel, "ActiveBall");
+            : ctx.Engine().FindColumn(currentLevel, "ActiveBall");
 
         CK3dEntity@ ball = BorrowActiveBall();
         if (ball !is null) {
-            ctx.Log().Info("ActiveBall ready: " + BML::CK::GetName(ball));
+            ctx.Log().Info("ActiveBall ready: " + ctx.Engine().GetName(ball));
         } else {
             ctx.Log().Info("CurrentLevel.ActiveBall is unavailable");
         }
@@ -110,7 +110,7 @@ class CoordMod {
         ImGui::SetNextWindowSize(ImVec2(280.0f, 0.0f), ImGuiCond_Once);
 
         if (ImGui::Begin("Coordinates")) {
-            VxVector pos = BML::CK::GetPosition(ball);
+            VxVector pos = ctx.Engine().GetPosition(ball);
             ImGui::TextUnformatted("X: " + pos.x);
             ImGui::TextUnformatted("Y: " + pos.y);
             ImGui::TextUnformatted("Z: " + pos.z);
@@ -155,11 +155,11 @@ private void HandleStartLevel(const BML::Context &in ctx) {
     CKObject@ currentLevelObject;
     @currentLevel = null;
     if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-        BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+        ctx.Engine().BorrowObject(currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
         @currentLevel = cast<CKDataArray>(currentLevelObject);
     activeBallColumn = currentLevel is null
         ? -1
-        : BML::CK::FindColumn(currentLevel, "ActiveBall");
+        : ctx.Engine().FindColumn(currentLevel, "ActiveBall");
 }
 
 private void HandlePreExitLevel(const BML::Context &in ctx) {
@@ -201,7 +201,7 @@ void OnGUI(const BML::Context &in ctx) {
     ImGui::SetNextWindowSize(ImVec2(280.0f, 0.0f), ImGuiCond_Once);
 
     if (ImGui::Begin("Coordinates")) {
-        VxVector pos = BML::CK::GetPosition(ball);
+        VxVector pos = ctx.Engine().GetPosition(ball);
         ImGui::TextUnformatted("X: " + pos.x);
         ImGui::TextUnformatted("Y: " + pos.y);
         ImGui::TextUnformatted("Z: " + pos.z);
@@ -216,10 +216,10 @@ void OnGUI(const BML::Context &in ctx) {
 2. 窗口隐藏时直接返回。
 3. 从缓存表读取当前活动球；单元格无有效对象时直接返回。
 4. 设置窗口初始位置（`ImGuiCond_Once` 表示只在第一次生效，之后用户可以拖动）。
-5. `BML::CK::GetPosition(ball)` 返回球此刻的世界坐标。
+5. `ctx.Engine().GetPosition(ball)` 返回球此刻的世界坐标。
 6. 用 `ImGui::TextUnformatted` 逐行显示三个分量。
 
-`GetPosition` 是 `BML::CK` 命名空间下的全局函数，不是 `ball` 的成员方法。这和上一章的 `group.GetObjectCount()` 风格不同，前者是 BML 包装的工具函数，后者是 CKAS 直接暴露的 Virtools 对象方法。
+`GetPosition` 是 `ctx.Engine()` 返回的 `BML::Engine::View` 方法，不是 `ball` 自己的成员方法。这和上一章的 `group.GetObjectCount()` 风格不同，前者是经由当前 `BML::Context` 访问的 BML 引擎视图方法，后者是 CKAS 直接暴露的 Virtools 对象方法。
 
 ### 按键切换
 

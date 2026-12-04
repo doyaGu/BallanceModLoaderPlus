@@ -108,7 +108,7 @@ options.MasterName = "UniqueObjectName";
 options.AddToScene = true;
 options.Dynamic = true;
 
-BML::ObjectLoadResult@ result = BML::CK::LoadObject(options);
+BML::ObjectLoadResult@ result = ctx.Engine().LoadObject(options);
 if (result !is null && result.Success && result.Count > 0) {
     CKObject@ obj = result.BorrowObject(0);
 }

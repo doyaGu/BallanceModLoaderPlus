@@ -1,6 +1,7 @@
 #include "ScriptHookBlockService.h"
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include <new>
 #include <optional>
@@ -16,6 +17,7 @@
 #include "ScriptFunctionSupport.h"
 #include "ScriptMod.h"
 #include "ScriptModContextView.h"
+#include "ScriptRuntimeScope.h"
 #include "Loader/ModContext.h"
 
 namespace BML {
@@ -82,7 +84,11 @@ public:
     ScriptModContextView *ContextView = nullptr;
     // Owns the Session every Hook Block of this Script Mod is placed through.
     const ScriptBehaviorService *BehaviorService = nullptr;
+    std::weak_ptr<ScriptRuntimeScope> Scope;
+    unsigned int RuntimeGeneration = 0;
     bool Active = false;
+    bool Accepting = false;
+    std::atomic<int> ActiveCallbacks{0};
     unsigned int NextId = 1;
     unsigned int NextGeneration = 1;
     std::unordered_map<unsigned int, std::unique_ptr<ScriptHookBlockEntry>> Entries;
@@ -343,9 +349,15 @@ static void RetireUnregisteredHookBlock(
 
 static ScriptHookBlockEntry *ResolveHookBlockEntry(const std::shared_ptr<ScriptHookBlockServiceState> &state,
                                                   unsigned int id,
-                                                  unsigned int generation) {
+                                                  unsigned int generation,
+                                                  bool requireRuntimeAccess = false) {
     if (!state || !state->Active)
         return nullptr;
+    if (requireRuntimeAccess) {
+        ScriptRuntimeAccess access(state->Scope);
+        if (access.Code() != BML_OK)
+            return nullptr;
+    }
     ScriptHookBlockEntry *entry = FindHookBlockEntry(state, id, generation);
     return entry && !entry->Retiring ? entry : nullptr;
 }
@@ -357,9 +369,10 @@ class ScriptHookBlockFunction final {
 public:
     ScriptHookBlockFunction(std::weak_ptr<ScriptHookBlockServiceState> state,
                             unsigned int id, unsigned int generation,
-                            asIScriptFunction *function)
+                            asIScriptFunction *function,
+                            std::shared_ptr<void> callbackHolder)
         : m_State(std::move(state)), m_Id(id), m_Generation(generation),
-          m_Function(function) {
+          m_Function(function), m_CallbackHolder(std::move(callbackHolder)) {
         if (m_Function)
             m_Function->AddRef();
     }
@@ -378,14 +391,41 @@ public:
         CKBehavior *block = ResolveBehavior(state, source.Block);
         if (!block)
             return Behavior::HookResult::Fault;
-        ScriptHookBlockEntry *entry = ResolveHookBlockEntry(state, m_Id, m_Generation);
+        ScriptHookBlockEntry *entry = ResolveHookBlockEntry(state, m_Id, m_Generation, false);
         if (!entry) {
             ActivateAllOutputs(block);
             return Behavior::HookResult::Ok;
         }
         bool activate = entry->AutoActivateOutputs;
-        if (!entry->Enabled || !m_Function || !state->ContextView ||
-            (state->Owner && !state->Owner->CanDispatchScriptServiceCallback())) {
+        if (!entry->Enabled || !m_Function || !state->ContextView || !state->Owner ||
+            state->Owner->GetRuntimeGeneration() != state->RuntimeGeneration ||
+            !state->Owner->CanDispatchScriptServiceCallback()) {
+            if (activate)
+                ActivateAllOutputs(block);
+            return Behavior::HookResult::Ok;
+        }
+
+        struct HookCallScope {
+            std::shared_ptr<ScriptHookBlockServiceState> State;
+            ScriptMod *Owner = nullptr;
+            bool Entered = false;
+
+            HookCallScope(std::shared_ptr<ScriptHookBlockServiceState> s, ScriptMod *owner)
+                : State(std::move(s)), Owner(owner) {
+                State->ActiveCallbacks.fetch_add(1, std::memory_order_acq_rel);
+                if (Owner)
+                    Entered = Owner->EnterScriptCall();
+            }
+            ~HookCallScope() {
+                if (Owner && Entered)
+                    Owner->LeaveScriptCall();
+                State->ActiveCallbacks.fetch_sub(1, std::memory_order_acq_rel);
+            }
+        } callScope(state, state->Owner);
+
+        if (!callScope.Entered ||
+            state->Owner->GetRuntimeGeneration() != state->RuntimeGeneration ||
+            !state->Owner->CanDispatchScriptServiceCallback()) {
             if (activate)
                 ActivateAllOutputs(block);
             return Behavior::HookResult::Ok;
@@ -437,6 +477,7 @@ private:
     unsigned int m_Id = 0;
     unsigned int m_Generation = 0;
     asIScriptFunction *m_Function = nullptr;
+    std::shared_ptr<void> m_CallbackHolder;
 };
 
 static ScriptHookBlockRef *RegisterHookBlockEntry(const std::shared_ptr<ScriptHookBlockServiceState> &state,
@@ -462,8 +503,16 @@ static std::unique_ptr<ScriptHookBlockEntry> CreateHookBlockEntry(
     const std::string &name,
     int inputCount,
     int outputCount) {
-    if (!state || !state->Active || !state->Owner || !ownerScript || !callback)
+    if (!state || !state->Active || !state->Accepting || !state->Owner || !ownerScript || !callback)
         return nullptr;
+
+    {
+        ScriptRuntimeAccess access(state->Scope);
+        if (access.Code() != BML_OK || !access.Scope()->Accepting) {
+            RecordHookBlockDiagnostic(state, "HookBlock creation requires an active accepting Script Mod runtime.");
+            return nullptr;
+        }
+    }
 
     if (!IsHookBlockCallbackSignature(callback)) {
         RecordHookBlockDiagnostic(state, "HookBlock registration requires BML::HookBlockCallback.");
@@ -484,8 +533,10 @@ static std::unique_ptr<ScriptHookBlockEntry> CreateHookBlockEntry(
 
     std::shared_ptr<ScriptHookBlockFunction> function;
     try {
+        std::shared_ptr<void> holder =
+            state->BehaviorService ? state->BehaviorService->AcquireCallbackHolder() : std::shared_ptr<void>{};
         function = std::make_shared<ScriptHookBlockFunction>(
-            state, entry->Id, entry->Generation, callback);
+            state, entry->Id, entry->Generation, callback, std::move(holder));
     } catch (const std::bad_alloc &) {
         RecordHookBlockDiagnostic(state, "HookBlock callback binding failed.");
         return nullptr;
@@ -576,11 +627,11 @@ void ScriptHookBlockRef::Release() {
 }
 
 bool ScriptHookBlockRef::IsValid() const {
-    return ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation) != nullptr;
+    return ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation, true) != nullptr;
 }
 
 bool ScriptHookBlockRef::IsInstalled() const {
-    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation);
+    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation, true);
     if (!entry || !entry->Placement)
         return false;
     const auto info = entry->Placement.Info();
@@ -588,12 +639,12 @@ bool ScriptHookBlockRef::IsInstalled() const {
 }
 
 bool ScriptHookBlockRef::IsEnabled() const {
-    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation);
+    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation, true);
     return entry && entry->Enabled;
 }
 
 bool ScriptHookBlockRef::SetEnabled(bool enabled) {
-    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation);
+    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation, true);
     if (!entry)
         return false;
     entry->Enabled = enabled;
@@ -601,12 +652,12 @@ bool ScriptHookBlockRef::SetEnabled(bool enabled) {
 }
 
 bool ScriptHookBlockRef::GetAutoActivateOutputs() const {
-    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation);
+    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation, true);
     return entry && entry->AutoActivateOutputs;
 }
 
 bool ScriptHookBlockRef::SetAutoActivateOutputs(bool enabled) {
-    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation);
+    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation, true);
     if (!entry)
         return false;
     entry->AutoActivateOutputs = enabled;
@@ -614,28 +665,34 @@ bool ScriptHookBlockRef::SetAutoActivateOutputs(bool enabled) {
 }
 
 int ScriptHookBlockRef::GetBlockId() const {
-    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation);
-    CKBehavior *block = entry ? ResolveBehavior(m_State.lock(), entry->Block) : nullptr;
+    auto state = m_State.lock();
+    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(state, m_Id, m_Generation, true);
+    CKBehavior *block = entry ? ResolveBehavior(state, entry->Block) : nullptr;
     return block ? static_cast<int>(block->GetID()) : 0;
 }
 
 std::string ScriptHookBlockRef::GetName() const {
-    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation);
+    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation, true);
     return entry ? entry->Name : std::string();
 }
 
 CKBehavior *ScriptHookBlockRef::BorrowBlock() const {
-    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation);
-    return entry ? ResolveBehavior(m_State.lock(), entry->Block) : nullptr;
+    auto state = m_State.lock();
+    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(state, m_Id, m_Generation, true);
+    return entry ? ResolveBehavior(state, entry->Block) : nullptr;
 }
 
 CKBehavior *ScriptHookBlockRef::BorrowOwnerScript() const {
-    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation);
-    return entry ? ResolveBehavior(m_State.lock(), entry->OwnerScript) : nullptr;
+    auto state = m_State.lock();
+    ScriptHookBlockEntry *entry = ResolveHookBlockEntry(state, m_Id, m_Generation, true);
+    return entry ? ResolveBehavior(state, entry->OwnerScript) : nullptr;
 }
 
 bool ScriptHookBlockRef::Uninstall() {
-    return RetireHookBlockEntry(m_State.lock(), m_Id, m_Generation);
+    auto state = m_State.lock();
+    if (!ResolveHookBlockEntry(state, m_Id, m_Generation, true))
+        return false;
+    return RetireHookBlockEntry(state, m_Id, m_Generation);
 }
 
 ScriptHookBlockService::ScriptHookBlockService()
@@ -643,7 +700,7 @@ ScriptHookBlockService::ScriptHookBlockService()
 
 ScriptHookBlockService::~ScriptHookBlockService() {
     try {
-        Release(nullptr);
+        (void)Release(nullptr);
     } catch (...) {
     }
 }
@@ -661,8 +718,16 @@ bool ScriptHookBlockService::Bind(ModContext *context, ScriptMod *owner, ScriptM
     m_State->Owner = owner;
     m_State->ContextView = contextView;
     m_State->BehaviorService = behavior;
+    m_State->Scope = contextView ? contextView->RuntimeScope() : std::weak_ptr<ScriptRuntimeScope>{};
+    m_State->RuntimeGeneration = owner ? owner->GetRuntimeGeneration() : 0;
     m_State->Active = true;
+    m_State->Accepting = true;
     return true;
+}
+
+void ScriptHookBlockService::Freeze() {
+    if (m_State)
+        m_State->Accepting = false;
 }
 
 ScriptHookBlockRef *ScriptHookBlockService::Create(CKBehavior *ownerScript,
@@ -748,23 +813,53 @@ ScriptHookBlockRef *ScriptHookBlockService::InsertBetween(CKBehavior *ownerScrip
     return RegisterHookBlockEntry(m_State, std::move(entry));
 }
 
-void ScriptHookBlockService::Release(ScriptDiagnostic *) {
-    if (!m_State || !m_State->Active)
-        return;
+bool ScriptHookBlockService::Release(ScriptDiagnostic *diagnostic, bool *outRetryable) {
+    if (outRetryable)
+        *outRetryable = false;
 
-    std::shared_ptr<ScriptHookBlockServiceState> releasedState = m_State;
-    releasedState->Active = false;
-    for (auto &[id, entry] : releasedState->Entries) {
-        if (!entry)
-            continue;
-        entry->Enabled = false;
-        entry->Retiring = true;
-        releasedState->Retirements.emplace_back(id, entry->Generation);
+    if (m_State) {
+        std::shared_ptr<ScriptHookBlockServiceState> releasedState = m_State;
+        releasedState->Accepting = false;
+        releasedState->Active = false;
+        for (auto &[id, entry] : releasedState->Entries) {
+            if (!entry)
+                continue;
+            entry->Enabled = false;
+            if (!entry->Retiring) {
+                entry->Retiring = true;
+                releasedState->Retirements.emplace_back(id, entry->Generation);
+            }
+        }
+        ProcessHookBlockRetirements(releasedState);
+        if (!releasedState->Entries.empty() ||
+            releasedState->ActiveCallbacks.load(std::memory_order_acquire) > 0) {
+            m_RetiredStates.push_back(std::move(releasedState));
+        }
+        m_State.reset();
     }
-    ProcessHookBlockRetirements(releasedState);
-    if (!releasedState->Entries.empty())
-        m_RetiredStates.push_back(std::move(releasedState));
-    m_State.reset();
+
+    for (auto position = m_RetiredStates.begin(); position != m_RetiredStates.end();) {
+        ProcessHookBlockRetirements(*position);
+        if ((*position)->Entries.empty() &&
+            (*position)->ActiveCallbacks.load(std::memory_order_acquire) == 0) {
+            position = m_RetiredStates.erase(position);
+        } else {
+            ++position;
+        }
+    }
+
+    if (!m_RetiredStates.empty()) {
+        if (outRetryable)
+            *outRetryable = true;
+        if (diagnostic) {
+            *diagnostic = MakeScriptDiagnostic(
+                ScriptDiagnosticPhase::Unload,
+                "Script HookBlock entries are still closing or executing callbacks.");
+        }
+        return false;
+    }
+
+    return true;
 }
 
 void ScriptHookBlockService::ProcessFrame() {
@@ -773,7 +868,8 @@ void ScriptHookBlockService::ProcessFrame() {
     for (auto position = m_RetiredStates.begin();
          position != m_RetiredStates.end();) {
         ProcessHookBlockRetirements(*position);
-        if ((*position)->Entries.empty())
+        if ((*position)->Entries.empty() &&
+            (*position)->ActiveCallbacks.load(std::memory_order_acquire) == 0)
             position = m_RetiredStates.erase(position);
         else
             ++position;

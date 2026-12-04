@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include <angelscript.h>
+
 #include "Loader/ModContext.h"
 #include "ScriptLibraryServices.h"
 #include "ScriptModDefinitionBuilder.h"
@@ -441,13 +443,85 @@ void ScriptReloadCandidateBuilder::ReleasePreparedHandles() {
     m_CandidateCallbacks.Release(nullptr);
 }
 
+static bool ValidateCandidateEntryType(CKContext *ckContext,
+                                       ScriptModRuntime &runtime,
+                                       const std::string &classNamespace,
+                                       const std::string &className,
+                                       ScriptDiagnostic &diagnostic) {
+    asIScriptEngine *engine = runtime.BorrowEngine(ckContext);
+    if (!engine) {
+        diagnostic = MakeScriptDiagnostic(
+            ScriptDiagnosticPhase::CreateObject,
+            "AngelScript engine is unavailable while inspecting candidate entry class.");
+        return false;
+    }
+    asIScriptModule *module = engine->GetModule(runtime.GetModuleName().c_str());
+    if (!module) {
+        diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::CreateObject,
+                                          "Prepared candidate module is not loaded.");
+        return false;
+    }
+    const std::string fullDecl =
+        classNamespace.empty() ? className : (classNamespace + "::" + className);
+    asITypeInfo *entryType = nullptr;
+    const asUINT typeCount = module->GetObjectTypeCount();
+    for (asUINT i = 0; i < typeCount; ++i) {
+        asITypeInfo *candidate = module->GetObjectTypeByIndex(i);
+        if (!candidate)
+            continue;
+        const char *ns = candidate->GetNamespace();
+        const char *name = candidate->GetName();
+        if (name && className == name && classNamespace == (ns ? ns : "")) {
+            entryType = candidate;
+            break;
+        }
+    }
+    if (!entryType) {
+        diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::CreateObject,
+                                          "Script mod entry class was not found: " + fullDecl);
+        return false;
+    }
+    const asQWORD flags = entryType->GetFlags();
+    if ((flags & asOBJ_SCRIPT_OBJECT) == 0 || (flags & asOBJ_VALUE) != 0) {
+        diagnostic = MakeScriptDiagnostic(
+            ScriptDiagnosticPhase::CreateObject,
+            "Script mod entry type must be a reference script class: " + fullDecl);
+        return false;
+    }
+    bool hasDefaultFactory = false;
+    const asUINT factoryCount = entryType->GetFactoryCount();
+    for (asUINT i = 0; i < factoryCount; ++i) {
+        asIScriptFunction *factory = entryType->GetFactoryByIndex(i);
+        if (factory && factory->GetParamCount() == 0 && !factory->IsPrivate() &&
+            !factory->IsProtected()) {
+            hasDefaultFactory = true;
+            break;
+        }
+    }
+    if (!hasDefaultFactory) {
+        diagnostic = MakeScriptDiagnostic(
+            ScriptDiagnosticPhase::CreateObject,
+            "Script mod entry class requires a public zero-argument constructor: " + fullDecl);
+        return false;
+    }
+    return true;
+}
+
 void ScriptReloadCandidateBuilder::DiscardPreparedCandidate() {
     if (!m_CandidateCallbacks.Release(nullptr)) {
         m_Mod.Record(MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload,
                                           "Prepared candidate callback handle release failed."));
     }
     if (m_RuntimeOwned) {
-        m_Mod.ReleaseRuntimeOnly(m_State.CandidateRuntime);
+        bool retryable = false;
+        if (!m_Mod.ReleaseRuntimeOnly(m_State.CandidateRuntime, &retryable)) {
+            m_Mod.RetainPendingReleaseRuntime(std::move(m_State.CandidateRuntime));
+            const std::string reason =
+                m_Mod.m_State.GetLastDiagnosticText().empty()
+                    ? std::string("Failed to release prepared AngelScript candidate runtime.")
+                    : m_Mod.m_State.GetLastDiagnosticText();
+            m_Mod.EnterPartiallyReleased(reason, retryable);
+        }
         m_RuntimeOwned = false;
     }
 }
@@ -491,18 +565,18 @@ bool ScriptReloadCandidateBuilder::Build(ScriptModReloadResult &result, Failure 
     m_State.CandidateDefinition.SourceIncludeEdges = m_State.Snapshot.SourceIncludeEdges;
 
     m_State.CandidateRuntime.SetOwner(&m_Mod);
-    if (!m_State.CandidateRuntime.CreateObject(m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
-                                               m_State.CandidateDefinition.ClassNamespace,
-                                               m_State.CandidateDefinition.ClassName,
-                                               diagnostic)) {
+    CKContext *ckContext = m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr;
+    if (!ValidateCandidateEntryType(ckContext,
+                                    m_State.CandidateRuntime,
+                                    m_State.CandidateDefinition.ClassNamespace,
+                                    m_State.CandidateDefinition.ClassName,
+                                    diagnostic)) {
         return FailWithDiagnostic(diagnostic, failure);
     }
 
-    m_CandidateCallbacks.Bind(m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
+    m_CandidateCallbacks.Bind(ckContext,
                               m_State.CandidateRuntime,
                               m_Mod.m_ContextView);
-    if (!m_CandidateCallbacks.Cache(diagnostic))
-        return FailWithDiagnostic(diagnostic, failure);
 
     const std::string entryTypeName =
         m_State.CandidateDefinition.ClassNamespace.empty()

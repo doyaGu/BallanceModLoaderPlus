@@ -304,8 +304,10 @@ int ScriptTimerRef::Cancel() try {
     if (!Ticket)
         return BML_ERROR_INVALID_HANDLE;
     ScriptRuntimeAccess access(*Ticket, true);
-    if (access.Code() != BML_OK || Ticket->Terminal)
+    if (access.Code() != BML_OK)
         return access.Code();
+    if (Ticket->Terminal)
+        return BML_ERROR_INVALID_HANDLE;
     auto state = m_State.lock();
     if (!state || !state->Active || !state->Registry)
         return BML_ERROR_INVALID_HANDLE;

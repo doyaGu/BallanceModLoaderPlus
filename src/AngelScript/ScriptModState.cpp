@@ -19,7 +19,7 @@ void ScriptModState::Fail(const ScriptDiagnostic &diagnostic) {
 }
 
 void ScriptModState::ClearFailure() {
-    if (m_PartiallyReleased) {
+    if (m_PartiallyReleased || m_DispatchDisabled) {
         return;
     }
     m_State.ClearFailure();
@@ -46,6 +46,11 @@ void ScriptModState::ClearPartiallyReleased() {
     m_DispatchDisabled = false;
     m_RecoveryAction = ScriptRecoveryAction::None;
     m_PartialReleaseReason.clear();
+}
+
+void ScriptModState::DisableDispatch() {
+    m_DispatchDisabled = true;
+    m_State.MarkLoaded(false);
 }
 
 } // namespace BML

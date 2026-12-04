@@ -43,6 +43,7 @@ struct ScriptCommandEntry {
     bool Enabled = true;
     bool ReturnsInt = true;
     unsigned int Generation = 0;
+    int ActiveCalls = 0;
     asIScriptFunction *ExecuteMethod = nullptr;
     asIScriptFunction *CompleteMethod = nullptr;
     bool OwnsFunctionRefs = false;
@@ -59,6 +60,7 @@ public:
     ScriptModContextView *ContextView = nullptr;
     bool Active = false;
     bool Accepting = false;
+    bool Staged = false;
     bool HostBound = false;
     unsigned int NextGeneration = 1;
     std::unordered_map<std::string, std::shared_ptr<ScriptCommandEntry>> Commands;
@@ -227,6 +229,7 @@ ScriptCommandEntry::ScriptCommandEntry(ScriptCommandEntry &&other) noexcept
       Description(std::move(other.Description)), Usage(std::move(other.Usage)),
       Category(std::move(other.Category)), Cheat(other.Cheat), Hidden(other.Hidden),
       Enabled(other.Enabled), ReturnsInt(other.ReturnsInt), Generation(other.Generation),
+      ActiveCalls(other.ActiveCalls),
       ExecuteMethod(std::exchange(other.ExecuteMethod, nullptr)),
       CompleteMethod(std::exchange(other.CompleteMethod, nullptr)),
       OwnsFunctionRefs(std::exchange(other.OwnsFunctionRefs, false)),
@@ -268,6 +271,18 @@ public:
         const std::shared_ptr<ScriptCommandEntry> entry = m_Entry.lock();
         if (!entry || !entry->ExecuteMethod)
             return;
+
+        struct ActiveCallGuard {
+            std::shared_ptr<ScriptCommandEntry> Entry;
+            explicit ActiveCallGuard(std::shared_ptr<ScriptCommandEntry> e)
+                : Entry(std::move(e)) {
+                ++Entry->ActiveCalls;
+            }
+            ~ActiveCallGuard() {
+                if (Entry && Entry->ActiveCalls > 0)
+                    --Entry->ActiveCalls;
+            }
+        } activeCallGuard(entry);
 
         auto frame = std::make_shared<ScriptCommandFrame>();
         frame->Name = entry->Name;
@@ -319,6 +334,18 @@ public:
         const std::shared_ptr<ScriptCommandEntry> entry = m_Entry.lock();
         if (!entry || !entry->CompleteMethod)
             return {};
+
+        struct ActiveCallGuard {
+            std::shared_ptr<ScriptCommandEntry> Entry;
+            explicit ActiveCallGuard(std::shared_ptr<ScriptCommandEntry> e)
+                : Entry(std::move(e)) {
+                ++Entry->ActiveCalls;
+            }
+            ~ActiveCallGuard() {
+                if (Entry && Entry->ActiveCalls > 0)
+                    --Entry->ActiveCalls;
+            }
+        } activeCallGuard(entry);
 
         std::vector<std::string> completions;
         auto frame = std::make_shared<ScriptCommandFrame>();
@@ -467,6 +494,16 @@ static bool InvokeTestCommand(const std::shared_ptr<ScriptCommandServiceState> &
         return false;
 
     const std::shared_ptr<ScriptCommandEntry> entry = it->second;
+    struct ActiveCallGuard {
+        std::shared_ptr<ScriptCommandEntry> Entry;
+        explicit ActiveCallGuard(std::shared_ptr<ScriptCommandEntry> e) : Entry(std::move(e)) {
+            ++Entry->ActiveCalls;
+        }
+        ~ActiveCallGuard() {
+            if (Entry && Entry->ActiveCalls > 0)
+                --Entry->ActiveCalls;
+        }
+    } activeCallGuard(entry);
     entry->TestExecute(args);
     return true;
 }
@@ -627,8 +664,15 @@ bool ScriptCommandRef::IsValid() const {
 }
 
 std::string ScriptCommandRef::GetName() const {
+    if (Ticket) {
+        if (Ticket->Terminal)
+            return {};
+        ScriptRuntimeAccess access(*Ticket);
+        if (access.Code() != BML_OK)
+            return {};
+    }
     std::shared_ptr<ScriptCommandServiceState> state = m_State.lock();
-    if (!state)
+    if (!state || !state->Active)
         return {};
     auto it = state->Commands.find(m_Key);
     return it != state->Commands.end() && it->second->Generation == m_Generation ? it->second->Name
@@ -636,8 +680,15 @@ std::string ScriptCommandRef::GetName() const {
 }
 
 std::string ScriptCommandRef::GetAlias() const {
+    if (Ticket) {
+        if (Ticket->Terminal)
+            return {};
+        ScriptRuntimeAccess access(*Ticket);
+        if (access.Code() != BML_OK)
+            return {};
+    }
     std::shared_ptr<ScriptCommandServiceState> state = m_State.lock();
-    if (!state)
+    if (!state || !state->Active)
         return {};
     auto it = state->Commands.find(m_Key);
     return it != state->Commands.end() && it->second->Generation == m_Generation ? it->second->Alias
@@ -645,8 +696,15 @@ std::string ScriptCommandRef::GetAlias() const {
 }
 
 bool ScriptCommandRef::IsCheat() const {
+    if (Ticket) {
+        if (Ticket->Terminal)
+            return false;
+        ScriptRuntimeAccess access(*Ticket);
+        if (access.Code() != BML_OK)
+            return false;
+    }
     std::shared_ptr<ScriptCommandServiceState> state = m_State.lock();
-    if (!state)
+    if (!state || !state->Active)
         return false;
     auto it = state->Commands.find(m_Key);
     return it != state->Commands.end() && it->second->Generation == m_Generation &&
@@ -654,8 +712,15 @@ bool ScriptCommandRef::IsCheat() const {
 }
 
 bool ScriptCommandRef::IsEnabled() const {
+    if (Ticket) {
+        if (Ticket->Terminal)
+            return false;
+        ScriptRuntimeAccess access(*Ticket);
+        if (access.Code() != BML_OK)
+            return false;
+    }
     std::shared_ptr<ScriptCommandServiceState> state = m_State.lock();
-    if (!state)
+    if (!state || !state->Active)
         return false;
     auto it = state->Commands.find(m_Key);
     return it != state->Commands.end() && it->second->Generation == m_Generation &&
@@ -677,7 +742,8 @@ int ScriptCommandRef::Read(CommandInfo &out) const try {
     if (Ticket->Terminal || it->second->Ticket != Ticket)
         return BML_ERROR_INVALID_HANDLE;
     const auto &e = *it->second;
-    auto *record = state->Context->FindCommand(e.Name.c_str());
+    auto *record =
+        state->Context->GetCommandContext().FindCommandByImplementation(e.Command.get());
     if (!record || record->UserData != e.Command.get())
         return BML_ERROR_INVALID_HANDLE;
     CommandInfo value = record->Info;
@@ -717,8 +783,10 @@ int ScriptCommandRef::Unregister() try {
     if (!Ticket)
         return BML_ERROR_INVALID_HANDLE;
     ScriptRuntimeAccess access(*Ticket, true);
-    if (access.Code() != BML_OK || Ticket->Terminal)
+    if (access.Code() != BML_OK)
         return access.Code();
+    if (Ticket->Terminal)
+        return BML_ERROR_INVALID_HANDLE;
     auto state = m_State.lock();
     if (!state || !state->Active || !state->Owner)
         return BML_ERROR_INVALID_HANDLE;
@@ -743,7 +811,9 @@ ScriptCommandService::~ScriptCommandService() {
 }
 
 bool ScriptCommandService::Bind(ModContext *context, ScriptMod *owner,
-                                ScriptModContextView *contextView) {
+                                ScriptModContextView *contextView, bool staged) {
+    if (m_State && !m_State->Active && !Release(nullptr))
+        return false;
     if (!m_State) {
         try {
             m_State = std::make_shared<ScriptCommandServiceState>();
@@ -756,8 +826,17 @@ bool ScriptCommandService::Bind(ModContext *context, ScriptMod *owner,
     m_State->ContextView = contextView;
     m_State->Active = true;
     m_State->Accepting = true;
+    m_State->Staged = staged;
     m_State->HostBound = (context != nullptr);
     return true;
+}
+
+void ScriptCommandService::PublishStaged() {
+    if (!m_State)
+        return;
+    m_State->Staged = false;
+    if (m_State->Context)
+        m_State->Context->GetCommandContext().PublishCommands(m_State.get());
 }
 
 void ScriptCommandService::Freeze() {
@@ -811,12 +890,13 @@ int ScriptCommandService::Register(const ScriptCommandDefinition &definition,
             "Command name is already registered by this script mod: " + entry.Name));
         return BML_ERROR_INVALID_PARAMETER;
     }
-    if (m_State->Context->FindCommand(entry.Name.c_str())) {
+    if (m_State->Context->GetCommandContext().HasCommand(entry.Name.c_str())) {
         m_State->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(
             ScriptDiagnosticPhase::Runtime, "Command name is already registered: " + entry.Name));
         return BML_ERROR_INVALID_PARAMETER;
     }
-    if (!entry.Alias.empty() && m_State->Context->FindCommand(entry.Alias.c_str())) {
+    if (!entry.Alias.empty() &&
+        m_State->Context->GetCommandContext().HasCommand(entry.Alias.c_str())) {
         m_State->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(
             ScriptDiagnosticPhase::Runtime, "Command alias is already registered: " + entry.Alias));
         return BML_ERROR_INVALID_PARAMETER;
@@ -835,7 +915,7 @@ int ScriptCommandService::Register(const ScriptCommandDefinition &definition,
         m_State, key, std::move(entry),
         [&](const auto &stored, CommandInfo info) {
             return m_State->Context->GetCommandContext().RegisterCommand(
-                m_State.get(), stored->Command.get(), std::move(info), stored);
+                m_State.get(), stored->Command.get(), std::move(info), stored, m_State->Staged);
         },
         &code);
     return code;
@@ -880,12 +960,55 @@ bool ScriptCommandService::Release(ScriptDiagnostic *diagnostic, bool *outRetrya
                                                "Command service lost host context before cleanup.");
         return false;
     }
-    if (releasedState->Context)
-        releasedState->Context->GetCommandContext().UnregisterCommands(releasedState.get());
-    for (auto &[key, entry] : releasedState->Commands)
+
+    bool allRetryable = true;
+    size_t failureCount = 0;
+    std::string firstFailureReason;
+    for (auto it = releasedState->Commands.begin(); it != releasedState->Commands.end();) {
+        auto &entry = it->second;
+        if (entry->ActiveCalls > 0) {
+            ++failureCount;
+            if (firstFailureReason.empty())
+                firstFailureReason = "command '" + entry->Name + "' is currently executing";
+            ++it;
+            continue;
+        }
+        if (releasedState->Context) {
+            const auto result = releasedState->Context->GetCommandContext().UnregisterCommand(
+                releasedState.get(), entry->Name.c_str());
+            if (result != CommandContext::UnregisterResult::Success &&
+                result != CommandContext::UnregisterResult::NotFound) {
+                ++failureCount;
+                const bool retryable = (result == CommandContext::UnregisterResult::Busy);
+                allRetryable = allRetryable && retryable;
+                if (firstFailureReason.empty()) {
+                    firstFailureReason =
+                        result == CommandContext::UnregisterResult::Busy
+                            ? "command '" + entry->Name + "' is busy"
+                            : "command '" + entry->Name + "' failed to unregister";
+                }
+                ++it;
+                continue;
+            }
+        }
         if (entry->Ticket)
             entry->Ticket->Terminal = true;
-    releasedState->Commands.clear();
+        it = releasedState->Commands.erase(it);
+    }
+
+    if (!releasedState->Commands.empty()) {
+        if (outRetryable)
+            *outRetryable = failureCount > 0 && allRetryable;
+        if (diagnostic) {
+            *diagnostic = MakeScriptDiagnostic(
+                ScriptDiagnosticPhase::Unload,
+                "Failed to unregister " + std::to_string(releasedState->Commands.size()) +
+                    " script command(s)" +
+                    (firstFailureReason.empty() ? "." : ": " + firstFailureReason + "."));
+        }
+        return false;
+    }
+
     m_State.reset();
     return true;
 }

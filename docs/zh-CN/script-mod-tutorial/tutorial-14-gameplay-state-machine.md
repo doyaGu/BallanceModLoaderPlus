@@ -148,7 +148,7 @@ Gameplay_SectorManager: 检测到 Activation Phase? == TRUE
 | Cam Nav Off | Gameplay_Ingame | 相机导航 | 锁定相机 |
 
 `ctx.Events()` 提供关卡开始、死亡、过关等常用生命周期订阅。需要直接处理
-Virtools 消息时，可以通过 `BML::Engine::BorrowMessageManager(ctx, out)` 使用 CKAngelScript 公开的
+Virtools 消息时，可以通过 `ctx.Engine().BorrowMessageManager(out)` 使用 CKAngelScript 公开的
 `CKMessageManager` 接口；这是高级引擎集成，必须明确消息类型、接收对象和生命周期。
 关卡事件与 Virtools 消息并不是一一对应关系。
 
@@ -174,13 +174,13 @@ class GameplayMonitor {
         CKObject@ ingameParamObject;
         @ingameParam = null;
         if (ctx.Scene().FindObject("IngameParameter", CKCID_DATAARRAY, ingameParamRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, ingameParamRef, CKCID_DATAARRAY, ingameParamObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(ingameParamRef, CKCID_DATAARRAY, ingameParamObject) == BML::ERROR_OK)
             @ingameParam = cast<CKDataArray>(ingameParamObject);
         BML::ObjectRef currentLevelRef;
         CKObject@ currentLevelObject;
         @currentLevel = null;
         if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
             @currentLevel = cast<CKDataArray>(currentLevelObject);
 
         string ipStatus = (ingameParam is null) ? "not found" : "ok";
@@ -201,14 +201,14 @@ class GameplayMonitor {
         ImGui::SetNextWindowSize(ImVec2(320.0f, 0.0f), ImGuiCond_Once);
 
         if (ImGui::Begin("Gameplay State")) {
-            DrawIngameParameter();
+            DrawIngameParameter(ctx);
             ImGui::Separator();
-            DrawCurrentLevel();
+            DrawCurrentLevel(ctx);
         }
         ImGui::End();
     }
 
-    private void DrawIngameParameter() {
+    private void DrawIngameParameter(const BML::Context &in ctx) {
         if (ingameParam is null) {
             ImGui::TextUnformatted("IngameParameter: not loaded");
             return;
@@ -216,11 +216,11 @@ class GameplayMonitor {
 
         ImGui::TextUnformatted("-- IngameParameter --");
 
-        string trafo = BML::CK::GetString(ingameParam, 0, 0, "");
-        int activeSec = BML::CK::GetInt(ingameParam, 0, 1, -1);
-        int deactiveSec = BML::CK::GetInt(ingameParam, 0, 2, -1);
-        string tutorial = BML::CK::GetString(ingameParam, 0, 3, "?");
-        string rollSound = BML::CK::GetString(ingameParam, 0, 4, "?");
+        string trafo = ctx.Engine().GetString(ingameParam, 0, 0, "");
+        int activeSec = ctx.Engine().GetInt(ingameParam, 0, 1, -1);
+        int deactiveSec = ctx.Engine().GetInt(ingameParam, 0, 2, -1);
+        string tutorial = ctx.Engine().GetString(ingameParam, 0, 3, "?");
+        string rollSound = ctx.Engine().GetString(ingameParam, 0, 4, "?");
 
         string trafoDisplay = trafo;
         if (trafo == "") {
@@ -234,7 +234,7 @@ class GameplayMonitor {
         ImGui::TextUnformatted("RollSound: " + rollSound);
     }
 
-    private void DrawCurrentLevel() {
+    private void DrawCurrentLevel(const BML::Context &in ctx) {
         if (currentLevel is null) {
             ImGui::TextUnformatted("CurrentLevel: not loaded");
             return;
@@ -242,11 +242,11 @@ class GameplayMonitor {
 
         ImGui::TextUnformatted("-- CurrentLevel --");
 
-        int levelId = BML::CK::GetInt(currentLevel, 0, 0, -1);
-        string ball = BML::CK::GetString(currentLevel, 0, 1, "?");
-        string resetpoint = BML::CK::GetString(currentLevel, 0, 3, "");
-        string phase = BML::CK::GetString(currentLevel, 0, 4, "?");
-        int points = BML::CK::GetInt(currentLevel, 0, 5, 0);
+        int levelId = ctx.Engine().GetInt(currentLevel, 0, 0, -1);
+        string ball = ctx.Engine().GetString(currentLevel, 0, 1, "?");
+        string resetpoint = ctx.Engine().GetString(currentLevel, 0, 3, "");
+        string phase = ctx.Engine().GetString(currentLevel, 0, 4, "?");
+        int points = ctx.Engine().GetInt(currentLevel, 0, 5, 0);
 
         ImGui::TextUnformatted("Level ID: " + levelId);
         ImGui::TextUnformatted("ActiveBall: " + ball);
@@ -350,32 +350,32 @@ private void HandleStartLevel(const BML::Context &in ctx) {
     CKObject@ currentLevelObject;
     @currentLevel = null;
     if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-        BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+        ctx.Engine().BorrowObject(currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
         @currentLevel = cast<CKDataArray>(currentLevelObject);
     pointsChanged = false;
 }
 
 private void HandleCleanup(const BML::Context &in ctx) {
-    RestorePoints();
+    RestorePoints(ctx);
     @currentLevel = null;
 }
 
-private void AddDebugPoints() {
+private void AddDebugPoints(const BML::Context &in ctx) {
     if (currentLevel is null) return;
 
-    int col = BML::CK::FindColumn(currentLevel, "Points");
+    int col = ctx.Engine().FindColumn(currentLevel, "Points");
     if (col < 0) return;
 
-    oldPoints = BML::CK::GetInt(currentLevel, 0, col, 0);
-    pointsChanged = BML::CK::SetInt(currentLevel, 0, col, oldPoints + 100);
+    oldPoints = ctx.Engine().GetInt(currentLevel, 0, col, 0);
+    pointsChanged = ctx.Engine().SetInt(currentLevel, 0, col, oldPoints + 100);
 }
 
-private void RestorePoints() {
+private void RestorePoints(const BML::Context &in ctx) {
     if (!pointsChanged || currentLevel is null) return;
 
-    int col = BML::CK::FindColumn(currentLevel, "Points");
+    int col = ctx.Engine().FindColumn(currentLevel, "Points");
     if (col >= 0) {
-        BML::CK::SetInt(currentLevel, 0, col, oldPoints);
+        ctx.Engine().SetInt(currentLevel, 0, col, oldPoints);
     }
     pointsChanged = false;
 }

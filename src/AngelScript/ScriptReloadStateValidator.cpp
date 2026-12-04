@@ -4,9 +4,47 @@
 #include <utility>
 
 #include "Loader/ModContext.h"
+#include "ScriptRuntimeScope.h"
 #include "ScriptStateMigration.h"
 
 namespace BML {
+
+namespace {
+
+struct DryRunRegistrationSnapshot {
+    size_t Events = 0;
+    size_t Timers = 0;
+    size_t Commands = 0;
+    size_t MenuPages = 0;
+    size_t DataShare = 0;
+    size_t Imc = 0;
+    size_t HookBlocks = 0;
+    size_t Behaviors = 0;
+    size_t HostRegistrations = 0;
+
+    bool operator==(const DryRunRegistrationSnapshot &other) const noexcept {
+        return Events == other.Events && Timers == other.Timers && Commands == other.Commands &&
+               MenuPages == other.MenuPages && DataShare == other.DataShare && Imc == other.Imc &&
+               HookBlocks == other.HookBlocks && Behaviors == other.Behaviors &&
+               HostRegistrations == other.HostRegistrations;
+    }
+};
+
+DryRunRegistrationSnapshot CaptureRegistrations(const ScriptMod &mod) {
+    return {
+        mod.GetActiveEventListenerCount(),
+        mod.GetActiveTimerCount(),
+        mod.GetActiveCommandCount(),
+        mod.GetActiveMenuPageCount(),
+        mod.GetActiveDataShareRequestCount(),
+        mod.GetActiveImcOperationCount(),
+        mod.GetActiveHookBlockCount(),
+        mod.GetActiveBehaviorCount(),
+        mod.GetHostRegistrationCount(),
+    };
+}
+
+} // namespace
 
 ScriptReloadStateValidator::ScriptReloadStateValidator(ScriptMod &mod,
                                                        ScriptModReloadCandidate::State &state,
@@ -77,10 +115,13 @@ bool ScriptReloadStateValidator::ValidateDeclarations(ScriptReloadStateValidatio
     }
 
     bool candidateCanRestore = false;
-    if (!ScriptStateMigration::HasRestoreHook(m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
-                                              m_State.CandidateRuntime,
-                                              candidateCanRestore,
-                                              stateDiagnostic)) {
+    if (!ScriptStateMigration::HasRestoreHookOnType(
+            m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
+            m_State.CandidateRuntime,
+            m_State.CandidateDefinition.ClassNamespace,
+            m_State.CandidateDefinition.ClassName,
+            candidateCanRestore,
+            stateDiagnostic)) {
         return FailWithDiagnostic(
             stateDiagnostic,
             BuildStateMigrationFailureFields("RestoreState|MigrateState", "lookup_candidate_restore", false, false, true),
@@ -121,6 +162,8 @@ bool ScriptReloadStateValidator::ExecuteDryRunHooks(ScriptReloadStateValidation 
     dryRunState->SetScriptAccessEnabled(false);
     dryRunState->SetReloadState(true);
 
+    const DryRunRegistrationSnapshot beforeRegistrations = CaptureRegistrations(m_Mod);
+
     ScriptDiagnostic stateDiagnostic;
     bool stateSaved = false;
     {
@@ -140,10 +183,56 @@ bool ScriptReloadStateValidator::ExecuteDryRunHooks(ScriptReloadStateValidation 
     if (!stateSaved)
         return true;
 
+    struct FrozenDryRunScopeGuard {
+        ScriptMod &Mod;
+        std::shared_ptr<ScriptRuntimeScope> SavedScope;
+        BML_ModHandle SavedOwner = 0;
+        bool SavedAccepting = false;
+
+        explicit FrozenDryRunScopeGuard(ScriptMod &mod)
+            : Mod(mod),
+              SavedScope(mod.m_AuthorRuntime),
+              SavedOwner(mod.m_ContextView.RuntimeOwner()) {
+            if (SavedScope) {
+                SavedAccepting = SavedScope->Accepting;
+                SavedScope->Accepting = false;
+            }
+            auto frozen = std::make_shared<ScriptRuntimeScope>();
+            frozen->Owner = SavedOwner;
+            frozen->Context = 0;
+            frozen->Active = false;
+            frozen->Accepting = false;
+            Mod.m_AuthorRuntime = frozen;
+            Mod.m_ContextView.BindRuntime(frozen, 0);
+        }
+
+        ~FrozenDryRunScopeGuard() {
+            if (SavedScope)
+                SavedScope->Accepting = SavedAccepting;
+            Mod.m_AuthorRuntime = SavedScope;
+            Mod.m_ContextView.BindRuntime(SavedScope, SavedOwner);
+        }
+
+        FrozenDryRunScopeGuard(const FrozenDryRunScopeGuard &) = delete;
+        FrozenDryRunScopeGuard &operator=(const FrozenDryRunScopeGuard &) = delete;
+    } frozenScope(m_Mod);
+
+    CKContext *ckContext = m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr;
+    if (!m_State.CandidateRuntime.CreateObject(ckContext,
+                                               m_State.CandidateDefinition.ClassNamespace,
+                                               m_State.CandidateDefinition.ClassName,
+                                               stateDiagnostic)) {
+        return FailWithDiagnostic(
+            stateDiagnostic,
+            BuildStateMigrationFailureFields("CreateObject", "dry_run_create_candidate", false, true, true),
+            failure,
+            true);
+    }
+
     bool migrated = false;
     {
         ScriptModReloadPhaseScope statePhase(m_Mod, ScriptModReloadPhase::MigrateState);
-        if (!ScriptStateMigration::Migrate(m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
+        if (!ScriptStateMigration::Migrate(ckContext,
                                            m_State.CandidateRuntime,
                                            m_Mod.m_Definition.Version,
                                            *dryRunState.Get(),
@@ -160,7 +249,7 @@ bool ScriptReloadStateValidator::ExecuteDryRunHooks(ScriptReloadStateValidation 
     bool restored = false;
     {
         ScriptModReloadPhaseScope statePhase(m_Mod, ScriptModReloadPhase::RestoreState);
-        if (!ScriptStateMigration::Restore(m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
+        if (!ScriptStateMigration::Restore(ckContext,
                                            m_State.CandidateRuntime,
                                            *dryRunState.Get(),
                                            restored,
@@ -171,6 +260,18 @@ bool ScriptReloadStateValidator::ExecuteDryRunHooks(ScriptReloadStateValidation 
                 failure,
                 true);
         }
+    }
+
+    const DryRunRegistrationSnapshot afterRegistrations = CaptureRegistrations(m_Mod);
+    if (!(beforeRegistrations == afterRegistrations)) {
+        const ScriptDiagnostic diagnostic = MakeScriptDiagnostic(
+            ScriptDiagnosticPhase::Runtime,
+            "Reload dry-run state hooks mutated active mod registrations.");
+        return FailWithMessage(
+            diagnostic,
+            {{"boundary", "state_migration"},
+             {"action", "remove_side_effects_from_state_hooks"}},
+            failure);
     }
 
     validation.DryRunStateHooksExecuted = true;

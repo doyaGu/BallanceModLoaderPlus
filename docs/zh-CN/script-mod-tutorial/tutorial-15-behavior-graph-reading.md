@@ -344,8 +344,8 @@ Graph / Edit / Patch / Plan 模型。本章不走那条路：先从 DataArray、
 | 读 DataArray | 可以。观察行为图写入的结果 |
 | 监听游戏事件 | 可以。知道行为图执行到了哪个阶段 |
 | 查看对象状态 | 可以。看到行为图设置的位置、可见性 |
-| 检查或修改行为图 | 使用 `BML::Behavior` 的 `Inspect` / `Edit` / `Patch` / `Plan`。脚本每次一个 Graph、一条 Plan 规则；要在一个 handle 里原子组合多个 Graph 或多条规则时仍用 Native C++。见 [Behavior 编写](../behavior-authoring.md) 第 10 节 |
-| 插入执行回调 | 优先 `BML::Behavior` 的 Hook / Before / After。`InsertHookBlock*` 用一个只含一条 Link 的 Patch 插入，移除或卸载时恢复原 Link，但不能并入更大的 Patch，也不会跟随 Script 进入之后的 world |
+| 检查或修改行为图 | 通过 `ctx.Behavior()` 使用 `BML::Behavior` 的 `Inspect` / `Edit` / `Patch` / `Plan`。脚本每次一个 Graph、一条 Plan 规则；要在一个 handle 里原子组合多个 Graph 或多条规则时仍用 Native C++。见 [Behavior 编写](../behavior-authoring.md) 第 10 节 |
+| 插入执行回调 | 优先 `BML::Behavior` 的 Hook / Before / After。`ctx.Behavior().InsertHook*` 用一个只含一条 Link 的 Patch 插入，移除或卸载时恢复原 Link，但不能并入更大的 Patch，也不会跟随 Script 进入之后的 world |
 
 优先通过事件、DataArray 和对象状态观察原版流程。能够在公开状态层完成的功能，
 不需要编辑行为图。只有目标行为确实由某段图控制，而且修改范围、回滚方式和冲突
@@ -378,14 +378,14 @@ class BGWatcher {
         BML::ObjectRef ingameRef;
         CKObject@ ingameObject;
         if (ctx.Scene().FindObject("IngameParameter", CKCID_DATAARRAY, ingameRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, ingameRef, CKCID_DATAARRAY, ingameObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(ingameRef, CKCID_DATAARRAY, ingameObject) == BML::ERROR_OK)
             @ingame = cast<CKDataArray>(ingameObject);
         if (ingame is null) return;
 
-        int colSector = BML::CK::FindColumn(ingame, "Activate Sector");
+        int colSector = ctx.Engine().FindColumn(ingame, "Activate Sector");
         if (colSector < 0) return;
 
-        int currentSector = BML::CK::GetInt(ingame, 0, colSector, 0);
+        int currentSector = ctx.Engine().GetInt(ingame, 0, colSector, 0);
         if (currentSector != lastSector) {
             lastSector = currentSector;
             ctx.Log().Info("Sector changed -> " + currentSector
@@ -399,19 +399,19 @@ class BGWatcher {
         BML::ObjectRef ingameRef;
         CKObject@ ingameObject;
         if (ctx.Scene().FindObject("IngameParameter", CKCID_DATAARRAY, ingameRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, ingameRef, CKCID_DATAARRAY, ingameObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(ingameRef, CKCID_DATAARRAY, ingameObject) == BML::ERROR_OK)
             @ingame = cast<CKDataArray>(ingameObject);
         if (ingame is null) {
             ctx.Log().Info("IngameParameter not available at " + reason);
             return;
         }
 
-        int colActivate = BML::CK::FindColumn(ingame, "Activate Sector");
-        int colDeactivate = BML::CK::FindColumn(ingame, "Deactivate Sector");
+        int colActivate = ctx.Engine().FindColumn(ingame, "Activate Sector");
+        int colDeactivate = ctx.Engine().FindColumn(ingame, "Deactivate Sector");
 
         if (colActivate >= 0 && colDeactivate >= 0) {
-            int activate = BML::CK::GetInt(ingame, 0, colActivate, 0);
-            int deactivate = BML::CK::GetInt(ingame, 0, colDeactivate, 0);
+            int activate = ctx.Engine().GetInt(ingame, 0, colActivate, 0);
+            int deactivate = ctx.Engine().GetInt(ingame, 0, colDeactivate, 0);
             ctx.Log().Info("Snapshot[" + reason + "] Activate Sector="
                          + activate + " Deactivate Sector=" + deactivate);
         }
@@ -470,7 +470,7 @@ DataArray（第 11 章）
 
 脚本层没有 `OnPreProcess` 固定回调。常规脚本主要在 `OnProcess` 中观察本帧
 状态，或通过 `GameEvent` 响应关卡阶段变化。需要改变执行路径时，使用
-`BML::Behavior` 的 Patch 或 Plan，不要依赖未定义的回调顺序。`InsertHookBlock*`
+`ctx.Behavior()` 的 Patch 或 Plan，不要依赖未定义的回调顺序。`ctx.Behavior().InsertHook*`
 只在一条 Link 上插入回调，world 重置后不会重新安装。
 
 **Q：行为图里的 Send Message 会触发 BML 事件吗？**

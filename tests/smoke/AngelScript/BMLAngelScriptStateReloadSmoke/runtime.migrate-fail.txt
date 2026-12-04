@@ -1,20 +1,9 @@
-void TraceStateHookPhase(BML::ReloadPhase expected, const string &in label) {
-  BML::Context current;
-  if (BML::BorrowCurrentContext(current)) {
-    const bool phaseOk = current.IsReloading && current.ReloadPhase == expected;
-    current.Log().Info("BML state hook phase: " + label + "=" + (phaseOk ? "valid" : "unexpected"));
-  }
-}
-
 [bml.mod id="bml.state.reload.smoke" name="BML AngelScript State Reload Smoke" version="2.0.0" author="BML" bml="0.4.0" reload="auto" description="Smoke test for script hot reload migration failure."]
 class BMLStateReloadSmokeMod {
   void MigrateState(const string &in version, BML::StateBag@ state) {
-    TraceStateHookPhase(BML::RELOAD_MIGRATE_STATE, "migrate-fail migrate");
-    BML::Context current;
-    if (!BML::BorrowCurrentContext(current)) {
-      throw("migrate-fail could not borrow current context");
+    if (state !is null) {
+      state.SetString("migrateTouched", "true");
     }
-    current.Scene().SkipNextRender();
     throw("intentional state reload migrate failure smoke");
   }
 

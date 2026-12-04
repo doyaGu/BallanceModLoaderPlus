@@ -3,8 +3,13 @@
 
 #include <map>
 #include <string>
+#include <thread>
+
+#include "ScriptModLifecycle.h"
 
 namespace BML {
+
+class ScriptMod;
 
 enum class ScriptStateValueType {
     Empty = 0,
@@ -12,6 +17,13 @@ enum class ScriptStateValueType {
     Int = 2,
     Float = 3,
     String = 4,
+};
+
+struct ScriptStateBagAuthorization {
+    bool Enabled = true;
+    const ScriptMod *AuthorizedOwner = nullptr;
+    ScriptModReloadPhase AuthorizedPhase = ScriptModReloadPhase::None;
+    std::thread::id AuthorizedThread{};
 };
 
 class ScriptStateBag {
@@ -23,8 +35,13 @@ public:
     void AddRef();
     void Release();
 
-    bool IsScriptAccessEnabled() const { return m_ScriptAccessEnabled; }
-    void SetScriptAccessEnabled(bool enabled) { m_ScriptAccessEnabled = enabled; }
+    bool IsScriptAccessEnabled() const { return m_Auth.Enabled; }
+    void SetScriptAccessEnabled(bool enabled);
+    ScriptStateBagAuthorization GetAuthorization() const { return m_Auth; }
+    void SetAuthorization(const ScriptStateBagAuthorization &auth) { m_Auth = auth; }
+    bool IsAuthorizedFor(const ScriptMod *callerOwner,
+                         ScriptModReloadPhase callerPhase,
+                         std::thread::id callerThread = std::this_thread::get_id()) const;
     bool IsReloadState() const { return m_ReloadState; }
     void SetReloadState(bool reloadState) { m_ReloadState = reloadState; }
     int GetStoredCount() const;
@@ -59,7 +76,7 @@ private:
 
     std::map<std::string, Value> m_Values;
     int m_RefCount = 1;
-    bool m_ScriptAccessEnabled = true;
+    ScriptStateBagAuthorization m_Auth;
     bool m_ReloadState = false;
 };
 

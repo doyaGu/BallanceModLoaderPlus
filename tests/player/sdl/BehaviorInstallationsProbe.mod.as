@@ -28,10 +28,10 @@ class BehaviorInstallationsProbe {
         return cast<CKBehavior>(object);
     }
 
-    CKBehavior@ FindMarker(CKBehavior@ graph, const string &in name = "__BML_Installations_Plan") {
+    CKBehavior@ FindMarker(const BML::Context &in ctx, CKBehavior@ graph, const string &in name = "__BML_Installations_Plan") {
         for (int i = 0; i < graph.GetSubBehaviorCount(); ++i) {
             CKBehavior@ child = graph.GetSubBehavior(i);
-            if (BML::CK::GetName(child) == name)
+            if (ctx.Engine().GetName(child) == name)
                 return child;
         }
         return null;
@@ -45,14 +45,14 @@ class BehaviorInstallationsProbe {
     bool OwnsOriginalNode(const BML::Context &in ctx, CKBehavior@ node) {
         CKObject@ object;
         return node !is null &&
-            BML::Engine::BorrowObject(ctx, original, CKCID_BEHAVIOR, object) == BML::ERROR_OK &&
-            BML::CK::GetId(object) == BML::CK::GetId(node);
+            ctx.Engine().BorrowObject(original, CKCID_BEHAVIOR, object) == BML::ERROR_OK &&
+            ctx.Engine().GetId(object) == ctx.Engine().GetId(node);
     }
 
-    void TriggerWatch(CKBehavior@ source, const string &in name) {
-        BML::Behavior::Graph@ graph = BML::Behavior::Inspect(source);
+    void TriggerWatch(const BML::Context &in ctx, CKBehavior@ source, const string &in name) {
+        BML::Behavior::Graph@ graph = ctx.Behavior().Inspect(source);
         @watch = graph.Watch(BML::Behavior::WatchCallback(this.OnGraphChanged));
-        BML::Behavior::Edit@ edit = BML::Behavior::Edit();
+        BML::Behavior::Edit@ edit = ctx.Behavior().Edit();
         edit.Root().AddGraph(name);
         @trigger = graph.Apply(name, edit);
     }
@@ -60,7 +60,7 @@ class BehaviorInstallationsProbe {
     void OnGraphChanged(const BML::Context &in ctx, const BML::Behavior::Change &in change) {
         if (step == 2) {
             step = 3;
-            BML::Behavior::Edit@ invalid = BML::Behavior::Edit();
+            BML::Behavior::Edit@ invalid = ctx.Behavior().Edit();
             invalid.Root().Require(BML::Behavior::NodePattern("__BML_Installations_Missing"));
             Require(plan.Replace("Event_handler", invalid), "Plan replacement request was not queued");
         } else if (step == 14) {
@@ -76,7 +76,7 @@ class BehaviorInstallationsProbe {
                     "Rapid disable and enable were not accepted");
         } else if (step == 24) {
             step = 25;
-            BML::Behavior::Edit@ invalid = BML::Behavior::Edit();
+            BML::Behavior::Edit@ invalid = ctx.Behavior().Edit();
             invalid.Root().Require(BML::Behavior::NodePattern("__BML_Installations_Missing"));
             Require(controlled.Replace("Event_handler", invalid), "Submission replacement did not queue");
         }
@@ -88,16 +88,16 @@ class BehaviorInstallationsProbe {
         CKBehavior@ source = FindGraph(ctx);
         if (source is null)
             return;
-        CKBehavior@ marker = FindMarker(source);
+        CKBehavior@ marker = FindMarker(ctx, source);
         if (step == 0) {
-            @planBody = BML::Behavior::Edit();
+            @planBody = ctx.Behavior().Edit();
             planBody.Root().AddGraph("__BML_Installations_Plan");
             @plan = planBody.Plan("installation regression", "Event_handler");
             step = 1;
         } else if (step == 1 && plan.State == BML::Behavior::PlanState::Active) {
             Require(marker !is null, "Initial Plan did not install its marker");
             step = 2;
-            TriggerWatch(source, "__BML_Installations_Failed_Replace");
+            TriggerWatch(ctx, source, "__BML_Installations_Failed_Replace");
         } else if (step == 3 && !plan.Error.isEmpty()) {
             Require(plan.State == BML::Behavior::PlanState::Active && marker !is null,
                     "A failed Plan replacement lost the previous definition");
@@ -116,7 +116,7 @@ class BehaviorInstallationsProbe {
                     "Identical Plan replacement rebuilt the installed node");
             ctx.Log().Info("Behavior installations PASS unchanged Plan installation");
             Require(int(source.GetCKContext().DestroyObject(marker)) == 0, "CK rejected marker deletion");
-            if (FindMarker(source) is null)
+            if (FindMarker(ctx, source) is null)
                 Require(plan.State != BML::Behavior::PlanState::Active,
                         "Plan kept reporting an invalid installation");
             step = 6;
@@ -126,15 +126,15 @@ class BehaviorInstallationsProbe {
             ctx.Log().Info("Behavior installations PASS deleted Plan installation");
             // The Watch trigger edits source. Keep the replacement's exact
             // snapshot on a separate graph so its fingerprint stays valid.
-            @patchBase = BML::Behavior::Inspect(marker);
-            @patchBody = BML::Behavior::Edit();
+            @patchBase = ctx.Behavior().Inspect(marker);
+            @patchBody = ctx.Behavior().Edit();
             @patchNode = patchBody.Root().AddGraph("__BML_Installations_Patch");
             @patch = patchBase.Apply("installation rebinding", patchBody);
             step = 8;
         } else if (step == 8 && patch.State == BML::Behavior::PatchState::Active) {
             Require(patch.Resolve(patchNode) !is null, "Initial Patch node is not resolved");
             step = 9;
-            TriggerWatch(source, "__BML_Installations_Rebind");
+            TriggerWatch(ctx, source, "__BML_Installations_Rebind");
         } else if (step == 10 && ++frames >= 2) {
             Require(patch.State == BML::Behavior::PatchState::Active && patch.Resolve(patchNode) !is null,
                     "Queued Patch replacement did not publish the new binding");
@@ -142,7 +142,7 @@ class BehaviorInstallationsProbe {
             watch.Close();
             trigger.Close();
             step = 14;
-            TriggerWatch(source, "__BML_Installations_Reject");
+            TriggerWatch(ctx, source, "__BML_Installations_Reject");
         } else if (step == 15 && !patch.Error.isEmpty()) {
             Require(patch.State == BML::Behavior::PatchState::Active,
                     "Old Patch was not restored, state=" + int(patch.State) + " " + patch.Error);
@@ -151,7 +151,7 @@ class BehaviorInstallationsProbe {
             ctx.Log().Info("Behavior installations PASS rejected replacement Node");
             watch.Close();
             trigger.Close();
-            BML::Behavior::Edit@ edit = BML::Behavior::Edit();
+            BML::Behavior::Edit@ edit = ctx.Behavior().Edit();
             BML::Behavior::EditGraph@ graph = edit.Root();
             graph.AddGraph("__BML_Receipt_A");
             graph.AddGraph("__BML_Receipt_B");
@@ -176,10 +176,10 @@ class BehaviorInstallationsProbe {
             Require(submission.SetInput(input, BML::Behavior::Value(4)) &&
                     installation.Read(input).Read(value) && value == 4,
                     "SetInput did not update the live installation");
-            Require(int(source.GetCKContext().DestroyObject(FindMarker(source, "__BML_Receipt_A"))) == 0,
+            Require(int(source.GetCKContext().DestroyObject(FindMarker(ctx, source, "__BML_Receipt_A"))) == 0,
                     "Could not remove installation member");
             step = 16;
-        } else if (step == 16 && FindMarker(source, "__BML_Receipt_A") !is null) {
+        } else if (step == 16 && FindMarker(ctx, source, "__BML_Receipt_A") !is null) {
             bool staleRead = false;
             try {
                 BML::Behavior::ObservedValue@ oldValue = installation.Read(input);
@@ -191,18 +191,18 @@ class BehaviorInstallationsProbe {
                     "Reinstalled Local lost the submitted input");
             int siblings = 0;
             for (int i = 0; i < source.GetSubBehaviorCount(); ++i)
-                if (BML::CK::GetName(source.GetSubBehavior(i)) == "__BML_Receipt_B") ++siblings;
+                if (ctx.Engine().GetName(source.GetSubBehavior(i)) == "__BML_Receipt_B") ++siblings;
             Require(siblings == 1 && submission.Find().IsValid, "Reinstall duplicated a sibling");
             step = 12;
         } else if (step == 12) {
             if (submission.Close() == BML::Behavior::CloseState::Closing)
                 return;
             Require(!installation.IsValid, "A closed submission retained a live receipt");
-            Require(FindMarker(source, "__BML_Receipt_A") is null &&
-                    FindMarker(source, "__BML_Receipt_B") is null, "Close stranded an installation member");
+            Require(FindMarker(ctx, source, "__BML_Receipt_A") is null &&
+                    FindMarker(ctx, source, "__BML_Receipt_B") is null, "Close stranded an installation member");
             ctx.Log().Info("Behavior installations PASS member loss and receipt invalidation");
             ctx.Log().Info("Behavior installations PASS unified script Apply and inputs");
-            @controlledBody = BML::Behavior::Edit();
+            @controlledBody = ctx.Behavior().Edit();
             @controlledNode = controlledBody.Root().AddGraph("__BML_Controlled");
             @controlledInput = controlledBody.Root().AppendLocal("__BML_Controlled_Input", BML::Behavior::Value(1).Type);
             Require(controlledBody.Root().Bind(controlledInput, BML::Behavior::Value(1)),
@@ -211,7 +211,7 @@ class BehaviorInstallationsProbe {
                 BML::Behavior::EditOwnership::Submission, false, false);
             Require(controlled !is null && !controlled.RequestedEnabled &&
                     controlled.State == BML::Behavior::SubmissionState::Disabled &&
-                    FindMarker(source, "__BML_Controlled") is null,
+                    FindMarker(ctx, source, "__BML_Controlled") is null,
                     "Initially disabled submission changed the graph");
             Require(controlled.SetEnabled(true), "Could not enable the submission");
             step = 19;
@@ -235,14 +235,14 @@ class BehaviorInstallationsProbe {
             Require(controlled.RequestedEnabled && controlled.ReadInstallations(entries) &&
                     entries.length() == 1 && entries[0].Resolve(controlledNode) !is null &&
                     entries[0].Read(controlledInput).Read(value) && value == 8 &&
-                    OwnsOriginalNode(ctx, FindMarker(source, "__BML_Controlled")),
+                    OwnsOriginalNode(ctx, FindMarker(ctx, source, "__BML_Controlled")),
                     "Identical replacement lost its node or input binding");
             Require(controlled.SetInput(controlledInput, BML::Behavior::Value(9)) &&
                     entries[0].Read(controlledInput).Read(value) && value == 9,
                     "Rebound input did not reach the preserved installation");
             @installation = entries[0];
             step = 20;
-            TriggerWatch(source, "__BML_Installations_Toggle");
+            TriggerWatch(ctx, source, "__BML_Installations_Toggle");
         } else if (step == 21) {
             Require(installation.IsValid && controlled.RequestedEnabled &&
                     controlled.State == BML::Behavior::SubmissionState::Applied,
@@ -254,22 +254,22 @@ class BehaviorInstallationsProbe {
             step = 22;
         } else if (step == 22 && controlled.State == BML::Behavior::SubmissionState::Disabled) {
             Require(!controlled.RequestedEnabled && !installation.IsValid &&
-                    FindMarker(source, "__BML_Controlled") is null,
+                    FindMarker(ctx, source, "__BML_Controlled") is null,
                     "Disable did not restore the graph");
             Require(controlled.SetEnabled(true), "Could not re-enable the submission");
             step = 23;
         } else if (step == 23 && controlled.State == BML::Behavior::SubmissionState::Applied) {
             int value = 0;
-            Require(FindMarker(source, "__BML_Controlled") !is null && controlled.Find().IsValid &&
+            Require(FindMarker(ctx, source, "__BML_Controlled") !is null && controlled.Find().IsValid &&
                     controlled.Find().Read(controlledInput).Read(value) && value == 9,
                     "Re-enable did not reinstall the same definition and input values");
             ctx.Log().Info("Behavior installations PASS submission enable disable and rapid toggle");
             step = 24;
-            TriggerWatch(source, "__BML_Installations_Submission_Replace");
+            TriggerWatch(ctx, source, "__BML_Installations_Submission_Replace");
         } else if (step == 25 && !controlled.ApplyError.isEmpty()) {
             Require(controlled.RestoreError.isEmpty() &&
                     controlled.Find().Resolve(controlledNode) !is null &&
-                    FindMarker(source, "__BML_Controlled") !is null,
+                    FindMarker(ctx, source, "__BML_Controlled") !is null,
                     "Failed replacement lost the previous Submission definition");
             ctx.Log().Info("Behavior installations PASS submission replacement recovery");
             watch.Close();
@@ -278,7 +278,7 @@ class BehaviorInstallationsProbe {
         } else if (step == 26) {
             if (controlled.Close() == BML::Behavior::CloseState::Closing)
                 return;
-            Require(FindMarker(source, "__BML_Controlled") is null,
+            Require(FindMarker(ctx, source, "__BML_Controlled") is null,
                     "Close stranded the controlled installation");
             BML::CommandDefinition definition;
             definition.Name = "bml_probe_behavior_installations";

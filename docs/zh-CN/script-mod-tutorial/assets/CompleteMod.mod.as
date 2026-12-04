@@ -203,7 +203,7 @@ class CompleteMod {
         options.ReuseMaterials = true;
         options.Dynamic = true;
 
-        BML::ObjectLoadResult@ result = BML::CK::LoadObject(options);
+        BML::ObjectLoadResult@ result = ctx.Engine().LoadObject(options);
         if (result is null || !result.Success || result.Count <= 0) {
             SetLast(ctx, "load failed");
             return;
@@ -216,12 +216,12 @@ class CompleteMod {
         }
 
         CK3dEntity@ playerBall = BorrowActiveBall(ctx);
-        if (playerBall !is null && BML::CK::IsValid(playerBall)) {
-            VxVector pos = BML::CK::GetPosition(playerBall);
+        if (playerBall !is null && ctx.Engine().IsValid(playerBall)) {
+            VxVector pos = ctx.Engine().GetPosition(playerBall);
             pos.y += 5.0f;
-            BML::CK::SetPosition(ball, pos);
+            ctx.Engine().SetPosition(ball, pos);
         } else {
-            BML::CK::SetPosition(ball, VxVector(0.0f, 10.0f, 0.0f));
+            ctx.Engine().SetPosition(ball, VxVector(0.0f, 10.0f, 0.0f));
         }
 
         BML::PhysicalizeDefinition physics;
@@ -234,20 +234,20 @@ class CompleteMod {
         physics.RotDamp = 0.1f;
         physics.CollisionSurface = "P_Ball_Wood_Mesh";
 
-        ballPhysical = BML::Physics::PhysicalizeBall(ball, physics,
-                                                      VxVector(0.0f, 0.0f, 0.0f), 2.0f);
-        BML::CK::Show(ball, CKSHOW, true);
+        ballPhysical = ctx.Physics().PhysicalizeBall(ball, physics,
+                                                     VxVector(0.0f, 0.0f, 0.0f), 2.0f);
+        ctx.Engine().Show(ball, CKSHOW, true);
         SetLast(ctx, "spawned by " + reason + " physical=" + BoolText(ballPhysical));
     }
 
     private void PushBall(const BML::Context &in ctx) {
-        if (ball is null || !BML::CK::IsValid(ball)) {
+        if (ball is null || !ctx.Engine().IsValid(ball)) {
             SetLast(ctx, "no ball to push");
             return;
         }
 
-        BML::Physics::WakeUp(ball);
-        bool ok = BML::Physics::Impulse(
+        ctx.Physics().WakeUp(ball);
+        bool ok = ctx.Physics().Impulse(
             ball,
             VxVector(0.0f, 0.0f, 0.0f), null,
             VxVector(1.0f, 0.0f, 0.0f), null,
@@ -261,11 +261,11 @@ class CompleteMod {
 
         if (ball is null) return;
 
-        if (BML::CK::IsValid(ball)) {
+        if (ctx.Engine().IsValid(ball)) {
             if (ballPhysical) {
-                BML::Physics::Unphysicalize(ball);
+                ctx.Physics().Unphysicalize(ball);
             }
-            BML::CK::Show(ball, CKHIDE, true);
+            ctx.Engine().Show(ball, CKHIDE, true);
         }
 
         @ball = null;
@@ -285,8 +285,8 @@ class CompleteMod {
 
     private void ClearBallForce(const BML::Context &in ctx) {
         if (!forceActive) return;
-        if (ball !is null && BML::CK::IsValid(ball)) {
-            BML::Physics::ClearForce(ball);
+        if (ball !is null && ctx.Engine().IsValid(ball)) {
+            ctx.Physics().ClearForce(ball);
         }
         forceActive = false;
         forceFramesLeft = 0;

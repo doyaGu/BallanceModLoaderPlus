@@ -7,16 +7,43 @@ namespace BML {
 
 ScriptStateBag::ScriptStateBag(const ScriptStateBag &other)
     : m_Values(other.m_Values),
-      m_ScriptAccessEnabled(other.m_ScriptAccessEnabled),
+      m_Auth(other.m_Auth),
       m_ReloadState(other.m_ReloadState) {}
 
 ScriptStateBag &ScriptStateBag::operator=(const ScriptStateBag &other) {
     if (this != &other) {
         m_Values = other.m_Values;
-        m_ScriptAccessEnabled = other.m_ScriptAccessEnabled;
+        m_Auth = other.m_Auth;
         m_ReloadState = other.m_ReloadState;
     }
     return *this;
+}
+
+void ScriptStateBag::SetScriptAccessEnabled(bool enabled) {
+    m_Auth.Enabled = enabled;
+    if (!enabled) {
+        m_Auth.AuthorizedOwner = nullptr;
+        m_Auth.AuthorizedPhase = ScriptModReloadPhase::None;
+        m_Auth.AuthorizedThread = std::thread::id{};
+    }
+}
+
+bool ScriptStateBag::IsAuthorizedFor(const ScriptMod *callerOwner,
+                                     ScriptModReloadPhase callerPhase,
+                                     std::thread::id callerThread) const {
+    if (!m_Auth.Enabled)
+        return false;
+    if (m_Auth.AuthorizedThread != std::thread::id{} && callerThread != m_Auth.AuthorizedThread)
+        return false;
+    if (m_Auth.AuthorizedOwner != nullptr) {
+        if (callerOwner != m_Auth.AuthorizedOwner)
+            return false;
+        if (m_Auth.AuthorizedPhase != ScriptModReloadPhase::None &&
+            callerPhase != m_Auth.AuthorizedPhase) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void ScriptStateBag::AddRef() {
@@ -33,31 +60,31 @@ int ScriptStateBag::GetStoredCount() const {
 }
 
 bool ScriptStateBag::Has(const std::string &key) const {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return false;
     return m_Values.find(key) != m_Values.end();
 }
 
 bool ScriptStateBag::Remove(const std::string &key) {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return false;
     return m_Values.erase(key) != 0;
 }
 
 void ScriptStateBag::Clear() {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return;
     m_Values.clear();
 }
 
 int ScriptStateBag::GetCount() const {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return 0;
     return static_cast<int>(m_Values.size());
 }
 
 std::string ScriptStateBag::GetKey(int index) const {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return {};
     if (index < 0 || index >= GetStoredCount())
         return {};
@@ -67,14 +94,14 @@ std::string ScriptStateBag::GetKey(int index) const {
 }
 
 ScriptStateValueType ScriptStateBag::GetType(const std::string &key) const {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return ScriptStateValueType::Empty;
     const auto it = m_Values.find(key);
     return it == m_Values.end() ? ScriptStateValueType::Empty : it->second.Type;
 }
 
 void ScriptStateBag::SetBool(const std::string &key, bool value) {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return;
     Value &entry = m_Values[key];
     entry = Value();
@@ -83,7 +110,7 @@ void ScriptStateBag::SetBool(const std::string &key, bool value) {
 }
 
 bool ScriptStateBag::GetBool(const std::string &key, bool defaultValue) const {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return defaultValue;
     const auto it = m_Values.find(key);
     return it != m_Values.end() && it->second.Type == ScriptStateValueType::Bool
@@ -92,7 +119,7 @@ bool ScriptStateBag::GetBool(const std::string &key, bool defaultValue) const {
 }
 
 void ScriptStateBag::SetInt(const std::string &key, int value) {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return;
     Value &entry = m_Values[key];
     entry = Value();
@@ -101,7 +128,7 @@ void ScriptStateBag::SetInt(const std::string &key, int value) {
 }
 
 int ScriptStateBag::GetInt(const std::string &key, int defaultValue) const {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return defaultValue;
     const auto it = m_Values.find(key);
     return it != m_Values.end() && it->second.Type == ScriptStateValueType::Int
@@ -110,7 +137,7 @@ int ScriptStateBag::GetInt(const std::string &key, int defaultValue) const {
 }
 
 void ScriptStateBag::SetFloat(const std::string &key, float value) {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return;
     Value &entry = m_Values[key];
     entry = Value();
@@ -119,7 +146,7 @@ void ScriptStateBag::SetFloat(const std::string &key, float value) {
 }
 
 float ScriptStateBag::GetFloat(const std::string &key, float defaultValue) const {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return defaultValue;
     const auto it = m_Values.find(key);
     return it != m_Values.end() && it->second.Type == ScriptStateValueType::Float
@@ -128,7 +155,7 @@ float ScriptStateBag::GetFloat(const std::string &key, float defaultValue) const
 }
 
 void ScriptStateBag::SetString(const std::string &key, const std::string &value) {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return;
     Value &entry = m_Values[key];
     entry = Value();
@@ -137,7 +164,7 @@ void ScriptStateBag::SetString(const std::string &key, const std::string &value)
 }
 
 std::string ScriptStateBag::GetString(const std::string &key, const std::string &defaultValue) const {
-    if (!m_ScriptAccessEnabled)
+    if (!m_Auth.Enabled)
         return defaultValue;
     const auto it = m_Values.find(key);
     return it != m_Values.end() && it->second.Type == ScriptStateValueType::String

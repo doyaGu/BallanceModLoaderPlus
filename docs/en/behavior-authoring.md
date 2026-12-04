@@ -740,16 +740,19 @@ Close the placement Patch before the Instance so the graph is restored before th
 
 ## 10. AngelScript
 
-When CKAngelScript is enabled, each Script Mod receives an owner-scoped
-`BML::Behavior` projection of the same model. There is no Session to open
-manually: `Use`, `Find`, `Describe`, `Inspect`, `Edit`, and `CreateScript` use
-the current Script Mod's identity. Before unload or hot reload, BML retires the
-Run, Watch, Patch, Plan, Script, and callback objects created through it.
-The projection uses only this C++ facade and the Session BML opens for the
-Script Mod, which the script Hook Block service shares.
+When CKAngelScript is enabled, each Script Mod accesses an owner-scoped
+`BML::Behavior::Session@` through `ctx.Behavior()` (`const BML::Context &in ctx`).
+`Use`, `Find`, `Describe`, `Inspect`, `Edit`, `CreateScript`, `ReadInstallations`,
+and hook block creation (`CreateHook` / `InsertHookAfter` / `InsertHookBefore` /
+`InsertHookBetween`) are methods on that explicit Session rather than ambient
+globals. Before unload or hot reload, BML retires the Run, Watch, Patch, Plan,
+Script, Hook, and callback objects created through it. The projection uses only
+this C++ facade and the Session BML opens for the Script Mod, which the script
+Hook Block service shares.
 
 ```angelscript
-auto@ block = BML::Behavior::Find("My Building Block", "My Category")
+auto@ behavior = ctx.Behavior();
+auto@ block = behavior.Find("My Building Block", "My Category")
     .Settings({
         BML::Behavior::SlotValue("Mode", BML::Behavior::Value(2))
     })

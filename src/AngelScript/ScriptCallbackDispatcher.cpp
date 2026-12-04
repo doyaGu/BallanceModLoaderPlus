@@ -331,7 +331,9 @@ bool ScriptCallbackDispatcher::Cache(ScriptDiagnostic &diagnostic) {
     return true;
 }
 
-bool ScriptCallbackDispatcher::Release(ScriptDiagnostic *diagnostic) {
+bool ScriptCallbackDispatcher::Release(ScriptDiagnostic *diagnostic, bool *outRetryable) {
+    if (outRetryable)
+        *outRetryable = false;
     m_EntryScriptObject = nullptr;
     if (!m_Runtime) {
         for (auto &method : m_Methods)
@@ -342,12 +344,14 @@ bool ScriptCallbackDispatcher::Release(ScriptDiagnostic *diagnostic) {
     }
 
     bool ok = true;
+    bool allFailuresRetryable = true;
     ScriptDiagnostic firstFailure;
     for (CKAngelScriptMethod *&method : m_Methods) {
         ScriptDiagnostic releaseDiagnostic;
         if (!m_Runtime->ReleaseMethod(m_Context, method, &releaseDiagnostic)) {
             if (ok)
                 firstFailure = releaseDiagnostic;
+            allFailuresRetryable = allFailuresRetryable && (releaseDiagnostic.Status == CKAS_INUSE);
             ok = false;
         }
     }
@@ -356,17 +360,22 @@ bool ScriptCallbackDispatcher::Release(ScriptDiagnostic *diagnostic) {
         if (!m_Runtime->ReleaseMethod(m_Context, m_EntryGuiMethod, &releaseDiagnostic)) {
             if (ok)
                 firstFailure = releaseDiagnostic;
+            allFailuresRetryable = allFailuresRetryable && (releaseDiagnostic.Status == CKAS_INUSE);
             ok = false;
         }
     }
     if (!m_EntryGuiMethod)
         m_EntryGuiTakesFrame = false;
 
-    if (!ok && diagnostic && firstFailure.Message.empty())
-        firstFailure = MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload,
-                                            "Failed to release script callback handles");
-    if (!ok && diagnostic)
-        *diagnostic = firstFailure;
+    if (!ok) {
+        if (outRetryable)
+            *outRetryable = allFailuresRetryable;
+        if (diagnostic && firstFailure.Message.empty())
+            firstFailure = MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload,
+                                                "Failed to release script callback handles");
+        if (diagnostic)
+            *diagnostic = firstFailure;
+    }
     return ok;
 }
 

@@ -22,6 +22,7 @@ enum class OwnerAdmission : uint8_t {
     Active = 0,
     Frozen = 1,
     Retired = 2,
+    Staging = 3,
 };
 
 enum class OwnerKind : uint8_t {
@@ -48,12 +49,19 @@ public:
         std::atomic<OwnerAdmission> Admission{OwnerAdmission::Active};
         std::atomic<uint32_t> ActiveLeases{0};
 
+        [[nodiscard]] bool IsPublished() const noexcept {
+            return Admission.load(std::memory_order_acquire) == OwnerAdmission::Active;
+        }
+
         // Lock-free hot-path lease check (seq_cst Dekker handshake with TryRetireOwner).
-        [[nodiscard]] bool TryPinHotLease(bool allowFrozen = false) noexcept {
+        [[nodiscard]] bool TryPinHotLease(bool allowFrozen = false,
+                                          bool allowStaging = false) noexcept {
             ActiveLeases.fetch_add(1, std::memory_order_seq_cst);
             const OwnerAdmission current = Admission.load(std::memory_order_seq_cst);
-            if (current == OwnerAdmission::Retired ||
-                (!allowFrozen && current != OwnerAdmission::Active)) {
+            const bool allowed = (current == OwnerAdmission::Active) ||
+                                 (allowStaging && current == OwnerAdmission::Staging) ||
+                                 (allowFrozen && current == OwnerAdmission::Frozen);
+            if (!allowed) {
                 ActiveLeases.fetch_sub(1, std::memory_order_release);
                 return false;
             }
@@ -104,8 +112,14 @@ public:
             return m_Entry ? m_Entry->Kind : OwnerKind::Native;
         }
         [[nodiscard]] bool IsFrozen() const noexcept {
+            if (!m_Entry)
+                return false;
+            const OwnerAdmission admission = m_Entry->Admission.load(std::memory_order_acquire);
+            return admission == OwnerAdmission::Frozen || admission == OwnerAdmission::Retired;
+        }
+        [[nodiscard]] bool IsStaging() const noexcept {
             return m_Entry &&
-                   m_Entry->Admission.load(std::memory_order_acquire) != OwnerAdmission::Active;
+                   m_Entry->Admission.load(std::memory_order_acquire) == OwnerAdmission::Staging;
         }
 
         void Release() noexcept {
@@ -175,7 +189,11 @@ public:
     // Issues a unique monotonic capability handle for one activation/generation.
     [[nodiscard]] int IssueOwner(std::string ownerId, ModRecord *mod, void *moduleHandle,
                                  uint64_t generation, OwnerKind kind,
-                                 BML_ModContextHandle &outHandle) noexcept;
+                                 BML_ModContextHandle &outHandle,
+                                 OwnerAdmission initialAdmission = OwnerAdmission::Active) noexcept;
+
+    [[nodiscard]] bool PublishOwner(BML_ModContextHandle handle) noexcept;
+    [[nodiscard]] bool IsOwnerPublished(BML_ModContextHandle handle) const noexcept;
 
     // Resolves a handle and pins a non-blocking OwnerLease while returning status.
     [[nodiscard]] int TryAcquireOwnerLease(BML_ModContextHandle handle, bool allowFrozen,

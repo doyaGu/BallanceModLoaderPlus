@@ -1,2704 +1,375 @@
-#include "BML/Gameplay.hpp"
 #include "AngelScriptBindings.h"
-
-#include "Loader/ModContext.h"
-#include "Loader/ModDefinitionValidation.h"
-
-#include <string>
-
-#include "BML/BML.h"
-#include "UI/BuiHost.h"
-#include "BML/DataShare.h"
-#include "Config/Config.h"
-#include "BML/Types.h"
-#include "Hooks/InputHook.h"
-#include "Logging/Logger.h"
 
 #if BML_ENABLE_ANGELSCRIPT
 
-#include "Engine/DataArray.h"
-
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <iterator>
-#include <new>
+#include <string>
 #include <string_view>
 #include <vector>
-#include <utility>
-
-#include "ScriptStringInterop.h"
 
 #include <angelscript.h>
 
+#include "AngelScript/AngelScriptImGuiBindings.h"
+#include "AngelScript/Bindings/ScriptBindingContext.h"
+#include "AngelScript/Bindings/ScriptBindingsCommands.h"
+#include "AngelScript/Bindings/ScriptBindingsConfig.h"
+#include "AngelScript/Bindings/ScriptBindingsCore.h"
+#include "AngelScript/Bindings/ScriptBindingsDataShare.h"
+#include "AngelScript/Bindings/ScriptBindingsEngine.h"
+#include "AngelScript/Bindings/ScriptBindingsEvents.h"
+#include "AngelScript/Bindings/ScriptBindingsGameplay.h"
+#include "AngelScript/Bindings/ScriptBindingsImc.h"
+#include "AngelScript/Bindings/ScriptBindingsInput.h"
+#include "AngelScript/Bindings/ScriptBindingsTimers.h"
+#include "AngelScript/Bindings/ScriptBindingsUi.h"
+#include "AngelScript/CKAngelScriptAdapter.h"
+#include "AngelScript/ScriptBehavior.h"
 #include "AngelScript/generated/BMLImGuiAngelScriptBindings.h"
-#include "AngelScriptImGuiBindings.h"
-#include "CKAngelScriptAdapter.h"
-#include "ScriptApiSurface.h"
-#include "ScriptAvailabilityLogLimiter.h"
-#include "ScriptCallbackEvents.h"
-#include "ScriptDataShareService.h"
-#include "ScriptEventService.h"
-#include "ScriptFunctionSupport.h"
-#include "ScriptHookBlockService.h"
-#include "ScriptImcRecord.h"
-#include "ScriptRuntimeScope.h"
-#include "ScriptImcService.h"
-#include "ScriptMenuPageService.h"
-#include "ScriptMod.h"
-#include "ScriptRuntimeScope.h"
-#include "ScriptModContextView.h"
-#include "ScriptBuiltinFacade.h"
-#include "ScriptBehavior.h"
-#include "ScriptModRuntime.h"
-#include "ScriptStateBag.h"
-#include "ScriptTimerService.h"
-#include "UI/GameFontCatalog.h"
-#include "Behavior/Block.h"
-#include "BML/Behavior/Blocks.hpp"
-#include "UI/Overlay.h"
+#include "Loader/ModContext.h"
+#include "Logging/Logger.h"
 
-static constexpr const char *kExtensionName = "BML";
-static constexpr CKDWORD kRegistrationRetryTicks = 300;
+namespace {
 
-static CKAngelScriptAdapter g_AngelScriptHost;
-static std::string g_LastRegistrationError;
-static BML::ScriptAvailabilityLogLimiter g_UnavailableLogLimiter;
-static CKDWORD g_NextRegistrationAttemptTick = 0;
+constexpr const char *kExtensionName = "BML";
+constexpr CKDWORD kRegistrationRetryTicks = 300;
+constexpr std::string_view kScriptModulePrefix = "bml.script.entry.";
+constexpr std::string_view kReplacementModulePrefix = "__ckas_replace_candidate_";
+constexpr int kMaxGarbageCollectionPasses = 8;
+constexpr asDWORD kGarbageCollectionFlags =
+    asGC_FULL_CYCLE | asGC_DESTROY_GARBAGE | asGC_DETECT_GARBAGE;
 
-static ModContext *GetActiveContext() {
-    ModContext *context = BML_GetModContext();
-    return context && context->IsInited() ? context : nullptr;
+bool IsBmlOwnedScriptModuleName(std::string_view moduleName) {
+    return moduleName.starts_with(kScriptModulePrefix) ||
+           (moduleName.starts_with(kReplacementModulePrefix) &&
+            moduleName.find(kScriptModulePrefix) != std::string_view::npos);
 }
 
-static bool RequireContext(ModContext *&context) {
-    context = GetActiveContext();
-    return context != nullptr;
-}
-
-static bool RequireLoadedContext(ModContext *&context) {
-    return RequireContext(context) && context->AreModsLoaded();
-}
-
-static std::string CopyAndFree(char *value) {
-    if (!value)
-        return {};
-    std::string result(value);
-    BML_FreeString(value);
-    return result;
-}
-
-std::string BMLAS_GetVersion() { return BML_VERSION; }
-int BMLAS_GetVersionMajor() { return BML_MAJOR_VERSION; }
-int BMLAS_GetVersionMinor() { return BML_MINOR_VERSION; }
-int BMLAS_GetVersionPatch() { return BML_PATCH_VERSION; }
-
-bool BMLAS_IsValidModVersion(const std::string &version) {
-    return BML::ModVersion::Parse(version).has_value();
-}
-
-bool BMLAS_CompareModVersion(const std::string &left, const std::string &right, int &order) {
-    order = 0;
-    const auto leftVersion = BML::ModVersion::Parse(left);
-    const auto rightVersion = BML::ModVersion::Parse(right);
-    if (!leftVersion || !rightVersion)
-        return false;
-    const auto comparison = leftVersion->ComparePrecedence(*rightVersion);
-    order = comparison < 0 ? -1 : (comparison > 0 ? 1 : 0);
-    return true;
-}
-
-bool BMLAS_MeetsModVersion(const std::string &version, const std::string &minimum) {
-    const auto provided = BML::ModVersion::Parse(version);
-    return provided && BML::MeetsModVersion(*provided, minimum);
-}
-
-std::string BMLAS_GetErrorString(int errorCode) {
-    const char *message = BML_GetErrorString(errorCode);
-    return message ? message : "";
-}
-
-static void BMLAS_SetActiveContextException(const char *message) {
-    const CKAngelScriptAdapter::Api &api = g_AngelScriptHost.GetApi();
-    CKAngelScript *angelScript = g_AngelScriptHost.GetAngelScript();
-    if (!api.InitResult || !api.SetActiveContextException || !angelScript)
+void CollectScriptModuleNames(asIScriptEngine *engine, std::vector<std::string> &names) {
+    names.clear();
+    if (!engine)
         return;
+    const asUINT count = engine->GetModuleCount();
+    names.reserve(count);
+    for (asUINT index = 0; index < count; ++index) {
+        asIScriptModule *module = engine->GetModuleByIndex(index);
+        const char *name = module ? module->GetName() : nullptr;
+        if (name && name[0])
+            names.emplace_back(name);
+    }
+}
 
+void CollectGarbage(asIScriptEngine *engine) {
+    if (!engine)
+        return;
+    for (int pass = 0; pass < kMaxGarbageCollectionPasses; ++pass) {
+        if (engine->GarbageCollect(kGarbageCollectionFlags) == 0)
+            break;
+    }
+}
+
+bool ReleaseBmlOwnedScriptModules(const CKAngelScriptAdapter::Api &api,
+                                  CKAngelScript *angelScript,
+                                  asIScriptEngine *engine,
+                                  ModContext *context) {
+    if (!engine || !api.InitResult || !api.UnloadModule || !angelScript)
+        return false;
+
+    bool released = true;
+    std::vector<std::string> names;
+    CollectScriptModuleNames(engine, names);
+    for (const std::string &name : names) {
+        if (!IsBmlOwnedScriptModuleName(name))
+            continue;
+
+        CKAngelScriptResult result = {};
+        api.InitResult(&result);
+        const CKAS_STATUS status = api.UnloadModule(angelScript, name.c_str(), &result);
+        if (status == CKAS_OK || status == CKAS_NOTFOUND)
+            continue;
+
+        // A failed public unload means CKAngelScript still owns live handles,
+        // imports, components, or async work for this module. Bypassing that
+        // state machine with asIScriptModule::Discard would leave its registry
+        // pointing at discarded code.
+        released = false;
+        if (context && context->GetLogger()) {
+            context->GetLogger()->Warn(
+                "Failed to release BML AngelScript module '%s': %s", name.c_str(),
+                CKAngelScriptAdapter::FormatResult(status, result).c_str());
+        }
+    }
+    return released;
+}
+
+bool ReleaseAngelScriptBindingConsumers(const CKAngelScriptAdapter::Api &api,
+                                        CKAngelScript *angelScript,
+                                        ModContext *context,
+                                        asIScriptEngine **outEngine) {
+    if (outEngine)
+        *outEngine = nullptr;
+    if (!api.InitResult || !api.BorrowEngine || !angelScript) {
+        if (context && context->GetLogger()) {
+            context->GetLogger()->Warn(
+                "Cannot release BML AngelScript modules: cleanup API is unavailable.");
+        }
+        return false;
+    }
+
+    asIScriptEngine *engine = nullptr;
     CKAngelScriptResult result = {};
     api.InitResult(&result);
-    api.SetActiveContextException(angelScript, message ? message : "AngelScript host call failed.", &result);
-}
-
-template <typename T>
-static T *BMLAS_ReportOutOfMemory(T *value, const char *message) {
-    if (!value)
-        BMLAS_SetActiveContextException(message);
-    return value;
-}
-
-static BML::ScriptStateBag *BMLAS_CreateStateBag() {
-    BML::ScriptStateBag *bag = new (std::nothrow) BML::ScriptStateBag();
-    if (!bag)
-        BMLAS_SetActiveContextException("Out of memory creating BML::StateBag.");
-    return bag;
-}
-
-static BML::ScriptImcRecord *BMLAS_CreateImcRecord() {
-    return BMLAS_ReportOutOfMemory(
-        BML::CreateScriptImcRecord(),
-        "Unable to allocate generated IMC record storage.");
-}
-
-static void BMLAS_ReleaseBorrowedImcReply(BML::ScriptImcReply *) {}
-
-std::string BMLAS_GetGameEventName(int event) {
-    return BML::GetScriptGameEventName(event);
-}
-
-static bool BMLAS_IsJoystickIndexValid(int joystick) {
-    return joystick >= CKJOY_1 && joystick < CKMAX_JOY;
-}
-
-static bool BMLAS_IsJoystickButtonIndexValid(int button) {
-    return button >= 0 && button < 32;
-}
-
-static bool BMLAS_IsObjectValid(CKObject *object) {
-    ModContext *context = GetActiveContext();
-    CKContext *engine = context ? context->GetCKContext() : nullptr;
-    if (!engine || !object)
-        return false;
-
-    const XObjectPointerArray &objects = engine->GetObjectListByType(CKCID_OBJECT, TRUE);
-    for (XObjectPointerArray::ConstIterator it = objects.Begin(); it != objects.End(); ++it) {
-        if (*it == object)
-            return !object->IsToBeDeleted();
-    }
-    return false;
-}
-
-static int BMLAS_GetObjectId(CKObject *object) {
-    return object ? static_cast<int>(object->GetID()) : 0;
-}
-
-static std::string BMLAS_GetObjectName(CKObject *object) {
-    CKSTRING name = object ? object->GetName() : nullptr;
-    return name ? name : "";
-}
-
-static int BMLAS_GetObjectClassId(CKObject *object) {
-    return object ? static_cast<int>(object->GetClassID()) : 0;
-}
-
-static bool BMLAS_IsObjectVisible(CKObject *object) {
-    return object && object->IsVisible();
-}
-
-static bool BMLAS_IsObjectDynamic(CKObject *object) {
-    return object && object->IsDynamic();
-}
-
-static int BMLAS_GetBeObjectPriority(CKBeObject *object) {
-    return object ? object->GetPriority() : 0;
-}
-
-static int BMLAS_GetBeObjectScriptCount(CKBeObject *object) {
-    return object ? object->GetScriptCount() : 0;
-}
-
-static int BMLAS_GetBeObjectAttributeCount(CKBeObject *object) {
-    return object ? object->GetAttributeCount() : 0;
-}
-
-static VxVector BMLAS_Get3dEntityPosition(CK3dEntity *entity) {
-    VxVector position = VxVector(0.0f, 0.0f, 0.0f);
-    if (entity)
-        entity->GetPosition(&position);
-    return position;
-}
-
-static VxVector BMLAS_Get3dEntityScale(CK3dEntity *entity, bool local) {
-    VxVector scale = VxVector(0.0f, 0.0f, 0.0f);
-    if (entity)
-        entity->GetScale(&scale, local ? TRUE : FALSE);
-    return scale;
-}
-
-static int BMLAS_Get3dEntityChildCount(CK3dEntity *entity) {
-    return entity ? entity->GetChildrenCount() : 0;
-}
-
-static CK3dEntity *BMLAS_Get3dEntityParent(CK3dEntity *entity) {
-    return entity ? entity->GetParent() : nullptr;
-}
-
-void BMLAS_SetIC(CKBeObject *object, bool hierarchy) {
-    ModContext *ctx = nullptr;
-    if (RequireContext(ctx) && object)
-        ctx->SetIC(object, hierarchy);
-}
-
-void BMLAS_RestoreIC(CKBeObject *object, bool hierarchy) {
-    ModContext *ctx = nullptr;
-    if (RequireContext(ctx) && object)
-        ctx->RestoreIC(object, hierarchy);
-}
-
-void BMLAS_Show(CKBeObject *object, CK_OBJECT_SHOWOPTION show, bool hierarchy) {
-    ModContext *ctx = nullptr;
-    if (RequireContext(ctx) && object)
-        ctx->Show(object, show, hierarchy);
-}
-
-bool BMLAS_FileExistsUtf8(const std::string &path) { return BML_FileExistsUtf8(path.c_str()) != 0; }
-bool BMLAS_DirectoryExistsUtf8(const std::string &path) { return BML_DirectoryExistsUtf8(path.c_str()) != 0; }
-bool BMLAS_PathExistsUtf8(const std::string &path) { return BML_PathExistsUtf8(path.c_str()) != 0; }
-bool BMLAS_IsPathValidUtf8(const std::string &path) { return BML_IsPathValidUtf8(path.c_str()) != 0; }
-bool BMLAS_IsAbsolutePathUtf8(const std::string &path) { return BML_IsAbsolutePathUtf8(path.c_str()) != 0; }
-bool BMLAS_IsRelativePathUtf8(const std::string &path) { return BML_IsRelativePathUtf8(path.c_str()) != 0; }
-std::string BMLAS_CombinePathUtf8(const std::string &left, const std::string &right) { return CopyAndFree(BML_CombinePathUtf8(left.c_str(), right.c_str())); }
-std::string BMLAS_NormalizePathUtf8(const std::string &path) { return CopyAndFree(BML_NormalizePathUtf8(path.c_str())); }
-std::string BMLAS_GetFileNameUtf8(const std::string &path) { return CopyAndFree(BML_GetFileNameUtf8(path.c_str())); }
-std::string BMLAS_GetExtensionUtf8(const std::string &path) { return CopyAndFree(BML_GetExtensionUtf8(path.c_str()));
-}
-
-std::string BMLAS_RemoveExtensionUtf8(const std::string &path) {
-    return CopyAndFree(BML_RemoveExtensionUtf8(path.c_str()));
-}
-
-static BML::ScriptMod *BMLAS_CurrentScriptMod() {
-    return BML::ScriptModRuntime::GetCurrentScriptMod();
-}
-
-struct BMLAS_PhysicalizeDefinition {
-    bool Fixed = false;
-    float Friction = 0.7f;
-    float Elasticity = 0.4f;
-    float Mass = 1.0f;
-    std::string CollisionGroup;
-    bool StartFrozen = false;
-    bool EnableCollision = true;
-    bool CalcMassCenter = false;
-    float LinearDamp = 0.1f;
-    float RotDamp = 0.1f;
-    std::string CollisionSurface;
-    VxVector MassCenter = VxVector(0.0f, 0.0f, 0.0f);
-};
-
-struct BMLAS_VxRect {
-    float Left = 0.0f;
-    float Top = 0.0f;
-    float Right = 0.0f;
-    float Bottom = 0.0f;
-
-    VxRect ToNative() const {
-        return VxRect(Left, Top, Right, Bottom);
-    }
-};
-
-// ABI v2 math values are intentionally separate from VxVector/VxMatrix.  The
-// field layout is the public row-major ABI layout, not an SDK implementation
-// detail.
-using BMLAS_Vec2 = BML_Vec2;
-using BMLAS_Vec3 = BML_Vec3;
-using BMLAS_Mat4 = BML_Mat4;
-
-struct BMLAS_ObjectLoadOptions {
-    std::string File;
-    bool Rename = true;
-    std::string MasterName;
-    int FilterClass = CKCID_3DOBJECT;
-    bool AddToScene = true;
-    bool ReuseMeshes = true;
-    bool ReuseMaterials = true;
-    bool Dynamic = true;
-};
-
-struct BMLAS_Text2DDefinition {
-    int Font = static_cast<int>(BML::GameFont::None);
-    std::string Text;
-    int Align = 0;
-    BMLAS_VxRect Margin = {2.0f, 2.0f, 2.0f, 2.0f};
-    Vx2DVector Offset = Vx2DVector(0.0f, 0.0f);
-    Vx2DVector ParagraphIndent = Vx2DVector(0.0f, 0.0f);
-    float CaretSize = 0.1f;
-    int Flags = 1;
-};
-
-static void BMLAS_ConstructPhysicalizeDefinition(BMLAS_PhysicalizeDefinition *self) {
-    new (self) BMLAS_PhysicalizeDefinition();
-}
-
-static void BMLAS_CopyConstructPhysicalizeDefinition(const BMLAS_PhysicalizeDefinition &other,
-                                                     BMLAS_PhysicalizeDefinition *self) {
-    new (self) BMLAS_PhysicalizeDefinition(other);
-}
-
-static void BMLAS_DestructPhysicalizeDefinition(BMLAS_PhysicalizeDefinition *self) {
-    self->~BMLAS_PhysicalizeDefinition();
-}
-
-static BMLAS_PhysicalizeDefinition &BMLAS_AssignPhysicalizeDefinition(
-    const BMLAS_PhysicalizeDefinition &other,
-    BMLAS_PhysicalizeDefinition *self) {
-    *self = other;
-    return *self;
-}
-
-using BMLAS_TimerEvent = BML::ScriptTimerEventView;
-using BMLAS_RenderEvent = BML::ScriptRenderEventView;
-using BMLAS_CheatEvent = BML::ScriptCheatEventView;
-using BMLAS_LoadObjectEvent = BML::ScriptLoadObjectEventView;
-using BMLAS_LoadScriptEvent = BML::ScriptLoadScriptEventView;
-using BMLAS_CommandEvent = BML::ScriptCommandEventView;
-using BMLAS_CommandDefinition = BML::ScriptCommandDefinition;
-using BMLAS_MenuPageDefinition = BML::ScriptMenuPageDefinition;
-using BMLAS_ConfigEvent = BML::ScriptConfigEventView;
-using BMLAS_DataShareEvent = BML::ScriptDataShareEventView;
-using BMLAS_PhysicalizeEvent = BML::ScriptPhysicalizeEventView;
-using BMLAS_ObjectEvent = BML::ScriptObjectEventView;
-using BMLAS_HookBlockEvent = BML::ScriptHookBlockEventView;
-
-#define BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(CppType, Suffix)                         \
-    static void BMLAS_Construct##Suffix(CppType *self) { new (self) CppType(); }   \
-    static void BMLAS_CopyConstruct##Suffix(const CppType &other, CppType *self) { \
-        new (self) CppType(other);                                                 \
-    }                                                                              \
-    static void BMLAS_Destruct##Suffix(CppType *self) { self->~CppType(); }        \
-    static CppType &BMLAS_Assign##Suffix(const CppType &other, CppType *self) {    \
-        *self = other;                                                             \
-        return *self;                                                              \
-    }
-
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_VxRect, VxRect)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_Vec2, Vec2)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_Vec3, Vec3)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_Mat4, Mat4)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_ObjectLoadOptions, ObjectLoadOptions)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_Text2DDefinition, Text2DDefinition)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_HookBlockEvent, HookBlockEvent)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_TimerEvent, TimerEvent)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_RenderEvent, RenderEvent)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_CheatEvent, CheatEvent)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_LoadObjectEvent, LoadObjectEvent)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_LoadScriptEvent, LoadScriptEvent)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_CommandEvent, CommandEvent)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_CommandDefinition, CommandDefinition)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_MenuPageDefinition, MenuPageDefinition)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_ConfigEvent, ConfigEvent)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_DataShareEvent, DataShareEvent)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_PhysicalizeEvent, PhysicalizeEvent)
-BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS(BMLAS_ObjectEvent, ObjectEvent)
-
-#undef BMLAS_DEFINE_VALUE_TYPE_FUNCTIONS
-
-static BML::ScriptModContextView *BMLAS_CreateInvalidModContext() {
-    BML::ScriptModContextView *view = new (std::nothrow) BML::ScriptModContextView();
-    if (!view)
-        BMLAS_SetActiveContextException("Out of memory creating BML::Context.");
-    return view;
-}
-
-static void BMLAS_ReleaseModContext(BML::ScriptModContextView *view) {
-    delete view;
-}
-
-static BML::ScriptModContextView &BMLAS_AssignModContext(const BML::ScriptModContextView &other,
-                                                         BML::ScriptModContextView *self) {
-    *self = other;
-    return *self;
-}
-
-static bool BMLAS_BorrowCurrentContext(BML::ScriptModContextView &outContext) {
-    outContext = BML::ScriptModContextView();
-    BML::ScriptMod *owner = BMLAS_CurrentScriptMod();
-    BML::ScriptModContextView *view = owner ? owner->BorrowContextView() : nullptr;
-    if (!view || BML::ScriptRuntimeAccess(*view).Code() != BML_OK)
-        return false;
-    outContext = *view;
-    return true;
-}
-
-class BMLAS_ObjectLoadResult {
-public:
-    BMLAS_ObjectLoadResult(CKContext *context, bool success, CK_ID mainObjectId, std::vector<CK_ID> objectIds)
-        : m_Context(context), m_Success(success), m_MainObjectId(mainObjectId), m_ObjectIds(std::move(objectIds)) {}
-
-    void AddRef() { ++m_RefCount; }
-
-    void Release() {
-        if (--m_RefCount == 0)
-            delete this;
-    }
-
-    bool IsSuccess() const { return m_Success; }
-
-    int GetCount() const { return static_cast<int>(m_ObjectIds.size()); }
-
-    CKObject *BorrowMainObject() const {
-        return Resolve(m_MainObjectId);
-    }
-
-    CKObject *BorrowObject(int index) const {
-        if (index < 0 || index >= GetCount())
-            return nullptr;
-        return Resolve(m_ObjectIds[static_cast<std::size_t>(index)]);
-    }
-
-private:
-    CKObject *Resolve(CK_ID id) const {
-        return m_Context && id != 0 ? m_Context->GetObject(id) : nullptr;
-    }
-
-    int m_RefCount = 1;
-    CKContext *m_Context = nullptr;
-    bool m_Success = false;
-    CK_ID m_MainObjectId = 0;
-    std::vector<CK_ID> m_ObjectIds;
-};
-
-static BMLAS_ObjectLoadResult *BMLAS_CreateObjectLoadResult(CKContext *context,
-                                                            bool success,
-                                                            CK_ID mainObjectId,
-                                                            std::vector<CK_ID> objectIds) {
-    BMLAS_ObjectLoadResult *result = new (std::nothrow) BMLAS_ObjectLoadResult(context,
-                                                                               success,
-                                                                               mainObjectId,
-                                                                               std::move(objectIds));
-    if (!result)
-        BMLAS_SetActiveContextException("Out of memory creating BML::ObjectLoadResult.");
-    return result;
-}
-
-static BMLAS_ObjectLoadResult *BMLAS_CK_LoadObject(const BMLAS_ObjectLoadOptions &options) {
-    ModContext *ctx = nullptr;
-    if (!RequireLoadedContext(ctx))
-        return BMLAS_CreateObjectLoadResult(nullptr, false, 0, {});
-
-    BML::Behavior::Blocks::ObjectLoad::Options definition;
-    definition.File = options.File;
-    definition.MasterName = options.MasterName;
-    definition.FilterClass = static_cast<CK_CLASSID>(options.FilterClass);
-    definition.AddToScene = options.AddToScene ? TRUE : FALSE;
-    definition.ReuseMeshes = options.ReuseMeshes ? TRUE : FALSE;
-    definition.ReuseMaterials = options.ReuseMaterials ? TRUE : FALSE;
-    definition.Dynamic = options.Dynamic ? TRUE : FALSE;
-    const auto [loaded, master] = ctx->EngineCalls().LoadObjects(definition, options.Rename);
-    std::vector<CK_ID> objects;
-    if (loaded)
-        objects.assign(loaded->Begin(), loaded->End());
-    const CK_ID masterId = master ? master->GetID() : 0;
-    return BMLAS_CreateObjectLoadResult(ctx->GetCKContext(), loaded || master,
-                                        masterId, std::move(objects));
-}
-
-static BML::GameFont BMLAS_ToGameFont(int value) {
-    if (value < static_cast<int>(BML::GameFont::None) ||
-        value > static_cast<int>(BML::GameFont::CreditsBig)) {
-        return BML::GameFont::None;
-    }
-    return static_cast<BML::GameFont>(value);
-}
-
-static CKBehavior *BMLAS_Text_Create2DText(CKBehavior *ownerScript,
-                                           CK2dEntity *target,
-                                           const BMLAS_Text2DDefinition &definition,
-                                           CKMaterial *backgroundMaterial,
-                                           CKMaterial *caretMaterial) {
-    ModContext *ctx = nullptr;
-    if (!ownerScript || !target || !RequireLoadedContext(ctx))
-        return nullptr;
-
-    BML::Behavior::Blocks::Text2D::Options recipe;
-    recipe.Target = target;
-    recipe.FontIndex = ctx->GetGameFonts().Resolve(BMLAS_ToGameFont(definition.Font));
-    recipe.Text = definition.Text;
-    recipe.Alignment = definition.Align;
-    recipe.Margin = definition.Margin.ToNative();
-    recipe.Offset = definition.Offset;
-    recipe.ParagraphIndentation = definition.ParagraphIndent;
-    recipe.BackgroundMaterial = backgroundMaterial;
-    recipe.CaretSize = definition.CaretSize;
-    recipe.CaretMaterial = caretMaterial;
-    recipe.Flags = definition.Flags;
-    return ctx->EngineCalls().CreateUnmanaged(
-        ownerScript, BML::Behavior::Internal::BlockSpec::From(recipe));
-}
-
-static CKBehavior *BMLAS_Text_Create2DTextDefaultMaterials(CKBehavior *ownerScript,
-                                                          CK2dEntity *target,
-                                                          const BMLAS_Text2DDefinition &definition) {
-    return BMLAS_Text_Create2DText(ownerScript, target, definition, nullptr, nullptr);
-}
-
-static void BMLAS_CK_Set3dEntityPosition(CK3dEntity *entity, const VxVector &position) {
-    if (entity)
-        entity->SetPosition(&position);
-}
-
-static void BMLAS_CK_Set3dEntityScale(CK3dEntity *entity, const VxVector &scale, bool local) {
-    if (entity)
-        entity->SetScale(&scale, FALSE, local ? TRUE : FALSE);
-}
-
-static CK3dEntity *BMLAS_CK_Borrow3dEntityChild(CK3dEntity *entity, int index) {
-    if (!entity || index < 0 || index >= entity->GetChildrenCount())
-        return nullptr;
-    return entity->GetChild(index);
-}
-
-static bool BMLAS_CK_HasDataArrayCell(CKDataArray *array, int row, int column) {
-    return array && row >= 0 && column >= 0 && row < array->GetRowCount() && column < array->GetColumnCount();
-}
-
-static int BMLAS_CK_GetDataArrayRowCount(CKDataArray *array) {
-    return array ? array->GetRowCount() : 0;
-}
-
-static int BMLAS_CK_GetDataArrayColumnCount(CKDataArray *array) {
-    return array ? array->GetColumnCount() : 0;
-}
-
-static int BMLAS_CK_FindDataArrayColumn(CKDataArray *array, const std::string &name) {
-    return BML::CKData::FindColumn(array, name);
-}
-
-static std::string BMLAS_CK_GetDataArrayString(CKDataArray *array,
-                                               int row,
-                                               int column,
-                                               const std::string &defaultValue) {
-    std::string value;
-    return BML::CKData::ReadString(array, row, column, value) ? value : defaultValue;
-}
-
-static bool BMLAS_CK_GetDataArrayBool(CKDataArray *array, int row, int column, bool defaultValue) {
-    if (!BMLAS_CK_HasDataArrayCell(array, row, column))
-        return defaultValue;
-    int value = defaultValue ? 1 : 0;
-    return array->GetElementValue(row, column, &value) ? value != 0 : defaultValue;
-}
-
-static int BMLAS_CK_GetDataArrayInt(CKDataArray *array, int row, int column, int defaultValue) {
-    if (!BMLAS_CK_HasDataArrayCell(array, row, column))
-        return defaultValue;
-    int value = defaultValue;
-    return array->GetElementValue(row, column, &value) ? value : defaultValue;
-}
-
-static float BMLAS_CK_GetDataArrayFloat(CKDataArray *array, int row, int column, float defaultValue) {
-    if (!BMLAS_CK_HasDataArrayCell(array, row, column))
-        return defaultValue;
-    float value = defaultValue;
-    return array->GetElementValue(row, column, &value) ? value : defaultValue;
-}
-
-static bool BMLAS_CK_SetDataArrayString(CKDataArray *array,
-                                        int row,
-                                        int column,
-                                        const std::string &value) {
-    return BML::CKData::WriteString(array, row, column, value);
-}
-
-static bool BMLAS_CK_SetDataArrayBool(CKDataArray *array, int row, int column, bool value) {
-    if (!BMLAS_CK_HasDataArrayCell(array, row, column))
-        return false;
-    int stored = value ? 1 : 0;
-    return array->SetElementValue(row, column, &stored) != 0;
-}
-
-static bool BMLAS_CK_SetDataArrayInt(CKDataArray *array, int row, int column, int value) {
-    return BMLAS_CK_HasDataArrayCell(array, row, column) && array->SetElementValue(row, column, &value) != 0;
-}
-
-static bool BMLAS_CK_SetDataArrayFloat(CKDataArray *array, int row, int column, float value) {
-    return BMLAS_CK_HasDataArrayCell(array, row, column) && array->SetElementValue(row, column, &value) != 0;
-}
-
-static BML::Behavior::Blocks::Physicalize::Options BMLAS_MakePhysicalizeOptions(
-    CK3dEntity *target, const BMLAS_PhysicalizeDefinition &definition) {
-    BML::Behavior::Blocks::Physicalize::Options recipe;
-    recipe.Target = target;
-    recipe.Fixed = definition.Fixed;
-    recipe.Friction = definition.Friction;
-    recipe.Elasticity = definition.Elasticity;
-    recipe.Mass = definition.Mass;
-    recipe.CollisionGroup = definition.CollisionGroup;
-    recipe.StartFrozen = definition.StartFrozen;
-    recipe.EnableCollision = definition.EnableCollision;
-    recipe.CalculateMassCenter = definition.CalcMassCenter;
-    recipe.LinearDamping = definition.LinearDamp;
-    recipe.RotationalDamping = definition.RotDamp;
-    recipe.CollisionSurface = definition.CollisionSurface;
-    recipe.MassCenter = definition.MassCenter;
-    return recipe;
-}
-
-template <typename Options>
-static Options BMLAS_MakeForceOptions(
-    CK3dEntity *target, const VxVector &position, CK3dEntity *positionReference,
-    const VxVector &direction, CK3dEntity *directionReference, float magnitude) {
-    Options recipe;
-    recipe.Target = target;
-    recipe.Position = position;
-    recipe.PositionReference = positionReference;
-    recipe.Direction = direction;
-    recipe.DirectionReference = directionReference;
-    recipe.Magnitude = magnitude;
-    return recipe;
-}
-
-static bool BMLAS_Physics_HasTarget(CK3dEntity *target, ModContext *&context) {
-    return target && RequireLoadedContext(context);
-}
-
-// A Block that is still pending keeps running in the Loader's Session until
-// it finishes, exactly as the native ExecuteBB call does.
-static bool BMLAS_RunBehavior(ModContext &context, CKBeObject *owner,
-                              const BML::Behavior::Internal::BlockSpec &spec, int input = 0) {
-    const BML::Behavior::Internal::RunResult result = context.EngineCalls().Run(owner, spec, input);
-    return result && result.State != BML::Behavior::Internal::RunState::Failed;
-}
-
-static bool BMLAS_Physics_PhysicalizeConvex(CK3dEntity *target,
-                                            const BMLAS_PhysicalizeDefinition &definition,
-                                            CKMesh *mesh) {
-    ModContext *context = nullptr;
-    if (!BMLAS_Physics_HasTarget(target, context))
-        return false;
-    auto options = BMLAS_MakePhysicalizeOptions(target, definition);
-    options.Geometry = BML::Behavior::Blocks::Physicalize::Shape::Convex;
-    options.Mesh = mesh;
-    return BMLAS_RunBehavior(
-        *context, target, BML::Behavior::Internal::BlockSpec::From(options));
-}
-
-static bool BMLAS_Physics_PhysicalizeBall(CK3dEntity *target,
-                                          const BMLAS_PhysicalizeDefinition &definition,
-                                          const VxVector &center,
-                                          float radius) {
-    ModContext *context = nullptr;
-    if (!BMLAS_Physics_HasTarget(target, context))
-        return false;
-    auto options = BMLAS_MakePhysicalizeOptions(target, definition);
-    options.Geometry = BML::Behavior::Blocks::Physicalize::Shape::Ball;
-    options.Center = center;
-    options.Radius = radius;
-    return BMLAS_RunBehavior(
-        *context, target, BML::Behavior::Internal::BlockSpec::From(options));
-}
-
-static bool BMLAS_Physics_PhysicalizeConcave(CK3dEntity *target,
-                                             const BMLAS_PhysicalizeDefinition &definition,
-                                             CKMesh *mesh) {
-    ModContext *context = nullptr;
-    if (!BMLAS_Physics_HasTarget(target, context))
-        return false;
-    auto options = BMLAS_MakePhysicalizeOptions(target, definition);
-    options.Geometry = BML::Behavior::Blocks::Physicalize::Shape::Concave;
-    options.Mesh = mesh;
-    return BMLAS_RunBehavior(
-        *context, target, BML::Behavior::Internal::BlockSpec::From(options));
-}
-
-static bool BMLAS_Physics_Unphysicalize(CK3dEntity *target) {
-    ModContext *context = nullptr;
-    if (!BMLAS_Physics_HasTarget(target, context))
-        return false;
-    auto options = BMLAS_MakePhysicalizeOptions(
-        target, BMLAS_PhysicalizeDefinition());
-    return BMLAS_RunBehavior(
-        *context, target, BML::Behavior::Internal::BlockSpec::From(options), 1);
-}
-
-static bool BMLAS_Physics_SetForce(CK3dEntity *target,
-                                   const VxVector &position,
-                                   CK3dEntity *positionReference,
-                                   const VxVector &direction,
-                                   CK3dEntity *directionReference,
-                                   float force) {
-    ModContext *context = nullptr;
-    if (!BMLAS_Physics_HasTarget(target, context))
-        return false;
-    return static_cast<bool>(context->PhysicsForce().Set(
-        BMLAS_MakeForceOptions<BML::Behavior::Blocks::PhysicsForce::Options>(
-            target, position, positionReference, direction, directionReference, force)));
-}
-
-static bool BMLAS_Physics_ClearForce(CK3dEntity *target) {
-    ModContext *context = nullptr;
-    if (!BMLAS_Physics_HasTarget(target, context))
-        return false;
-    return static_cast<bool>(context->PhysicsForce().Clear(target));
-}
-
-static bool BMLAS_Physics_Impulse(CK3dEntity *target,
-                                  const VxVector &position,
-                                  CK3dEntity *positionReference,
-                                  const VxVector &direction,
-                                  CK3dEntity *directionReference,
-                                  float impulse) {
-    ModContext *context = nullptr;
-    if (!BMLAS_Physics_HasTarget(target, context))
-        return false;
-    return BMLAS_RunBehavior(*context, target, BML::Behavior::Internal::BlockSpec::From(
-        BMLAS_MakeForceOptions<BML::Behavior::Blocks::PhysicsImpulse::Options>(
-            target, position, positionReference, direction, directionReference, impulse)));
-}
-
-static bool BMLAS_Physics_WakeUp(CK3dEntity *target) {
-    ModContext *context = nullptr;
-    if (!BMLAS_Physics_HasTarget(target, context))
-        return false;
-    return BMLAS_RunBehavior(
-        *context, target, BML::Behavior::Internal::BlockSpec::From(
-            BML::Behavior::Blocks::PhysicsWakeUp::Options{target}));
-}
-
-static int BMLAS_DataShareEventReadBytes(const BML::ScriptDataShareEventView *self, void *array) {
-    if (!self)
-        return BML_ERROR_INVALID_HANDLE;
-    if (!array)
-        return BML_ERROR_INVALID_PARAMETER;
-    if (self->IsRemoved())
-        return BML_ERROR_NOT_FOUND;
-    return BML::CopyBytesToScriptArray(g_AngelScriptHost.GetApi(), array, self->RawBytes());
-}
-
-static std::string BMLAS_MenuPageDefGetTitle(const BMLAS_MenuPageDefinition *self) {
-    return self ? self->Label : std::string();
-}
-
-static void BMLAS_MenuPageDefSetTitle(BMLAS_MenuPageDefinition *self, const std::string &title) {
-    if (self)
-        self->Label = title;
-}
-
-static bool BMLAS_MenuPageDefGetHidden(const BMLAS_MenuPageDefinition *self) {
-    return self ? !self->ShowInDetails : false;
-}
-
-static void BMLAS_MenuPageDefSetHidden(BMLAS_MenuPageDefinition *self, bool hidden) {
-    if (self)
-        self->ShowInDetails = !hidden;
-}
-
-static BML::ScriptHookBlockRef *BMLAS_Hook_Create(CKBehavior *ownerScript,
-                                                  asIScriptFunction *callback,
-                                                  const std::string &name,
-                                                  int inputCount,
-                                                  int outputCount) {
-    BML::ScriptMod *owner = BMLAS_CurrentScriptMod();
-    return owner ? owner->CreateScriptHookBlock(ownerScript, callback, name, inputCount, outputCount) : nullptr;
-}
-
-static BML::ScriptHookBlockRef *BMLAS_Hook_InsertAfter(CKBehavior *ownerScript,
-                                                       CKBehavior *source,
-                                                       asIScriptFunction *callback,
-                                                       const std::string &name,
-                                                       int sourceOutput,
-                                                       int targetInput) {
-    BML::ScriptMod *owner = BMLAS_CurrentScriptMod();
-    return owner ? owner->InsertScriptHookBlockAfter(ownerScript, source, callback, name, sourceOutput, targetInput) : nullptr;
-}
-
-static BML::ScriptHookBlockRef *BMLAS_Hook_InsertBefore(CKBehavior *ownerScript,
-                                                        CKBehavior *target,
-                                                        asIScriptFunction *callback,
-                                                        const std::string &name,
-                                                        int sourceOutput,
-                                                        int targetInput) {
-    BML::ScriptMod *owner = BMLAS_CurrentScriptMod();
-    return owner ? owner->InsertScriptHookBlockBefore(ownerScript, target, callback, name, sourceOutput, targetInput) : nullptr;
-}
-
-static BML::ScriptHookBlockRef *BMLAS_Hook_InsertBetween(CKBehavior *ownerScript,
-                                                         CKBehavior *source,
-                                                         CKBehavior *target,
-                                                         asIScriptFunction *callback,
-                                                         const std::string &name,
-                                                         int sourceOutput,
-                                                         int targetInput) {
-    BML::ScriptMod *owner = BMLAS_CurrentScriptMod();
-    return owner ? owner->InsertScriptHookBlockBetween(ownerScript, source, target, callback, name, sourceOutput, targetInput) : nullptr;
-}
-
-static void BMLAS_HookBlockRefSetEnabled(BML::ScriptHookBlockRef *self, bool enabled) {
-    if (self)
-        self->SetEnabled(enabled);
-}
-
-static void BMLAS_HookBlockRefSetAutoActivateOutputs(BML::ScriptHookBlockRef *self, bool enabled) {
-    if (self)
-        self->SetAutoActivateOutputs(enabled);
-}
-
-
-
-bool BMLAS_UI_BeginRenderCall() {
-    ModContext *ctx = GetActiveContext();
-    BML::ScriptMod *scriptMod = BML::ScriptModRuntime::GetCurrentScriptMod();
-    if (ctx && scriptMod && BuiHost::GetImGuiContext() &&
-        Overlay::ValidateActiveUiDrawForScript(
-            *ctx, &scriptMod->Registration(), scriptMod->OwnerContext())) {
-        return true;
-    }
-
-    static bool logged = false;
-    if (!logged) {
-        logged = true;
-        if (ctx && ctx->GetLogger()) {
-            ctx->GetLogger()->Warn(
-                "BML::Bui drawing calls require an active UI draw callback (OnGUI or Mod Menu page Draw).");
+    const CKAS_STATUS status = api.BorrowEngine(angelScript, &engine, &result);
+    if (status != CKAS_OK || !engine) {
+        if (context && context->GetLogger()) {
+            context->GetLogger()->Warn(
+                "Failed to borrow the AngelScript engine for BML cleanup: %s",
+                CKAngelScriptAdapter::FormatResult(status, result).c_str());
         }
+        return false;
     }
-    return false;
+
+    if (outEngine)
+        *outEngine = engine;
+    CollectGarbage(engine);
+    const bool released = ReleaseBmlOwnedScriptModules(api, angelScript, engine, context);
+    CollectGarbage(engine);
+    return released;
 }
 
-BuiHost::ButtonType BMLAS_UI_ToButtonType(int type) {
-    return type >= 0 && type < BuiHost::BUTTON_COUNT
-               ? static_cast<BuiHost::ButtonType>(type)
-               : BuiHost::BUTTON_COUNT;
-}
+bool TeardownExtensionLocked(ModContext *context,
+                             BML::ScriptExtensionState &state,
+                             bool isRollback) {
+    if (!context)
+        return true;
 
-void BMLAS_UI_SetCursorCoord(float x, float y) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return;
-    BuiHost::ImGuiContextScope scope;
-    ImGui::SetCursorScreenPos(BuiHost::CoordToPixel(ImVec2(x, y)));
-}
-
-float BMLAS_UI_CoordToPixelX(float x) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return 0.0f;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::CoordToPixel(ImVec2(x, 0.0f)).x;
-}
-
-float BMLAS_UI_CoordToPixelY(float y) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return 0.0f;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::CoordToPixel(ImVec2(0.0f, y)).y;
-}
-
-float BMLAS_UI_GetMenuPosX() {
-    if (!BMLAS_UI_BeginRenderCall())
-        return 0.0f;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::GetMenuPos().x;
-}
-
-float BMLAS_UI_GetMenuPosY() {
-    if (!BMLAS_UI_BeginRenderCall())
-        return 0.0f;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::GetMenuPos().y;
-}
-
-float BMLAS_UI_GetMenuSizeX() {
-    if (!BMLAS_UI_BeginRenderCall())
-        return 0.0f;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::GetMenuSize().x;
-}
-
-float BMLAS_UI_GetMenuSizeY() {
-    if (!BMLAS_UI_BeginRenderCall())
-        return 0.0f;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::GetMenuSize().y;
-}
-
-int BMLAS_UI_CalcPageCount(int totalCount, int pageSize) {
-    return BuiHost::CalcPageCount(totalCount, pageSize);
-}
-
-bool BMLAS_UI_CanPrevPage(int pageIndex) {
-    return BuiHost::CanPrevPage(pageIndex);
-}
-
-bool BMLAS_UI_CanNextPage(int pageIndex, int totalCount, int pageSize) {
-    return BuiHost::CanNextPage(pageIndex, totalCount, pageSize);
-}
-
-bool BMLAS_UI_MainButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::MainButton(label.c_str());
-}
-
-bool BMLAS_UI_OkButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::OkButton(label.c_str());
-}
-
-bool BMLAS_UI_BackButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::BackButton(label.c_str());
-}
-
-bool BMLAS_UI_OptionButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::OptionButton(label.c_str());
-}
-
-bool BMLAS_UI_LevelButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::LevelButton(label.c_str());
-}
-
-bool BMLAS_UI_LevelButtonSelected(const std::string &label, bool &selected) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::LevelButton(label.c_str(), &selected);
-}
-
-bool BMLAS_UI_SmallButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::SmallButton(label.c_str());
-}
-
-bool BMLAS_UI_SmallButtonSelected(const std::string &label, bool &selected) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::SmallButton(label.c_str(), &selected);
-}
-
-bool BMLAS_UI_LeftButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::LeftButton(label.c_str());
-}
-
-bool BMLAS_UI_RightButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::RightButton(label.c_str());
-}
-
-bool BMLAS_UI_PlusButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::PlusButton(label.c_str());
-}
-
-bool BMLAS_UI_MinusButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::MinusButton(label.c_str());
-}
-
-bool BMLAS_UI_KeyButton(const std::string &label, bool &toggled, int &keyChord) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    ImGuiKeyChord nativeChord = static_cast<ImGuiKeyChord>(keyChord);
-    const bool changed = BuiHost::KeyButton(label.c_str(), &toggled, &nativeChord);
-    keyChord = static_cast<int>(nativeChord);
-    return changed;
-}
-
-void BMLAS_UI_Title(const std::string &text, float y, float scale) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return;
-    BuiHost::ImGuiContextScope scope;
-    BuiHost::Title(text.c_str(), y, scale);
-}
-
-void BMLAS_UI_WrappedText(const std::string &text, float width, float baseX, float scale) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return;
-    BuiHost::ImGuiContextScope scope;
-    BuiHost::WrappedText(text.c_str(), width, baseX, scale);
-}
-
-bool BMLAS_UI_NavLeft(float x, float y) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::NavLeft(x, y);
-}
-
-bool BMLAS_UI_NavRight(float x, float y) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::NavRight(x, y);
-}
-
-bool BMLAS_UI_NavBack(float x, float y) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::NavBack(x, y);
-}
-
-bool BMLAS_UI_YesNoButton(const std::string &label, bool &value) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::YesNoButton(label.c_str(), &value);
-}
-
-bool BMLAS_UI_RadioButtonText(const std::string &label, int &currentItem, const std::string &itemsText) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    std::vector<std::string> items;
-    std::size_t start = 0;
-    while (start <= itemsText.size()) {
-        const std::size_t end = itemsText.find('\n', start);
-        std::string item = end == std::string::npos
-                               ? itemsText.substr(start)
-                               : itemsText.substr(start, end - start);
-        if (!item.empty() && item.back() == '\r')
-            item.pop_back();
-        if (!item.empty())
-            items.push_back(std::move(item));
-        if (end == std::string::npos)
-            break;
-        start = end + 1;
-    }
-    if (items.empty())
-        return false;
-
-    std::vector<const char *> itemPointers;
-    itemPointers.reserve(items.size());
-    for (const std::string &item : items)
-        itemPointers.push_back(item.c_str());
-    return BuiHost::RadioButton(label.c_str(), &currentItem, itemPointers.data(), static_cast<int>(itemPointers.size()));
-}
-
-bool BMLAS_UI_InputTextButton(const std::string &label, std::string &text, int maxLength) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    if (maxLength < 1)
-        maxLength = 1;
-    if (maxLength > 4096)
-        maxLength = 4096;
-    std::vector<char> buffer(static_cast<std::size_t>(maxLength) + 1, '\0');
-    std::strncpy(buffer.data(), text.c_str(), buffer.size() - 1);
-    const bool changed = BuiHost::InputTextButton(label.c_str(), buffer.data(), buffer.size());
-    if (changed)
-        text = buffer.data();
-    return changed;
-}
-
-bool BMLAS_UI_InputIntButton(const std::string &label, int &value, int step, int stepFast) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::InputIntButton(label.c_str(), &value, step, stepFast);
-}
-
-bool BMLAS_UI_InputFloatButton(const std::string &label, float &value, float step, float stepFast) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::InputFloatButton(label.c_str(), &value, step, stepFast);
-}
-
-bool BMLAS_UI_ColorButton(const std::string &label, ImVec4 &color) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::ColorButton(label.c_str(), &color);
-}
-
-bool BMLAS_UI_SearchBar(std::string &text, float x, float y, float width) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    char buffer[512] = {};
-    std::strncpy(buffer, text.c_str(), sizeof(buffer) - 1);
-    const bool changed = BuiHost::SearchBar(buffer, sizeof(buffer), x, y, width);
-    if (changed)
-        text = buffer;
-    return changed;
-}
-
-void BMLAS_UI_PlayMenuClickSound() {
-    BuiHost::PlayMenuClickSound();
-}
-
-int BMLAS_UI_CKKeyToImGuiKey(CKKEYBOARD key) {
-    return static_cast<int>(BuiHost::CKKeyToImGuiKey(key));
-}
-
-CKKEYBOARD BMLAS_UI_ImGuiKeyToCKKey(int key) {
-    return BuiHost::ImGuiKeyToCKKey(static_cast<ImGuiKey>(key));
-}
-
-std::string BMLAS_UI_KeyChordToString(int keyChord) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return {};
-    BuiHost::ImGuiContextScope scope;
-    char buffer[128] = {};
-    return BuiHost::KeyChordToString(static_cast<ImGuiKeyChord>(keyChord), buffer, sizeof(buffer)) ? buffer : "";
-}
-
-bool BMLAS_UI_SetKeyChordFromIO(int &keyChord) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    BuiHost::ImGuiContextScope scope;
-    ImGuiKeyChord nativeChord = static_cast<ImGuiKeyChord>(keyChord);
-    const bool changed = BuiHost::SetKeyChordFromIO(&nativeChord);
-    keyChord = static_cast<int>(nativeChord);
-    return changed;
-}
-
-float BMLAS_UI_GetButtonSizeX(int type) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return 0.0f;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::GetButtonSize(BMLAS_UI_ToButtonType(type)).x;
-}
-
-float BMLAS_UI_GetButtonSizeY(int type) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return 0.0f;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::GetButtonSize(BMLAS_UI_ToButtonType(type)).y;
-}
-
-float BMLAS_UI_GetButtonIndent(int type) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return 0.0f;
-    BuiHost::ImGuiContextScope scope;
-    return BuiHost::GetButtonIndent(BMLAS_UI_ToButtonType(type));
-}
-
-float BMLAS_UI_GetButtonSizeCoordX(int type) {
-    return BuiHost::GetButtonSizeInCoord(BMLAS_UI_ToButtonType(type)).x;
-}
-
-float BMLAS_UI_GetButtonSizeCoordY(int type) {
-    return BuiHost::GetButtonSizeInCoord(BMLAS_UI_ToButtonType(type)).y;
-}
-
-float BMLAS_UI_GetButtonIndentCoord(int type) {
-    return BuiHost::GetButtonIndentInCoord(BMLAS_UI_ToButtonType(type));
-}
-
-BML::ScriptCommandCompletion *BMLAS_CreateInvalidCommandCompletion() {
-    static BML::ScriptCommandCompletion invalidList;
-    return &invalidList;
-}
-
-void BMLAS_ReleaseCommandCompletion(BML::ScriptCommandCompletion *) {}
-
-BML::ScriptMenuPageFrame *BMLAS_CreateInvalidMenuPageFrame() {
-    static BML::ScriptMenuPageFrame invalidFrame;
-    return &invalidFrame;
-}
-
-void BMLAS_ReleaseMenuPageFrame(BML::ScriptMenuPageFrame *) {}
-
-BML::ScriptUiFrameView *BMLAS_CreateInvalidUiFrame() {
-    static BML::ScriptUiFrameView invalidFrame;
-    return &invalidFrame;
-}
-
-void BMLAS_ReleaseUiFrame(BML::ScriptUiFrameView *) {}
-
-bool ShouldLogAngelScriptUnavailable(CKAngelScriptAdapter::State state, const std::string &diagnostic) {
-    return g_UnavailableLogLimiter.ShouldLog(state, diagnostic);
-}
-
-void ResetAngelScriptUnavailableLog() {
-    g_UnavailableLogLimiter.Reset();
-}
-
-bool IsForbiddenRegistrationDeclaration(const char *declaration, const char **matchedToken) {
-    const char *forbiddenTokens[] = {
-        "CKBehaviorContext",
-        "CKBehaviorPrototype",
-        "CKBehaviorIO",
-        "CKBehaviorLink",
-        "CKBehaviorPin",
-        "CKObjectDeclaration",
-        "CKParameter@",
-        "CKParameterIn",
-        "CKParameterOut",
-        "CKBehaviorSlot",
-        "BehaviorSlot",
-        "InputParameter",
-        "OutputParameter",
-        "RegisterBehavior",
-        "RegisterBB",
-        "BB_",
-        "generated helper",
-        "GeneratedHelper",
-    };
-
-    if (!declaration)
-        return false;
-
-    for (const char *token : forbiddenTokens) {
-        if (std::strstr(declaration, token)) {
-            if (matchedToken)
-                *matchedToken = token;
-            return true;
+    if (!context->IsMainThread()) {
+        if (context->GetLogger()) {
+            context->GetLogger()->Warn(
+                "Cannot unregister BML AngelScript bindings off the game thread.");
         }
+        return false;
     }
-    return false;
-}
 
-bool CheckRegistrationSurfaceText(const char *category, const char *owner, const char *text) {
-    const char *matchedToken = nullptr;
-    if (!IsForbiddenRegistrationDeclaration(text, &matchedToken))
-        return true;
-
-    g_LastRegistrationError = "BML AngelScript ";
-    g_LastRegistrationError += category ? category : "registration text";
-    if (owner && owner[0]) {
-        g_LastRegistrationError += " for ";
-        g_LastRegistrationError += owner;
-    }
-    g_LastRegistrationError += " exposes forbidden symbol '";
-    g_LastRegistrationError += matchedToken ? matchedToken : "<unknown>";
-    g_LastRegistrationError += "': ";
-    g_LastRegistrationError += text ? text : "<unknown>";
-    return false;
-}
-
-bool CheckRegistrationDeclaration(const char *declaration) {
-    return CheckRegistrationSurfaceText("declaration", nullptr, declaration);
-}
-
-bool UsesScriptStringType(const char *declaration) {
-    return declaration && std::strstr(declaration, "string") != nullptr;
-}
-
-bool CheckNoNativeScriptStringBoundary(const char *category,
-                                       const char *owner,
-                                       const char *declaration,
-                                       asDWORD callConvention) {
-    if (!UsesScriptStringType(declaration) || callConvention == asCALL_GENERIC)
-        return true;
-
-    g_LastRegistrationError = "BML AngelScript ";
-    g_LastRegistrationError += category ? category : "registration";
-    if (owner && owner[0]) {
-        g_LastRegistrationError += " for ";
-        g_LastRegistrationError += owner;
-    }
-    g_LastRegistrationError += " uses script string through a native calling convention: ";
-    g_LastRegistrationError += declaration ? declaration : "<unknown>";
-    return false;
-}
-
-bool CheckNoDirectScriptStringProperty(const char *owner, const char *declaration) {
-    if (!UsesScriptStringType(declaration))
-        return true;
-
-    g_LastRegistrationError = "BML AngelScript object property for ";
-    g_LastRegistrationError += owner ? owner : "<unknown>";
-    g_LastRegistrationError += " exposes script string through a direct native field: ";
-    g_LastRegistrationError += declaration ? declaration : "<unknown>";
-    return false;
-}
-
-bool CheckRegistration(int code, const char *declaration) {
-    if (code >= 0)
-        return true;
-
-    g_LastRegistrationError = "Failed to register BML AngelScript declaration: ";
-    g_LastRegistrationError += declaration ? declaration : "<unknown>";
-    g_LastRegistrationError += " returned ";
-    g_LastRegistrationError += std::to_string(code);
-    return false;
-}
-
-bool RequireType(asIScriptEngine *engine, const char *typeName, const char **errorMessage) {
-    if (engine->GetTypeInfoByName(typeName))
-        return true;
-
-    g_LastRegistrationError = "BML AngelScript registration requires type ";
-    g_LastRegistrationError += typeName;
-    if (errorMessage)
-        *errorMessage = g_LastRegistrationError.c_str();
-    return false;
-}
-
-#define BML_AS_REGISTER(expr, declaration)                        \
-    do {                                                          \
-        if (!CheckRegistrationDeclaration(declaration)) {          \
-            engine->SetDefaultNamespace("");                      \
-            if (errorMessage) *errorMessage = g_LastRegistrationError.c_str(); \
-            return asERROR;                                       \
-        }                                                         \
-        const int bmlAsResult = (expr);                           \
-        if (!CheckRegistration(bmlAsResult, declaration)) {       \
-            engine->SetDefaultNamespace("");                      \
-            if (errorMessage) *errorMessage = g_LastRegistrationError.c_str(); \
-            return bmlAsResult;                                   \
-        }                                                         \
-    } while (false)
-
-struct ScriptObjectTypeRegistration {
-    const char *Name;
-    const char *Declaration;
-    int Size;
-    asQWORD Flags;
-};
-
-struct ScriptObjectBehaviourRegistration {
-    const char *TypeName;
-    asEBehaviours Behaviour;
-    const char *Declaration;
-    const char *DiagnosticName;
-    asSFuncPtr Function;
-    asDWORD CallConvention;
-};
-
-struct ScriptObjectPropertyRegistration {
-    const char *TypeName;
-    const char *Declaration;
-    const char *DiagnosticName;
-    int ByteOffset;
-};
-
-struct ScriptObjectMethodRegistration {
-    const char *TypeName;
-    const char *Declaration;
-    const char *DiagnosticName;
-    asSFuncPtr Function;
-    asDWORD CallConvention;
-};
-
-struct ScriptFuncdefRegistration {
-    const char *Declaration;
-    const char *DiagnosticName;
-};
-
-struct ScriptGlobalFunctionRegistration {
-    const char *Declaration;
-    const char *DiagnosticName;
-    asSFuncPtr Function;
-    asDWORD CallConvention;
-};
-
-struct ScriptUiEnumValueRegistration {
-    const char *Name;
-    int Value;
-    const char *DiagnosticName;
-};
-
-struct ScriptUiFunctionRegistration {
-    const char *Declaration;
-    const char *DiagnosticName;
-    asSFuncPtr Function;
-    asDWORD CallConvention;
-};
-
-#define BML_AS_STRING_FIELD_PROPERTY(scriptType, cppType, field) \
-    {scriptType, "string get_" #field "() const", "string " scriptType "::get_" #field "() const", BML_AS_STRING_FIELD_GETTER(cppType, field), asCALL_GENERIC}, \
-    {scriptType, "void set_" #field "(const string &in value)", "void " scriptType "::set_" #field "(const string &in value)", BML_AS_STRING_FIELD_SETTER(cppType, field), asCALL_GENERIC}
-
-static const ScriptObjectTypeRegistration kObjectTypeRegistrations[] = {
-    {"Context", "class Context", 0, asOBJ_REF | asOBJ_SCOPED},
-    {"VxRect", "class VxRect", sizeof(BMLAS_VxRect), asOBJ_VALUE | asGetTypeTraits<BMLAS_VxRect>()},
-    {"Vec2", "class Vec2", sizeof(BMLAS_Vec2), asOBJ_VALUE | asGetTypeTraits<BMLAS_Vec2>()},
-    {"Vec3", "class Vec3", sizeof(BMLAS_Vec3), asOBJ_VALUE | asGetTypeTraits<BMLAS_Vec3>()},
-    {"Mat4", "class Mat4", sizeof(BMLAS_Mat4), asOBJ_VALUE | asGetTypeTraits<BMLAS_Mat4>()},
-    {"PhysicalizeDefinition", "class PhysicalizeDefinition", sizeof(BMLAS_PhysicalizeDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_PhysicalizeDefinition>()},
-    {"ObjectLoadOptions", "class ObjectLoadOptions", sizeof(BMLAS_ObjectLoadOptions), asOBJ_VALUE | asGetTypeTraits<BMLAS_ObjectLoadOptions>()},
-    {"ObjectLoadResult", "class ObjectLoadResult", 0, asOBJ_REF},
-    {"Text2DDefinition", "class Text2DDefinition", sizeof(BMLAS_Text2DDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_Text2DDefinition>()},
-    {"EventHandle", "class EventHandle", 0, asOBJ_REF},
-    {"TimerHandle", "class TimerHandle", 0, asOBJ_REF},
-    {"TimerEvent", "class TimerEvent", sizeof(BML::ScriptTimerEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptTimerEventView>()},
-    {"RenderEvent", "class RenderEvent", sizeof(BML::ScriptRenderEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptRenderEventView>()},
-    {"CheatEvent", "class CheatEvent", sizeof(BML::ScriptCheatEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptCheatEventView>()},
-    {"LoadObjectEvent", "class LoadObjectEvent", sizeof(BML::ScriptLoadObjectEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptLoadObjectEventView>()},
-    {"LoadScriptEvent", "class LoadScriptEvent", sizeof(BML::ScriptLoadScriptEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptLoadScriptEventView>()},
-    {"CommandEvent", "class CommandEvent", sizeof(BML::ScriptCommandEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptCommandEventView>()},
-    {"CommandDefinition", "class CommandDefinition", sizeof(BMLAS_CommandDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_CommandDefinition>()},
-    {"MenuPageDefinition", "class MenuPageDefinition", sizeof(BMLAS_MenuPageDefinition), asOBJ_VALUE | asGetTypeTraits<BMLAS_MenuPageDefinition>()},
-    {"ConfigEvent", "class ConfigEvent", sizeof(BML::ScriptConfigEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptConfigEventView>()},
-    {"CommandHandle", "class CommandHandle", 0, asOBJ_REF},
-    {"UiFrame", "class UiFrame", 0, asOBJ_REF | asOBJ_SCOPED},
-    {"MenuPageFrame", "class MenuPageFrame", 0, asOBJ_REF | asOBJ_SCOPED},
-    {"MenuPageHandle", "class MenuPageHandle", 0, asOBJ_REF},
-    {"DataShareEvent", "class DataShareEvent", sizeof(BML::ScriptDataShareEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptDataShareEventView>()},
-    {"DataShareHandle", "class DataShareHandle", 0, asOBJ_REF},
-    {"ImcRequestRef", "class ImcRequestRef", 0, asOBJ_REF},
-    {"ImcSubscriptionRef", "class ImcSubscriptionRef", 0, asOBJ_REF},
-    {"HookBlockEvent", "class HookBlockEvent", sizeof(BMLAS_HookBlockEvent), asOBJ_VALUE | asGetTypeTraits<BMLAS_HookBlockEvent>()},
-    {"HookBlockRef", "class HookBlockRef", 0, asOBJ_REF},
-    {"PhysicalizeEvent", "class PhysicalizeEvent", sizeof(BML::ScriptPhysicalizeEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptPhysicalizeEventView>()},
-    {"ObjectEvent", "class ObjectEvent", sizeof(BML::ScriptObjectEventView), asOBJ_VALUE | asGetTypeTraits<BML::ScriptObjectEventView>()},
-    {"StateBag", "class StateBag", 0, asOBJ_REF},
-};
-
-static const ScriptFuncdefRegistration kFuncdefRegistrations[] = {
-    {"void TimerAction(const BML::Context &in)", "funcdef TimerAction"},
-    {"void TimerCallback(const BML::Context &in, const BML::TimerEvent &in)", "funcdef TimerCallback"},
-    {"bool TimerLoopAction(const BML::Context &in)", "funcdef TimerLoopAction"},
-    {"bool TimerLoopCallback(const BML::Context &in, const BML::TimerEvent &in)", "funcdef TimerLoopCallback"},
-    {"void CommandAction(const BML::CommandCall &in)", "funcdef CommandAction"},
-    {"int CommandHandler(const BML::CommandCall &in)", "funcdef CommandHandler"},
-    {"int CommandComplete(const BML::Context &in, const BML::CommandCompletionRequest &in, const BML::CommandCompletion &in)", "funcdef CommandComplete"},
-    {"void EventCallback(const BML::Context &in)", "funcdef EventCallback"},
-    {"void AnyGameEventCallback(const BML::Context &in, BML::GameEvent)", "funcdef AnyGameEventCallback"},
-    {"void CheatEventCallback(const BML::Context &in, const BML::CheatEvent &in)", "funcdef CheatEventCallback"},
-    {"void LoadObjectEventCallback(const BML::Context &in, const BML::LoadObjectEvent &in)", "funcdef LoadObjectEventCallback"},
-    {"void LoadScriptEventCallback(const BML::Context &in, const BML::LoadScriptEvent &in)", "funcdef LoadScriptEventCallback"},
-    {"void CommandEventCallback(const BML::Context &in, const BML::CommandEvent &in)", "funcdef CommandEventCallback"},
-    {"void ConfigEventCallback(const BML::Context &in, const BML::ConfigEvent &in)", "funcdef ConfigEventCallback"},
-    {"void PhysicalizeEventCallback(const BML::Context &in, const BML::PhysicalizeEvent &in)", "funcdef PhysicalizeEventCallback"},
-    {"void ObjectEventCallback(const BML::Context &in, const BML::ObjectEvent &in)", "funcdef ObjectEventCallback"},
-    {"void GUICallback(const BML::Context &in, BML::UiFrame &inout)", "funcdef GUICallback"},
-    {"void MenuPageDraw(BML::MenuPageFrame &inout)", "funcdef MenuPageDraw"},
-    {"void MenuPageEnter(BML::MenuPageEnterReason)", "funcdef MenuPageEnter"},
-    {"void MenuPageLeave(BML::MenuPageLeaveReason)", "funcdef MenuPageLeave"},
-    {"void DataShareCallback(const BML::Context &in, const BML::DataShareEvent &in)", "funcdef DataShareCallback"},
-    {"int HookBlockCallback(const BML::Context &in, const BML::HookBlockEvent &in)", "funcdef HookBlockCallback"},
-};
-
-static const ScriptObjectPropertyRegistration kObjectPropertyRegistrations[] = {
-    {"VxRect", "float Left", "float VxRect::Left", asOFFSET(BMLAS_VxRect, Left)},
-    {"VxRect", "float Top", "float VxRect::Top", asOFFSET(BMLAS_VxRect, Top)},
-    {"VxRect", "float Right", "float VxRect::Right", asOFFSET(BMLAS_VxRect, Right)},
-    {"VxRect", "float Bottom", "float VxRect::Bottom", asOFFSET(BMLAS_VxRect, Bottom)},
-    {"Vec2", "float x", "float Vec2::x", asOFFSET(BMLAS_Vec2, x)},
-    {"Vec2", "float y", "float Vec2::y", asOFFSET(BMLAS_Vec2, y)},
-    {"Vec3", "float x", "float Vec3::x", asOFFSET(BMLAS_Vec3, x)},
-    {"Vec3", "float y", "float Vec3::y", asOFFSET(BMLAS_Vec3, y)},
-    {"Vec3", "float z", "float Vec3::z", asOFFSET(BMLAS_Vec3, z)},
-    {"Mat4", "float m00", "float Mat4::m00", asOFFSET(BMLAS_Mat4, m00)},
-    {"Mat4", "float m01", "float Mat4::m01", asOFFSET(BMLAS_Mat4, m01)},
-    {"Mat4", "float m02", "float Mat4::m02", asOFFSET(BMLAS_Mat4, m02)},
-    {"Mat4", "float m03", "float Mat4::m03", asOFFSET(BMLAS_Mat4, m03)},
-    {"Mat4", "float m10", "float Mat4::m10", asOFFSET(BMLAS_Mat4, m10)},
-    {"Mat4", "float m11", "float Mat4::m11", asOFFSET(BMLAS_Mat4, m11)},
-    {"Mat4", "float m12", "float Mat4::m12", asOFFSET(BMLAS_Mat4, m12)},
-    {"Mat4", "float m13", "float Mat4::m13", asOFFSET(BMLAS_Mat4, m13)},
-    {"Mat4", "float m20", "float Mat4::m20", asOFFSET(BMLAS_Mat4, m20)},
-    {"Mat4", "float m21", "float Mat4::m21", asOFFSET(BMLAS_Mat4, m21)},
-    {"Mat4", "float m22", "float Mat4::m22", asOFFSET(BMLAS_Mat4, m22)},
-    {"Mat4", "float m23", "float Mat4::m23", asOFFSET(BMLAS_Mat4, m23)},
-    {"Mat4", "float m30", "float Mat4::m30", asOFFSET(BMLAS_Mat4, m30)},
-    {"Mat4", "float m31", "float Mat4::m31", asOFFSET(BMLAS_Mat4, m31)},
-    {"Mat4", "float m32", "float Mat4::m32", asOFFSET(BMLAS_Mat4, m32)},
-    {"Mat4", "float m33", "float Mat4::m33", asOFFSET(BMLAS_Mat4, m33)},
-    {"PhysicalizeDefinition", "bool Fixed", "bool PhysicalizeDefinition::Fixed", asOFFSET(BMLAS_PhysicalizeDefinition, Fixed)},
-    {"PhysicalizeDefinition", "float Friction", "float PhysicalizeDefinition::Friction", asOFFSET(BMLAS_PhysicalizeDefinition, Friction)},
-    {"PhysicalizeDefinition", "float Elasticity", "float PhysicalizeDefinition::Elasticity", asOFFSET(BMLAS_PhysicalizeDefinition, Elasticity)},
-    {"PhysicalizeDefinition", "float Mass", "float PhysicalizeDefinition::Mass", asOFFSET(BMLAS_PhysicalizeDefinition, Mass)},
-    {"PhysicalizeDefinition", "bool StartFrozen", "bool PhysicalizeDefinition::StartFrozen", asOFFSET(BMLAS_PhysicalizeDefinition, StartFrozen)},
-    {"PhysicalizeDefinition", "bool EnableCollision", "bool PhysicalizeDefinition::EnableCollision", asOFFSET(BMLAS_PhysicalizeDefinition, EnableCollision)},
-    {"PhysicalizeDefinition", "bool CalcMassCenter", "bool PhysicalizeDefinition::CalcMassCenter", asOFFSET(BMLAS_PhysicalizeDefinition, CalcMassCenter)},
-    {"PhysicalizeDefinition", "float LinearDamp", "float PhysicalizeDefinition::LinearDamp", asOFFSET(BMLAS_PhysicalizeDefinition, LinearDamp)},
-    {"PhysicalizeDefinition", "float RotDamp", "float PhysicalizeDefinition::RotDamp", asOFFSET(BMLAS_PhysicalizeDefinition, RotDamp)},
-    {"PhysicalizeDefinition", "VxVector MassCenter", "VxVector PhysicalizeDefinition::MassCenter", asOFFSET(BMLAS_PhysicalizeDefinition, MassCenter)},
-    {"ObjectLoadOptions", "bool Rename", "bool ObjectLoadOptions::Rename", asOFFSET(BMLAS_ObjectLoadOptions, Rename)},
-    {"ObjectLoadOptions", "int FilterClass", "int ObjectLoadOptions::FilterClass", asOFFSET(BMLAS_ObjectLoadOptions, FilterClass)},
-    {"ObjectLoadOptions", "bool AddToScene", "bool ObjectLoadOptions::AddToScene", asOFFSET(BMLAS_ObjectLoadOptions, AddToScene)},
-    {"ObjectLoadOptions", "bool ReuseMeshes", "bool ObjectLoadOptions::ReuseMeshes", asOFFSET(BMLAS_ObjectLoadOptions, ReuseMeshes)},
-    {"ObjectLoadOptions", "bool ReuseMaterials", "bool ObjectLoadOptions::ReuseMaterials", asOFFSET(BMLAS_ObjectLoadOptions, ReuseMaterials)},
-    {"ObjectLoadOptions", "bool Dynamic", "bool ObjectLoadOptions::Dynamic", asOFFSET(BMLAS_ObjectLoadOptions, Dynamic)},
-    {"Text2DDefinition", "FontType Font", "FontType Text2DDefinition::Font", asOFFSET(BMLAS_Text2DDefinition, Font)},
-    {"Text2DDefinition", "int Align", "int Text2DDefinition::Align", asOFFSET(BMLAS_Text2DDefinition, Align)},
-    {"Text2DDefinition", "VxRect Margin", "VxRect Text2DDefinition::Margin", asOFFSET(BMLAS_Text2DDefinition, Margin)},
-    {"Text2DDefinition", "Vx2DVector Offset", "Vx2DVector Text2DDefinition::Offset", asOFFSET(BMLAS_Text2DDefinition, Offset)},
-    {"Text2DDefinition", "Vx2DVector ParagraphIndent", "Vx2DVector Text2DDefinition::ParagraphIndent", asOFFSET(BMLAS_Text2DDefinition, ParagraphIndent)},
-    {"Text2DDefinition", "float CaretSize", "float Text2DDefinition::CaretSize", asOFFSET(BMLAS_Text2DDefinition, CaretSize)},
-    {"Text2DDefinition", "int Flags", "int Text2DDefinition::Flags", asOFFSET(BMLAS_Text2DDefinition, Flags)},
-    {"CommandDefinition", "bool Cheat", "bool CommandDefinition::Cheat", asOFFSET(BMLAS_CommandDefinition, Cheat)},
-    {"CommandDefinition", "bool Hidden", "bool CommandDefinition::Hidden", asOFFSET(BMLAS_CommandDefinition, Hidden)},
-    {"CommandDefinition", "bool Enabled", "bool CommandDefinition::Enabled", asOFFSET(BMLAS_CommandDefinition, Enabled)},
-    {"MenuPageDefinition", "bool ShowInDetails", "bool MenuPageDefinition::ShowInDetails", asOFFSET(BMLAS_MenuPageDefinition, ShowInDetails)},
-};
-
-static const ScriptObjectBehaviourRegistration kObjectBehaviourRegistrations[] = {
-    {"Context", asBEHAVE_FACTORY, "Context@ f()", "Context@ Context factory", asFUNCTION(BMLAS_CreateInvalidModContext), asCALL_CDECL},
-    {"Context", asBEHAVE_RELEASE, "void f()", "void Context release", asFUNCTION(BMLAS_ReleaseModContext), asCALL_CDECL_OBJLAST},
-    {"VxRect", asBEHAVE_CONSTRUCT, "void f()", "void VxRect default construct", asFUNCTION(BMLAS_ConstructVxRect), asCALL_CDECL_OBJLAST},
-    {"VxRect", asBEHAVE_CONSTRUCT, "void f(const VxRect &in)", "void VxRect copy construct", asFUNCTION(BMLAS_CopyConstructVxRect), asCALL_CDECL_OBJLAST},
-    {"VxRect", asBEHAVE_DESTRUCT, "void f()", "void VxRect destruct", asFUNCTION(BMLAS_DestructVxRect), asCALL_CDECL_OBJLAST},
-    {"Vec2", asBEHAVE_CONSTRUCT, "void f()", "void Vec2 default construct", asFUNCTION(BMLAS_ConstructVec2), asCALL_CDECL_OBJLAST},
-    {"Vec2", asBEHAVE_CONSTRUCT, "void f(const Vec2 &in)", "void Vec2 copy construct", asFUNCTION(BMLAS_CopyConstructVec2), asCALL_CDECL_OBJLAST},
-    {"Vec2", asBEHAVE_DESTRUCT, "void f()", "void Vec2 destruct", asFUNCTION(BMLAS_DestructVec2), asCALL_CDECL_OBJLAST},
-    {"Vec3", asBEHAVE_CONSTRUCT, "void f()", "void Vec3 default construct", asFUNCTION(BMLAS_ConstructVec3), asCALL_CDECL_OBJLAST},
-    {"Vec3", asBEHAVE_CONSTRUCT, "void f(const Vec3 &in)", "void Vec3 copy construct", asFUNCTION(BMLAS_CopyConstructVec3), asCALL_CDECL_OBJLAST},
-    {"Vec3", asBEHAVE_DESTRUCT, "void f()", "void Vec3 destruct", asFUNCTION(BMLAS_DestructVec3), asCALL_CDECL_OBJLAST},
-    {"Mat4", asBEHAVE_CONSTRUCT, "void f()", "void Mat4 default construct", asFUNCTION(BMLAS_ConstructMat4), asCALL_CDECL_OBJLAST},
-    {"Mat4", asBEHAVE_CONSTRUCT, "void f(const Mat4 &in)", "void Mat4 copy construct", asFUNCTION(BMLAS_CopyConstructMat4), asCALL_CDECL_OBJLAST},
-    {"Mat4", asBEHAVE_DESTRUCT, "void f()", "void Mat4 destruct", asFUNCTION(BMLAS_DestructMat4), asCALL_CDECL_OBJLAST},
-    {"PhysicalizeDefinition", asBEHAVE_CONSTRUCT, "void f()", "void PhysicalizeDefinition default construct", asFUNCTION(BMLAS_ConstructPhysicalizeDefinition), asCALL_CDECL_OBJLAST},
-    {"PhysicalizeDefinition", asBEHAVE_CONSTRUCT, "void f(const PhysicalizeDefinition &in)", "void PhysicalizeDefinition copy construct", asFUNCTION(BMLAS_CopyConstructPhysicalizeDefinition), asCALL_CDECL_OBJLAST},
-    {"PhysicalizeDefinition", asBEHAVE_DESTRUCT, "void f()", "void PhysicalizeDefinition destruct", asFUNCTION(BMLAS_DestructPhysicalizeDefinition), asCALL_CDECL_OBJLAST},
-    {"ObjectLoadOptions", asBEHAVE_CONSTRUCT, "void f()", "void ObjectLoadOptions default construct", asFUNCTION(BMLAS_ConstructObjectLoadOptions), asCALL_CDECL_OBJLAST},
-    {"ObjectLoadOptions", asBEHAVE_CONSTRUCT, "void f(const ObjectLoadOptions &in)", "void ObjectLoadOptions copy construct", asFUNCTION(BMLAS_CopyConstructObjectLoadOptions), asCALL_CDECL_OBJLAST},
-    {"ObjectLoadOptions", asBEHAVE_DESTRUCT, "void f()", "void ObjectLoadOptions destruct", asFUNCTION(BMLAS_DestructObjectLoadOptions), asCALL_CDECL_OBJLAST},
-    {"ObjectLoadResult", asBEHAVE_ADDREF, "void f()", "void ObjectLoadResult addref", asMETHOD(BMLAS_ObjectLoadResult, AddRef), asCALL_THISCALL},
-    {"ObjectLoadResult", asBEHAVE_RELEASE, "void f()", "void ObjectLoadResult release", asMETHOD(BMLAS_ObjectLoadResult, Release), asCALL_THISCALL},
-    {"Text2DDefinition", asBEHAVE_CONSTRUCT, "void f()", "void Text2DDefinition default construct", asFUNCTION(BMLAS_ConstructText2DDefinition), asCALL_CDECL_OBJLAST},
-    {"Text2DDefinition", asBEHAVE_CONSTRUCT, "void f(const Text2DDefinition &in)", "void Text2DDefinition copy construct", asFUNCTION(BMLAS_CopyConstructText2DDefinition), asCALL_CDECL_OBJLAST},
-    {"Text2DDefinition", asBEHAVE_DESTRUCT, "void f()", "void Text2DDefinition destruct", asFUNCTION(BMLAS_DestructText2DDefinition), asCALL_CDECL_OBJLAST},
-    {"CommandDefinition", asBEHAVE_CONSTRUCT, "void f()", "void CommandDefinition default construct", asFUNCTION(BMLAS_ConstructCommandDefinition), asCALL_CDECL_OBJLAST},
-    {"CommandDefinition", asBEHAVE_CONSTRUCT, "void f(const CommandDefinition &in)", "void CommandDefinition copy construct", asFUNCTION(BMLAS_CopyConstructCommandDefinition), asCALL_CDECL_OBJLAST},
-    {"CommandDefinition", asBEHAVE_DESTRUCT, "void f()", "void CommandDefinition destruct", asFUNCTION(BMLAS_DestructCommandDefinition), asCALL_CDECL_OBJLAST},
-    {"MenuPageDefinition", asBEHAVE_CONSTRUCT, "void f()", "void MenuPageDefinition default construct", asFUNCTION(BMLAS_ConstructMenuPageDefinition), asCALL_CDECL_OBJLAST},
-    {"MenuPageDefinition", asBEHAVE_CONSTRUCT, "void f(const MenuPageDefinition &in)", "void MenuPageDefinition copy construct", asFUNCTION(BMLAS_CopyConstructMenuPageDefinition), asCALL_CDECL_OBJLAST},
-    {"MenuPageDefinition", asBEHAVE_DESTRUCT, "void f()", "void MenuPageDefinition destruct", asFUNCTION(BMLAS_DestructMenuPageDefinition), asCALL_CDECL_OBJLAST},
-    {"TimerEvent", asBEHAVE_CONSTRUCT, "void f()", "void TimerEvent default construct", asFUNCTION(BMLAS_ConstructTimerEvent), asCALL_CDECL_OBJLAST},
-    {"TimerEvent", asBEHAVE_CONSTRUCT, "void f(const TimerEvent &in)", "void TimerEvent copy construct", asFUNCTION(BMLAS_CopyConstructTimerEvent), asCALL_CDECL_OBJLAST},
-    {"TimerEvent", asBEHAVE_DESTRUCT, "void f()", "void TimerEvent destruct", asFUNCTION(BMLAS_DestructTimerEvent), asCALL_CDECL_OBJLAST},
-    {"RenderEvent", asBEHAVE_CONSTRUCT, "void f()", "void RenderEvent default construct", asFUNCTION(BMLAS_ConstructRenderEvent), asCALL_CDECL_OBJLAST},
-    {"RenderEvent", asBEHAVE_CONSTRUCT, "void f(const RenderEvent &in)", "void RenderEvent copy construct", asFUNCTION(BMLAS_CopyConstructRenderEvent), asCALL_CDECL_OBJLAST},
-    {"RenderEvent", asBEHAVE_DESTRUCT, "void f()", "void RenderEvent destruct", asFUNCTION(BMLAS_DestructRenderEvent), asCALL_CDECL_OBJLAST},
-    {"CheatEvent", asBEHAVE_CONSTRUCT, "void f()", "void CheatEvent default construct", asFUNCTION(BMLAS_ConstructCheatEvent), asCALL_CDECL_OBJLAST},
-    {"CheatEvent", asBEHAVE_CONSTRUCT, "void f(const CheatEvent &in)", "void CheatEvent copy construct", asFUNCTION(BMLAS_CopyConstructCheatEvent), asCALL_CDECL_OBJLAST},
-    {"CheatEvent", asBEHAVE_DESTRUCT, "void f()", "void CheatEvent destruct", asFUNCTION(BMLAS_DestructCheatEvent), asCALL_CDECL_OBJLAST},
-    {"LoadObjectEvent", asBEHAVE_CONSTRUCT, "void f()", "void LoadObjectEvent default construct", asFUNCTION(BMLAS_ConstructLoadObjectEvent), asCALL_CDECL_OBJLAST},
-    {"LoadObjectEvent", asBEHAVE_CONSTRUCT, "void f(const LoadObjectEvent &in)", "void LoadObjectEvent copy construct", asFUNCTION(BMLAS_CopyConstructLoadObjectEvent), asCALL_CDECL_OBJLAST},
-    {"LoadObjectEvent", asBEHAVE_DESTRUCT, "void f()", "void LoadObjectEvent destruct", asFUNCTION(BMLAS_DestructLoadObjectEvent), asCALL_CDECL_OBJLAST},
-    {"LoadScriptEvent", asBEHAVE_CONSTRUCT, "void f()", "void LoadScriptEvent default construct", asFUNCTION(BMLAS_ConstructLoadScriptEvent), asCALL_CDECL_OBJLAST},
-    {"LoadScriptEvent", asBEHAVE_CONSTRUCT, "void f(const LoadScriptEvent &in)", "void LoadScriptEvent copy construct", asFUNCTION(BMLAS_CopyConstructLoadScriptEvent), asCALL_CDECL_OBJLAST},
-    {"LoadScriptEvent", asBEHAVE_DESTRUCT, "void f()", "void LoadScriptEvent destruct", asFUNCTION(BMLAS_DestructLoadScriptEvent), asCALL_CDECL_OBJLAST},
-    {"CommandEvent", asBEHAVE_CONSTRUCT, "void f()", "void CommandEvent default construct", asFUNCTION(BMLAS_ConstructCommandEvent), asCALL_CDECL_OBJLAST},
-    {"CommandEvent", asBEHAVE_CONSTRUCT, "void f(const CommandEvent &in)", "void CommandEvent copy construct", asFUNCTION(BMLAS_CopyConstructCommandEvent), asCALL_CDECL_OBJLAST},
-    {"CommandEvent", asBEHAVE_DESTRUCT, "void f()", "void CommandEvent destruct", asFUNCTION(BMLAS_DestructCommandEvent), asCALL_CDECL_OBJLAST},
-    {"ConfigEvent", asBEHAVE_CONSTRUCT, "void f()", "void ConfigEvent default construct", asFUNCTION(BMLAS_ConstructConfigEvent), asCALL_CDECL_OBJLAST},
-    {"ConfigEvent", asBEHAVE_CONSTRUCT, "void f(const ConfigEvent &in)", "void ConfigEvent copy construct", asFUNCTION(BMLAS_CopyConstructConfigEvent), asCALL_CDECL_OBJLAST},
-    {"ConfigEvent", asBEHAVE_DESTRUCT, "void f()", "void ConfigEvent destruct", asFUNCTION(BMLAS_DestructConfigEvent), asCALL_CDECL_OBJLAST},
-    {"DataShareEvent", asBEHAVE_CONSTRUCT, "void f()", "void DataShareEvent default construct", asFUNCTION(BMLAS_ConstructDataShareEvent), asCALL_CDECL_OBJLAST},
-    {"DataShareEvent", asBEHAVE_CONSTRUCT, "void f(const DataShareEvent &in)", "void DataShareEvent copy construct", asFUNCTION(BMLAS_CopyConstructDataShareEvent), asCALL_CDECL_OBJLAST},
-    {"DataShareEvent", asBEHAVE_DESTRUCT, "void f()", "void DataShareEvent destruct", asFUNCTION(BMLAS_DestructDataShareEvent), asCALL_CDECL_OBJLAST},
-    {"HookBlockEvent", asBEHAVE_CONSTRUCT, "void f()", "void HookBlockEvent default construct", asFUNCTION(BMLAS_ConstructHookBlockEvent), asCALL_CDECL_OBJLAST},
-    {"HookBlockEvent", asBEHAVE_CONSTRUCT, "void f(const HookBlockEvent &in)", "void HookBlockEvent copy construct", asFUNCTION(BMLAS_CopyConstructHookBlockEvent), asCALL_CDECL_OBJLAST},
-    {"HookBlockEvent", asBEHAVE_DESTRUCT, "void f()", "void HookBlockEvent destruct", asFUNCTION(BMLAS_DestructHookBlockEvent), asCALL_CDECL_OBJLAST},
-    {"PhysicalizeEvent", asBEHAVE_CONSTRUCT, "void f()", "void PhysicalizeEvent default construct", asFUNCTION(BMLAS_ConstructPhysicalizeEvent), asCALL_CDECL_OBJLAST},
-    {"PhysicalizeEvent", asBEHAVE_CONSTRUCT, "void f(const PhysicalizeEvent &in)", "void PhysicalizeEvent copy construct", asFUNCTION(BMLAS_CopyConstructPhysicalizeEvent), asCALL_CDECL_OBJLAST},
-    {"PhysicalizeEvent", asBEHAVE_DESTRUCT, "void f()", "void PhysicalizeEvent destruct", asFUNCTION(BMLAS_DestructPhysicalizeEvent), asCALL_CDECL_OBJLAST},
-    {"ObjectEvent", asBEHAVE_CONSTRUCT, "void f()", "void ObjectEvent default construct", asFUNCTION(BMLAS_ConstructObjectEvent), asCALL_CDECL_OBJLAST},
-    {"ObjectEvent", asBEHAVE_CONSTRUCT, "void f(const ObjectEvent &in)", "void ObjectEvent copy construct", asFUNCTION(BMLAS_CopyConstructObjectEvent), asCALL_CDECL_OBJLAST},
-    {"ObjectEvent", asBEHAVE_DESTRUCT, "void f()", "void ObjectEvent destruct", asFUNCTION(BMLAS_DestructObjectEvent), asCALL_CDECL_OBJLAST},
-    {"CommandHandle", asBEHAVE_ADDREF, "void f()", "void CommandHandle addref", asMETHOD(BML::ScriptCommandRef, AddRef), asCALL_THISCALL},
-    {"CommandHandle", asBEHAVE_RELEASE, "void f()", "void CommandHandle release", asMETHOD(BML::ScriptCommandRef, Release), asCALL_THISCALL},
-    {"EventHandle", asBEHAVE_ADDREF, "void f()", "void EventHandle addref", asMETHOD(BML::ScriptEventHandle, AddRef), asCALL_THISCALL},
-    {"EventHandle", asBEHAVE_RELEASE, "void f()", "void EventHandle release", asMETHOD(BML::ScriptEventHandle, Release), asCALL_THISCALL},
-    {"UiFrame", asBEHAVE_FACTORY, "UiFrame@ f()", "UiFrame@ factory", asFUNCTION(BMLAS_CreateInvalidUiFrame), asCALL_CDECL},
-    {"UiFrame", asBEHAVE_RELEASE, "void f()", "void UiFrame release", asFUNCTION(BMLAS_ReleaseUiFrame), asCALL_CDECL_OBJLAST},
-    {"MenuPageFrame", asBEHAVE_FACTORY, "MenuPageFrame@ f()", "MenuPageFrame@ factory", asFUNCTION(BMLAS_CreateInvalidMenuPageFrame), asCALL_CDECL},
-    {"MenuPageFrame", asBEHAVE_RELEASE, "void f()", "void MenuPageFrame release", asFUNCTION(BMLAS_ReleaseMenuPageFrame), asCALL_CDECL_OBJLAST},
-    {"MenuPageHandle", asBEHAVE_ADDREF, "void f()", "void MenuPageHandle addref", asMETHOD(BML::ScriptMenuPageRef, AddRef), asCALL_THISCALL},
-    {"MenuPageHandle", asBEHAVE_RELEASE, "void f()", "void MenuPageHandle release", asMETHOD(BML::ScriptMenuPageRef, Release), asCALL_THISCALL},
-    {"DataShareHandle", asBEHAVE_ADDREF, "void f()", "void DataShareHandle addref", asMETHOD(BML::ScriptDataShareHandle, AddRef), asCALL_THISCALL},
-    {"DataShareHandle", asBEHAVE_RELEASE, "void f()", "void DataShareHandle release", asMETHOD(BML::ScriptDataShareHandle, Release), asCALL_THISCALL},
-    {"ImcRequestRef", asBEHAVE_ADDREF, "void f()", "void ImcRequestRef addref", asMETHOD(BML::ScriptImcRequestRef, AddRef), asCALL_THISCALL},
-    {"ImcRequestRef", asBEHAVE_RELEASE, "void f()", "void ImcRequestRef release", asMETHOD(BML::ScriptImcRequestRef, Release), asCALL_THISCALL},
-    {"ImcSubscriptionRef", asBEHAVE_ADDREF, "void f()", "void ImcSubscriptionRef addref", asMETHOD(BML::ScriptImcSubscriptionRef, AddRef), asCALL_THISCALL},
-    {"ImcSubscriptionRef", asBEHAVE_RELEASE, "void f()", "void ImcSubscriptionRef release", asMETHOD(BML::ScriptImcSubscriptionRef, Release), asCALL_THISCALL},
-    {"HookBlockRef", asBEHAVE_ADDREF, "void f()", "void HookBlockRef addref", asMETHOD(BML::ScriptHookBlockRef, AddRef), asCALL_THISCALL},
-    {"HookBlockRef", asBEHAVE_RELEASE, "void f()", "void HookBlockRef release", asMETHOD(BML::ScriptHookBlockRef, Release), asCALL_THISCALL},
-    {"TimerHandle", asBEHAVE_ADDREF, "void f()", "void TimerHandle addref", asMETHOD(BML::ScriptTimerRef, AddRef), asCALL_THISCALL},
-    {"TimerHandle", asBEHAVE_RELEASE, "void f()", "void TimerHandle release", asMETHOD(BML::ScriptTimerRef, Release), asCALL_THISCALL},
-    {"StateBag", asBEHAVE_FACTORY, "StateBag@ f()", "StateBag@ StateBag factory", asFUNCTION(BMLAS_CreateStateBag), asCALL_CDECL},
-    {"StateBag", asBEHAVE_ADDREF, "void f()", "void StateBag addref", asMETHOD(BML::ScriptStateBag, AddRef), asCALL_THISCALL},
-    {"StateBag", asBEHAVE_RELEASE, "void f()", "void StateBag release", asMETHOD(BML::ScriptStateBag, Release), asCALL_THISCALL},
-};
-
-static const ScriptObjectMethodRegistration kObjectMethodRegistrations[] = {
-    {"CommandEvent", "int ReadArgument(uint index, string &out argument) const", "CommandEvent::ReadArgument", BML_AS_GENERIC_METHOD(&BML::ScriptCommandEventView::ReadArgument), asCALL_GENERIC},
-    {"CommandEvent", "string get_InvokedAs() const", "CommandEvent::InvokedAs", BML_AS_GENERIC_METHOD(&BML::ScriptCommandEventView::GetInvokedAs), asCALL_GENERIC},
-    {"PhysicalizeEvent", "bool get_HasCollisionGroup() const", "PhysicalizeEvent::HasCollisionGroup", asMETHOD(BML::ScriptPhysicalizeEventView, HasCollisionGroup), asCALL_THISCALL},
-    {"PhysicalizeEvent", "bool get_HasCollisionSurface() const", "PhysicalizeEvent::HasCollisionSurface", asMETHOD(BML::ScriptPhysicalizeEventView, HasCollisionSurface), asCALL_THISCALL},
-
-    BML_AS_STRING_FIELD_PROPERTY("PhysicalizeDefinition", BMLAS_PhysicalizeDefinition, CollisionGroup),
-    BML_AS_STRING_FIELD_PROPERTY("PhysicalizeDefinition", BMLAS_PhysicalizeDefinition, CollisionSurface),
-    BML_AS_STRING_FIELD_PROPERTY("ObjectLoadOptions", BMLAS_ObjectLoadOptions, File),
-    BML_AS_STRING_FIELD_PROPERTY("ObjectLoadOptions", BMLAS_ObjectLoadOptions, MasterName),
-    BML_AS_STRING_FIELD_PROPERTY("Text2DDefinition", BMLAS_Text2DDefinition, Text),
-    BML_AS_STRING_FIELD_PROPERTY("CommandDefinition", BMLAS_CommandDefinition, Name),
-    BML_AS_STRING_FIELD_PROPERTY("CommandDefinition", BMLAS_CommandDefinition, Alias),
-    BML_AS_STRING_FIELD_PROPERTY("CommandDefinition", BMLAS_CommandDefinition, Description),
-    BML_AS_STRING_FIELD_PROPERTY("CommandDefinition", BMLAS_CommandDefinition, Usage),
-    BML_AS_STRING_FIELD_PROPERTY("CommandDefinition", BMLAS_CommandDefinition, Category),
-    BML_AS_STRING_FIELD_PROPERTY("MenuPageDefinition", BMLAS_MenuPageDefinition, Id),
-    BML_AS_STRING_FIELD_PROPERTY("MenuPageDefinition", BMLAS_MenuPageDefinition, Label),
-    BML_AS_STRING_FIELD_PROPERTY("MenuPageDefinition", BMLAS_MenuPageDefinition, Description),
-    {"VxRect", "VxRect &opAssign(const VxRect &in)", "VxRect &VxRect::opAssign(const VxRect &in)", asFUNCTION(BMLAS_AssignVxRect), asCALL_CDECL_OBJLAST},
-    {"Vec2", "Vec2 &opAssign(const Vec2 &in)", "Vec2 &Vec2::opAssign(const Vec2 &in)", asFUNCTION(BMLAS_AssignVec2), asCALL_CDECL_OBJLAST},
-    {"Vec3", "Vec3 &opAssign(const Vec3 &in)", "Vec3 &Vec3::opAssign(const Vec3 &in)", asFUNCTION(BMLAS_AssignVec3), asCALL_CDECL_OBJLAST},
-    {"Mat4", "Mat4 &opAssign(const Mat4 &in)", "Mat4 &Mat4::opAssign(const Mat4 &in)", asFUNCTION(BMLAS_AssignMat4), asCALL_CDECL_OBJLAST},
-    {"PhysicalizeDefinition", "PhysicalizeDefinition &opAssign(const PhysicalizeDefinition &in)", "PhysicalizeDefinition &PhysicalizeDefinition::opAssign(const PhysicalizeDefinition &in)", asFUNCTION(BMLAS_AssignPhysicalizeDefinition), asCALL_CDECL_OBJLAST},
-    {"ObjectLoadOptions", "ObjectLoadOptions &opAssign(const ObjectLoadOptions &in)", "ObjectLoadOptions &ObjectLoadOptions::opAssign(const ObjectLoadOptions &in)", asFUNCTION(BMLAS_AssignObjectLoadOptions), asCALL_CDECL_OBJLAST},
-    {"TimerEvent", "TimerEvent &opAssign(const TimerEvent &in)", "TimerEvent &TimerEvent::opAssign(const TimerEvent &in)", asFUNCTION(BMLAS_AssignTimerEvent), asCALL_CDECL_OBJLAST},
-    {"RenderEvent", "RenderEvent &opAssign(const RenderEvent &in)", "RenderEvent &RenderEvent::opAssign(const RenderEvent &in)", asFUNCTION(BMLAS_AssignRenderEvent), asCALL_CDECL_OBJLAST},
-    {"CheatEvent", "CheatEvent &opAssign(const CheatEvent &in)", "CheatEvent &CheatEvent::opAssign(const CheatEvent &in)", asFUNCTION(BMLAS_AssignCheatEvent), asCALL_CDECL_OBJLAST},
-    {"LoadObjectEvent", "LoadObjectEvent &opAssign(const LoadObjectEvent &in)", "LoadObjectEvent &LoadObjectEvent::opAssign(const LoadObjectEvent &in)", asFUNCTION(BMLAS_AssignLoadObjectEvent), asCALL_CDECL_OBJLAST},
-    {"LoadScriptEvent", "LoadScriptEvent &opAssign(const LoadScriptEvent &in)", "LoadScriptEvent &LoadScriptEvent::opAssign(const LoadScriptEvent &in)", asFUNCTION(BMLAS_AssignLoadScriptEvent), asCALL_CDECL_OBJLAST},
-    {"CommandEvent", "CommandEvent &opAssign(const CommandEvent &in)", "CommandEvent &CommandEvent::opAssign(const CommandEvent &in)", asFUNCTION(BMLAS_AssignCommandEvent), asCALL_CDECL_OBJLAST},
-    {"ConfigEvent", "ConfigEvent &opAssign(const ConfigEvent &in)", "ConfigEvent &ConfigEvent::opAssign(const ConfigEvent &in)", asFUNCTION(BMLAS_AssignConfigEvent), asCALL_CDECL_OBJLAST},
-    {"DataShareEvent", "DataShareEvent &opAssign(const DataShareEvent &in)", "DataShareEvent &DataShareEvent::opAssign(const DataShareEvent &in)", asFUNCTION(BMLAS_AssignDataShareEvent), asCALL_CDECL_OBJLAST},
-    {"HookBlockEvent", "HookBlockEvent &opAssign(const HookBlockEvent &in)", "HookBlockEvent &HookBlockEvent::opAssign(const HookBlockEvent &in)", asFUNCTION(BMLAS_AssignHookBlockEvent), asCALL_CDECL_OBJLAST},
-    {"PhysicalizeEvent", "PhysicalizeEvent &opAssign(const PhysicalizeEvent &in)", "PhysicalizeEvent &PhysicalizeEvent::opAssign(const PhysicalizeEvent &in)", asFUNCTION(BMLAS_AssignPhysicalizeEvent), asCALL_CDECL_OBJLAST},
-    {"ObjectEvent", "ObjectEvent &opAssign(const ObjectEvent &in)", "ObjectEvent &ObjectEvent::opAssign(const ObjectEvent &in)", asFUNCTION(BMLAS_AssignObjectEvent), asCALL_CDECL_OBJLAST},
-    {"ObjectLoadResult", "bool get_Success() const", "bool ObjectLoadResult::get_Success() const", asMETHOD(BMLAS_ObjectLoadResult, IsSuccess), asCALL_THISCALL},
-    {"ObjectLoadResult", "int get_Count() const", "int ObjectLoadResult::get_Count() const", asMETHOD(BMLAS_ObjectLoadResult, GetCount), asCALL_THISCALL},
-    {"ObjectLoadResult", "CKObject@ BorrowMainObject() const", "CKObject@ ObjectLoadResult::BorrowMainObject() const", asMETHOD(BMLAS_ObjectLoadResult, BorrowMainObject), asCALL_THISCALL},
-    {"ObjectLoadResult", "CKObject@ BorrowObject(int index) const", "CKObject@ ObjectLoadResult::BorrowObject(int index) const", asMETHOD(BMLAS_ObjectLoadResult, BorrowObject), asCALL_THISCALL},
-    {"Text2DDefinition", "Text2DDefinition &opAssign(const Text2DDefinition &in)", "Text2DDefinition &Text2DDefinition::opAssign(const Text2DDefinition &in)", asFUNCTION(BMLAS_AssignText2DDefinition), asCALL_CDECL_OBJLAST},
-    {"CommandDefinition", "CommandDefinition &opAssign(const CommandDefinition &in)", "CommandDefinition &CommandDefinition::opAssign(const CommandDefinition &in)", asFUNCTION(BMLAS_AssignCommandDefinition), asCALL_CDECL_OBJLAST},
-    {"MenuPageDefinition", "MenuPageDefinition &opAssign(const MenuPageDefinition &in)", "MenuPageDefinition &MenuPageDefinition::opAssign(const MenuPageDefinition &in)", asFUNCTION(BMLAS_AssignMenuPageDefinition), asCALL_CDECL_OBJLAST},
-    {"MenuPageDefinition", "string get_Title() const", "string MenuPageDefinition::get_Title() const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BMLAS_MenuPageDefGetTitle), asCALL_GENERIC},
-    {"MenuPageDefinition", "void set_Title(const string &in value)", "void MenuPageDefinition::set_Title(const string &in value)", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BMLAS_MenuPageDefSetTitle), asCALL_GENERIC},
-    {"MenuPageDefinition", "bool get_Hidden() const", "bool MenuPageDefinition::get_Hidden() const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BMLAS_MenuPageDefGetHidden), asCALL_GENERIC},
-    {"MenuPageDefinition", "void set_Hidden(bool value)", "void MenuPageDefinition::set_Hidden(bool value)", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BMLAS_MenuPageDefSetHidden), asCALL_GENERIC},
-    {"Context", "Context &opAssign(const Context &in)", "Context &Context::opAssign(const Context &in)", asFUNCTION(BMLAS_AssignModContext), asCALL_CDECL_OBJLAST},
-    {"Context", "bool get_IsReloading() const", "bool Context::get_IsReloading() const", asMETHOD(BML::ScriptModContextView, IsReloading), asCALL_THISCALL},
-    {"Context", "ReloadPhase get_ReloadPhase() const", "ReloadPhase Context::get_ReloadPhase() const", asMETHOD(BML::ScriptModContextView, GetReloadPhase), asCALL_THISCALL},
-    {"Context", "uint get_ReloadAttemptId() const", "uint Context::get_ReloadAttemptId() const", asMETHOD(BML::ScriptModContextView, GetReloadAttemptId), asCALL_THISCALL},
-    {"Context", "uint get_ModGeneration() const", "uint Context::get_ModGeneration() const", asMETHOD(BML::ScriptModContextView, GetModGeneration), asCALL_THISCALL},
-    {"Context", "uint get_RuntimeGeneration() const", "uint Context::get_RuntimeGeneration() const", asMETHOD(BML::ScriptModContextView, GetRuntimeGeneration), asCALL_THISCALL},
-    {"EventHandle", "bool IsValid() const", "bool EventHandle::IsValid() const", asMETHOD(BML::ScriptEventHandle, IsValid), asCALL_THISCALL},
-    {"EventHandle", "int Cancel()", "int EventHandle::Cancel()", asMETHOD(BML::ScriptEventHandle, Cancel), asCALL_THISCALL},
-    {"StateBag", "bool Has(const string &in key) const", "bool StateBag::Has(const string &in) const", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::Has), asCALL_GENERIC},
-    {"StateBag", "bool Remove(const string &in key)", "bool StateBag::Remove(const string &in)", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::Remove), asCALL_GENERIC},
-    {"StateBag", "void Clear()", "void StateBag::Clear()", asMETHOD(BML::ScriptStateBag, Clear), asCALL_THISCALL},
-    {"StateBag", "int get_Count() const", "int StateBag::get_Count() const", asMETHOD(BML::ScriptStateBag, GetCount), asCALL_THISCALL},
-    {"StateBag", "int GetCount() const", "int StateBag::GetCount() const", asMETHOD(BML::ScriptStateBag, GetCount), asCALL_THISCALL},
-    {"StateBag", "bool get_IsReloadState() const", "bool StateBag::get_IsReloadState() const", asMETHOD(BML::ScriptStateBag, IsReloadState), asCALL_THISCALL},
-    {"StateBag", "bool IsReloadState() const", "bool StateBag::IsReloadState() const", asMETHOD(BML::ScriptStateBag, IsReloadState), asCALL_THISCALL},
-    {"StateBag", "string GetKey(int index) const", "string StateBag::GetKey(int) const", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::GetKey), asCALL_GENERIC},
-    {"StateBag", "StateValueType GetType(const string &in key) const", "StateValueType StateBag::GetType(const string &in) const", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::GetType), asCALL_GENERIC},
-    {"StateBag", "void SetBool(const string &in key, bool value)", "void StateBag::SetBool(const string &in, bool)", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::SetBool), asCALL_GENERIC},
-    {"StateBag", "bool GetBool(const string &in key, bool defaultValue = false) const", "bool StateBag::GetBool(const string &in, bool) const", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::GetBool), asCALL_GENERIC},
-    {"StateBag", "void SetInt(const string &in key, int value)", "void StateBag::SetInt(const string &in, int)", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::SetInt), asCALL_GENERIC},
-    {"StateBag", "int GetInt(const string &in key, int defaultValue = 0) const", "int StateBag::GetInt(const string &in, int) const", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::GetInt), asCALL_GENERIC},
-    {"StateBag", "void SetFloat(const string &in key, float value)", "void StateBag::SetFloat(const string &in, float)", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::SetFloat), asCALL_GENERIC},
-    {"StateBag", "float GetFloat(const string &in key, float defaultValue = 0.0f) const", "float StateBag::GetFloat(const string &in, float) const", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::GetFloat), asCALL_GENERIC},
-    {"StateBag", "void SetString(const string &in key, const string &in value)", "void StateBag::SetString(const string &in, const string &in)", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::SetString), asCALL_GENERIC},
-    {"StateBag", "string GetString(const string &in key, const string &in defaultValue = \"\") const", "string StateBag::GetString(const string &in, const string &in) const", BML_AS_GENERIC_METHOD(&BML::ScriptStateBag::GetString), asCALL_GENERIC},
-    {"DataShareEvent", "DataShareEventKind get_Kind() const", "DataShareEventKind DataShareEvent::get_Kind() const", asMETHOD(BML::ScriptDataShareEventView, Kind), asCALL_THISCALL},
-    {"DataShareEvent", "uint64 get_Version() const", "uint64 DataShareEvent::get_Version() const", asMETHOD(BML::ScriptDataShareEventView, Version), asCALL_THISCALL},
-    {"DataShareEvent", "bool get_HasValue() const", "bool DataShareEvent::get_HasValue() const", asMETHOD(BML::ScriptDataShareEventView, HasValue), asCALL_THISCALL},
-    {"DataShareEvent", "bool get_IsRemoved() const", "bool DataShareEvent::get_IsRemoved() const", asMETHOD(BML::ScriptDataShareEventView, IsRemoved), asCALL_THISCALL},
-    {"DataShareEvent", "bool get_IsInitial() const", "bool DataShareEvent::get_IsInitial() const", asMETHOD(BML::ScriptDataShareEventView, IsInitial), asCALL_THISCALL},
-    {"DataShareEvent", "bool get_IsFinal() const", "bool DataShareEvent::get_IsFinal() const", asMETHOD(BML::ScriptDataShareEventView, IsFinal), asCALL_THISCALL},
-    {"DataShareEvent", "bool get_HasBytes() const", "bool DataShareEvent::get_HasBytes() const", asMETHOD(BML::ScriptDataShareEventView, HasBytes), asCALL_THISCALL},
-    {"DataShareEvent", "uint get_Size() const", "uint DataShareEvent::get_Size() const", asMETHOD(BML::ScriptDataShareEventView, Size), asCALL_THISCALL},
-    {"DataShareEvent", "string get_Key() const", "string DataShareEvent::get_Key() const", BML_AS_GENERIC_METHOD(&BML::ScriptDataShareEventView::GetKey), asCALL_GENERIC},
-    {"DataShareEvent", "int ReadBytes(array<uint8> &out bytes) const", "int DataShareEvent::ReadBytes(array<uint8> &out bytes) const", BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(&BMLAS_DataShareEventReadBytes), asCALL_GENERIC},
-    {"DataShareEvent", "int ReadString(string &out value) const", "int DataShareEvent::ReadString(string &out value) const", BML_AS_GENERIC_METHOD(&BML::ScriptDataShareEventView::ReadString), asCALL_GENERIC},
-    {"DataShareEvent", "int ReadBool(bool &out value) const", "int DataShareEvent::ReadBool(bool &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadBool), asCALL_THISCALL},
-    {"DataShareEvent", "int ReadInt(int &out value) const", "int DataShareEvent::ReadInt(int &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadInt), asCALL_THISCALL},
-    {"DataShareEvent", "int ReadInt64(int64 &out value) const", "int DataShareEvent::ReadInt64(int64 &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadInt64), asCALL_THISCALL},
-    {"DataShareEvent", "int ReadUInt(uint &out value) const", "int DataShareEvent::ReadUInt(uint &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadUInt), asCALL_THISCALL},
-    {"DataShareEvent", "int ReadUInt64(uint64 &out value) const", "int DataShareEvent::ReadUInt64(uint64 &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadUInt64), asCALL_THISCALL},
-    {"DataShareEvent", "int ReadFloat(float &out value) const", "int DataShareEvent::ReadFloat(float &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadFloat), asCALL_THISCALL},
-    {"DataShareEvent", "int ReadDouble(double &out value) const", "int DataShareEvent::ReadDouble(double &out value) const", asMETHOD(BML::ScriptDataShareEventView, ReadDouble), asCALL_THISCALL},
-    {"DataShareHandle", "bool IsValid() const", "bool DataShareHandle::IsValid() const", asMETHOD(BML::ScriptDataShareHandle, IsValid), asCALL_THISCALL},
-    {"DataShareHandle", "string get_Key() const", "string DataShareHandle::get_Key() const", BML_AS_GENERIC_METHOD(&BML::ScriptDataShareHandle::GetKey), asCALL_GENERIC},
-    {"DataShareHandle", "int Cancel()", "int DataShareHandle::Cancel()", asMETHOD(BML::ScriptDataShareHandle, Cancel), asCALL_THISCALL},
-    {"ImcRequestRef", "bool get_IsValid() const", "bool ImcRequestRef::get_IsValid() const", asMETHOD(BML::ScriptImcRequestRef, IsValid), asCALL_THISCALL},
-    {"ImcRequestRef", "bool get_IsComplete() const", "bool ImcRequestRef::get_IsComplete() const", asMETHOD(BML::ScriptImcRequestRef, IsComplete), asCALL_THISCALL},
-    {"ImcRequestRef", "int get_Status() const", "int ImcRequestRef::get_Status() const", asMETHOD(BML::ScriptImcRequestRef, GetStatus), asCALL_THISCALL},
-    {"ImcRequestRef", "int Cancel()", "int ImcRequestRef::Cancel()", asMETHOD(BML::ScriptImcRequestRef, Cancel), asCALL_THISCALL},
-    {"ImcSubscriptionRef", "bool get_IsValid() const", "bool ImcSubscriptionRef::get_IsValid() const", asMETHOD(BML::ScriptImcSubscriptionRef, IsValid), asCALL_THISCALL},
-    {"ImcSubscriptionRef", "int get_Status() const", "int ImcSubscriptionRef::get_Status() const", asMETHOD(BML::ScriptImcSubscriptionRef, GetStatus), asCALL_THISCALL},
-    {"ImcSubscriptionRef", "int GetDroppedCount(uint64 &out count) const", "int ImcSubscriptionRef::GetDroppedCount(uint64 &out count) const", asMETHOD(BML::ScriptImcSubscriptionRef, GetDroppedCount), asCALL_THISCALL},
-    {"ImcSubscriptionRef", "int Cancel()", "int ImcSubscriptionRef::Cancel()", asMETHOD(BML::ScriptImcSubscriptionRef, Cancel), asCALL_THISCALL},
-    {"HookBlockEvent", "bool get_IsValid() const", "bool HookBlockEvent::get_IsValid() const", asMETHOD(BMLAS_HookBlockEvent, IsValid), asCALL_THISCALL},
-    {"HookBlockEvent", "int get_BlockId() const", "int HookBlockEvent::get_BlockId() const", asMETHOD(BMLAS_HookBlockEvent, GetBlockId), asCALL_THISCALL},
-    {"HookBlockEvent", "string get_BlockName() const", "string HookBlockEvent::get_BlockName() const", BML_AS_GENERIC_METHOD(&BMLAS_HookBlockEvent::GetBlockName), asCALL_GENERIC},
-    {"HookBlockEvent", "float get_DeltaTime() const", "float HookBlockEvent::get_DeltaTime() const", asMETHOD(BMLAS_HookBlockEvent, GetDeltaTime), asCALL_THISCALL},
-    {"HookBlockEvent", "int get_InputCount() const", "int HookBlockEvent::get_InputCount() const", asMETHOD(BMLAS_HookBlockEvent, GetInputCount), asCALL_THISCALL},
-    {"HookBlockEvent", "int get_OutputCount() const", "int HookBlockEvent::get_OutputCount() const", asMETHOD(BMLAS_HookBlockEvent, GetOutputCount), asCALL_THISCALL},
-    {"HookBlockEvent", "CKBehavior@ BorrowBlock() const", "CKBehavior@ HookBlockEvent::BorrowBlock() const", asMETHOD(BMLAS_HookBlockEvent, BorrowBlock), asCALL_THISCALL},
-    {"HookBlockEvent", "CKBehavior@ BorrowOwnerScript() const", "CKBehavior@ HookBlockEvent::BorrowOwnerScript() const", asMETHOD(BMLAS_HookBlockEvent, BorrowOwnerScript), asCALL_THISCALL},
-    {"HookBlockEvent", "bool ActivateOutput(int index) const", "bool HookBlockEvent::ActivateOutput(int index) const", asMETHOD(BMLAS_HookBlockEvent, ActivateOutput), asCALL_THISCALL},
-    {"HookBlockEvent", "void ActivateAllOutputs() const", "void HookBlockEvent::ActivateAllOutputs() const", asMETHOD(BMLAS_HookBlockEvent, ActivateAllOutputs), asCALL_THISCALL},
-    {"HookBlockRef", "bool get_IsValid() const", "bool HookBlockRef::get_IsValid() const", asMETHOD(BML::ScriptHookBlockRef, IsValid), asCALL_THISCALL},
-    {"HookBlockRef", "bool get_IsInstalled() const", "bool HookBlockRef::get_IsInstalled() const", asMETHOD(BML::ScriptHookBlockRef, IsInstalled), asCALL_THISCALL},
-    {"HookBlockRef", "bool get_Enabled() const", "bool HookBlockRef::get_Enabled() const", asMETHOD(BML::ScriptHookBlockRef, IsEnabled), asCALL_THISCALL},
-    {"HookBlockRef", "void set_Enabled(bool enabled)", "void HookBlockRef::set_Enabled(bool enabled)", asFUNCTION(BMLAS_HookBlockRefSetEnabled), asCALL_CDECL_OBJFIRST},
-    {"HookBlockRef", "bool SetEnabled(bool enabled)", "bool HookBlockRef::SetEnabled(bool enabled)", asMETHOD(BML::ScriptHookBlockRef, SetEnabled), asCALL_THISCALL},
-    {"HookBlockRef", "bool get_AutoActivateOutputs() const", "bool HookBlockRef::get_AutoActivateOutputs() const", asMETHOD(BML::ScriptHookBlockRef, GetAutoActivateOutputs), asCALL_THISCALL},
-    {"HookBlockRef", "void set_AutoActivateOutputs(bool enabled)", "void HookBlockRef::set_AutoActivateOutputs(bool enabled)", asFUNCTION(BMLAS_HookBlockRefSetAutoActivateOutputs), asCALL_CDECL_OBJFIRST},
-    {"HookBlockRef", "bool SetAutoActivateOutputs(bool enabled)", "bool HookBlockRef::SetAutoActivateOutputs(bool enabled)", asMETHOD(BML::ScriptHookBlockRef, SetAutoActivateOutputs), asCALL_THISCALL},
-    {"HookBlockRef", "int get_BlockId() const", "int HookBlockRef::get_BlockId() const", asMETHOD(BML::ScriptHookBlockRef, GetBlockId), asCALL_THISCALL},
-    {"HookBlockRef", "string get_Name() const", "string HookBlockRef::get_Name() const", BML_AS_GENERIC_METHOD(&BML::ScriptHookBlockRef::GetName), asCALL_GENERIC},
-    {"HookBlockRef", "CKBehavior@ BorrowBlock() const", "CKBehavior@ HookBlockRef::BorrowBlock() const", asMETHOD(BML::ScriptHookBlockRef, BorrowBlock), asCALL_THISCALL},
-    {"HookBlockRef", "CKBehavior@ BorrowOwnerScript() const", "CKBehavior@ HookBlockRef::BorrowOwnerScript() const", asMETHOD(BML::ScriptHookBlockRef, BorrowOwnerScript), asCALL_THISCALL},
-    {"HookBlockRef", "bool Uninstall()", "bool HookBlockRef::Uninstall()", asMETHOD(BML::ScriptHookBlockRef, Uninstall), asCALL_THISCALL},
-    {"RenderEvent", "int get_Flags() const", "int RenderEvent::get_Flags() const", asMETHOD(BML::ScriptRenderEventView, GetFlags), asCALL_THISCALL},
-    {"CheatEvent", "bool get_Enabled() const", "bool CheatEvent::get_Enabled() const", asMETHOD(BML::ScriptCheatEventView, GetEnabled), asCALL_THISCALL},
-    {"LoadObjectEvent", "string get_Filename() const", "string LoadObjectEvent::get_Filename() const", BML_AS_GENERIC_METHOD(&BML::ScriptLoadObjectEventView::GetFilename), asCALL_GENERIC},
-    {"LoadObjectEvent", "bool get_IsMap() const", "bool LoadObjectEvent::get_IsMap() const", asMETHOD(BML::ScriptLoadObjectEventView, IsMap), asCALL_THISCALL},
-    {"LoadObjectEvent", "string get_MasterName() const", "string LoadObjectEvent::get_MasterName() const", BML_AS_GENERIC_METHOD(&BML::ScriptLoadObjectEventView::GetMasterName), asCALL_GENERIC},
-    {"LoadObjectEvent", "int get_FilterClass() const", "int LoadObjectEvent::get_FilterClass() const", asMETHOD(BML::ScriptLoadObjectEventView, GetFilterClass), asCALL_THISCALL},
-    {"LoadObjectEvent", "bool get_AddToScene() const", "bool LoadObjectEvent::get_AddToScene() const", asMETHOD(BML::ScriptLoadObjectEventView, GetAddToScene), asCALL_THISCALL},
-    {"LoadObjectEvent", "bool get_ReuseMeshes() const", "bool LoadObjectEvent::get_ReuseMeshes() const", asMETHOD(BML::ScriptLoadObjectEventView, GetReuseMeshes), asCALL_THISCALL},
-    {"LoadObjectEvent", "bool get_ReuseMaterials() const", "bool LoadObjectEvent::get_ReuseMaterials() const", asMETHOD(BML::ScriptLoadObjectEventView, GetReuseMaterials), asCALL_THISCALL},
-    {"LoadObjectEvent", "bool get_Dynamic() const", "bool LoadObjectEvent::get_Dynamic() const", asMETHOD(BML::ScriptLoadObjectEventView, IsDynamic), asCALL_THISCALL},
-    {"LoadObjectEvent", "int get_ObjectCount() const", "int LoadObjectEvent::get_ObjectCount() const", asMETHOD(BML::ScriptLoadObjectEventView, GetObjectCount), asCALL_THISCALL},
-    {"LoadObjectEvent", "int GetObjectId(int index) const", "int LoadObjectEvent::GetObjectId(int index) const", asMETHOD(BML::ScriptLoadObjectEventView, GetObjectId), asCALL_THISCALL},
-    {"LoadObjectEvent", "CKObject@ BorrowObject(int index) const", "CKObject@ LoadObjectEvent::BorrowObject(int index) const", asMETHOD(BML::ScriptLoadObjectEventView, BorrowObject), asCALL_THISCALL},
-    {"LoadObjectEvent", "CKObject@ BorrowMasterObject() const", "CKObject@ LoadObjectEvent::BorrowMasterObject() const", asMETHOD(BML::ScriptLoadObjectEventView, BorrowMasterObject), asCALL_THISCALL},
-    {"LoadScriptEvent", "string get_Filename() const", "string LoadScriptEvent::get_Filename() const", BML_AS_GENERIC_METHOD(&BML::ScriptLoadScriptEventView::GetFilename), asCALL_GENERIC},
-    {"LoadScriptEvent", "int get_ScriptId() const", "int LoadScriptEvent::get_ScriptId() const", asMETHOD(BML::ScriptLoadScriptEventView, GetScriptId), asCALL_THISCALL},
-    {"LoadScriptEvent", "CKBehavior@ BorrowScript() const", "CKBehavior@ LoadScriptEvent::BorrowScript() const", asMETHOD(BML::ScriptLoadScriptEventView, BorrowScript), asCALL_THISCALL},
-    {"CommandEvent", "CommandEventPhase get_Phase() const", "CommandEventPhase CommandEvent::get_Phase() const", asMETHOD(BML::ScriptCommandEventView, GetPhase), asCALL_THISCALL},
-    {"CommandEvent", "bool get_IsPre() const", "bool CommandEvent::get_IsPre() const", asMETHOD(BML::ScriptCommandEventView, IsPre), asCALL_THISCALL},
-    {"CommandEvent", "bool get_IsPost() const", "bool CommandEvent::get_IsPost() const", asMETHOD(BML::ScriptCommandEventView, IsPost), asCALL_THISCALL},
-    {"CommandEvent", "bool get_IsExecute() const", "bool CommandEvent::get_IsExecute() const", asMETHOD(BML::ScriptCommandEventView, IsExecute), asCALL_THISCALL},
-    {"CommandEvent", "bool get_IsComplete() const", "bool CommandEvent::get_IsComplete() const", asMETHOD(BML::ScriptCommandEventView, IsComplete), asCALL_THISCALL},
-    {"CommandEvent", "string get_Name() const", "string CommandEvent::get_Name() const", BML_AS_GENERIC_METHOD(&BML::ScriptCommandEventView::GetCommandName), asCALL_GENERIC},
-    {"CommandEvent", "int get_ArgumentCount() const", "int CommandEvent::get_ArgumentCount() const", asMETHOD(BML::ScriptCommandEventView, GetArgCount), asCALL_THISCALL},
-    {"CommandEvent", "bool get_Cheat() const", "bool CommandEvent::get_Cheat() const", asMETHOD(BML::ScriptCommandEventView, IsCheat), asCALL_THISCALL},
-    {"ConfigEvent", "string get_ModId() const", "string ConfigEvent::get_ModId() const", BML_AS_GENERIC_METHOD(&BML::ScriptConfigEventView::GetModId), asCALL_GENERIC},
-    {"ConfigEvent", "string get_Category() const", "string ConfigEvent::get_Category() const", BML_AS_GENERIC_METHOD(&BML::ScriptConfigEventView::GetCategory), asCALL_GENERIC},
-    {"ConfigEvent", "string get_Key() const", "string ConfigEvent::get_Key() const", BML_AS_GENERIC_METHOD(&BML::ScriptConfigEventView::GetKey), asCALL_GENERIC},
-    {"ConfigEvent", "ConfigPropertyType get_Type() const", "ConfigPropertyType ConfigEvent::get_Type() const", asMETHOD(BML::ScriptConfigEventView, GetType), asCALL_THISCALL},
-    {"ConfigEvent", "bool get_HasProperty() const", "bool ConfigEvent::get_HasProperty() const", asMETHOD(BML::ScriptConfigEventView, HasProperty), asCALL_THISCALL},
-    {"UiFrame", "bool IsValid() const", "bool UiFrame::IsValid() const", asMETHOD(BML::ScriptUiFrameView, IsValid), asCALL_THISCALL},
-    {"UiFrame", "uint64 get_FrameSequence() const", "uint64 UiFrame::get_FrameSequence() const", asMETHOD(BML::ScriptUiFrameView, GetFrameSequence), asCALL_THISCALL},
-    {"UiFrame", "BML::Vec2 get_ViewportPos() const", "BML::Vec2 UiFrame::get_ViewportPos() const", BML_AS_GENERIC_METHOD(&BML::ScriptUiFrameView::GetViewportPos), asCALL_GENERIC},
-    {"UiFrame", "BML::Vec2 get_ViewportSize() const", "BML::Vec2 UiFrame::get_ViewportSize() const", BML_AS_GENERIC_METHOD(&BML::ScriptUiFrameView::GetViewportSize), asCALL_GENERIC},
-    {"UiFrame", "bool get_WantCaptureMouse() const", "bool UiFrame::get_WantCaptureMouse() const", asMETHOD(BML::ScriptUiFrameView, GetWantCaptureMouse), asCALL_THISCALL},
-    {"UiFrame", "bool get_WantCaptureKeyboard() const", "bool UiFrame::get_WantCaptureKeyboard() const", asMETHOD(BML::ScriptUiFrameView, GetWantCaptureKeyboard), asCALL_THISCALL},
-    {"MenuPageFrame", "bool IsValid() const", "bool MenuPageFrame::IsValid() const", asMETHOD(BML::ScriptMenuPageFrame, IsValid), asCALL_THISCALL},
-    {"MenuPageFrame", "bool Push(const string &in id)", "bool MenuPageFrame::Push(const string &in id)", BML_AS_GENERIC_METHOD(&BML::ScriptMenuPageFrame::Push), asCALL_GENERIC},
-    {"MenuPageFrame", "bool Replace(const string &in id)", "bool MenuPageFrame::Replace(const string &in id)", BML_AS_GENERIC_METHOD(&BML::ScriptMenuPageFrame::Replace), asCALL_GENERIC},
-    {"MenuPageFrame", "void Back()", "void MenuPageFrame::Back()", asMETHOD(BML::ScriptMenuPageFrame, Back), asCALL_THISCALL},
-    {"MenuPageFrame", "void Close()", "void MenuPageFrame::Close()", asMETHOD(BML::ScriptMenuPageFrame, Close), asCALL_THISCALL},
-    {"MenuPageHandle", "bool IsValid() const", "bool MenuPageHandle::IsValid() const", asMETHOD(BML::ScriptMenuPageRef, IsValid), asCALL_THISCALL},
-    {"MenuPageHandle", "string get_Id() const", "string MenuPageHandle::get_Id() const", BML_AS_GENERIC_METHOD(&BML::ScriptMenuPageRef::GetId), asCALL_GENERIC},
-    {"MenuPageHandle", "int Cancel()", "int MenuPageHandle::Cancel()", asMETHOD(BML::ScriptMenuPageRef, Unregister), asCALL_THISCALL},
-    {"PhysicalizeEvent", "int get_TargetId() const", "int PhysicalizeEvent::get_TargetId() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetTargetId), asCALL_THISCALL},
-    {"PhysicalizeEvent", "string get_TargetName() const", "string PhysicalizeEvent::get_TargetName() const", BML_AS_GENERIC_METHOD(&BML::ScriptPhysicalizeEventView::GetTargetName), asCALL_GENERIC},
-    {"PhysicalizeEvent", "CK3dEntity@ BorrowTarget() const", "CK3dEntity@ PhysicalizeEvent::BorrowTarget() const", asMETHOD(BML::ScriptPhysicalizeEventView, BorrowTarget), asCALL_THISCALL},
-    {"PhysicalizeEvent", "bool get_Fixed() const", "bool PhysicalizeEvent::get_Fixed() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetFixed), asCALL_THISCALL},
-    {"PhysicalizeEvent", "float get_Friction() const", "float PhysicalizeEvent::get_Friction() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetFriction), asCALL_THISCALL},
-    {"PhysicalizeEvent", "float get_Elasticity() const", "float PhysicalizeEvent::get_Elasticity() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetElasticity), asCALL_THISCALL},
-    {"PhysicalizeEvent", "float get_Mass() const", "float PhysicalizeEvent::get_Mass() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetMass), asCALL_THISCALL},
-    {"PhysicalizeEvent", "string get_CollisionGroup() const", "string PhysicalizeEvent::get_CollisionGroup() const", BML_AS_GENERIC_METHOD(&BML::ScriptPhysicalizeEventView::GetCollisionGroup), asCALL_GENERIC},
-    {"PhysicalizeEvent", "bool get_StartFrozen() const", "bool PhysicalizeEvent::get_StartFrozen() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetStartFrozen), asCALL_THISCALL},
-    {"PhysicalizeEvent", "bool get_EnableCollision() const", "bool PhysicalizeEvent::get_EnableCollision() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetEnableCollision), asCALL_THISCALL},
-    {"PhysicalizeEvent", "bool get_CalcMassCenter() const", "bool PhysicalizeEvent::get_CalcMassCenter() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetAutoCalcMassCenter), asCALL_THISCALL},
-    {"PhysicalizeEvent", "float get_LinearDamp() const", "float PhysicalizeEvent::get_LinearDamp() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetLinearDamp), asCALL_THISCALL},
-    {"PhysicalizeEvent", "float get_RotDamp() const", "float PhysicalizeEvent::get_RotDamp() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetRotDamp), asCALL_THISCALL},
-    {"PhysicalizeEvent", "string get_CollisionSurface() const", "string PhysicalizeEvent::get_CollisionSurface() const", BML_AS_GENERIC_METHOD(&BML::ScriptPhysicalizeEventView::GetCollisionSurface), asCALL_GENERIC},
-    {"PhysicalizeEvent", "BML::Vec3 get_MassCenter() const", "VxVector PhysicalizeEvent::get_MassCenter() const", BML_AS_GENERIC_METHOD(&BML::ScriptPhysicalizeEventView::GetMassCenter), asCALL_GENERIC},
-    {"PhysicalizeEvent", "int get_ConvexCount() const", "int PhysicalizeEvent::get_ConvexCount() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetConvexCount), asCALL_THISCALL},
-    {"PhysicalizeEvent", "CKMesh@ BorrowConvexMesh(int index) const", "CKMesh@ PhysicalizeEvent::BorrowConvexMesh(int index) const", asMETHOD(BML::ScriptPhysicalizeEventView, BorrowConvexMesh), asCALL_THISCALL},
-    {"PhysicalizeEvent", "int get_SphereCount() const", "int PhysicalizeEvent::get_SphereCount() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetBallCount), asCALL_THISCALL},
-    {"PhysicalizeEvent", "BML::Vec3 GetSphereCenter(int index) const", "VxVector PhysicalizeEvent::GetSphereCenter(int index) const", BML_AS_GENERIC_METHOD(&BML::ScriptPhysicalizeEventView::GetSphereCenter), asCALL_GENERIC},
-    {"PhysicalizeEvent", "float GetSphereRadius(int index) const", "float PhysicalizeEvent::GetSphereRadius(int index) const", asMETHOD(BML::ScriptPhysicalizeEventView, GetSphereRadius), asCALL_THISCALL},
-    {"PhysicalizeEvent", "int get_ConcaveCount() const", "int PhysicalizeEvent::get_ConcaveCount() const", asMETHOD(BML::ScriptPhysicalizeEventView, GetConcaveCount), asCALL_THISCALL},
-    {"PhysicalizeEvent", "CKMesh@ BorrowConcaveMesh(int index) const", "CKMesh@ PhysicalizeEvent::BorrowConcaveMesh(int index) const", asMETHOD(BML::ScriptPhysicalizeEventView, BorrowConcaveMesh), asCALL_THISCALL},
-    {"ObjectEvent", "int get_TargetId() const", "int ObjectEvent::get_TargetId() const", asMETHOD(BML::ScriptObjectEventView, GetTargetId), asCALL_THISCALL},
-    {"ObjectEvent", "string get_TargetName() const", "string ObjectEvent::get_TargetName() const", BML_AS_GENERIC_METHOD(&BML::ScriptObjectEventView::GetTargetName), asCALL_GENERIC},
-    {"ObjectEvent", "CK3dEntity@ BorrowTarget() const", "CK3dEntity@ ObjectEvent::BorrowTarget() const", asMETHOD(BML::ScriptObjectEventView, BorrowTarget), asCALL_THISCALL},
-};
-
-static const ScriptUiEnumValueRegistration kUiButtonTypeRegistrations[] = {
-    {"BUTTON_MAIN", BuiHost::BUTTON_MAIN, "BML::Bui::BUTTON_MAIN"},
-    {"BUTTON_BACK", BuiHost::BUTTON_BACK, "BML::Bui::BUTTON_BACK"},
-    {"BUTTON_OPTION", BuiHost::BUTTON_OPTION, "BML::Bui::BUTTON_OPTION"},
-    {"BUTTON_LEVEL", BuiHost::BUTTON_LEVEL, "BML::Bui::BUTTON_LEVEL"},
-    {"BUTTON_KEY", BuiHost::BUTTON_KEY, "BML::Bui::BUTTON_KEY"},
-    {"BUTTON_SMALL", BuiHost::BUTTON_SMALL, "BML::Bui::BUTTON_SMALL"},
-    {"BUTTON_LEFT", BuiHost::BUTTON_LEFT, "BML::Bui::BUTTON_LEFT"},
-    {"BUTTON_RIGHT", BuiHost::BUTTON_RIGHT, "BML::Bui::BUTTON_RIGHT"},
-    {"BUTTON_PLUS", BuiHost::BUTTON_PLUS, "BML::Bui::BUTTON_PLUS"},
-    {"BUTTON_MINUS", BuiHost::BUTTON_MINUS, "BML::Bui::BUTTON_MINUS"},
-};
-
-static const ScriptUiEnumValueRegistration kFontTypeRegistrations[] = {
-    {"FONT_NONE", static_cast<int>(BML::GameFont::None), "BML::FONT_NONE"},
-    {"FONT_GAME_NORMAL", static_cast<int>(BML::GameFont::Normal), "BML::FONT_GAME_NORMAL"},
-    {"FONT_GAME_LARGE", static_cast<int>(BML::GameFont::Large), "BML::FONT_GAME_LARGE"},
-    {"FONT_GAME_SMALL", static_cast<int>(BML::GameFont::Small), "BML::FONT_GAME_SMALL"},
-    {"FONT_GAME_SMALL_GRAY", static_cast<int>(BML::GameFont::SmallGray), "BML::FONT_GAME_SMALL_GRAY"},
-    {"FONT_GAME_HUGE", static_cast<int>(BML::GameFont::Huge), "BML::FONT_GAME_HUGE"},
-    {"FONT_CREDITS_SMALL", static_cast<int>(BML::GameFont::CreditsSmall), "BML::FONT_CREDITS_SMALL"},
-    {"FONT_CREDITS_BIG", static_cast<int>(BML::GameFont::CreditsBig), "BML::FONT_CREDITS_BIG"},
-};
-
-static const ScriptUiFunctionRegistration kUiFunctionRegistrations[] = {
-    {"void SetCursorCoord(float x, float y)", "BML::Bui::SetCursorCoord", asFUNCTION(BMLAS_UI_SetCursorCoord), asCALL_CDECL},
-    {"float CoordToPixelX(float x)", "BML::Bui::CoordToPixelX", asFUNCTION(BMLAS_UI_CoordToPixelX), asCALL_CDECL},
-    {"float CoordToPixelY(float y)", "BML::Bui::CoordToPixelY", asFUNCTION(BMLAS_UI_CoordToPixelY), asCALL_CDECL},
-    {"float GetMenuPosX()", "BML::Bui::GetMenuPosX", asFUNCTION(BMLAS_UI_GetMenuPosX), asCALL_CDECL},
-    {"float GetMenuPosY()", "BML::Bui::GetMenuPosY", asFUNCTION(BMLAS_UI_GetMenuPosY), asCALL_CDECL},
-    {"float GetMenuSizeX()", "BML::Bui::GetMenuSizeX", asFUNCTION(BMLAS_UI_GetMenuSizeX), asCALL_CDECL},
-    {"float GetMenuSizeY()", "BML::Bui::GetMenuSizeY", asFUNCTION(BMLAS_UI_GetMenuSizeY), asCALL_CDECL},
-    {"int CalcPageCount(int totalCount, int pageSize)", "BML::Bui::CalcPageCount", asFUNCTION(BMLAS_UI_CalcPageCount), asCALL_CDECL},
-    {"bool CanPrevPage(int pageIndex)", "BML::Bui::CanPrevPage", asFUNCTION(BMLAS_UI_CanPrevPage), asCALL_CDECL},
-    {"bool CanNextPage(int pageIndex, int totalCount, int pageSize)", "BML::Bui::CanNextPage", asFUNCTION(BMLAS_UI_CanNextPage), asCALL_CDECL},
-    {"bool MainButton(const string &in label)", "BML::Bui::MainButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_MainButton), asCALL_GENERIC},
-    {"bool OkButton(const string &in label)", "BML::Bui::OkButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_OkButton), asCALL_GENERIC},
-    {"bool BackButton(const string &in label)", "BML::Bui::BackButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_BackButton), asCALL_GENERIC},
-    {"bool OptionButton(const string &in label)", "BML::Bui::OptionButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_OptionButton), asCALL_GENERIC},
-    {"bool LevelButton(const string &in label)", "BML::Bui::LevelButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_LevelButton), asCALL_GENERIC},
-    {"bool LevelButton(const string &in label, bool &inout selected)", "BML::Bui::LevelButton(selected)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_LevelButtonSelected), asCALL_GENERIC},
-    {"bool SmallButton(const string &in label)", "BML::Bui::SmallButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_SmallButton), asCALL_GENERIC},
-    {"bool SmallButton(const string &in label, bool &inout selected)", "BML::Bui::SmallButton(selected)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_SmallButtonSelected), asCALL_GENERIC},
-    {"bool LeftButton(const string &in label)", "BML::Bui::LeftButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_LeftButton), asCALL_GENERIC},
-    {"bool RightButton(const string &in label)", "BML::Bui::RightButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_RightButton), asCALL_GENERIC},
-    {"bool PlusButton(const string &in label)", "BML::Bui::PlusButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_PlusButton), asCALL_GENERIC},
-    {"bool MinusButton(const string &in label)", "BML::Bui::MinusButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_MinusButton), asCALL_GENERIC},
-    {"bool KeyButton(const string &in label, bool &inout toggled, int &inout keyChord)", "BML::Bui::KeyButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_KeyButton), asCALL_GENERIC},
-    {"void Title(const string &in text, float y = 0.13f, float scale = 1.5f)", "BML::Bui::Title", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_Title), asCALL_GENERIC},
-    {"void WrappedText(const string &in text, float width, float baseX = 0.0f, float scale = 1.0f)", "BML::Bui::WrappedText", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_WrappedText), asCALL_GENERIC},
-    {"bool NavLeft(float x = 0.36f, float y = 0.124f)", "BML::Bui::NavLeft", asFUNCTION(BMLAS_UI_NavLeft), asCALL_CDECL},
-    {"bool NavRight(float x = 0.6038f, float y = 0.124f)", "BML::Bui::NavRight", asFUNCTION(BMLAS_UI_NavRight), asCALL_CDECL},
-    {"bool NavBack(float x = 0.4031f, float y = 0.85f)", "BML::Bui::NavBack", asFUNCTION(BMLAS_UI_NavBack), asCALL_CDECL},
-    {"bool YesNoButton(const string &in label, bool &inout value)", "BML::Bui::YesNoButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_YesNoButton), asCALL_GENERIC},
-    {"bool RadioButtonText(const string &in label, int &inout currentItem, const string &in items)", "BML::Bui::RadioButtonText", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_RadioButtonText), asCALL_GENERIC},
-    {"bool InputTextButton(const string &in label, string &inout value, int maxLength = 256)", "BML::Bui::InputTextButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_InputTextButton), asCALL_GENERIC},
-    {"bool InputIntButton(const string &in label, int &inout value, int step = 1, int stepFast = 100)", "BML::Bui::InputIntButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_InputIntButton), asCALL_GENERIC},
-    {"bool InputFloatButton(const string &in label, float &inout value, float step = 0.0f, float stepFast = 0.0f)", "BML::Bui::InputFloatButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_InputFloatButton), asCALL_GENERIC},
-    {"bool ColorButton(const string &in label, ImVec4 &inout color)", "BML::Bui::ColorButton", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_ColorButton), asCALL_GENERIC},
-    {"bool SearchBar(string &inout text, float x = 0.4f, float y = 0.18f, float width = 0.2f)", "BML::Bui::SearchBar", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_SearchBar), asCALL_GENERIC},
-    {"void PlayMenuClickSound()", "BML::Bui::PlayMenuClickSound", asFUNCTION(BMLAS_UI_PlayMenuClickSound), asCALL_CDECL},
-    {"int CKKeyToImGuiKey(CKKEYBOARD key)", "BML::Bui::CKKeyToImGuiKey", asFUNCTION(BMLAS_UI_CKKeyToImGuiKey), asCALL_CDECL},
-    {"CKKEYBOARD ImGuiKeyToCKKey(int key)", "BML::Bui::ImGuiKeyToCKKey", asFUNCTION(BMLAS_UI_ImGuiKeyToCKKey), asCALL_CDECL},
-    {"string KeyChordToString(int keyChord)", "BML::Bui::KeyChordToString", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_KeyChordToString), asCALL_GENERIC},
-    {"bool SetKeyChordFromIO(int &inout keyChord)", "BML::Bui::SetKeyChordFromIO", asFUNCTION(BMLAS_UI_SetKeyChordFromIO), asCALL_CDECL},
-    {"float GetButtonSizeX(ButtonType type)", "BML::Bui::GetButtonSizeX", asFUNCTION(BMLAS_UI_GetButtonSizeX), asCALL_CDECL},
-    {"float GetButtonSizeY(ButtonType type)", "BML::Bui::GetButtonSizeY", asFUNCTION(BMLAS_UI_GetButtonSizeY), asCALL_CDECL},
-    {"float GetButtonIndent(ButtonType type)", "BML::Bui::GetButtonIndent", asFUNCTION(BMLAS_UI_GetButtonIndent), asCALL_CDECL},
-    {"float GetButtonSizeCoordX(ButtonType type)", "BML::Bui::GetButtonSizeCoordX", asFUNCTION(BMLAS_UI_GetButtonSizeCoordX), asCALL_CDECL},
-    {"float GetButtonSizeCoordY(ButtonType type)", "BML::Bui::GetButtonSizeCoordY", asFUNCTION(BMLAS_UI_GetButtonSizeCoordY), asCALL_CDECL},
-    {"float GetButtonIndentCoord(ButtonType type)", "BML::Bui::GetButtonIndentCoord", asFUNCTION(BMLAS_UI_GetButtonIndentCoord), asCALL_CDECL},
-};
-
-static const ScriptGlobalFunctionRegistration kGlobalFunctionRegistrations[] = {
-    {"string GetVersion()", "BML::GetVersion", BML_AS_GENERIC_FUNCTION(&BMLAS_GetVersion), asCALL_GENERIC},
-    {"int GetVersionMajor()", "BML::GetVersionMajor", asFUNCTION(BMLAS_GetVersionMajor), asCALL_CDECL},
-    {"int GetVersionMinor()", "BML::GetVersionMinor", asFUNCTION(BMLAS_GetVersionMinor), asCALL_CDECL},
-    {"int GetVersionPatch()", "BML::GetVersionPatch", asFUNCTION(BMLAS_GetVersionPatch), asCALL_CDECL},
-    {"bool IsValidModVersion(const string &in version)",
-     "BML::IsValidModVersion",
-     BML_AS_GENERIC_FUNCTION(&BMLAS_IsValidModVersion),
-     asCALL_GENERIC},
-    {"bool CompareModVersion(const string &in left, const string &in right, int &out order)",
-     "BML::CompareModVersion",
-     BML_AS_GENERIC_FUNCTION(&BMLAS_CompareModVersion),
-     asCALL_GENERIC},
-    {"bool MeetsModVersion(const string &in version, const string &in minimum)",
-     "BML::MeetsModVersion",
-     BML_AS_GENERIC_FUNCTION(&BMLAS_MeetsModVersion),
-     asCALL_GENERIC},
-    {"string GetErrorString(int errorCode)", "BML::GetErrorString", BML_AS_GENERIC_FUNCTION(&BMLAS_GetErrorString), asCALL_GENERIC},
-    {"string GetGameEventName(GameEvent event)", "BML::GetGameEventName", BML_AS_GENERIC_FUNCTION(&BMLAS_GetGameEventName), asCALL_GENERIC},
-    {"bool BorrowCurrentContext(Context &out context)", "BML::BorrowCurrentContext", asFUNCTION(BMLAS_BorrowCurrentContext), asCALL_CDECL},
-};
-
-static const ScriptGlobalFunctionRegistration kPathFunctionRegistrations[] = {
-    {"bool Exists(const string &in path)", "BML::Path::Exists", BML_AS_GENERIC_FUNCTION(&BMLAS_PathExistsUtf8), asCALL_GENERIC},
-    {"bool IsFile(const string &in path)", "BML::Path::IsFile", BML_AS_GENERIC_FUNCTION(&BMLAS_FileExistsUtf8), asCALL_GENERIC},
-    {"bool IsDirectory(const string &in path)", "BML::Path::IsDirectory", BML_AS_GENERIC_FUNCTION(&BMLAS_DirectoryExistsUtf8), asCALL_GENERIC},
-    {"bool IsValid(const string &in path)", "BML::Path::IsValid", BML_AS_GENERIC_FUNCTION(&BMLAS_IsPathValidUtf8), asCALL_GENERIC},
-    {"bool IsAbsolute(const string &in path)", "BML::Path::IsAbsolute", BML_AS_GENERIC_FUNCTION(&BMLAS_IsAbsolutePathUtf8), asCALL_GENERIC},
-    {"bool IsRelative(const string &in path)", "BML::Path::IsRelative", BML_AS_GENERIC_FUNCTION(&BMLAS_IsRelativePathUtf8), asCALL_GENERIC},
-    {"string Combine(const string &in left, const string &in right)", "BML::Path::Combine", BML_AS_GENERIC_FUNCTION(&BMLAS_CombinePathUtf8), asCALL_GENERIC},
-    {"string Normalize(const string &in path)", "BML::Path::Normalize", BML_AS_GENERIC_FUNCTION(&BMLAS_NormalizePathUtf8), asCALL_GENERIC},
-    {"string FileName(const string &in path)", "BML::Path::FileName", BML_AS_GENERIC_FUNCTION(&BMLAS_GetFileNameUtf8), asCALL_GENERIC},
-    {"string Extension(const string &in path)", "BML::Path::Extension", BML_AS_GENERIC_FUNCTION(&BMLAS_GetExtensionUtf8), asCALL_GENERIC},
-    {"string RemoveExtension(const string &in path)", "BML::Path::RemoveExtension", BML_AS_GENERIC_FUNCTION(&BMLAS_RemoveExtensionUtf8), asCALL_GENERIC},
-};
-
-
-
-static const ScriptGlobalFunctionRegistration kCkFunctionRegistrations[] = {
-    {"bool IsValid(CKObject@ object)", "BML::CK::IsValid", asFUNCTION(BMLAS_IsObjectValid), asCALL_CDECL},
-    {"int GetId(CKObject@ object)", "BML::CK::GetId", asFUNCTION(BMLAS_GetObjectId), asCALL_CDECL},
-    {"string GetName(CKObject@ object)", "BML::CK::GetName", BML_AS_GENERIC_FUNCTION(&BMLAS_GetObjectName), asCALL_GENERIC},
-    {"int GetClassId(CKObject@ object)", "BML::CK::GetClassId", asFUNCTION(BMLAS_GetObjectClassId), asCALL_CDECL},
-    {"bool IsVisible(CKObject@ object)", "BML::CK::IsVisible", asFUNCTION(BMLAS_IsObjectVisible), asCALL_CDECL},
-    {"bool IsDynamic(CKObject@ object)", "BML::CK::IsDynamic", asFUNCTION(BMLAS_IsObjectDynamic), asCALL_CDECL},
-    {"int GetPriority(CKBeObject@ object)", "BML::CK::GetPriority", asFUNCTION(BMLAS_GetBeObjectPriority), asCALL_CDECL},
-    {"int GetScriptCount(CKBeObject@ object)", "BML::CK::GetScriptCount", asFUNCTION(BMLAS_GetBeObjectScriptCount), asCALL_CDECL},
-    {"int GetAttributeCount(CKBeObject@ object)", "BML::CK::GetAttributeCount", asFUNCTION(BMLAS_GetBeObjectAttributeCount), asCALL_CDECL},
-    {"void SetIC(CKBeObject@ object, bool hierarchy = false)", "BML::CK::SetIC", asFUNCTION(BMLAS_SetIC), asCALL_CDECL},
-    {"void RestoreIC(CKBeObject@ object, bool hierarchy = false)", "BML::CK::RestoreIC", asFUNCTION(BMLAS_RestoreIC), asCALL_CDECL},
-    {"void Show(CKBeObject@ object, CK_OBJECT_SHOWOPTION show = CKSHOW, bool hierarchy = false)", "BML::CK::Show", asFUNCTION(BMLAS_Show), asCALL_CDECL},
-    {"VxVector GetPosition(CK3dEntity@ entity)", "BML::CK::GetPosition", asFUNCTION(BMLAS_Get3dEntityPosition), asCALL_CDECL},
-    {"void SetPosition(CK3dEntity@ entity, const VxVector &in position)", "BML::CK::SetPosition", asFUNCTION(BMLAS_CK_Set3dEntityPosition), asCALL_CDECL},
-    {"VxVector GetScale(CK3dEntity@ entity, bool local = true)", "BML::CK::GetScale", asFUNCTION(BMLAS_Get3dEntityScale), asCALL_CDECL},
-    {"void SetScale(CK3dEntity@ entity, const VxVector &in scale, bool local = true)", "BML::CK::SetScale", asFUNCTION(BMLAS_CK_Set3dEntityScale), asCALL_CDECL},
-    {"int GetChildCount(CK3dEntity@ entity)", "BML::CK::GetChildCount", asFUNCTION(BMLAS_Get3dEntityChildCount), asCALL_CDECL},
-    {"CK3dEntity@ BorrowChild(CK3dEntity@ entity, int index)", "BML::CK::BorrowChild", asFUNCTION(BMLAS_CK_Borrow3dEntityChild), asCALL_CDECL},
-    {"CK3dEntity@ BorrowParent(CK3dEntity@ entity)", "BML::CK::BorrowParent", asFUNCTION(BMLAS_Get3dEntityParent), asCALL_CDECL},
-    {"int GetRowCount(CKDataArray@ array)", "BML::CK::GetRowCount", asFUNCTION(BMLAS_CK_GetDataArrayRowCount), asCALL_CDECL},
-    {"int GetColumnCount(CKDataArray@ array)", "BML::CK::GetColumnCount", asFUNCTION(BMLAS_CK_GetDataArrayColumnCount), asCALL_CDECL},
-    {"string GetColumnName(CKDataArray@ array, int column)", "BML::CK::GetColumnName", BML_AS_GENERIC_FUNCTION(&BML::CKData::ColumnName), asCALL_GENERIC},
-    {"int FindColumn(CKDataArray@ array, const string &in name)", "BML::CK::FindColumn", BML_AS_GENERIC_FUNCTION(&BMLAS_CK_FindDataArrayColumn), asCALL_GENERIC},
-    {"string GetString(CKDataArray@ array, int row, int column, const string &in defaultValue = \"\")", "BML::CK::GetString", BML_AS_GENERIC_FUNCTION(&BMLAS_CK_GetDataArrayString), asCALL_GENERIC},
-    {"bool GetBool(CKDataArray@ array, int row, int column, bool defaultValue = false)", "BML::CK::GetBool", asFUNCTION(BMLAS_CK_GetDataArrayBool), asCALL_CDECL},
-    {"int GetInt(CKDataArray@ array, int row, int column, int defaultValue = 0)", "BML::CK::GetInt", asFUNCTION(BMLAS_CK_GetDataArrayInt), asCALL_CDECL},
-    {"float GetFloat(CKDataArray@ array, int row, int column, float defaultValue = 0.0f)", "BML::CK::GetFloat", asFUNCTION(BMLAS_CK_GetDataArrayFloat), asCALL_CDECL},
-    {"bool SetString(CKDataArray@ array, int row, int column, const string &in value)", "BML::CK::SetString", BML_AS_GENERIC_FUNCTION(&BMLAS_CK_SetDataArrayString), asCALL_GENERIC},
-    {"bool SetBool(CKDataArray@ array, int row, int column, bool value)", "BML::CK::SetBool", asFUNCTION(BMLAS_CK_SetDataArrayBool), asCALL_CDECL},
-    {"bool SetInt(CKDataArray@ array, int row, int column, int value)", "BML::CK::SetInt", asFUNCTION(BMLAS_CK_SetDataArrayInt), asCALL_CDECL},
-    {"bool SetFloat(CKDataArray@ array, int row, int column, float value)", "BML::CK::SetFloat", asFUNCTION(BMLAS_CK_SetDataArrayFloat), asCALL_CDECL},
-    {"ObjectLoadResult@ LoadObject(const BML::ObjectLoadOptions &in options)", "BML::CK::LoadObject", asFUNCTION(BMLAS_CK_LoadObject), asCALL_CDECL},
-};
-
-static const ScriptGlobalFunctionRegistration kPhysicsFunctionRegistrations[] = {
-    {"bool PhysicalizeConvex(CK3dEntity@ target, const BML::PhysicalizeDefinition &in definition, CKMesh@ mesh = null)", "BML::Physics::PhysicalizeConvex", asFUNCTION(BMLAS_Physics_PhysicalizeConvex), asCALL_CDECL},
-    {"bool PhysicalizeBall(CK3dEntity@ target, const BML::PhysicalizeDefinition &in definition, const VxVector &in center, float radius)", "BML::Physics::PhysicalizeBall", asFUNCTION(BMLAS_Physics_PhysicalizeBall), asCALL_CDECL},
-    {"bool PhysicalizeConcave(CK3dEntity@ target, const BML::PhysicalizeDefinition &in definition, CKMesh@ mesh = null)", "BML::Physics::PhysicalizeConcave", asFUNCTION(BMLAS_Physics_PhysicalizeConcave), asCALL_CDECL},
-    {"bool Unphysicalize(CK3dEntity@ target)", "BML::Physics::Unphysicalize", asFUNCTION(BMLAS_Physics_Unphysicalize), asCALL_CDECL},
-    {"bool SetForce(CK3dEntity@ target, const VxVector &in position, CK3dEntity@ positionReference, const VxVector &in direction, CK3dEntity@ directionReference, float force)", "BML::Physics::SetForce", asFUNCTION(BMLAS_Physics_SetForce), asCALL_CDECL},
-    {"bool ClearForce(CK3dEntity@ target)", "BML::Physics::ClearForce", asFUNCTION(BMLAS_Physics_ClearForce), asCALL_CDECL},
-    {"bool Impulse(CK3dEntity@ target, const VxVector &in position, CK3dEntity@ positionReference, const VxVector &in direction, CK3dEntity@ directionReference, float impulse)", "BML::Physics::Impulse", asFUNCTION(BMLAS_Physics_Impulse), asCALL_CDECL},
-    {"bool WakeUp(CK3dEntity@ target)", "BML::Physics::WakeUp", asFUNCTION(BMLAS_Physics_WakeUp), asCALL_CDECL},
-};
-
-static const ScriptGlobalFunctionRegistration kTextFunctionRegistrations[] = {
-    {"CKBehavior@ Create2DText(CKBehavior@ ownerScript, CK2dEntity@ target, const BML::Text2DDefinition &in definition)", "BML::Text::Create2DText", asFUNCTION(BMLAS_Text_Create2DTextDefaultMaterials), asCALL_CDECL},
-    {"CKBehavior@ Create2DText(CKBehavior@ ownerScript, CK2dEntity@ target, const BML::Text2DDefinition &in definition, CKMaterial@ backgroundMaterial, CKMaterial@ caretMaterial)", "BML::Text::Create2DText(materials)", asFUNCTION(BMLAS_Text_Create2DText), asCALL_CDECL},
-};
-
-static const ScriptGlobalFunctionRegistration kHookFunctionRegistrations[] = {
-    {"HookBlockRef@ Create(CKBehavior@ ownerScript, HookBlockCallback@+ callback, const string &in name = \"\", int inputCount = 1, int outputCount = 1)", "BML::Hook::Create", BML_AS_GENERIC_FUNCTION(&BMLAS_Hook_Create), asCALL_GENERIC},
-    {"HookBlockRef@ InsertAfter(CKBehavior@ ownerScript, CKBehavior@ source, HookBlockCallback@+ callback, const string &in name = \"\", int sourceOutput = 0, int targetInput = -1)", "BML::Hook::InsertAfter", BML_AS_GENERIC_FUNCTION(&BMLAS_Hook_InsertAfter), asCALL_GENERIC},
-    {"HookBlockRef@ InsertBefore(CKBehavior@ ownerScript, CKBehavior@ target, HookBlockCallback@+ callback, const string &in name = \"\", int sourceOutput = -1, int targetInput = 0)", "BML::Hook::InsertBefore", BML_AS_GENERIC_FUNCTION(&BMLAS_Hook_InsertBefore), asCALL_GENERIC},
-    {"HookBlockRef@ InsertBetween(CKBehavior@ ownerScript, CKBehavior@ source, CKBehavior@ target, HookBlockCallback@+ callback, const string &in name = \"\", int sourceOutput = 0, int targetInput = 0)", "BML::Hook::InsertBetween", BML_AS_GENERIC_FUNCTION(&BMLAS_Hook_InsertBetween), asCALL_GENERIC},
-};
-
-bool CheckScriptApiRegistrationSurface() {
-    for (const BML::ScriptCallbackDescriptor &callback : BML::ScriptApiSurface::Callbacks()) {
-        if (!CheckRegistrationSurfaceText("callback name", nullptr, callback.Name) ||
-            !CheckRegistrationSurfaceText("callback declaration", callback.Name, callback.Declaration) ||
-            !CheckRegistrationSurfaceText("callback diagnostic", callback.Name, callback.FailurePrefix)) {
-            return false;
+    if (!state.Adapter.Refresh(context->GetCKContext())) {
+        if (context->GetLogger()) {
+            context->GetLogger()->Warn(
+                "Failed to refresh CKAngelScript while unregistering BML AngelScript bindings: %s",
+                state.Adapter.GetDiagnostic().c_str());
         }
+        return false;
     }
 
-    for (const BML::ScriptTypedefDescriptor &type : BML::ScriptApiSurface::Typedefs()) {
-        if (!CheckRegistrationSurfaceText("typedef name", nullptr, type.Name) ||
-            !CheckRegistrationSurfaceText("typedef target", type.Name, type.TargetType) ||
-            !CheckRegistrationSurfaceText("typedef declaration", type.Name, type.Declaration)) {
-            return false;
-        }
-    }
+    const CKAngelScriptAdapter::Api &api = state.Adapter.GetApi();
+    CKAngelScript *angelScript = state.Adapter.GetAngelScript();
+    asIScriptEngine *engine = nullptr;
+    if (!ReleaseAngelScriptBindingConsumers(api, angelScript, context, &engine))
+        return false;
 
-    for (const BML::ScriptIntegerConstantDescriptor &constant : BML::ScriptApiSurface::GameEventConstants()) {
-        if (!CheckRegistrationSurfaceText("integer constant", nullptr, constant.Declaration))
-            return false;
-    }
+    CKAngelScriptResult result = {};
+    if (api.InitResult)
+        api.InitResult(&result);
+    else
+        result.Size = sizeof(result);
 
-    for (const BML::ScriptEnumDescriptor &enumInfo : BML::ScriptApiSurface::Enums()) {
-        if (!CheckRegistrationSurfaceText("enum name", nullptr, enumInfo.Name) ||
-            !CheckRegistrationSurfaceText("enum declaration", enumInfo.Name, enumInfo.Declaration)) {
-            return false;
-        }
-        for (const BML::ScriptEnumValueDescriptor &value : BML::ScriptDescriptorSpan<BML::ScriptEnumValueDescriptor>{enumInfo.Values, enumInfo.ValueCount}) {
-            if (!CheckRegistrationSurfaceText("enum value", enumInfo.Name, value.Name) ||
-                !CheckRegistrationSurfaceText("enum value diagnostic", enumInfo.Name, value.DiagnosticName)) {
-                return false;
+    const CKAS_STATUS status =
+        api.UnregisterEngineExtension(angelScript, kExtensionName, &result);
+    bool unregistered = (status == CKAS_OK || status == CKAS_NOTFOUND);
+    if (unregistered && engine) {
+        CollectGarbage(engine);
+        if (engine->GetTypeInfoByDecl("BML::Context") != nullptr) {
+            unregistered = false;
+            if (context->GetLogger()) {
+                context->GetLogger()->Warn(
+                    "BML AngelScript declarations remained registered in the engine after unregistering extension.");
             }
         }
     }
 
-    for (const BML::ScriptEventTypeDescriptor &eventType : BML::ScriptApiSurface::EventTypes()) {
-        if (!CheckRegistrationSurfaceText("event type name", nullptr, eventType.Name) ||
-            !CheckRegistrationSurfaceText("event type declaration", eventType.Name, eventType.Declaration)) {
-            return false;
+    if (!unregistered) {
+        if (status != CKAS_OK && status != CKAS_NOTFOUND && context->GetLogger()) {
+            context->GetLogger()->Warn(
+                isRollback
+                    ? "Failed to roll back partial BML AngelScript registration: %s"
+                    : "Failed to unregister BML AngelScript bindings: %s",
+                CKAngelScriptAdapter::FormatResult(status, result).c_str());
         }
-        for (const BML::ScriptEventMemberDescriptor &member : BML::ScriptDescriptorSpan<BML::ScriptEventMemberDescriptor>{eventType.Members, eventType.MemberCount}) {
-            if (!CheckRegistrationSurfaceText("event member declaration", eventType.Name, member.Declaration) ||
-                !CheckRegistrationSurfaceText("event member diagnostic", eventType.Name, member.DiagnosticName)) {
-                return false;
-            }
-        }
-    }
-
-    return true;
-}
-
-bool CheckScriptFacadeRegistrationSurface() {
-    if (!CheckScriptApiRegistrationSurface())
         return false;
-
-    for (const ScriptObjectTypeRegistration &registration : kObjectTypeRegistrations) {
-        if (!CheckRegistrationSurfaceText("object type name", nullptr, registration.Name) ||
-            !CheckRegistrationSurfaceText("object type declaration", registration.Name, registration.Declaration)) {
-            return false;
-        }
     }
 
-    for (const ScriptObjectPropertyRegistration &registration : kObjectPropertyRegistrations) {
-        if (!CheckRegistrationSurfaceText("object property type", registration.DiagnosticName, registration.TypeName) ||
-            !CheckRegistrationSurfaceText("object property declaration", registration.TypeName, registration.Declaration) ||
-            !CheckRegistrationSurfaceText("object property diagnostic", registration.TypeName, registration.DiagnosticName) ||
-            !CheckNoDirectScriptStringProperty(registration.TypeName, registration.Declaration)) {
-            return false;
-        }
+    if (engine)
+        engine->SetUserData(nullptr, BML::ScriptExtensionState::kEngineUserDataType);
+    if (isRollback) {
+        state.ExtensionRegistered = false;
+        state.BindingsActive = false;
+        state.Engine = nullptr;
+        state.AngelScript = nullptr;
+        state.CompletedSteps.clear();
+    } else {
+        state.ClearOnFullTeardown();
     }
-
-    for (const ScriptObjectBehaviourRegistration &registration : kObjectBehaviourRegistrations) {
-        if (!CheckRegistrationSurfaceText("object behaviour type", registration.DiagnosticName, registration.TypeName) ||
-            !CheckRegistrationSurfaceText("object behaviour declaration", registration.TypeName, registration.Declaration) ||
-            !CheckRegistrationSurfaceText("object behaviour diagnostic", registration.TypeName, registration.DiagnosticName) ||
-            !CheckNoNativeScriptStringBoundary("object behaviour", registration.TypeName, registration.Declaration, registration.CallConvention)) {
-            return false;
-        }
-    }
-
-    for (const ScriptObjectMethodRegistration &registration : kObjectMethodRegistrations) {
-        if (!CheckRegistrationSurfaceText("object method type", registration.DiagnosticName, registration.TypeName) ||
-            !CheckRegistrationSurfaceText("object method declaration", registration.TypeName, registration.Declaration) ||
-            !CheckRegistrationSurfaceText("object method diagnostic", registration.TypeName, registration.DiagnosticName) ||
-            !CheckNoNativeScriptStringBoundary("object method", registration.TypeName, registration.Declaration, registration.CallConvention)) {
-            return false;
-        }
-    }
-
-    for (const ScriptUiEnumValueRegistration &registration : kFontTypeRegistrations) {
-        if (!CheckRegistrationSurfaceText("font enum value", "BML::FontType", registration.Name) ||
-            !CheckRegistrationSurfaceText("font enum diagnostic", "BML::FontType", registration.DiagnosticName)) {
-            return false;
-        }
-    }
-
-    const ScriptGlobalFunctionRegistration *globalFunctionGroups[] = {
-        kGlobalFunctionRegistrations,
-        kPathFunctionRegistrations,
-        kCkFunctionRegistrations,
-        kPhysicsFunctionRegistrations,
-        kTextFunctionRegistrations,
-        kHookFunctionRegistrations,
-    };
-    const std::size_t globalFunctionGroupSizes[] = {
-        std::size(kGlobalFunctionRegistrations),
-        std::size(kPathFunctionRegistrations),
-        std::size(kCkFunctionRegistrations),
-        std::size(kPhysicsFunctionRegistrations),
-        std::size(kTextFunctionRegistrations),
-        std::size(kHookFunctionRegistrations),
-    };
-
-    for (std::size_t group = 0; group < std::size(globalFunctionGroups); ++group) {
-        for (std::size_t index = 0; index < globalFunctionGroupSizes[group]; ++index) {
-            const ScriptGlobalFunctionRegistration &registration = globalFunctionGroups[group][index];
-        if (!CheckRegistrationSurfaceText("global function declaration", nullptr, registration.Declaration) ||
-            !CheckRegistrationSurfaceText("global function diagnostic", nullptr, registration.DiagnosticName) ||
-            !CheckNoNativeScriptStringBoundary("global function", nullptr, registration.Declaration, registration.CallConvention)) {
-            return false;
-        }
-        }
-    }
-
-    for (const ScriptUiEnumValueRegistration &registration : kUiButtonTypeRegistrations) {
-        if (!CheckRegistrationSurfaceText("UI enum value", "BML::Bui::ButtonType", registration.Name) ||
-            !CheckRegistrationSurfaceText("UI enum diagnostic", "BML::Bui::ButtonType", registration.DiagnosticName)) {
-            return false;
-        }
-    }
-
-    for (const ScriptUiFunctionRegistration &registration : kUiFunctionRegistrations) {
-        if (!CheckRegistrationSurfaceText("UI function declaration", nullptr, registration.Declaration) ||
-            !CheckRegistrationSurfaceText("UI function diagnostic", nullptr, registration.DiagnosticName) ||
-            !CheckNoNativeScriptStringBoundary("UI function", "BML::Bui", registration.Declaration, registration.CallConvention)) {
-            return false;
-        }
-    }
-
     return true;
 }
 
-int RegisterScriptEnumsAndConstants(asIScriptEngine *engine, const char **errorMessage) {
-    for (const BML::ScriptTypedefDescriptor &type : BML::ScriptApiSurface::Typedefs()) {
-        BML_AS_REGISTER(engine->RegisterTypedef(type.Name, type.TargetType), type.Declaration);
-    }
-    for (const BML::ScriptIntegerConstantDescriptor &constant : BML::ScriptApiSurface::GameEventConstants()) {
-        BML_AS_REGISTER(engine->RegisterGlobalProperty(constant.Declaration, const_cast<int *>(&constant.Value)), constant.Declaration);
-    }
-    for (const BML::ScriptIntegerConstantDescriptor &constant : BML::ScriptApiSurface::ErrorConstants()) {
-        BML_AS_REGISTER(engine->RegisterGlobalProperty(constant.Declaration, const_cast<int *>(&constant.Value)), constant.Declaration);
-    }
-    for (const BML::ScriptEnumDescriptor &enumInfo : BML::ScriptApiSurface::Enums()) {
-        BML_AS_REGISTER(engine->RegisterEnum(enumInfo.Name), enumInfo.Declaration);
-        for (const BML::ScriptEnumValueDescriptor &value : BML::ScriptDescriptorSpan<BML::ScriptEnumValueDescriptor>{enumInfo.Values, enumInfo.ValueCount}) {
-            BML_AS_REGISTER(engine->RegisterEnumValue(enumInfo.Name, value.Name, value.Value), value.DiagnosticName);
-        }
-    }
-    BML_AS_REGISTER(engine->RegisterEnum("FontType"), "enum FontType");
-    for (const ScriptUiEnumValueRegistration &registration : kFontTypeRegistrations) {
-        BML_AS_REGISTER(engine->RegisterEnumValue("FontType", registration.Name, registration.Value), registration.DiagnosticName);
-    }
-    return asSUCCESS;
-}
-
-int RegisterScriptObjectTypes(asIScriptEngine *engine, const char **errorMessage) {
-    for (const ScriptObjectTypeRegistration &registration : kObjectTypeRegistrations) {
-        BML_AS_REGISTER(engine->RegisterObjectType(registration.Name, registration.Size, registration.Flags), registration.Declaration);
-    }
-    return asSUCCESS;
-}
-
-static int BMLAS_Detail_IsImcRpcAvailable(const BML::ScriptModContextView &context,
-                                          const std::string &route,
-                                          bool &available) {
-    return context.IsImcRpcAvailable(route, available);
-}
-
-static BML::ScriptImcRequestRef *BMLAS_Detail_CallImc(const BML::ScriptModContextView &context,
-                                                      const std::string &route,
-                                                      const std::string &requestPayload,
-                                                      const std::string &responsePayload,
-                                                      const BML::ScriptImcRecord &request,
-                                                      asIScriptFunction *callback,
-                                                      uint32_t timeoutMs) {
-    return context.CallImc(route, requestPayload, responsePayload, request, callback, timeoutMs);
-}
-
-static BML::ScriptImcSubscriptionRef *BMLAS_Detail_SubscribeImc(
-    const BML::ScriptModContextView &context,
-    const std::string &topic,
-    const std::string &payload,
-    asIScriptFunction *callback,
-    uint32_t capacity) {
-    return context.SubscribeImc(topic, payload, callback, capacity);
-}
-
-static int BMLAS_Detail_PublishImc(const BML::ScriptModContextView &context,
-                                   const std::string &topic,
-                                   const std::string &payload,
-                                   const BML::ScriptImcRecord &message,
-                                   uint64_t &delivered) {
-    return context.PublishImc(topic, payload, message, delivered);
-}
-
-static int BMLAS_Detail_GetImcSubscriberCount(const BML::ScriptModContextView &context,
-                                              const std::string &topic,
-                                              uint64_t &count) {
-    return context.GetImcSubscriberCount(topic, count);
-}
-
-static BML::ScriptImcProviderRef *BMLAS_Detail_OpenImcProvider(
-    const BML::ScriptModContextView &context) {
-    return context.OpenImcProvider();
-}
-
-int RegisterScriptImcBridge(asIScriptEngine *engine, const char **errorMessage) {
-    BML_AS_REGISTER(engine->SetDefaultNamespace("BML::Detail"),
-                    "namespace BML::Detail");
-
-    BML_AS_REGISTER(engine->RegisterObjectType("ImcRecord", 0, asOBJ_REF),
-                    "class BML::Detail::ImcRecord");
-    BML_AS_REGISTER(engine->RegisterObjectType(
-                        "ImcReply", 0, asOBJ_REF | asOBJ_SCOPED),
-                    "class BML::Detail::ImcReply");
-    BML_AS_REGISTER(engine->RegisterObjectType("ImcProviderRef", 0, asOBJ_REF),
-                    "class BML::Detail::ImcProviderRef");
-
-    BML_AS_REGISTER(engine->RegisterObjectBehaviour(
-                        "ImcRecord", asBEHAVE_FACTORY, "ImcRecord@ f()",
-                        asFUNCTION(BMLAS_CreateImcRecord), asCALL_CDECL),
-                    "BML::Detail::ImcRecord factory");
-    BML_AS_REGISTER(engine->RegisterObjectBehaviour(
-                        "ImcRecord", asBEHAVE_ADDREF, "void f()",
-                        asMETHOD(BML::ScriptImcRecord, AddRef), asCALL_THISCALL),
-                    "BML::Detail::ImcRecord addref");
-    BML_AS_REGISTER(engine->RegisterObjectBehaviour(
-                        "ImcRecord", asBEHAVE_RELEASE, "void f()",
-                        asMETHOD(BML::ScriptImcRecord, Release), asCALL_THISCALL),
-                    "BML::Detail::ImcRecord release");
-    BML_AS_REGISTER(engine->RegisterObjectBehaviour(
-                        "ImcReply", asBEHAVE_RELEASE, "void f()",
-                        asFUNCTION(BMLAS_ReleaseBorrowedImcReply), asCALL_CDECL_OBJLAST),
-                    "BML::Detail::ImcReply release");
-    BML_AS_REGISTER(engine->RegisterObjectBehaviour(
-                        "ImcProviderRef", asBEHAVE_ADDREF, "void f()",
-                        asMETHOD(BML::ScriptImcProviderRef, AddRef), asCALL_THISCALL),
-                    "BML::Detail::ImcProviderRef addref");
-    BML_AS_REGISTER(engine->RegisterObjectBehaviour(
-                        "ImcProviderRef", asBEHAVE_RELEASE, "void f()",
-                        asMETHOD(BML::ScriptImcProviderRef, Release), asCALL_THISCALL),
-                    "BML::Detail::ImcProviderRef release");
-
-    BML_AS_REGISTER(engine->RegisterFuncdef(
-                        "void ImcCompletion(int status, const ImcRecord &in record)"),
-                    "funcdef BML::Detail::ImcCompletion");
-    BML_AS_REGISTER(engine->RegisterFuncdef(
-                        "void ImcTopicCallback(int status, const ImcRecord &in record)"),
-                    "funcdef BML::Detail::ImcTopicCallback");
-    BML_AS_REGISTER(engine->RegisterFuncdef(
-                        "void ImcRpcHandler(const ImcRecord &in request, ImcReply &inout reply)"),
-                    "funcdef BML::Detail::ImcRpcHandler");
-
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcRecord", "int get_Status() const",
-                        asMETHOD(BML::ScriptImcRecord, GetStatus), asCALL_THISCALL),
-                    "int BML::Detail::ImcRecord::get_Status() const");
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcRecord", "bool Has(uint id) const",
-                        asMETHOD(BML::ScriptImcRecord, Has), asCALL_THISCALL),
-                    "bool BML::Detail::ImcRecord::Has(uint) const");
-
-#define BML_AS_REGISTER_IMC_RECORD_METHOD(declaration, method)                     \
-    BML_AS_REGISTER(engine->RegisterObjectMethod(                                 \
-                        "ImcRecord", declaration, method, asCALL_THISCALL),        \
-                    declaration)
-
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteBool(uint id, bool value)", asMETHOD(BML::ScriptImcRecord, WriteBool));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteInt(uint id, int value)", asMETHOD(BML::ScriptImcRecord, WriteInt));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteFloat(uint id, float value)", asMETHOD(BML::ScriptImcRecord, WriteFloat));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteInt64(uint id, int64 value)", asMETHOD(BML::ScriptImcRecord, WriteInt64));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteUInt64(uint id, uint64 value)", asMETHOD(BML::ScriptImcRecord, WriteUInt64));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteDouble(uint id, double value)", asMETHOD(BML::ScriptImcRecord, WriteDouble));
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcRecord", "void WriteString(uint id, const string &in value)",
-                        BML_AS_GENERIC_METHOD(&BML::ScriptImcRecord::WriteString),
-                        asCALL_GENERIC),
-                    "void BML::Detail::ImcRecord::WriteString(uint, const string &in)");
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteBytes(uint id, const array<uint8> &in values)", asMETHOD(BML::ScriptImcRecord, WriteBytes));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteObject(uint id, CKObject@ value)", asMETHOD(BML::ScriptImcRecord, WriteObject));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteVec2(uint id, const BML::Vec2 &in value)", asMETHOD(BML::ScriptImcRecord, WriteVec2));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteVec3(uint id, const BML::Vec3 &in value)", asMETHOD(BML::ScriptImcRecord, WriteVec3));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteMat4(uint id, const BML::Mat4 &in value)", asMETHOD(BML::ScriptImcRecord, WriteMat4));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteBoolArray(uint id, const array<bool> &in values)", asMETHOD(BML::ScriptImcRecord, WriteBoolArray));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteIntArray(uint id, const array<int> &in values)", asMETHOD(BML::ScriptImcRecord, WriteIntArray));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteFloatArray(uint id, const array<float> &in values)", asMETHOD(BML::ScriptImcRecord, WriteFloatArray));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteInt64Array(uint id, const array<int64> &in values)", asMETHOD(BML::ScriptImcRecord, WriteInt64Array));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteUInt64Array(uint id, const array<uint64> &in values)", asMETHOD(BML::ScriptImcRecord, WriteUInt64Array));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteDoubleArray(uint id, const array<double> &in values)", asMETHOD(BML::ScriptImcRecord, WriteDoubleArray));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteStringArray(uint id, const array<string> &in values)", asMETHOD(BML::ScriptImcRecord, WriteStringArray));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("void WriteObjectArray(uint id, const array<CKObject@> &in values)", asMETHOD(BML::ScriptImcRecord, WriteObjectArray));
-    // AngelScript 2.38 config groups cannot be removed if they instantiated
-    // array<BML::T> during registration. These methods take ? and still expect
-    // array<Vec2/Vec3/Mat4> at the call site.
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcRecord", "void WriteVec2Array(uint id, const ? &in values)",
-                        BML_AS_GENERIC_METHOD(&BML::ScriptImcRecord::WriteVec2Array),
-                        asCALL_GENERIC),
-                    "void BML::Detail::ImcRecord::WriteVec2Array(uint, const ? &in)");
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcRecord", "void WriteVec3Array(uint id, const ? &in values)",
-                        BML_AS_GENERIC_METHOD(&BML::ScriptImcRecord::WriteVec3Array),
-                        asCALL_GENERIC),
-                    "void BML::Detail::ImcRecord::WriteVec3Array(uint, const ? &in)");
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcRecord", "void WriteMat4Array(uint id, const ? &in values)",
-                        BML_AS_GENERIC_METHOD(&BML::ScriptImcRecord::WriteMat4Array),
-                        asCALL_GENERIC),
-                    "void BML::Detail::ImcRecord::WriteMat4Array(uint, const ? &in)");
-
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadBool(uint id, bool &out value) const", asMETHOD(BML::ScriptImcRecord, ReadBool));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadInt(uint id, int &out value) const", asMETHOD(BML::ScriptImcRecord, ReadInt));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadFloat(uint id, float &out value) const", asMETHOD(BML::ScriptImcRecord, ReadFloat));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadInt64(uint id, int64 &out value) const", asMETHOD(BML::ScriptImcRecord, ReadInt64));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadUInt64(uint id, uint64 &out value) const", asMETHOD(BML::ScriptImcRecord, ReadUInt64));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadDouble(uint id, double &out value) const", asMETHOD(BML::ScriptImcRecord, ReadDouble));
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcRecord", "int ReadString(uint id, string &out value) const",
-                        BML_AS_GENERIC_METHOD(&BML::ScriptImcRecord::ReadString),
-                        asCALL_GENERIC),
-                    "int BML::Detail::ImcRecord::ReadString(uint, string &out) const");
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadBytes(uint id, array<uint8> &out values) const", asMETHOD(BML::ScriptImcRecord, ReadBytes));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadObject(uint id, CKObject@ &out value) const", asMETHOD(BML::ScriptImcRecord, ReadObject));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadVec2(uint id, BML::Vec2 &out value) const", asMETHOD(BML::ScriptImcRecord, ReadVec2));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadVec3(uint id, BML::Vec3 &out value) const", asMETHOD(BML::ScriptImcRecord, ReadVec3));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadMat4(uint id, BML::Mat4 &out value) const", asMETHOD(BML::ScriptImcRecord, ReadMat4));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadBoolArray(uint id, array<bool> &out values) const", asMETHOD(BML::ScriptImcRecord, ReadBoolArray));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadIntArray(uint id, array<int> &out values) const", asMETHOD(BML::ScriptImcRecord, ReadIntArray));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadFloatArray(uint id, array<float> &out values) const", asMETHOD(BML::ScriptImcRecord, ReadFloatArray));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadInt64Array(uint id, array<int64> &out values) const", asMETHOD(BML::ScriptImcRecord, ReadInt64Array));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadUInt64Array(uint id, array<uint64> &out values) const", asMETHOD(BML::ScriptImcRecord, ReadUInt64Array));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadDoubleArray(uint id, array<double> &out values) const", asMETHOD(BML::ScriptImcRecord, ReadDoubleArray));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadStringArray(uint id, array<string> &out values) const", asMETHOD(BML::ScriptImcRecord, ReadStringArray));
-    BML_AS_REGISTER_IMC_RECORD_METHOD("int ReadObjectArray(uint id, array<CKObject@> &out values) const", asMETHOD(BML::ScriptImcRecord, ReadObjectArray));
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcRecord", "int ReadVec2Array(uint id, ? &out values) const",
-                        BML_AS_GENERIC_METHOD(&BML::ScriptImcRecord::ReadVec2Array),
-                        asCALL_GENERIC),
-                    "int BML::Detail::ImcRecord::ReadVec2Array(uint, ? &out) const");
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcRecord", "int ReadVec3Array(uint id, ? &out values) const",
-                        BML_AS_GENERIC_METHOD(&BML::ScriptImcRecord::ReadVec3Array),
-                        asCALL_GENERIC),
-                    "int BML::Detail::ImcRecord::ReadVec3Array(uint, ? &out) const");
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcRecord", "int ReadMat4Array(uint id, ? &out values) const",
-                        BML_AS_GENERIC_METHOD(&BML::ScriptImcRecord::ReadMat4Array),
-                        asCALL_GENERIC),
-                    "int BML::Detail::ImcRecord::ReadMat4Array(uint, ? &out) const");
-
-#undef BML_AS_REGISTER_IMC_RECORD_METHOD
-
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcReply", "void Complete(int status)",
-                        asMETHODPR(BML::ScriptImcReply, Complete, (int), void),
-                        asCALL_THISCALL),
-                    "void BML::Detail::ImcReply::Complete(int)");
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcReply", "void Complete(int status, const ImcRecord &in record)",
-                        asMETHODPR(BML::ScriptImcReply, Complete,
-                                   (int, const BML::ScriptImcRecord &), void),
-                        asCALL_THISCALL),
-                    "void BML::Detail::ImcReply::Complete(int, const ImcRecord &in)");
-
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcProviderRef", "bool get_IsOpen() const",
-                        asMETHOD(BML::ScriptImcProviderRef, IsOpen), asCALL_THISCALL),
-                    "bool BML::Detail::ImcProviderRef::get_IsOpen() const");
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcProviderRef", "int get_Status() const",
-                        asMETHOD(BML::ScriptImcProviderRef, GetStatus), asCALL_THISCALL),
-                    "int BML::Detail::ImcProviderRef::get_Status() const");
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcProviderRef",
-                        "int _RegisterRpc(const string &in route, const string &in requestPayload, const string &in responsePayload, ImcRpcHandler@+ handler)",
-                        BML_AS_GENERIC_METHOD(&BML::ScriptImcProviderRef::RegisterRpc),
-                        asCALL_GENERIC),
-                    "int BML::Detail::ImcProviderRef::_RegisterRpc(...)");
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcProviderRef",
-                        "int _UnregisterRpc(const string &in route)",
-                        BML_AS_GENERIC_METHOD(&BML::ScriptImcProviderRef::UnregisterRpc),
-                        asCALL_GENERIC),
-                    "int BML::Detail::ImcProviderRef::_UnregisterRpc(...)");
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcProviderRef",
-                        "int _Publish(const string &in topic, const string &in payload, const ImcRecord &in message, uint64 &out delivered)",
-                        BML_AS_GENERIC_METHOD(&BML::ScriptImcProviderRef::Publish),
-                        asCALL_GENERIC),
-                    "int BML::Detail::ImcProviderRef::_Publish(...)");
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcProviderRef",
-                        "int _GetSubscriberCount(const string &in topic, uint64 &out count) const",
-                        BML_AS_GENERIC_METHOD(&BML::ScriptImcProviderRef::GetSubscriberCount),
-                        asCALL_GENERIC),
-                    "int BML::Detail::ImcProviderRef::_GetSubscriberCount(...)");
-    BML_AS_REGISTER(engine->RegisterObjectMethod(
-                        "ImcProviderRef", "int Close()",
-                        asMETHOD(BML::ScriptImcProviderRef, Close), asCALL_THISCALL),
-                    "int BML::Detail::ImcProviderRef::Close()");
-
-    BML_AS_REGISTER(
-        engine->RegisterGlobalFunction(
-            "int IsImcRpcAvailable(const BML::Context &in ctx, const string &in route, bool &out available)",
-            BML_AS_GENERIC_FUNCTION(&BMLAS_Detail_IsImcRpcAvailable), asCALL_GENERIC),
-        "int BML::Detail::IsImcRpcAvailable(...)");
-    BML_AS_REGISTER(
-        engine->RegisterGlobalFunction(
-            "BML::ImcRequestRef@ CallImc(const BML::Context &in ctx, const string &in route, "
-            "const string &in requestPayload, const string &in responsePayload, "
-            "const BML::Detail::ImcRecord &in request, BML::Detail::ImcCompletion@+ callback, "
-            "uint timeoutMs = 5000)",
-            BML_AS_GENERIC_FUNCTION(&BMLAS_Detail_CallImc), asCALL_GENERIC),
-        "BML::ImcRequestRef@ BML::Detail::CallImc(...)");
-    BML_AS_REGISTER(
-        engine->RegisterGlobalFunction(
-            "BML::ImcSubscriptionRef@ SubscribeImc(const BML::Context &in ctx, const string &in topic, "
-            "const string &in payload, BML::Detail::ImcTopicCallback@+ callback, uint capacity = 256)",
-            BML_AS_GENERIC_FUNCTION(&BMLAS_Detail_SubscribeImc), asCALL_GENERIC),
-        "BML::ImcSubscriptionRef@ BML::Detail::SubscribeImc(...)");
-    BML_AS_REGISTER(
-        engine->RegisterGlobalFunction(
-            "int PublishImc(const BML::Context &in ctx, const string &in topic, "
-            "const string &in payload, const BML::Detail::ImcRecord &in message, uint64 &out delivered)",
-            BML_AS_GENERIC_FUNCTION(&BMLAS_Detail_PublishImc), asCALL_GENERIC),
-        "int BML::Detail::PublishImc(...)");
-    BML_AS_REGISTER(
-        engine->RegisterGlobalFunction(
-            "int GetImcSubscriberCount(const BML::Context &in ctx, const string &in topic, uint64 &out count)",
-            BML_AS_GENERIC_FUNCTION(&BMLAS_Detail_GetImcSubscriberCount), asCALL_GENERIC),
-        "int BML::Detail::GetImcSubscriberCount(...)");
-    BML_AS_REGISTER(
-        engine->RegisterGlobalFunction(
-            "BML::Detail::ImcProviderRef@ OpenImcProvider(const BML::Context &in ctx)",
-            BML_AS_GENERIC_FUNCTION(&BMLAS_Detail_OpenImcProvider), asCALL_GENERIC),
-        "BML::Detail::ImcProviderRef@ BML::Detail::OpenImcProvider(...)");
-
-    BML_AS_REGISTER(engine->SetDefaultNamespace("BML"), "namespace BML");
-    return asSUCCESS;
-}
-
-int RegisterScriptFuncdefs(asIScriptEngine *engine, const char **errorMessage) {
-    for (const ScriptFuncdefRegistration &registration : kFuncdefRegistrations) {
-        BML_AS_REGISTER(engine->RegisterFuncdef(registration.Declaration), registration.DiagnosticName);
-    }
-    return asSUCCESS;
-}
-
-int RegisterScriptObjectProperties(asIScriptEngine *engine, const char **errorMessage) {
-    for (const ScriptObjectPropertyRegistration &registration : kObjectPropertyRegistrations) {
-        if (!CheckNoDirectScriptStringProperty(registration.TypeName, registration.Declaration)) {
-            engine->SetDefaultNamespace("");
-            if (errorMessage) *errorMessage = g_LastRegistrationError.c_str();
-            return asERROR;
-        }
-        BML_AS_REGISTER(engine->RegisterObjectProperty(registration.TypeName, registration.Declaration, registration.ByteOffset), registration.DiagnosticName);
-    }
-    return asSUCCESS;
-}
-
-int RegisterScriptObjectBehaviours(asIScriptEngine *engine, const char **errorMessage) {
-    for (const ScriptObjectBehaviourRegistration &registration : kObjectBehaviourRegistrations) {
-        if (!CheckNoNativeScriptStringBoundary("object behaviour", registration.TypeName, registration.Declaration, registration.CallConvention)) {
-            engine->SetDefaultNamespace("");
-            if (errorMessage) *errorMessage = g_LastRegistrationError.c_str();
-            return asERROR;
-        }
-        BML_AS_REGISTER(engine->RegisterObjectBehaviour(registration.TypeName, registration.Behaviour, registration.Declaration, registration.Function, registration.CallConvention), registration.DiagnosticName);
-    }
-    return asSUCCESS;
-}
-
-int RegisterScriptObjectMethods(asIScriptEngine *engine, const char **errorMessage) {
-    for (const ScriptObjectMethodRegistration &registration : kObjectMethodRegistrations) {
-        if (!CheckNoNativeScriptStringBoundary("object method", registration.TypeName, registration.Declaration, registration.CallConvention)) {
-            engine->SetDefaultNamespace("");
-            if (errorMessage) *errorMessage = g_LastRegistrationError.c_str();
-            return asERROR;
-        }
-        BML_AS_REGISTER(engine->RegisterObjectMethod(registration.TypeName, registration.Declaration, registration.Function, registration.CallConvention), registration.DiagnosticName);
-    }
-    return asSUCCESS;
-}
-
-template <std::size_t Count>
-int RegisterScriptGlobalFunctionList(asIScriptEngine *engine,
-                                     const char **errorMessage,
-                                     const char *namespaceName,
-                                     const ScriptGlobalFunctionRegistration (&registrations)[Count]) {
-    BML_AS_REGISTER(engine->SetDefaultNamespace(namespaceName), namespaceName);
-    for (const ScriptGlobalFunctionRegistration &registration : registrations) {
-        if (!CheckNoNativeScriptStringBoundary("global function", namespaceName, registration.Declaration, registration.CallConvention)) {
-            engine->SetDefaultNamespace("");
-            if (errorMessage) *errorMessage = g_LastRegistrationError.c_str();
-            return asERROR;
-        }
-        BML_AS_REGISTER(engine->RegisterGlobalFunction(registration.Declaration, registration.Function, registration.CallConvention), registration.DiagnosticName);
-    }
-    BML_AS_REGISTER(engine->SetDefaultNamespace("BML"), "namespace BML");
-    return asSUCCESS;
-}
-
-int RegisterScriptGlobalFunctions(asIScriptEngine *engine, const char **errorMessage) {
-    const int bmlResult = RegisterScriptGlobalFunctionList(engine, errorMessage, "BML", kGlobalFunctionRegistrations);
-    if (bmlResult < 0)
-        return bmlResult;
-    const int pathResult = RegisterScriptGlobalFunctionList(engine, errorMessage, "BML::Path", kPathFunctionRegistrations);
-    if (pathResult < 0)
-        return pathResult;
-    const int ckResult = RegisterScriptGlobalFunctionList(engine, errorMessage, "BML::CK", kCkFunctionRegistrations);
-    if (ckResult < 0)
-        return ckResult;
-    const int physicsResult = RegisterScriptGlobalFunctionList(engine, errorMessage, "BML::Physics", kPhysicsFunctionRegistrations);
-    if (physicsResult < 0)
-        return physicsResult;
-    const int textResult = RegisterScriptGlobalFunctionList(engine, errorMessage, "BML::Text", kTextFunctionRegistrations);
-    if (textResult < 0)
-        return textResult;
-    return RegisterScriptGlobalFunctionList(engine, errorMessage, "BML::Hook", kHookFunctionRegistrations);
-}
-
-int RegisterScriptUiFacade(asIScriptEngine *engine, const char **errorMessage) {
-    BML_AS_REGISTER(engine->SetDefaultNamespace("BML::Bui"), "namespace BML::Bui");
-    BML_AS_REGISTER(engine->RegisterEnum("ButtonType"), "enum BML::Bui::ButtonType");
-    for (const ScriptUiEnumValueRegistration &registration : kUiButtonTypeRegistrations) {
-        BML_AS_REGISTER(engine->RegisterEnumValue("ButtonType", registration.Name, registration.Value), registration.DiagnosticName);
-    }
-    for (const ScriptUiFunctionRegistration &registration : kUiFunctionRegistrations) {
-        if (!CheckNoNativeScriptStringBoundary("UI function", "BML::Bui", registration.Declaration, registration.CallConvention)) {
-            engine->SetDefaultNamespace("");
-            if (errorMessage) *errorMessage = g_LastRegistrationError.c_str();
-            return asERROR;
-        }
-        BML_AS_REGISTER(engine->RegisterGlobalFunction(registration.Declaration, registration.Function, registration.CallConvention), registration.DiagnosticName);
-    }
-    BML_AS_REGISTER(engine->SetDefaultNamespace("BML"), "namespace BML");
-    return asSUCCESS;
-}
-
-int RegisterScriptFacade(asIScriptEngine *engine, const char **errorMessage) {
-    if (!CheckScriptFacadeRegistrationSurface()) {
-        engine->SetDefaultNamespace("");
-        if (errorMessage)
-            *errorMessage = g_LastRegistrationError.c_str();
-        return asERROR;
-    }
-
-    const int enumsResult = RegisterScriptEnumsAndConstants(engine, errorMessage);
-    if (enumsResult < 0)
-        return enumsResult;
-    const int typesResult = RegisterScriptObjectTypes(engine, errorMessage);
-    if (typesResult < 0)
-        return typesResult;
-    const int authorTypesResult = BML::RegisterScriptAuthorTypes(engine, g_AngelScriptHost.GetApi(), errorMessage);
-    if (authorTypesResult < 0) return authorTypesResult;
-    const int propertiesResult = RegisterScriptObjectProperties(engine, errorMessage);
-    if (propertiesResult < 0)
-        return propertiesResult;
-    const int funcdefsResult = RegisterScriptFuncdefs(engine, errorMessage);
-    if (funcdefsResult < 0)
-        return funcdefsResult;
-    const int behavioursResult = RegisterScriptObjectBehaviours(engine, errorMessage);
-    if (behavioursResult < 0)
-        return behavioursResult;
-    const int imcResult = RegisterScriptImcBridge(engine, errorMessage);
-    if (imcResult < 0)
-        return imcResult;
-    const int methodsResult = RegisterScriptObjectMethods(engine, errorMessage);
-    if (methodsResult < 0)
-        return methodsResult;
-    const int authorMethodsResult = BML::RegisterScriptAuthorMethods(engine, errorMessage);
-    if (authorMethodsResult < 0) return authorMethodsResult;
-    const int globalsResult = RegisterScriptGlobalFunctions(engine, errorMessage);
-    if (globalsResult < 0)
-        return globalsResult;
-    const int uiResult = RegisterScriptUiFacade(engine, errorMessage);
-    if (uiResult < 0)
-        return uiResult;
-    return RegisterScriptBuiltinFacade(engine, errorMessage);
-}
-
-int RegisterImGuiBindings(asIScriptEngine *engine, const char **errorMessage) {
-    BML_AS_REGISTER(engine->SetDefaultNamespace(""), "SetDefaultNamespace(empty)");
-    const int imguiResult = RegisterBMLImGuiAngelScriptBindings(engine, errorMessage);
+int RegisterImGuiBindings(BML::ScriptRegistrationContext &reg) {
+    asIScriptEngine *engine = reg.Engine();
+    BML::ScopedScriptNamespace ns(engine, "");
+    if (!reg.Check(ns.Status(), "SetDefaultNamespace(empty)"))
+        return ns.Status();
+    const int imguiResult = RegisterBMLImGuiAngelScriptBindings(engine, reg.ErrorMessageOut());
     if (imguiResult < 0) {
-        engine->SetDefaultNamespace("");
-        if (errorMessage && *errorMessage) {
-            g_LastRegistrationError = *errorMessage;
-        } else {
-            CheckRegistration(imguiResult, "RegisterBMLImGuiAngelScriptBindings(engine)");
-            if (errorMessage)
-                *errorMessage = g_LastRegistrationError.c_str();
-        }
+        if (reg.State().LastError.empty())
+            (void)reg.Check(imguiResult, "RegisterBMLImGuiAngelScriptBindings(engine)");
+        else if (reg.ErrorMessageOut())
+            *reg.ErrorMessageOut() = reg.State().LastError.c_str();
         return imguiResult;
     }
-
     return asSUCCESS;
 }
 
 int RegisterBMLAngelScript(asIScriptEngine *engine,
-                           CKAngelScript *,
+                           CKAngelScript *angelScript,
                            void *userData,
                            const char **errorMessage) {
     auto *context = static_cast<ModContext *>(userData);
     if (!engine || !context) {
-        g_LastRegistrationError = "BML AngelScript registration received a null engine or context.";
         if (errorMessage)
-            *errorMessage = g_LastRegistrationError.c_str();
+            *errorMessage = "BML AngelScript registration received a null engine or context.";
         return asERROR;
     }
 
-    context->SetAngelScriptBindingsRegistered(false);
+    BML::ScriptExtensionState &state = context->EnsureScriptExtensionState();
+    state.LastError.clear();
+    state.CompletedSteps.clear();
+    state.BindingsActive = false;
+    state.Engine = engine;
+    state.AngelScript = angelScript;
+    engine->SetUserData(&state, BML::ScriptExtensionState::kEngineUserDataType);
+
+    struct EngineUserDataGuard {
+        asIScriptEngine *Engine = nullptr;
+        bool Keep = false;
+        ~EngineUserDataGuard() {
+            if (Engine && !Keep)
+                Engine->SetUserData(nullptr, BML::ScriptExtensionState::kEngineUserDataType);
+        }
+    } userDataGuard{engine, false};
+
+    BML::ScriptRegistrationContext reg(state, engine, errorMessage);
+    BML::ScopedScriptNamespace rootNamespace(engine, "");
+    if (!reg.Check(rootNamespace.Status(), "namespace root"))
+        return rootNamespace.Status();
 
     const char *requiredTypes[] = {
-        "CKContext",
-        "CKRenderContext",
-        "CKAttributeManager",
-        "CKBehaviorManager",
-        "CKCollisionManager",
-        "CKMessageManager",
-        "CKPathManager",
-        "CKParameterManager",
-        "CKRenderManager",
-        "CKSoundManager",
-        "CKTimeManager",
-        "CKObject",
-        "CKDataArray",
-        "CKGroup",
-        "CKMaterial",
-        "CKMesh",
-        "CK2dEntity",
-        "CK3dEntity",
-        "CK3dObject",
-        "CKCamera",
-        "CKTargetCamera",
-        "CKLight",
-        "CKTargetLight",
-        "CKSound",
-        "CKTexture",
-        "CKBehavior",
-        "CKBeObject",
-        "CKKEYBOARD",
-        "CK_MOUSEBUTTON",
-        "CK_OBJECT_SHOWOPTION",
-        "Vx2DVector",
-        "VxVector",
+        "CKContext",          "CKRenderContext",     "CKAttributeManager",
+        "CKBehaviorManager",  "CKCollisionManager",  "CKMessageManager",
+        "CKPathManager",      "CKParameterManager",  "CKRenderManager",
+        "CKSoundManager",     "CKTimeManager",       "CKObject",
+        "CKDataArray",        "CKGroup",             "CKMaterial",
+        "CKMesh",             "CK2dEntity",          "CK3dEntity",
+        "CK3dObject",         "CKCamera",            "CKTargetCamera",
+        "CKLight",            "CKTargetLight",       "CKSound",
+        "CKTexture",          "CKBehavior",          "CKBeObject",
+        "CKKEYBOARD",         "CK_MOUSEBUTTON",      "CK_OBJECT_SHOWOPTION",
+        "CKGUID",             "Vx2DVector",          "VxVector",
+        "VxQuaternion",       "VxRect",              "VxColor",
+        "VxBbox",             "VxMatrix",            "array",
     };
 
     for (const char *typeName : requiredTypes) {
-        if (!RequireType(engine, typeName, errorMessage))
+        if (!reg.RequireType(typeName))
+            return asINVALID_TYPE;
+    }
+
+    if (!BML::CheckScriptApiRegistrationSurface(reg))
+        return asERROR;
+
+    struct RegistrationStep {
+        const char *Name;
+        int (*Run)(BML::ScriptRegistrationContext &);
+    };
+
+    // Strict two-phase registration:
+    //   1. Prerequisite ImGui types & globals (ImVec2/3/4 used by BML::Bui).
+    //   2. All domain enums, constants, value types, and ref types.
+    //   3. All domain funcdefs (after every parameter type exists).
+    //   4. All domain behaviors, properties, methods, and stateless functions,
+    //      ending with Context view accessors once every view type exists.
+    static constexpr RegistrationStep kSteps[] = {
+        {"imgui", &RegisterImGuiBindings},
+        {"types.core", &BML::RegisterScriptCoreTypes},
+        {"types.config", &BML::RegisterScriptConfigTypes},
+        {"types.input", &BML::RegisterScriptInputTypes},
+        {"types.events", &BML::RegisterScriptEventsTypes},
+        {"types.timers", &BML::RegisterScriptTimersTypes},
+        {"types.commands", &BML::RegisterScriptCommandsTypes},
+        {"types.datashare", &BML::RegisterScriptDataShareTypes},
+        {"types.imc", &BML::RegisterScriptImcTypes},
+        {"types.ui", &BML::RegisterScriptUiTypes},
+        {"types.gameplay", &BML::RegisterScriptGameplayTypes},
+        {"types.engine", &BML::RegisterScriptEngineTypes},
+        {"types.behavior", &BML::RegisterScriptBehaviorTypes},
+        {"funcdefs.events", &BML::RegisterScriptEventsFuncdefs},
+        {"funcdefs.timers", &BML::RegisterScriptTimersFuncdefs},
+        {"funcdefs.commands", &BML::RegisterScriptCommandsFuncdefs},
+        {"funcdefs.datashare", &BML::RegisterScriptDataShareFuncdefs},
+        {"funcdefs.imc", &BML::RegisterScriptImcFuncdefs},
+        {"funcdefs.ui", &BML::RegisterScriptUiFuncdefs},
+        {"funcdefs.engine", &BML::RegisterScriptEngineFuncdefs},
+        {"members.core", &BML::RegisterScriptCoreMembers},
+        {"members.config", &BML::RegisterScriptConfigMembers},
+        {"members.input", &BML::RegisterScriptInputMembers},
+        {"members.events", &BML::RegisterScriptEventsMembers},
+        {"members.timers", &BML::RegisterScriptTimersMembers},
+        {"members.commands", &BML::RegisterScriptCommandsMembers},
+        {"members.datashare", &BML::RegisterScriptDataShareMembers},
+        {"members.imc", &BML::RegisterScriptImcMembers},
+        {"members.ui", &BML::RegisterScriptUiMembers},
+        {"members.gameplay", &BML::RegisterScriptGameplayMembers},
+        {"members.engine", &BML::RegisterScriptEngineMembers},
+        {"members.behavior", &BML::RegisterScriptBehaviorMembers},
+        {"members.context", &BML::RegisterScriptContextAccessors},
+    };
+
+    for (const RegistrationStep &step : kSteps) {
+        if (!reg.EnterStep(step.Name))
             return asERROR;
+        if (const int code = step.Run(reg); code < 0)
+            return code;
     }
 
-    const int imguiResult = RegisterImGuiBindings(engine, errorMessage);
-    if (imguiResult < 0) {
-        engine->SetDefaultNamespace("");
-        BML::ResetScriptAuthorRegistration();
-        return imguiResult;
-    }
-
-    BML_AS_REGISTER(engine->SetDefaultNamespace("BML"), "namespace BML");
-
-    const int facadeResult = RegisterScriptFacade(engine, errorMessage);
-    if (facadeResult < 0) {
-        engine->SetDefaultNamespace("");
-        BML::ResetScriptAuthorRegistration();
-        return facadeResult;
-    }
-
-    const int behaviorResult = BML::RegisterScriptBehavior(engine, errorMessage);
-    if (behaviorResult < 0) {
-        engine->SetDefaultNamespace("");
-        BML::ResetScriptAuthorRegistration();
-        return behaviorResult;
-    }
-
-    engine->SetDefaultNamespace("");
-    context->SetAngelScriptBindingsRegistered(true);
+    userDataGuard.Keep = true;
+    state.BindingsActive = true;
     return asSUCCESS;
 }
 
-#undef BML_AS_REGISTER
+} // namespace
 
 bool BML_RegisterAngelScriptBindingsForContext(ModContext *context) {
-    if (!context || context->IsAngelScriptExtensionRegistered())
+    if (!context)
+        return false;
+
+    BML::ScriptExtensionState &state = context->EnsureScriptExtensionState();
+    if (state.ExtensionRegistered)
         return false;
 
     CKTimeManager *timeManager = context->GetTimeManager();
     const CKDWORD now = timeManager ? timeManager->GetMainTickCount() : 0;
-    if (timeManager && g_NextRegistrationAttemptTick != 0 && now < g_NextRegistrationAttemptTick)
+    if (timeManager && state.NextRegistrationAttemptTick != 0 &&
+        now < state.NextRegistrationAttemptTick)
         return false;
 
-    if (!g_AngelScriptHost.Refresh(context->GetCKContext())) {
+    if (!state.Adapter.Refresh(context->GetCKContext())) {
         if (context->GetLogger() &&
-            ShouldLogAngelScriptUnavailable(g_AngelScriptHost.GetState(), g_AngelScriptHost.GetDiagnostic())) {
+            state.LogLimiter.ShouldLog(state.Adapter.GetState(), state.Adapter.GetDiagnostic())) {
             context->GetLogger()->Warn("BML AngelScript bindings unavailable: %s",
-                                       g_AngelScriptHost.GetDiagnostic().c_str());
+                                       state.Adapter.GetDiagnostic().c_str());
         }
         if (timeManager)
-            g_NextRegistrationAttemptTick = now + kRegistrationRetryTicks;
+            state.NextRegistrationAttemptTick = now + kRegistrationRetryTicks;
         return false;
     }
 
-    CKAngelScript *angelScript = g_AngelScriptHost.GetAngelScript();
-    const CKAngelScriptAdapter::Api &api = g_AngelScriptHost.GetApi();
+    CKAngelScript *angelScript = state.Adapter.GetAngelScript();
+    const CKAngelScriptAdapter::Api &api = state.Adapter.GetApi();
 
     CKAngelScriptEngineExtension extension = {};
     if (api.InitEngineExtension)
@@ -2715,37 +386,31 @@ bool BML_RegisterAngelScriptBindingsForContext(ModContext *context) {
         api.InitResult(&result);
     else
         result.Size = sizeof(result);
+
     const CKAS_STATUS status = api.RegisterEngineExtension(angelScript, &extension, &result);
     if (status == CKAS_OK) {
-        ResetAngelScriptUnavailableLog();
-        g_NextRegistrationAttemptTick = 0;
-        context->SetAngelScriptExtensionRegistered(true);
-        context->SetAngelScriptBindingsRegistered(true);
+        state.LogLimiter.Reset();
+        state.NextRegistrationAttemptTick = 0;
+        state.ExtensionRegistered = true;
         if (context->GetLogger())
             context->GetLogger()->Info("Registered BML AngelScript bindings");
         return true;
     }
 
     if (status == CKAS_EXECUTIONFAILED) {
-        CKAngelScriptResult unregisterResult = {};
-        if (api.InitResult)
-            api.InitResult(&unregisterResult);
-        else
-            unregisterResult.Size = sizeof(unregisterResult);
-        api.UnregisterEngineExtension(angelScript, kExtensionName, &unregisterResult);
-        BML::ResetScriptAuthorRegistration();
-        context->SetAngelScriptExtensionRegistered(false);
-        context->SetAngelScriptBindingsRegistered(false);
         if (context->GetLogger()) {
-            const char *message = !g_LastRegistrationError.empty()
-                                      ? g_LastRegistrationError.c_str()
-                                      : result.ErrorMessage;
+            const char *message =
+                !state.LastError.empty() ? state.LastError.c_str() : result.ErrorMessage;
             context->GetLogger()->Warn("Failed to register BML AngelScript declarations: code=%d %s",
-                                       result.AngelScriptCode,
-                                       message ? message : "");
+                                       result.AngelScriptCode, message ? message : "");
+        }
+
+        if (!TeardownExtensionLocked(context, state, true)) {
+            state.ExtensionRegistered = true;
+            state.BindingsActive = false;
         }
         if (timeManager)
-            g_NextRegistrationAttemptTick = now + kRegistrationRetryTicks;
+            state.NextRegistrationAttemptTick = now + kRegistrationRetryTicks;
         return false;
     }
 
@@ -2754,7 +419,7 @@ bool BML_RegisterAngelScriptBindingsForContext(ModContext *context) {
                                    CKAngelScriptAdapter::FormatResult(status, result).c_str());
     }
     if (timeManager)
-        g_NextRegistrationAttemptTick = now + kRegistrationRetryTicks;
+        state.NextRegistrationAttemptTick = now + kRegistrationRetryTicks;
     return false;
 }
 
@@ -2764,159 +429,19 @@ bool BML_TryRegisterAngelScriptBindings(ModContext *context) {
     return BML_RegisterAngelScriptBindingsForContext(context);
 }
 
-static constexpr std::string_view ScriptModulePrefix = "bml.script.entry.";
-static constexpr std::string_view ReplacementModulePrefix =
-    "__ckas_replace_candidate_";
-static constexpr int MaximumGarbageCollectionPasses = 8;
-static constexpr asDWORD GarbageCollectionFlags =
-    asGC_FULL_CYCLE | asGC_DESTROY_GARBAGE | asGC_DETECT_GARBAGE;
-
-static bool IsBmlOwnedScriptModuleName(std::string_view moduleName) {
-    return moduleName.starts_with(ScriptModulePrefix) ||
-           (moduleName.starts_with(ReplacementModulePrefix) &&
-            moduleName.find(ScriptModulePrefix) != std::string_view::npos);
-}
-
-static void CollectScriptModuleNames(asIScriptEngine *engine,
-                                     std::vector<std::string> &names) {
-    names.clear();
-    if (!engine)
-        return;
-    const asUINT count = engine->GetModuleCount();
-    names.reserve(count);
-    for (asUINT index = 0; index < count; ++index) {
-        asIScriptModule *module = engine->GetModuleByIndex(index);
-        const char *name = module ? module->GetName() : nullptr;
-        if (name && name[0])
-            names.emplace_back(name);
-    }
-}
-
-static void CollectGarbage(asIScriptEngine *engine) {
-    if (!engine)
-        return;
-    for (int pass = 0; pass < MaximumGarbageCollectionPasses; ++pass) {
-        if (engine->GarbageCollect(GarbageCollectionFlags) == 0)
-            break;
-    }
-}
-
-static bool ReleaseBmlOwnedScriptModules(const CKAngelScriptAdapter::Api &api,
-                                         CKAngelScript *angelScript,
-                                         asIScriptEngine *engine,
-                                         ModContext *context) {
-    if (!engine || !api.InitResult || !api.UnloadModule || !angelScript)
-        return false;
-
-    bool released = true;
-    std::vector<std::string> names;
-    CollectScriptModuleNames(engine, names);
-    for (const std::string &name : names) {
-        if (!IsBmlOwnedScriptModuleName(name))
-            continue;
-
-        CKAngelScriptResult result = {};
-        api.InitResult(&result);
-        const CKAS_STATUS status = api.UnloadModule(
-            angelScript, name.c_str(), &result);
-        if (status == CKAS_OK || status == CKAS_NOTFOUND)
-            continue;
-
-        // A failed public unload means CKAngelScript still owns live handles,
-        // imports, components, or async work for this module. Bypassing that
-        // state machine with asIScriptModule::Discard would leave its registry
-        // pointing at discarded code.
-        released = false;
-        if (context && context->GetLogger()) {
-            context->GetLogger()->Warn(
-                "Failed to release BML AngelScript module '%s': %s",
-                name.c_str(),
-                CKAngelScriptAdapter::FormatResult(status, result).c_str());
-        }
-    }
-    return released;
-}
-
-static bool ReleaseAngelScriptBindingConsumers(
-    const CKAngelScriptAdapter::Api &api,
-    CKAngelScript *angelScript,
-    ModContext *context) {
-    if (!api.InitResult || !api.BorrowEngine || !angelScript) {
-        if (context && context->GetLogger()) {
-            context->GetLogger()->Warn(
-                "Cannot release BML AngelScript modules: "
-                "cleanup API is unavailable.");
-        }
-        return false;
-    }
-
-    asIScriptEngine *engine = nullptr;
-    CKAngelScriptResult result = {};
-    api.InitResult(&result);
-    const CKAS_STATUS status = api.BorrowEngine(
-        angelScript, &engine, &result);
-    if (status != CKAS_OK || !engine) {
-        if (context && context->GetLogger()) {
-            context->GetLogger()->Warn(
-                "Failed to borrow the AngelScript engine for BML cleanup: %s",
-                CKAngelScriptAdapter::FormatResult(status, result).c_str());
-        }
-        return false;
-    }
-
-    CollectGarbage(engine);
-    const bool released = ReleaseBmlOwnedScriptModules(
-        api, angelScript, engine, context);
-    CollectGarbage(engine);
-    return released;
-}
-
 bool BML_UnregisterAngelScriptBindings(ModContext *context) {
-    if (!context || !context->IsAngelScriptExtensionRegistered())
+    if (!context)
         return true;
 
-    bool unregistered = false;
-    if (g_AngelScriptHost.Refresh(context->GetCKContext())) {
-        const CKAngelScriptAdapter::Api &api = g_AngelScriptHost.GetApi();
-        CKAngelScript *angelScript = g_AngelScriptHost.GetAngelScript();
-        if (!ReleaseAngelScriptBindingConsumers(api, angelScript, context))
-            return false;
+    BML::ScriptExtensionState *state = context->GetScriptExtensionState();
+    if (!state || (!state->ExtensionRegistered && !state->BindingsActive))
+        return true;
 
-        CKAngelScriptResult result = {};
-        if (api.InitResult)
-            api.InitResult(&result);
-        else
-            result.Size = sizeof(result);
-        const CKAS_STATUS status = api.UnregisterEngineExtension(
-            angelScript,
-            kExtensionName,
-            &result);
-        unregistered = status == CKAS_OK;
-        if (!unregistered && context->GetLogger()) {
-            context->GetLogger()->Warn(
-                "Failed to unregister BML AngelScript bindings: %s",
-                CKAngelScriptAdapter::FormatResult(status, result).c_str());
-        }
-    }
-
-    if (!unregistered)
+    if (!TeardownExtensionLocked(context, *state, false))
         return false;
-    BML::ResetScriptAuthorRegistration();
-    context->SetAngelScriptExtensionRegistered(false);
-    context->SetAngelScriptBindingsRegistered(false);
-    g_NextRegistrationAttemptTick = 0;
+
     if (context->GetLogger())
         context->GetLogger()->Info("Unregistered BML AngelScript bindings");
-    return true;
-}
-
-#else
-
-bool BML_TryRegisterAngelScriptBindings(ModContext *) {
-    return false;
-}
-
-bool BML_UnregisterAngelScriptBindings(ModContext *) {
     return true;
 }
 

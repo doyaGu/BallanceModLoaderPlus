@@ -112,7 +112,7 @@ public:
               bool emitInitial,
               ScriptDataShareHandle *&outHandle);
     void ProcessQueuedCallbacks();
-    void Release(ScriptDiagnostic *diagnostic = nullptr);
+    bool Release(ScriptDiagnostic *diagnostic = nullptr, bool *outRetryable = nullptr);
     size_t GetActiveCount() const;
     size_t GetQueuedCallbackCount() const;
 

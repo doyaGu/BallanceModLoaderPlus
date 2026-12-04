@@ -93,7 +93,10 @@ int BML_CDECL DrawPage(void *userData, BML_ModMenuPageFrame *frame) {
         return BML_ERROR_NOT_FOUND;
 
     const std::shared_ptr<ScriptMenuPageEntry> entry = *retained;
-    ScriptMenuPageFrame scriptFrame(true);
+    if (!entry->Owner || !entry->Owner->CanDispatchScriptServiceCallback())
+        return BML_ERROR_FROZEN;
+    ScriptMenuPageFrame scriptFrame(
+        true, entry->Ticket ? entry->Ticket->Scope : std::weak_ptr<ScriptRuntimeScope>{});
     const bool ok =
         CallPage(*entry, entry->Draw, WriteFrameArg, &scriptFrame, "Mod Menu page Draw failed",
                  true);
@@ -114,6 +117,8 @@ int BML_CDECL EnterPage(void *userData, BML_ModMenuPageEnterReason reason) {
     if (!retained || !*retained || !(*retained)->Active)
         return BML_ERROR_NOT_FOUND;
     const std::shared_ptr<ScriptMenuPageEntry> entry = *retained;
+    if (!entry->Owner || !entry->Owner->CanDispatchScriptServiceCallback())
+        return BML_ERROR_FROZEN;
     asDWORD scriptReason = static_cast<asDWORD>(reason);
     return CallPage(*entry, entry->Enter, WriteReasonArg, &scriptReason,
                     "Mod Menu page Enter failed", false)
@@ -126,6 +131,8 @@ int BML_CDECL LeavePage(void *userData, BML_ModMenuPageLeaveReason reason) {
     if (!retained || !*retained || !(*retained)->Active)
         return BML_ERROR_NOT_FOUND;
     const std::shared_ptr<ScriptMenuPageEntry> entry = *retained;
+    if (!entry->Owner || !entry->Owner->CanDispatchScriptServiceCallback())
+        return BML_ERROR_FROZEN;
     asDWORD scriptReason = static_cast<asDWORD>(reason);
     return CallPage(*entry, entry->Leave, WriteReasonArg, &scriptReason,
                     "Mod Menu page Leave failed", false)
@@ -145,6 +152,7 @@ public:
     ScriptMod *Owner = nullptr;
     bool Active = false;
     bool Accepting = false;
+    bool Staged = false;
     std::uint64_t NextGeneration = 1;
     std::unordered_map<std::string, std::shared_ptr<ScriptMenuPageEntry>> Pages;
 };
@@ -208,7 +216,7 @@ bool ScriptMenuPageRef::IsValid() const {
     if (page == state->Pages.end() || page->second->Generation != m_Generation || !state->Context ||
         !state->Owner)
         return false;
-    return state->Context->GetModMenuPages().Contains(state->Owner->GetID(), m_Id);
+    return state->Context->GetModMenuPages().Contains(state->Owner->GetID(), m_Id, true);
 }
 
 std::string ScriptMenuPageRef::GetId() const {
@@ -219,8 +227,10 @@ int ScriptMenuPageRef::Unregister() {
     if (!Ticket)
         return BML_ERROR_INVALID_HANDLE;
     ScriptRuntimeAccess access(*Ticket, true);
-    if (access.Code() != BML_OK || Ticket->Terminal)
+    if (access.Code() != BML_OK)
         return access.Code();
+    if (Ticket->Terminal)
+        return BML_ERROR_INVALID_HANDLE;
     const auto state = m_State.lock();
     if (!state || !state->Active || !state->Owner)
         return BML_ERROR_INVALID_HANDLE;
@@ -236,7 +246,7 @@ ScriptMenuPageService::~ScriptMenuPageService() {
     Release();
 }
 
-bool ScriptMenuPageService::Bind(ModContext *context, ScriptMod *owner) {
+bool ScriptMenuPageService::Bind(ModContext *context, ScriptMod *owner, bool staged) {
     try {
         if (m_State && !m_State->Active && !Release())
             return false;
@@ -246,10 +256,19 @@ bool ScriptMenuPageService::Bind(ModContext *context, ScriptMod *owner) {
         m_State->Owner = owner;
         m_State->Active = true;
         m_State->Accepting = true;
+        m_State->Staged = staged;
         return true;
     } catch (const std::bad_alloc &) {
         return false;
     }
+}
+
+void ScriptMenuPageService::PublishStaged() {
+    if (!m_State)
+        return;
+    m_State->Staged = false;
+    if (m_State->Context && m_State->Owner && m_State->Owner->OwnerContext() != 0)
+        m_State->Context->GetModMenuPages().PublishContext(m_State->Owner->OwnerContext());
 }
 
 void ScriptMenuPageService::Freeze() {
@@ -342,7 +361,7 @@ int ScriptMenuPageService::Register(const ScriptMenuPageDefinition &definition,
         } pending{*m_State, definition.Id};
 
         const int status = m_State->Context->GetModMenuPages().Register(
-            ownerId, page, m_State->Owner->OwnerContext());
+            ownerId, page, m_State->Owner->OwnerContext(), m_State->Staged);
         if (status != BML_OK) {
             Report(m_State->Owner,
                    "Mod Menu page registration failed with status " + std::to_string(status) + ".");
@@ -386,7 +405,8 @@ bool ScriptMenuPageService::Release(bool *outRetryable, std::string *outDiagnost
         return true;
     m_State->Accepting = false;
     m_State->Active = false;
-    bool retryableFailure = false;
+    bool allRetryable = true;
+    bool anyFailure = false;
     int lastFailureStatus = BML_OK;
     for (auto it = m_State->Pages.begin(); it != m_State->Pages.end();) {
         auto &page = it->second;
@@ -396,11 +416,12 @@ bool ScriptMenuPageService::Release(bool *outRetryable, std::string *outDiagnost
                 ? m_State->Context->GetModMenuPages().Unregister(m_State->Owner->GetID(), it->first)
                 : BML_ERROR_FROZEN;
         if (status != BML_OK && status != BML_ERROR_NOT_FOUND) {
+            anyFailure = true;
             lastFailureStatus = status;
-            if (status == BML_ERROR_WRONG_THREAD || status == BML_ERROR_BUSY ||
-                status == BML_ERROR_UNAVAILABLE) {
-                retryableFailure = true;
-            }
+            const bool itemRetryable =
+                status == BML_ERROR_WRONG_THREAD || status == BML_ERROR_BUSY ||
+                status == BML_ERROR_UNAVAILABLE;
+            allRetryable = allRetryable && itemRetryable;
             ++it;
             continue;
         }
@@ -410,7 +431,7 @@ bool ScriptMenuPageService::Release(bool *outRetryable, std::string *outDiagnost
     }
     if (!m_State->Pages.empty()) {
         if (outRetryable)
-            *outRetryable = retryableFailure;
+            *outRetryable = anyFailure && allRetryable;
         if (outDiagnostic) {
             *outDiagnostic = "Failed to unregister " + std::to_string(m_State->Pages.size()) +
                              " Mod Menu page(s) (status=" + std::to_string(lastFailureStatus) + ").";
@@ -419,6 +440,10 @@ bool ScriptMenuPageService::Release(bool *outRetryable, std::string *outDiagnost
     }
     m_State.reset();
     return true;
+}
+
+size_t ScriptMenuPageService::GetActiveCount() const {
+    return m_State && m_State->Active ? m_State->Pages.size() : 0;
 }
 
 } // namespace BML

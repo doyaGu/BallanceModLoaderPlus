@@ -157,7 +157,8 @@ bool CommandContext::CommandKeyEqual::operator()(const char *lhs, const std::str
     return EqualsCommandKey(rhs, lhs);
 }
 
-bool CommandContext::RegisterCommand(const void *registrar, std::shared_ptr<CommandRecord> cmd) {
+bool CommandContext::RegisterCommand(const void *registrar, std::shared_ptr<CommandRecord> cmd,
+                                     bool staged) {
     if (!registrar || !cmd || !cmd->ExecuteCallback)
         return false;
     auto &info = cmd->Info;
@@ -195,6 +196,7 @@ bool CommandContext::RegisterCommand(const void *registrar, std::shared_ptr<Comm
     entry.Registrar = registrar;
     entry.NameKey = nameKey;
     entry.AliasKey = aliasKey;
+    entry.Staged = staged;
 
     try {
         const auto [nameIt, nameInserted] = m_CommandMap.emplace(nameKey, cmd.get());
@@ -269,6 +271,15 @@ CommandContext::UnregisterResult CommandContext::UnregisterCommand(const void *r
     return UnregisterResult::Success;
 }
 
+void CommandContext::PublishCommands(const void *registrar) {
+    if (!registrar)
+        return;
+    for (Entry &entry : m_Commands) {
+        if (entry.Registrar == registrar)
+            entry.Staged = false;
+    }
+}
+
 void CommandContext::UnregisterCommands(const void *registrar) {
     if (!registrar)
         return;
@@ -290,13 +301,24 @@ void CommandContext::UnregisterCommands(const void *registrar) {
 }
 
 std::size_t CommandContext::GetCommandCount() const {
-    return m_Commands.size();
+    std::size_t count = 0;
+    for (const Entry &entry : m_Commands) {
+        if (!entry.Staged)
+            ++count;
+    }
+    return count;
 }
 
 CommandRecord *CommandContext::GetCommandByIndex(std::size_t index) const {
-    if (index >= m_Commands.size())
-        return nullptr;
-    return m_Commands[index].Command.get();
+    std::size_t publishedIndex = 0;
+    for (const Entry &entry : m_Commands) {
+        if (entry.Staged)
+            continue;
+        if (publishedIndex == index)
+            return entry.Command.get();
+        ++publishedIndex;
+    }
+    return nullptr;
 }
 
 CommandRecord *CommandContext::GetCommandByName(const char *name) const {
@@ -307,7 +329,28 @@ CommandRecord *CommandContext::GetCommandByName(const char *name) const {
     if (it == m_CommandMap.end())
         return nullptr;
 
-    return it->second;
+    CommandRecord *command = it->second;
+    const auto entry = std::find_if(m_Commands.begin(), m_Commands.end(),
+                                    [command](const Entry &item) { return item.Command.get() == command; });
+    if (entry == m_Commands.end() || entry->Staged)
+        return nullptr;
+    return command;
+}
+
+bool CommandContext::HasCommand(const char *name) const {
+    if (!name || name[0] == '\0')
+        return false;
+    return m_CommandMap.find(name) != m_CommandMap.end();
+}
+
+CommandRecord *CommandContext::FindCommandByImplementation(const void *implementation) const {
+    if (!implementation)
+        return nullptr;
+    const auto entry =
+        std::find_if(m_Commands.begin(), m_Commands.end(), [implementation](const Entry &item) {
+            return item.Command && item.Command->UserData == implementation;
+        });
+    return entry == m_Commands.end() ? nullptr : entry->Command.get();
 }
 
 bool CommandContext::AcquireCommand(const char *name, CommandCall &call) const {
@@ -319,7 +362,7 @@ bool CommandContext::AcquireCommand(const char *name, CommandCall &call) const {
     const auto entry =
         std::find_if(m_Commands.begin(), m_Commands.end(),
                      [command](const Entry &item) { return item.Command.get() == command; });
-    if (entry == m_Commands.end()) {
+    if (entry == m_Commands.end() || entry->Staged) {
         return false;
     }
 
@@ -332,17 +375,26 @@ bool CommandContext::AcquireCommand(const char *name, CommandCall &call) const {
 std::vector<CommandContext::CommandInfo> CommandContext::GetCommandSnapshot() const {
     std::vector<CommandInfo> snapshot;
     snapshot.reserve(m_Commands.size());
-    for (const Entry &entry : m_Commands)
-        snapshot.push_back(entry.Command->Info);
+    for (const Entry &entry : m_Commands) {
+        if (!entry.Staged)
+            snapshot.push_back(entry.Command->Info);
+    }
     return snapshot;
 }
 
 bool CommandContext::GetCommandInfoByIndex(
     std::size_t index, CommandInfo &info) const {
-    if (index >= m_Commands.size())
-        return false;
-    info = m_Commands[index].Command->Info;
-    return true;
+    std::size_t publishedIndex = 0;
+    for (const Entry &entry : m_Commands) {
+        if (entry.Staged)
+            continue;
+        if (publishedIndex == index) {
+            info = entry.Command->Info;
+            return true;
+        }
+        ++publishedIndex;
+    }
+    return false;
 }
 
 bool CommandContext::GetCommandInfoByName(const char *name, CommandInfo &info) const {

@@ -681,15 +681,17 @@ auto placement = graph->Apply("my hook", edit);
 
 ## 10. AngelScript
 
-启用 CKAngelScript 时，每个 Script Mod 都会得到同一模型的 owner-scoped
-`BML::Behavior` 投影。无需手动打开 Session：`Use`、`Find`、`Describe`、
-`Inspect`、`Edit` 和 `CreateScript` 会使用当前 Script Mod 的身份，卸载或热重载前
-统一关闭它创建的 Run、Watch、Patch、Plan、Script 和 callback。这个投影只使用
-C++ facade 和 BML 为该 Script Mod 打开的 Session，脚本 Hook Block 服务共用同一个
-Session。
+启用 CKAngelScript 时，每个 Script Mod 通过 `ctx.Behavior()`（`const BML::Context &in ctx`）
+取得 owner-scoped 的 `BML::Behavior::Session@` 投影。`Use`、`Find`、`Describe`、
+`Inspect`、`Edit`、`CreateScript`、`ReadInstallations` 以及 Hook Block 创建
+（`CreateHook` / `InsertHookAfter` / `InsertHookBefore` / `InsertHookBetween`）都作为
+该显式 Session 的成员方法提供，不再作为环境全局函数暴露；卸载或热重载前会统一关闭它创建的
+Run、Watch、Patch、Plan、Script、Hook 和 callback。这个投影只使用 C++ facade 和 BML 为该
+Script Mod 打开的 Session，脚本 Hook Block 服务共用同一个 Session。
 
 ```angelscript
-auto@ block = BML::Behavior::Find("My Building Block", "My Category")
+auto@ behavior = ctx.Behavior();
+auto@ block = behavior.Find("My Building Block", "My Category")
     .Settings({
         BML::Behavior::SlotValue("Mode", BML::Behavior::Value(2))
     })

@@ -581,6 +581,19 @@ if (BML_WITH_ANGELSCRIPT)
     list(APPEND BML_ANGELSCRIPT_PRIVATE_HEADERS
             AngelScript/CKAngelScriptAdapter.h
             AngelScript/AngelScriptBindings.h
+            AngelScript/Bindings/ScriptBindingContext.h
+            AngelScript/Bindings/ScriptBindingHelpers.h
+            AngelScript/Bindings/ScriptBindingsCore.h
+            AngelScript/Bindings/ScriptBindingsConfig.h
+            AngelScript/Bindings/ScriptBindingsInput.h
+            AngelScript/Bindings/ScriptBindingsEvents.h
+            AngelScript/Bindings/ScriptBindingsTimers.h
+            AngelScript/Bindings/ScriptBindingsCommands.h
+            AngelScript/Bindings/ScriptBindingsDataShare.h
+            AngelScript/Bindings/ScriptBindingsImc.h
+            AngelScript/Bindings/ScriptBindingsUi.h
+            AngelScript/Bindings/ScriptBindingsGameplay.h
+            AngelScript/Bindings/ScriptBindingsEngine.h
             AngelScript/AngelScriptImGuiBindings.h
             AngelScript/ScriptApiSurface.h
             AngelScript/ScriptBehavior.h
@@ -607,7 +620,6 @@ if (BML_WITH_ANGELSCRIPT)
             AngelScript/ScriptMod.h
             AngelScript/ScriptModContextView.h
             AngelScript/ScriptRuntimeScope.h
-            AngelScript/ScriptBuiltinFacade.h
             AngelScript/ScriptModDefinition.h
             AngelScript/ScriptModDefinitionBuilder.h
             AngelScript/ScriptModEntryScanner.h
@@ -637,6 +649,18 @@ if (BML_WITH_ANGELSCRIPT)
     endif()
     list(APPEND BML_ANGELSCRIPT_SOURCES
             AngelScript/AngelScriptBindings.cpp
+            AngelScript/Bindings/ScriptBindingContext.cpp
+            AngelScript/Bindings/ScriptBindingsCore.cpp
+            AngelScript/Bindings/ScriptBindingsConfig.cpp
+            AngelScript/Bindings/ScriptBindingsInput.cpp
+            AngelScript/Bindings/ScriptBindingsEvents.cpp
+            AngelScript/Bindings/ScriptBindingsTimers.cpp
+            AngelScript/Bindings/ScriptBindingsCommands.cpp
+            AngelScript/Bindings/ScriptBindingsDataShare.cpp
+            AngelScript/Bindings/ScriptBindingsImc.cpp
+            AngelScript/Bindings/ScriptBindingsUi.cpp
+            AngelScript/Bindings/ScriptBindingsGameplay.cpp
+            AngelScript/Bindings/ScriptBindingsEngine.cpp
             AngelScript/CKAngelScriptAdapter.cpp
             AngelScript/ScriptApiSurface.cpp
             AngelScript/ScriptBehavior.cpp
@@ -660,9 +684,7 @@ if (BML_WITH_ANGELSCRIPT)
             AngelScript/ScriptMenuPageService.cpp
             AngelScript/ScriptMod.cpp
             AngelScript/ScriptRuntimeScope.cpp
-            AngelScript/ScriptAuthorApi.cpp
             AngelScript/ScriptModContextView.cpp
-            AngelScript/ScriptBuiltinFacade.cpp
             AngelScript/ScriptModDefinition.cpp
             AngelScript/ScriptModDefinitionBuilder.cpp
             AngelScript/ScriptModEntryScanner.cpp
@@ -707,6 +729,13 @@ if (BML_WITH_ANGELSCRIPT)
                     "${BML_PROJECTION_INCLUDES}")
         endif ()
     endforeach ()
+else ()
+    list(APPEND BML_ANGELSCRIPT_PRIVATE_HEADERS
+            AngelScript/AngelScriptBindings.h
+    )
+    list(APPEND BML_ANGELSCRIPT_SOURCES
+            AngelScript/AngelScriptBindingsDisabled.cpp
+    )
 endif ()
 
 set(IMGUI_HEADERS

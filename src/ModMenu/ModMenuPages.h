@@ -39,7 +39,8 @@ struct ModMenuPageCatalog {
 class ModMenuPages final {
 public:
     int Register(std::string owner, const BML_ModMenuPage &page,
-                 BML_ModContextHandle ownerContext = 0);
+                 BML_ModContextHandle ownerContext = 0, bool staged = false);
+    void PublishContext(BML_ModContextHandle ownerContext) noexcept;
     int Unregister(std::string_view owner, std::string_view pageId);
     std::size_t RemoveOwner(std::string_view owner);
 
@@ -47,7 +48,8 @@ public:
     ModMenuPageCatalog Snapshot(std::string_view owner) const;
     std::optional<ModMenuPageInfo> Lookup(std::string_view owner,
                                           std::string_view pageId) const;
-    bool Contains(std::string_view owner, std::string_view pageId) const noexcept;
+    bool Contains(std::string_view owner, std::string_view pageId,
+                  bool includeStaged = false) const noexcept;
     bool Contains(const ModMenuPageKey &key) const noexcept;
     BML_ModContextHandle OwnerContext(const ModMenuPageKey &key) const noexcept;
 
@@ -70,6 +72,7 @@ private:
     struct Page {
         ModMenuPageInfo info;
         BML_ModContextHandle ownerContext = 0;
+        bool staged = false;
         std::shared_ptr<Callbacks> callbacks;
     };
 

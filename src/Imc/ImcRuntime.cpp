@@ -560,6 +560,10 @@ struct ImcRuntime::State {
             if (!subscription->Active.load(std::memory_order_acquire) ||
                 (topic != 0 && subscription->Topic != topic))
                 continue;
+            if (subscription->Owner && subscription->Owner->RegistryOwner &&
+                !subscription->Owner->RegistryOwner->IsPublished()) {
+                continue;
+            }
             AddSubscriptionRef(subscription);
             result.Push(subscription);
         }
@@ -817,8 +821,12 @@ int ImcRuntime::IsRpcAvailable(BML_ImcClient client, BML_ImcRpcId rpcId,
     }
     {
         std::shared_lock lock(m_State->RpcMutex);
-        *outAvailable = m_State->RpcHandlers.find(rpcId) !=
-                        m_State->RpcHandlers.end() ? 1 : 0;
+        const auto found = m_State->RpcHandlers.find(rpcId);
+        const bool visible =
+            found != m_State->RpcHandlers.end() &&
+            (!found->second.Owner || !found->second.Owner->RegistryOwner ||
+             found->second.Owner->RegistryOwner->IsPublished());
+        *outAvailable = visible ? 1 : 0;
     }
     m_State->ReleaseClientRef(owned);
     return BML_OK;
@@ -906,7 +914,9 @@ int ImcRuntime::CallRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
     {
         std::shared_lock lock(m_State->RpcMutex);
         const auto handler = m_State->RpcHandlers.find(rpcId);
-        if (handler == m_State->RpcHandlers.end()) {
+        if (handler == m_State->RpcHandlers.end() ||
+            (handler->second.Owner && handler->second.Owner->RegistryOwner &&
+             !handler->second.Owner->RegistryOwner->IsPublished())) {
             m_State->ReleaseClientRef(owned);
             return BML_ERROR_IMC_ENDPOINT_NOT_FOUND;
         }
@@ -1697,8 +1707,12 @@ int ImcRuntime::GetTopicSubscriberCount(BML_ImcClient client, BML_ImcTopicId top
         std::shared_lock lock(m_State->SubscriptionMutex);
         for (const auto &[handle, subscription] : m_State->Subscriptions) {
             (void)handle;
-            if (subscription->Topic == topicId && subscription->Active.load(std::memory_order_acquire))
+            if (subscription->Topic == topicId &&
+                subscription->Active.load(std::memory_order_acquire) &&
+                (!subscription->Owner || !subscription->Owner->RegistryOwner ||
+                 subscription->Owner->RegistryOwner->IsPublished())) {
                 ++count;
+            }
         }
     }
     *outCount = count;

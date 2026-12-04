@@ -298,10 +298,18 @@ private:
 class ScriptUiFrameView {
 public:
     ScriptUiFrameView() = default;
-    explicit ScriptUiFrameView(const BML_GUIEvent &event) noexcept;
+    explicit ScriptUiFrameView(const BML_GUIEvent &event,
+                               std::weak_ptr<ScriptRuntimeScope> scope = {}) noexcept;
+    ~ScriptUiFrameView() noexcept { Invalidate(); }
 
     bool IsValid() const noexcept { return m_Active; }
-    void Invalidate() noexcept { m_Active = false; }
+    void Invalidate() noexcept {
+        m_Active = false;
+        if (m_LiveToken) {
+            *m_LiveToken = false;
+            m_LiveToken.reset();
+        }
+    }
 
     uint64_t GetFrameSequence() const noexcept { return m_Active ? m_FrameSequence : 0; }
     BML_Vec2 GetViewportPos() const noexcept {
@@ -313,13 +321,20 @@ public:
     bool GetWantCaptureMouse() const noexcept { return m_Active && m_WantCaptureMouse; }
     bool GetWantCaptureKeyboard() const noexcept { return m_Active && m_WantCaptureKeyboard; }
 
+    BML_UiFrame FrameHandle() const noexcept { return m_Active ? m_Frame : BML_UiFrame{0}; }
+    const std::shared_ptr<bool> &LiveToken() const noexcept { return m_LiveToken; }
+    const std::weak_ptr<ScriptRuntimeScope> &RuntimeScope() const noexcept { return m_Scope; }
+
 private:
     bool m_Active = false;
+    BML_UiFrame m_Frame = BML_UI_FRAME_INVALID;
     uint64_t m_FrameSequence = 0;
     BML_Vec2 m_ViewportPos{0.0f, 0.0f};
     BML_Vec2 m_ViewportSize{0.0f, 0.0f};
     bool m_WantCaptureMouse = false;
     bool m_WantCaptureKeyboard = false;
+    std::shared_ptr<bool> m_LiveToken;
+    std::weak_ptr<ScriptRuntimeScope> m_Scope;
 };
 
 } // namespace BML

@@ -21,7 +21,7 @@ class ScriptRuntimeProbe {
             BML::ConfigPropertyInfo info;
             if (previous.IsValid() || property.IsValid() || block.IsValid() || timer.IsValid() ||
                 property.Read(info) != BML::ERROR_INVALID_HANDLE ||
-                block.Release() != BML::ERROR_OK || timer.Cancel() != BML::ERROR_OK ||
+                block.Release() != BML::ERROR_INVALID_HANDLE || timer.Cancel() != BML::ERROR_INVALID_HANDLE ||
                 timer.Pause() != BML::ERROR_INVALID_HANDLE ||
                 !keyboard.IsValid() || !keyboard.IsKeyUp(uint(CKKEY_A)))
                 throw("retired runtime view was reactivated or lost its captured value");

@@ -29,12 +29,12 @@ AngelScript auto-handle 标记，具体保留和释放规则仍以相应服务�
 
 ```angelscript
 void DrawEntry(BML::MenuPageFrame &inout frame) {
-  if (BML::Bui::MainButton("Details")) frame.Push("child");
+  if (frame.Bui().MainButton("Details")) frame.Push("child");
 }
 
 void DrawChild(BML::MenuPageFrame &inout frame) {
   ImGui::TextUnformatted("More information");
-  if (BML::Bui::MainButton("Return to overview")) frame.Back();
+  if (frame.Bui().MainButton("Return to overview")) frame.Back();
 }
 
 [bml.mod id="example.menu.script" name="Menu Example" version="1.0.0"]
@@ -79,5 +79,7 @@ class MenuExampleMod {
 当前合并声明于 2026-11-06 从 macOS ARM64 SDL 动态宿主导出，AngelScript 为
 2.38.0，DynCall 关闭，再追加 BML+ 与 ImGui 声明。已同步 BehaviorFrame/Scene
 签名及 64 位指针大小别名。CKAS 平台别名与可选 FFI 接口随宿主配置变化；
-这是一份编辑器快照，不是通用 ABI 定义。依赖这些接口时，应从目标宿主重新生成，
-脚本能否编译以实际运行时注册的声明为准。
+这是一份编辑器快照，不是通用 ABI 定义。更新或校验 BML 声明时，可通过 `BML_TEST_DUMP_API_OUT=<export> ./ScriptExtensionLifecycleTest`
+导出实时 VM 注册表（CTest 中的 `ScriptApiZeroDriftTest` 会自动校验零漂移），再运行
+`python3 tools/generate_script_api.py --export <export>`（或追加 `--check`）。生成器
+保留 `as.predefined` 的非 BML 段，并校验所有绑定源码中的 `@+` 自动句柄注解 100% 匹配。

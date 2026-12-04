@@ -5,8 +5,6 @@
 #include <cstring>
 #include <sstream>
 
-static CKAngelScriptAdapter::GetStatusNameFn g_GetStatusName = nullptr;
-
 // BML's required public surface (module fingerprint/graph/bytecode, source
 // sections, object-handle args, ...) landed in CKAngelScript API 6. Current
 // CKAngelScript headers may define CKAS_API_VERSION 7 for an async host-call
@@ -87,7 +85,6 @@ bool CKAngelScriptAdapter::Refresh(CKContext *context) {
         m_Module = nullptr;
         m_Api = Api();
         m_ApiVersion = 0;
-        g_GetStatusName = nullptr;
         for (bool &feature : m_Features)
             feature = false;
         SetUnavailable(State::MissingModule, "A unique CKAngelScript plugin is not loaded; script mods are unavailable.");
@@ -99,13 +96,11 @@ bool CKAngelScriptAdapter::Refresh(CKContext *context) {
         m_Module = module;
         m_Api = Api();
         m_ApiVersion = 0;
-        g_GetStatusName = nullptr;
         for (bool &feature : m_Features)
             feature = false;
 
         if (!ResolveRequiredExports(module))
             return false;
-        g_GetStatusName = m_Api.GetStatusName;
 
         m_ApiVersion = m_Api.GetApiVersion();
         if (m_ApiVersion < MinimumCkAngelScriptApiVersion) {
@@ -162,12 +157,6 @@ const std::string &CKAngelScriptAdapter::GetDiagnostic() const {
 }
 
 const char *CKAngelScriptAdapter::StatusName(CKAS_STATUS status) {
-    if (g_GetStatusName) {
-        const char *name = g_GetStatusName(status);
-        if (name && name[0])
-            return name;
-    }
-
     switch (status) {
     case CKAS_OK:
         return "CKAS_OK";
@@ -384,8 +373,12 @@ void CKAngelScriptAdapter::SetUnavailable(State state, const std::string &diagno
     m_Diagnostic = diagnostic;
 }
 
-bool CKAngelScriptAdapter::IsArrayOf(const Api &api, const void *array, const char *elementName,
-                                     const char *elementNamespace) {
+bool CKAngelScriptAdapter::IsArrayOf(const Api &api,
+                                     const void *array,
+                                     const char *elementName,
+                                     const char *elementNamespace,
+                                     asIScriptEngine *expectedEngine,
+                                     bool expectHandle) {
     if (!array || !elementName || !api.ArrayGetArrayType)
         return false;
 
@@ -394,14 +387,54 @@ bool CKAngelScriptAdapter::IsArrayOf(const Api &api, const void *array, const ch
         !type) {
         return false;
     }
+    if (expectedEngine && type->GetEngine() != expectedEngine)
+        return false;
 
     const char *typeName = type->GetName();
     if (!typeName || std::strcmp(typeName, "array") != 0)
         return false;
+    const char *arrayNamespace = type->GetNamespace();
+    if (arrayNamespace && arrayNamespace[0] != '\0')
+        return false;
+    if (type->GetSubTypeCount() != 1)
+        return false;
+
+    const int subTypeId = type->GetSubTypeId(0);
+    const bool isHandle = (subTypeId & asTYPEID_OBJHANDLE) != 0;
+    if (isHandle != expectHandle)
+        return false;
 
     asITypeInfo *element = type->GetSubType(0);
-    if (!element)
-        return false;
+    if (!element) {
+        if (elementNamespace && elementNamespace[0] != '\0')
+            return false;
+        switch (subTypeId) {
+        case asTYPEID_BOOL:
+            return std::strcmp(elementName, "bool") == 0;
+        case asTYPEID_INT8:
+            return std::strcmp(elementName, "int8") == 0;
+        case asTYPEID_INT16:
+            return std::strcmp(elementName, "int16") == 0;
+        case asTYPEID_INT32:
+            return std::strcmp(elementName, "int") == 0 || std::strcmp(elementName, "int32") == 0;
+        case asTYPEID_INT64:
+            return std::strcmp(elementName, "int64") == 0;
+        case asTYPEID_UINT8:
+            return std::strcmp(elementName, "uint8") == 0;
+        case asTYPEID_UINT16:
+            return std::strcmp(elementName, "uint16") == 0;
+        case asTYPEID_UINT32:
+            return std::strcmp(elementName, "uint") == 0 || std::strcmp(elementName, "uint32") == 0;
+        case asTYPEID_UINT64:
+            return std::strcmp(elementName, "uint64") == 0;
+        case asTYPEID_FLOAT:
+            return std::strcmp(elementName, "float") == 0;
+        case asTYPEID_DOUBLE:
+            return std::strcmp(elementName, "double") == 0;
+        default:
+            return false;
+        }
+    }
 
     const char *gotName = element->GetName();
     if (!gotName || std::strcmp(gotName, elementName) != 0)

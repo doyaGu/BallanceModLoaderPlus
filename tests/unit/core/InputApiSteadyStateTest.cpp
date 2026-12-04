@@ -239,6 +239,7 @@ ModContextLease::~ModContextLease() = default;
 ModRecord *ModLoader::ResolveModContext(BML_ModContextHandle) const { return nullptr; }
 NativeMod *ModLoader::FindNativeMod(const ModRecord *) const { return nullptr; }
 bool ModLoader::CanDispatchOwner(const ModRecord *) const { return false; }
+bool ModLoader::AcceptsOwnerWork(const ModRecord *) const { return false; }
 
 int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out) {
     if (!id || !out)

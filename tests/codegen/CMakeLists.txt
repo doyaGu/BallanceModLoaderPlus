@@ -55,3 +55,11 @@ set_tests_properties(ImcCompatibilityIntegrationTest PROPERTIES
 add_test(NAME ScriptApiCodegenTest
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/ScriptApiCodegenTest.py")
 set_tests_properties(ScriptApiCodegenTest PROPERTIES LABELS "script;codegen")
+
+if (BML_WITH_ANGELSCRIPT)
+    add_test(NAME ScriptApiZeroDriftTest
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/ScriptApiZeroDriftTest.py"
+            --source-root "${PROJECT_SOURCE_DIR}"
+            --lifecycle-test "$<TARGET_FILE:ScriptExtensionLifecycleTest>")
+    set_tests_properties(ScriptApiZeroDriftTest PROPERTIES LABELS "script;codegen")
+endif ()

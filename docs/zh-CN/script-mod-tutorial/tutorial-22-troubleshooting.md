@@ -137,10 +137,7 @@ void OnProcess(const BML::Context &in ctx) {
 - **改了 mod id 或 dependency 声明**：热重载会拒绝。依赖图变化需要重启。
 - **状态迁移失败**：检查 `SaveState`、`MigrateState`、`RestoreState` 签名和日志。`--dry-run --check-state` 可以在不替换 runtime 的情况下验证迁移代码。
 
-状态迁移方法应只搬运纯数据。BML+ 不会在 `SaveState`、`MigrateState`、
-`RestoreState` 中封锁其他脚本 API；注册命令或 Timer、写入 DataShare/Config、
-执行命令或修改 CK/游戏世界对象都会真实发生。BML+ 只能恢复自己持有的脚本资源，
-不能撤销这些副作用。
+状态迁移方法应只搬运纯数据。`SaveState`、`MigrateState`、`RestoreState` 期间不再提供环境上下文，BML+ 会拦截这些阶段及回滚/清理阶段的变更类服务调用，并在越界访问缓存的 `StateBag@` 时抛出脚本异常；不过若脚本直接触及底层 CK/游戏世界对象，BML+ 仍无法撤销这些世界副作用，因此不要在迁移钩子里做场景或世界修改。
 
 ---
 
@@ -275,7 +272,7 @@ ImGui::End();  // 必须在 if 外面
 
 ## 对象查找失败
 
-`ctx.Scene().FindObject(...)` 未命中或 `BML::Engine::BorrowObject(...)` 未借用到有效对象。
+`ctx.Scene().FindObject(...)` 未命中或 `ctx.Engine().BorrowObject(...)` 未借用到有效对象。
 
 **排查清单**：
 
@@ -291,7 +288,7 @@ CKGroup@ checkpoints;
 BML::ObjectRef checkpointsRef;
 CKObject@ checkpointsObject;
 if (ctx.Scene().FindObject("PC_Checkpoints", CKCID_GROUP, checkpointsRef) == BML::ERROR_OK &&
-    BML::Engine::BorrowObject(ctx, checkpointsRef, CKCID_GROUP, checkpointsObject) == BML::ERROR_OK)
+    ctx.Engine().BorrowObject(checkpointsRef, CKCID_GROUP, checkpointsObject) == BML::ERROR_OK)
     @checkpoints = cast<CKGroup>(checkpointsObject);
 if (checkpoints is null) {
     BML::Gameplay::State state;
@@ -310,8 +307,8 @@ Impulse/SetForce 没效果。
 
 **排查清单**：
 
-- `BML::Physics::PhysicalizeBall` 必须返回 `true`，返回 `false` 则对象不参与物理仿真，所有力操作无效
-- 施力前调用 `BML::Physics::WakeUp`。物理引擎会让静止对象进入"睡眠"以节省计算，睡眠对象不响应力
+- `ctx.Physics().PhysicalizeBall` 必须返回 `true`，返回 `false` 则对象不参与物理仿真，所有力操作无效
+- 施力前调用 `ctx.Physics().WakeUp`。物理引擎会让静止对象进入"睡眠"以节省计算，睡眠对象不响应力
 - 确认对象没有被设为 `Fixed = true`（固定对象不会移动）
 - 对象可能卡在地板或墙壁内部，换空旷位置再试
 

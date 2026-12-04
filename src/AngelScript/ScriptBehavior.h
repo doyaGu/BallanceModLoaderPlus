@@ -13,6 +13,10 @@ class asIScriptEngine;
 
 namespace BML {
 
+class ScriptRegistrationContext;
+struct ScriptRuntimeScope;
+class ScriptBehaviorView;
+
 namespace Behavior {
 class Session;
 } // namespace Behavior
@@ -35,8 +39,10 @@ public:
     ~ScriptBehaviorService();
 
     bool Bind(ModContext *context, ScriptMod *owner);
-    void Release(ScriptDiagnostic *diagnostic = nullptr);
+    void Freeze();
+    bool Release(ScriptDiagnostic *diagnostic = nullptr, bool *outRetryable = nullptr);
     [[nodiscard]] std::size_t GetActiveCount() const;
+    [[nodiscard]] std::shared_ptr<void> AcquireCallbackHolder() const;
     // The Script Mod's Behavior session, or nullptr while the service is not
     // bound or the session could not be opened. Other script services place
     // their Behavior work through it.
@@ -61,9 +67,13 @@ private:
     std::shared_ptr<ScriptBehaviorState> m_State;
 };
 
+ScriptBehaviorView *AttachScriptBehaviorView(ScriptRuntimeScope &scope,
+                                             const std::shared_ptr<ScriptRuntimeScope> &self);
+
 // Registers only BML's owner-scoped authoring model. CKAngelScript's raw
 // Behavior/BB/Param API remains the low-level engine surface.
-int RegisterScriptBehavior(asIScriptEngine *engine, const char **errorMessage);
+int RegisterScriptBehaviorTypes(ScriptRegistrationContext &reg);
+int RegisterScriptBehaviorMembers(ScriptRegistrationContext &reg);
 
 } // namespace BML
 

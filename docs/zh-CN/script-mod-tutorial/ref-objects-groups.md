@@ -6,35 +6,37 @@
 BML::ObjectRef reference;
 CKObject@ object;
 if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, reference) == BML::ERROR_OK &&
-    BML::Engine::BorrowObject(ctx, reference, CKCID_DATAARRAY, object) == BML::ERROR_OK) {
+    ctx.Engine().BorrowObject(reference, CKCID_DATAARRAY, object) == BML::ERROR_OK) {
     CKDataArray@ table = cast<CKDataArray>(object);
 }
 ```
 
 ## 对象信息
 
+通过 `ctx.Engine()` 返回的 `BML::Engine::View@` 访问（例如 `BML::Engine::View@ engine = ctx.Engine();`）：
+
 ```angelscript
-bool BML::CK::IsValid(CKObject@ object);
-string BML::CK::GetName(CKObject@ object);
-int BML::CK::GetId(CKObject@ object);
-int BML::CK::GetClassId(CKObject@ object);
-bool BML::CK::IsVisible(CKObject@ object);
-bool BML::CK::IsDynamic(CKObject@ object);
+bool engine.IsValid(CKObject@ object);
+string engine.GetName(CKObject@ object);
+int engine.GetId(CKObject@ object);
+int engine.GetClassId(CKObject@ object);
+bool engine.IsVisible(CKObject@ object);
+bool engine.IsDynamic(CKObject@ object);
 ```
 
 借用的 CK 句柄不拥有对象。对象删除、切换关卡或 CK reset 后，先用
-`BML::CK::IsValid()` 检查；它会在当前 CK 对象表中按地址确认对象仍然存活，
-不会为了验证而先解引用可能已经悬空的句柄。其他 `BML::CK` 查询应在检查通过后调用。地址存活检查不等于原对象身份验证；
+`ctx.Engine().IsValid(object)` 检查；它会在当前 CK 对象表中按地址确认对象仍然存活，
+不会为了验证而先解引用可能已经悬空的句柄。其他 `ctx.Engine()` 查询应在检查通过后调用。地址存活检查不等于原对象身份验证；
 跨回调优先保存 CKAS 可验证引用，再在使用时解析，避免把后来复用地址的对象当成原对象。
 
 ## 位置和可见性
 
 ```angelscript
-VxVector BML::CK::GetPosition(CK3dEntity@ entity);
-void BML::CK::SetPosition(CK3dEntity@ entity, const VxVector &in position);
-VxVector BML::CK::GetScale(CK3dEntity@ entity, bool local = true);
-void BML::CK::SetScale(CK3dEntity@ entity, const VxVector &in scale, bool local = true);
-void BML::CK::Show(CKBeObject@ object, CK_OBJECT_SHOWOPTION show = CKSHOW, bool hierarchy = false);
+VxVector engine.GetPosition(CK3dEntity@ entity);
+void engine.SetPosition(CK3dEntity@ entity, const VxVector &in position);
+VxVector engine.GetScale(CK3dEntity@ entity, bool local = true);
+void engine.SetScale(CK3dEntity@ entity, const VxVector &in scale, bool local = true);
+void engine.Show(CKBeObject@ object, CK_OBJECT_SHOWOPTION show = CKSHOW, bool hierarchy = false);
 ```
 
 `Show` 参数：`CKSHOW` 显示，`CKHIDE` 隐藏。`hierarchy = true` 影响子对象。
@@ -42,19 +44,19 @@ void BML::CK::Show(CKBeObject@ object, CK_OBJECT_SHOWOPTION show = CKSHOW, bool 
 ## 层级
 
 ```angelscript
-int BML::CK::GetChildCount(CK3dEntity@ entity);
-CK3dEntity@ BML::CK::BorrowChild(CK3dEntity@ entity, int index);
-CK3dEntity@ BML::CK::BorrowParent(CK3dEntity@ entity);
+int engine.GetChildCount(CK3dEntity@ entity);
+CK3dEntity@ engine.BorrowChild(CK3dEntity@ entity, int index);
+CK3dEntity@ engine.BorrowParent(CK3dEntity@ entity);
 ```
 
 ## BeObject 操作
 
 ```angelscript
-int BML::CK::GetPriority(CKBeObject@ object);
-int BML::CK::GetScriptCount(CKBeObject@ object);
-int BML::CK::GetAttributeCount(CKBeObject@ object);
-void BML::CK::SetIC(CKBeObject@ object, bool hierarchy = false);
-void BML::CK::RestoreIC(CKBeObject@ object, bool hierarchy = false);
+int engine.GetPriority(CKBeObject@ object);
+int engine.GetScriptCount(CKBeObject@ object);
+int engine.GetAttributeCount(CKBeObject@ object);
+void engine.SetIC(CKBeObject@ object, bool hierarchy = false);
+void engine.RestoreIC(CKBeObject@ object, bool hierarchy = false);
 ```
 
 ## 组
@@ -64,7 +66,7 @@ CKGroup@ group;
 BML::ObjectRef groupRef;
 CKObject@ groupObject;
 if (ctx.Scene().FindObject("P_Extra_Point", CKCID_GROUP, groupRef) == BML::ERROR_OK &&
-    BML::Engine::BorrowObject(ctx, groupRef, CKCID_GROUP, groupObject) == BML::ERROR_OK)
+    ctx.Engine().BorrowObject(groupRef, CKCID_GROUP, groupObject) == BML::ERROR_OK)
     @group = cast<CKGroup>(groupObject);
 if (group is null) return;
 
@@ -72,7 +74,7 @@ int count = group.GetObjectCount();
 for (int i = 0; i < count; i++) {
     CKBeObject@ member = group.GetObject(i);
     if (member !is null) {
-        string name = BML::CK::GetName(member);
+        string name = ctx.Engine().GetName(member);
     }
 }
 ```
@@ -103,7 +105,7 @@ options.ReuseMeshes = true;
 options.ReuseMaterials = true;
 options.Dynamic = true;
 
-BML::ObjectLoadResult@ result = BML::CK::LoadObject(options);
+BML::ObjectLoadResult@ result = ctx.Engine().LoadObject(options);
 if (result !is null && result.Success && result.Count > 0) {
     CKObject@ obj = result.BorrowObject(0);
     CKObject@ main = result.BorrowMainObject();

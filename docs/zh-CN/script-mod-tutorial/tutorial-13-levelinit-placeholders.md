@@ -157,21 +157,21 @@ class PHGroupsMod {
         BML::ObjectRef tableRef;
         CKObject@ tableObject;
         if (ctx.Scene().FindObject("PH_Groups", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
             @table = cast<CKDataArray>(tableObject);
         if (table is null) {
             ctx.Log().Info("PH_Groups not found");
             return;
         }
 
-        int rows = BML::CK::GetRowCount(table);
-        int cols = BML::CK::GetColumnCount(table);
+        int rows = ctx.Engine().GetRowCount(table);
+        int cols = ctx.Engine().GetColumnCount(table);
         ctx.Log().Info("PH_Groups: rows=" + rows + " columns=" + cols);
 
-        int colName = BML::CK::FindColumn(table, "Group Names");
-        int colAmount = BML::CK::FindColumn(table, "Amount");
-        int colActivation = BML::CK::FindColumn(table, "Activation");
-        int colReset = BML::CK::FindColumn(table, "Reset");
+        int colName = ctx.Engine().FindColumn(table, "Group Names");
+        int colAmount = ctx.Engine().FindColumn(table, "Amount");
+        int colActivation = ctx.Engine().FindColumn(table, "Activation");
+        int colReset = ctx.Engine().FindColumn(table, "Reset");
 
         if (colName < 0 || colAmount < 0 || colActivation < 0 || colReset < 0) {
             ctx.Log().Info("PH_Groups: column not found");
@@ -179,10 +179,10 @@ class PHGroupsMod {
         }
 
         for (int i = 0; i < rows; i++) {
-            string name = BML::CK::GetString(table, i, colName, "");
-            int amount = BML::CK::GetInt(table, i, colAmount, 0);
-            int activation = BML::CK::GetInt(table, i, colActivation, 0);
-            int reset = BML::CK::GetInt(table, i, colReset, 0);
+            string name = ctx.Engine().GetString(table, i, colName, "");
+            int amount = ctx.Engine().GetInt(table, i, colAmount, 0);
+            int activation = ctx.Engine().GetInt(table, i, colActivation, 0);
+            int reset = ctx.Engine().GetInt(table, i, colReset, 0);
 
             ctx.Log().Info("  " + name
                 + " amount=" + amount
@@ -196,14 +196,14 @@ class PHGroupsMod {
         BML::ObjectRef tableRef;
         CKObject@ tableObject;
         if (ctx.Scene().FindObject("Checkpoints", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
             @table = cast<CKDataArray>(tableObject);
         if (table is null) {
             ctx.Log().Info("Checkpoints not found");
             return;
         }
 
-        int rows = BML::CK::GetRowCount(table);
+        int rows = ctx.Engine().GetRowCount(table);
         ctx.Log().Info("Checkpoints: rows=" + rows);
     }
 
@@ -212,14 +212,14 @@ class PHGroupsMod {
         BML::ObjectRef tableRef;
         CKObject@ tableObject;
         if (ctx.Scene().FindObject("ResetPoints", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
             @table = cast<CKDataArray>(tableObject);
         if (table is null) {
             ctx.Log().Info("ResetPoints not found");
             return;
         }
 
-        int rows = BML::CK::GetRowCount(table);
+        int rows = ctx.Engine().GetRowCount(table);
         ctx.Log().Info("ResetPoints: rows=" + rows);
     }
 

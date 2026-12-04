@@ -77,6 +77,7 @@ class ScriptMod;
 struct ScriptModDefinition;
 class ScriptDevToolsService;
 struct ScriptModReloadDiagnosticField;
+struct ScriptExtensionState;
 #endif
 }
 
@@ -208,10 +209,15 @@ public:
     BML_ModContextHandle LoaderContextHandle() const noexcept { return m_LoaderContextHandle; }
 
 #if BML_ENABLE_ANGELSCRIPT
-    bool IsAngelScriptExtensionRegistered() const { return m_AngelScriptExtensionRegistered; }
-    void SetAngelScriptExtensionRegistered(bool registered) { m_AngelScriptExtensionRegistered = registered; }
-    bool AreAngelScriptBindingsRegistered() const { return m_AngelScriptBindingsRegistered; }
-    void SetAngelScriptBindingsRegistered(bool registered) { m_AngelScriptBindingsRegistered = registered; }
+    BML::ScriptExtensionState &EnsureScriptExtensionState();
+    BML::ScriptExtensionState *GetScriptExtensionState() const noexcept {
+        return m_ScriptExtensionState.get();
+    }
+    std::shared_ptr<BML::ScriptExtensionState> GetScriptExtensionStateShared() const noexcept {
+        return m_ScriptExtensionState;
+    }
+    bool IsAngelScriptExtensionRegistered() const;
+    bool AreAngelScriptBindingsRegistered() const;
 #endif
 
     bool IsMainThread() const { return std::this_thread::get_id() == m_MainThreadId; }
@@ -605,8 +611,7 @@ private:
     ModMenuPages m_ModMenuPages;
     std::unique_ptr<BML::UI::FontRuntime> m_UiFonts;
 #if BML_ENABLE_ANGELSCRIPT
-    bool m_AngelScriptExtensionRegistered = false;
-    bool m_AngelScriptBindingsRegistered = false;
+    std::shared_ptr<BML::ScriptExtensionState> m_ScriptExtensionState;
 #endif
 
     std::wstring m_WorkingDir;

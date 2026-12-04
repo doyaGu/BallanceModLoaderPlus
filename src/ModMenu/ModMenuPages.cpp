@@ -26,7 +26,7 @@ ModMenuPages::Callbacks::~Callbacks() noexcept {
 }
 
 int ModMenuPages::Register(std::string owner, const BML_ModMenuPage &page,
-                           BML_ModContextHandle ownerContext) {
+                           BML_ModContextHandle ownerContext, bool staged) {
     if (page.StructSize < BML_MOD_MENU_PAGE_1_0_SIZE)
         return BML_ERROR_VERSION_MISMATCH;
     if (owner.empty() || !ValidPageId(page.Id) ||
@@ -44,6 +44,7 @@ int ModMenuPages::Register(std::string owner, const BML_ModMenuPage &page,
 
     Page registeredPage;
     registeredPage.ownerContext = ownerContext;
+    registeredPage.staged = staged;
     registeredPage.callbacks = std::make_shared<Callbacks>();
     registeredPage.info.key.owner = owner;
     registeredPage.info.key.id = page.Id;
@@ -65,10 +66,28 @@ int ModMenuPages::Register(std::string owner, const BML_ModMenuPage &page,
         ownerState->pages.push_back(std::move(registeredPage));
     }
 
-    ownerState->revision = NextSequence();
-    ownerState->pages.back().info.key.generation = ownerState->revision;
+    const std::uint64_t seq = NextSequence();
+    ownerState->pages.back().info.key.generation = seq;
+    if (!staged)
+        ownerState->revision = seq;
     ownerState->pages.back().callbacks->release = page.Release;
     return BML_OK;
+}
+
+void ModMenuPages::PublishContext(BML_ModContextHandle ownerContext) noexcept {
+    if (ownerContext == 0)
+        return;
+    for (OwnerState &ownerState : m_Owners) {
+        bool publishedAny = false;
+        for (Page &page : ownerState.pages) {
+            if (page.ownerContext == ownerContext && page.staged) {
+                page.staged = false;
+                publishedAny = true;
+            }
+        }
+        if (publishedAny)
+            ownerState.revision = NextSequence();
+    }
 }
 
 int ModMenuPages::Unregister(std::string_view owner, std::string_view pageId) {
@@ -112,8 +131,10 @@ ModMenuPageCatalog ModMenuPages::Snapshot(std::string_view owner) const {
 
     catalog.revision = ownerState->revision;
     catalog.pages.reserve(ownerState->pages.size());
-    for (const Page &page : ownerState->pages)
-        catalog.pages.push_back(page.info);
+    for (const Page &page : ownerState->pages) {
+        if (!page.staged)
+            catalog.pages.push_back(page.info);
+    }
     return catalog;
 }
 
@@ -123,7 +144,7 @@ std::optional<ModMenuPageInfo> ModMenuPages::Lookup(
     if (!ownerState)
         return std::nullopt;
     for (const Page &page : ownerState->pages) {
-        if (page.info.key.id == pageId)
+        if (!page.staged && page.info.key.id == pageId)
             return page.info;
     }
     return std::nullopt;
@@ -138,12 +159,13 @@ BML_ModContextHandle ModMenuPages::OwnerContext(const ModMenuPageKey &key) const
     return page ? page->ownerContext : 0;
 }
 
-bool ModMenuPages::Contains(std::string_view owner, std::string_view pageId) const noexcept {
+bool ModMenuPages::Contains(std::string_view owner, std::string_view pageId,
+                            bool includeStaged) const noexcept {
     const OwnerState *ownerState = FindOwner(owner);
     if (!ownerState)
         return false;
     for (const Page &page : ownerState->pages) {
-        if (page.info.key.id == pageId)
+        if ((!page.staged || includeStaged) && page.info.key.id == pageId)
             return true;
     }
     return false;
@@ -226,7 +248,7 @@ const ModMenuPages::Page *ModMenuPages::Find(const ModMenuPageKey &key) const no
         return nullptr;
 
     for (const Page &page : ownerState->pages) {
-        if (page.info.key.id == key.id && page.info.key.generation == key.generation)
+        if (!page.staged && page.info.key.id == key.id && page.info.key.generation == key.generation)
             return &page;
     }
     return nullptr;

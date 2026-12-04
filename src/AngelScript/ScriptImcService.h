@@ -11,6 +11,7 @@
 #include "BML/Defines.h"
 #include "BML/Imc.h"
 #include "ScriptDiagnostic.h"
+#include "ScriptRuntimeScope.h"
 
 class ModContext;
 class asIScriptFunction;
@@ -47,6 +48,7 @@ public:
     bool IsComplete() const;
     int GetStatus() const;
     int Cancel();
+    std::shared_ptr<ScriptControlTicket> Ticket;
 
 private:
     friend class ScriptImcService;
@@ -68,6 +70,7 @@ public:
     int GetStatus() const;
     int GetDroppedCount(std::uint64_t &count) const;
     int Cancel();
+    std::shared_ptr<ScriptControlTicket> Ticket;
 
 private:
     friend class ScriptImcService;
@@ -99,6 +102,7 @@ public:
     int GetSubscriberCount(const std::string &topic,
                            std::uint64_t &count) const;
     int Close();
+    std::shared_ptr<ScriptControlTicket> Ticket;
 
 private:
     friend class ScriptImcService;
@@ -117,6 +121,7 @@ public:
     ~ScriptImcService();
 
     bool Bind(ModContext *context, ScriptMod *owner);
+    void Freeze();
     int IsRpcAvailable(const std::string &route, bool &available);
     ScriptImcRequestRef *Call(const std::string &route,
                               const std::string &requestPayload,
@@ -135,7 +140,7 @@ public:
     int GetSubscriberCount(const std::string &topic, std::uint64_t &count);
     ScriptImcProviderRef *OpenProvider();
     void ProcessQueuedCallbacks();
-    void Release(ScriptDiagnostic *diagnostic = nullptr);
+    bool Release(ScriptDiagnostic *diagnostic = nullptr, bool *outRetryable = nullptr);
     std::size_t GetActiveCount() const;
     std::size_t GetQueuedCallbackCount() const;
 

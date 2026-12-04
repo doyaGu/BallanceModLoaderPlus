@@ -13,6 +13,7 @@
 #include "ScriptLibraryRegistry.h"
 #include "ScriptLibraryServices.h"
 #include "ScriptModHotReloadPathFilter.h"
+#include "ScriptModReloadCandidateInternal.h"
 #include "ScriptSourceSnapshotBuilder.h"
 #include "Utils/PathUtils.h"
 #include "Utils/StringUtils.h"
@@ -141,6 +142,30 @@ std::string MakeLibraryPendingReason(const std::string &reason,
     return "libraries changed " + FormatLibraryPackageList(packages);
 }
 
+bool ReloadResultPartiallyReleased(const ScriptModReloadResult &result) {
+    for (const ScriptModReloadDiagnosticField &field : result.Fields) {
+        if (field.Key == "state" && field.Value == "partially_released")
+            return true;
+    }
+    return false;
+}
+
+bool ReloadResultQuarantined(const ScriptModReloadResult &result) {
+    for (const ScriptModReloadDiagnosticField &field : result.Fields) {
+        if (field.Key == "quarantined" && field.Value == "true")
+            return true;
+    }
+    return false;
+}
+
+bool ReloadResultRolledBack(const ScriptModReloadResult &result) {
+    for (const ScriptModReloadDiagnosticField &field : result.Fields) {
+        if (field.Key == "rollback" && field.Value == "success")
+            return true;
+    }
+    return false;
+}
+
 void SendReloadResultMessage(ModContext *context,
                              const std::string &id,
                              const ScriptModReloadOptions &options,
@@ -158,6 +183,9 @@ void SendReloadResultMessage(ModContext *context,
 
     if (result.Success) {
         message += "ok: ";
+        message += id;
+    } else if (!options.DryRun && ReloadResultRolledBack(result)) {
+        message += "rolled back: ";
         message += id;
     } else {
         message += "failed: ";
@@ -222,22 +250,6 @@ std::vector<ScriptDevEventField> BuildReloadResultFields(const std::string &reas
     for (const ScriptModReloadDiagnosticField &field : result.Fields)
         fields.push_back({field.Key, field.Value});
     return fields;
-}
-
-bool ReloadResultPartiallyReleased(const ScriptModReloadResult &result) {
-    for (const ScriptModReloadDiagnosticField &field : result.Fields) {
-        if (field.Key == "state" && field.Value == "partially_released")
-            return true;
-    }
-    return false;
-}
-
-bool ReloadResultRolledBack(const ScriptModReloadResult &result) {
-    for (const ScriptModReloadDiagnosticField &field : result.Fields) {
-        if (field.Key == "rollback" && field.Value == "success")
-            return true;
-    }
-    return false;
 }
 
 ScriptModReloadPolicy ResolvePolicy(const ScriptMod *mod) {
@@ -341,6 +353,13 @@ bool ScriptModReloadOperation::Run(std::chrono::steady_clock::time_point now) {
     m_Mod = m_Service.FindMod(m_Id);
     if (!m_Mod)
         return true;
+
+    if (m_Mod->IsPartiallyReleased() || m_Mod->IsDispatchDisabled()) {
+        PublishStarted();
+        const ScriptModReloadResult result = ExecuteReload();
+        PublishResult(result);
+        return true;
+    }
 
     if (!m_Mod->CanHotReloadNow()) {
         PublishBlocked("Script reload is waiting for active script calls to finish.", now);
@@ -635,8 +654,19 @@ ScriptMod *ScriptModHotReloadService::FindMod(const std::string &id) const {
 }
 
 void ScriptModHotReloadService::RefreshRegisteredModOrder() {
-    if (!m_Context || m_Mods.size() < 2)
+    if (m_Mods.size() < 2)
         return;
+
+    auto modIdLess = [](const ModRecord &left, const ModRecord &right) {
+        const char *leftId = left.Mod ? left.Mod->GetID() : nullptr;
+        const char *rightId = right.Mod ? right.Mod->GetID() : nullptr;
+        return std::string(leftId ? leftId : "") < std::string(rightId ? rightId : "");
+    };
+
+    if (!m_Context) {
+        std::sort(m_Mods.begin(), m_Mods.end(), modIdLess);
+        return;
+    }
 
     std::vector<ModRecord> ordered;
     ordered.reserve(m_Mods.size());
@@ -664,14 +694,16 @@ void ScriptModHotReloadService::RefreshRegisteredModOrder() {
         orderedIds.insert(id);
     }
 
-    if (ordered.empty())
-        return;
-
+    std::vector<ModRecord> remaining;
     for (const ModRecord &record : m_Mods) {
         const char *id = record.Mod ? record.Mod->GetID() : nullptr;
         if (!id || orderedIds.find(id) == orderedIds.end())
-            ordered.push_back(record);
+            remaining.push_back(record);
     }
+    std::sort(remaining.begin(), remaining.end(), modIdLess);
+    ordered.insert(ordered.end(),
+                   std::make_move_iterator(remaining.begin()),
+                   std::make_move_iterator(remaining.end()));
 
     m_Mods = std::move(ordered);
 }
@@ -1212,6 +1244,7 @@ void ScriptModHotReloadService::PublishReloadResult(const std::string &id,
     SendReloadResultMessage(m_Context, id, options, result);
     if (m_DevTools) {
         const bool partiallyReleased = !result.Success && ReloadResultPartiallyReleased(result);
+        const bool quarantined = !result.Success && ReloadResultQuarantined(result);
         const bool rolledBack = !result.Success && ReloadResultRolledBack(result);
         const char *code = "ScriptReloadRejected";
         if (options.DryRun)
@@ -1229,7 +1262,8 @@ void ScriptModHotReloadService::PublishReloadResult(const std::string &id,
         const ScriptDevEventSeverity severity =
             result.Success
                 ? ScriptDevEventSeverity::Info
-                : (partiallyReleased ? ScriptDevEventSeverity::Error : ScriptDevEventSeverity::Warn);
+                : ((partiallyReleased || quarantined) ? ScriptDevEventSeverity::Error
+                                                      : ScriptDevEventSeverity::Warn);
         m_DevTools->PublishEvent(severity,
                                  code,
                                  id,
@@ -1244,6 +1278,12 @@ void ScriptModHotReloadService::PublishReloadResult(const std::string &id,
 class ScriptLibraryReloadOperation final {
 private:
     using PendingLibraryReload = ScriptModHotReloadService::PendingLibraryReload;
+
+    struct OwnerOutcome {
+        std::string Id;
+        std::string Status;
+        std::string Diagnostic;
+    };
 
     struct Batch {
         ~Batch() {
@@ -1265,12 +1305,14 @@ private:
         std::vector<ScriptMod *> Consumers;
         std::vector<ScriptMod *> Leased;
         std::vector<std::unique_ptr<ScriptModReloadCandidate>> Candidates;
+        std::vector<ScriptModReloadResult> CommitResults;
         std::vector<size_t> Committed;
     };
 
 public:
     ScriptLibraryReloadOperation(ScriptModHotReloadService &service, PendingLibraryReload &pending)
         : m_Service(service), m_Pending(pending) {
+        m_Service.RefreshRegisteredModOrder();
         m_Batch.Packages = m_Pending.Packages;
         m_Batch.Package = FormatLibraryPackageList(m_Batch.Packages);
         m_Batch.Consumers = m_Service.GetLibraryConsumers(m_Batch.Packages,
@@ -1280,6 +1322,7 @@ public:
     bool Run();
 
 private:
+    bool RejectIfAnyConsumerDisabled();
     bool DeferForManualPending(std::chrono::steady_clock::time_point now);
     bool TryAcquireLeases(std::chrono::steady_clock::time_point now);
     bool CaptureLibrarySources();
@@ -1293,7 +1336,9 @@ private:
     void PublishDryRunPassed();
     void PublishCommitFailure(ScriptMod *failedMod,
                               const ScriptModReloadResult &commitResult,
-                              bool rollbackOk);
+                              bool rollbackOk,
+                              const std::vector<OwnerOutcome> &outcomes);
+    void PublishPartiallyReleasedCommit(const std::vector<OwnerOutcome> &outcomes);
     void PublishCommitted();
     void ClearCoveredAutomaticModReloads();
     ScriptDevToolsService *DevTools() const;
@@ -1557,31 +1602,87 @@ void ScriptLibraryReloadOperation::PublishDryRunPassed() {
                             {"consumers", std::to_string(m_Batch.Consumers.size())}});
 }
 
+bool ScriptLibraryReloadOperation::RejectIfAnyConsumerDisabled() {
+    for (ScriptMod *mod : m_Batch.Consumers) {
+        if (!mod || (!mod->IsPartiallyReleased() && !mod->IsDispatchDisabled()))
+            continue;
+        ScriptModReloadResult result = mod->TryHotReloadDryRun(m_Pending.Options);
+        const char *modId = mod->GetID();
+        m_Service.PublishReloadResult(modId ? modId : "", m_Pending.Reason, m_Pending.Options,
+                                      result);
+        PublishRejected(mod, result);
+        return true;
+    }
+    return false;
+}
+
 bool ScriptLibraryReloadOperation::CommitBatch() {
+    m_Batch.CommitResults.resize(m_Batch.Consumers.size());
+    ScriptModReloadOptions commitOptions = m_Pending.Options;
+    commitOptions.DryRun = false;
+    commitOptions.DeferPublication = true;
+
     for (size_t i = 0; i < m_Batch.Consumers.size(); ++i) {
-        ScriptModReloadResult commitResult = m_Batch.Consumers[i]->CommitReloadCandidate(*m_Batch.Candidates[i], m_Pending.Options);
-        const char *modId = m_Batch.Consumers[i]->GetID();
-        m_Service.PublishReloadResult(modId ? modId : "", m_Pending.Reason, m_Pending.Options, commitResult);
+        ScriptModReloadResult commitResult =
+            m_Batch.Consumers[i]->CommitReloadCandidate(*m_Batch.Candidates[i], commitOptions);
+        m_Batch.CommitResults[i] = commitResult;
         if (commitResult.Success) {
             m_Batch.Committed.push_back(i);
             continue;
         }
 
+        const char *failedModId = m_Batch.Consumers[i]->GetID();
+        m_Service.PublishReloadResult(failedModId ? failedModId : "", m_Pending.Reason,
+                                      commitOptions, commitResult);
+
+        std::vector<OwnerOutcome> outcomes;
+        outcomes.reserve(m_Batch.Consumers.size());
+        for (size_t idx = 0; idx < m_Batch.Consumers.size(); ++idx) {
+            const char *id = m_Batch.Consumers[idx] ? m_Batch.Consumers[idx]->GetID() : nullptr;
+            outcomes.push_back({id ? id : "", "untouched", ""});
+        }
+        outcomes[i].Status =
+            (ReloadResultPartiallyReleased(commitResult) || m_Batch.Consumers[i]->IsPartiallyReleased())
+                ? "partially_released"
+                : "failed";
+        outcomes[i].Diagnostic = commitResult.Diagnostic;
+
         bool rollbackOk = true;
         for (auto it = m_Batch.Committed.rbegin(); it != m_Batch.Committed.rend(); ++it) {
-            ScriptMod *rollbackMod = m_Batch.Consumers[*it];
-            ScriptModReloadResult rollbackResult = rollbackMod->RollbackCommittedCandidate(*m_Batch.Candidates[*it]);
+            const size_t idx = *it;
+            ScriptMod *rollbackMod = m_Batch.Consumers[idx];
+            ScriptModReloadResult rollbackResult =
+                rollbackMod->RollbackCommittedCandidate(*m_Batch.Candidates[idx]);
             const char *rollbackId = rollbackMod->GetID();
-            ScriptModReloadOptions rollbackOptions = m_Pending.Options;
-            rollbackOptions.DryRun = false;
-            m_Service.PublishReloadResult(rollbackId ? rollbackId : "",
-                                          m_Pending.Reason + " batch rollback",
-                                          rollbackOptions,
-                                          rollbackResult);
-            rollbackOk = rollbackOk && rollbackResult.Success;
+            ScriptModReloadOptions rollbackOptions = commitOptions;
+            rollbackOptions.DeferPublication = false;
+
+            if (rollbackResult.Success) {
+                ScriptModReloadResult publishedRollback = rollbackResult;
+                publishedRollback.Success = false;
+                if (publishedRollback.Diagnostic.empty()) {
+                    publishedRollback.Diagnostic =
+                        std::string("Batch reload rolled back to previous runtime. ") +
+                        ScriptReloadRollbackBoundary();
+                }
+                m_Service.PublishReloadResult(rollbackId ? rollbackId : "",
+                                              m_Pending.Reason + " batch rollback",
+                                              rollbackOptions,
+                                              publishedRollback);
+                outcomes[idx].Status = "rolled_back";
+                outcomes[idx].Diagnostic = publishedRollback.Diagnostic;
+            } else {
+                rollbackOk = false;
+                m_Service.PublishReloadResult(rollbackId ? rollbackId : "",
+                                              m_Pending.Reason + " batch rollback",
+                                              rollbackOptions,
+                                              rollbackResult);
+                outcomes[idx].Status = "rollback_failed_quarantined";
+                outcomes[idx].Diagnostic = rollbackResult.Diagnostic;
+            }
             m_Service.RegisterMod(rollbackMod);
         }
-        PublishCommitFailure(m_Batch.Consumers[i], commitResult, rollbackOk);
+        PublishCommitFailure(m_Batch.Consumers[i], commitResult, rollbackOk, outcomes);
         return false;
     }
 
@@ -1590,27 +1691,80 @@ bool ScriptLibraryReloadOperation::CommitBatch() {
 
 void ScriptLibraryReloadOperation::PublishCommitFailure(ScriptMod *failedMod,
                                                         const ScriptModReloadResult &commitResult,
-                                                        bool rollbackOk) {
+                                                        bool rollbackOk,
+                                                        const std::vector<OwnerOutcome> &outcomes) {
     ScriptDevToolsService *devTools = DevTools();
     if (!devTools)
         return;
 
     const char *modId = failedMod ? failedMod->GetID() : nullptr;
-    devTools->PublishEvent(rollbackOk ? ScriptDevEventSeverity::Warn : ScriptDevEventSeverity::Error,
-                           rollbackOk ? "ScriptLibraryReloadRolledBack" : "ScriptLibraryReloadRestartRequired",
-                           m_Batch.Package,
-                           "reload",
-                           commitResult.SourcePath,
-                           rollbackOk
-                               ? "Script library reload batch failed during commit; committed consumers were rolled back."
-                               : "Script library reload batch failed and at least one committed consumer could not roll back; restart is required.",
-                           {{"reason", m_Pending.Reason},
-                            {"libraries", std::to_string(m_Batch.Packages.size())},
-                            {"packages", m_Batch.Package},
-                            {"failedMod", modId ? modId : ""},
-                            {"committedBeforeFailure", std::to_string(m_Batch.Committed.size())},
-                            {"rollback", rollbackOk ? "success" : "failed"},
-                            {"diagnostic", commitResult.Diagnostic}});
+    std::string summary;
+    for (const OwnerOutcome &outcome : outcomes) {
+        if (!summary.empty())
+            summary += ",";
+        summary += outcome.Id + ":" + outcome.Status;
+    }
+    std::vector<ScriptDevEventField> fields = {
+        {"reason", m_Pending.Reason},
+        {"libraries", std::to_string(m_Batch.Packages.size())},
+        {"packages", m_Batch.Package},
+        {"failedMod", modId ? modId : ""},
+        {"committedBeforeFailure", std::to_string(m_Batch.Committed.size())},
+        {"rollback", rollbackOk ? "success" : "failed"},
+        {"ckWorldSideEffects", ScriptReloadRollbackBoundary()},
+        {"ownerResults", summary},
+        {"diagnostic", commitResult.Diagnostic},
+    };
+    for (const OwnerOutcome &outcome : outcomes) {
+        fields.push_back({"owner." + outcome.Id + ".status", outcome.Status});
+        if (!outcome.Diagnostic.empty())
+            fields.push_back({"owner." + outcome.Id + ".diagnostic", outcome.Diagnostic});
+    }
+    devTools->PublishEvent(
+        rollbackOk ? ScriptDevEventSeverity::Warn : ScriptDevEventSeverity::Error,
+        rollbackOk ? "ScriptLibraryReloadRolledBack" : "ScriptLibraryReloadRestartRequired",
+        m_Batch.Package,
+        "reload",
+        commitResult.SourcePath,
+        rollbackOk
+            ? "Script library reload batch failed during commit; committed consumers were rolled back."
+            : "Script library reload batch failed and at least one committed consumer could not roll back; restart is required.",
+        fields);
+}
+
+void ScriptLibraryReloadOperation::PublishPartiallyReleasedCommit(
+    const std::vector<OwnerOutcome> &outcomes) {
+    ScriptDevToolsService *devTools = DevTools();
+    if (!devTools)
+        return;
+
+    std::string summary;
+    for (const OwnerOutcome &outcome : outcomes) {
+        if (!summary.empty())
+            summary += ",";
+        summary += outcome.Id + ":" + outcome.Status;
+    }
+    std::vector<ScriptDevEventField> fields = {
+        {"reason", m_Pending.Reason},
+        {"libraries", std::to_string(m_Batch.Packages.size())},
+        {"packages", m_Batch.Package},
+        {"consumers", std::to_string(m_Batch.Consumers.size())},
+        {"state", "partially_released"},
+        {"ownerResults", summary},
+    };
+    for (const OwnerOutcome &outcome : outcomes) {
+        fields.push_back({"owner." + outcome.Id + ".status", outcome.Status});
+        if (!outcome.Diagnostic.empty())
+            fields.push_back({"owner." + outcome.Id + ".diagnostic", outcome.Diagnostic});
+    }
+    devTools->PublishEvent(
+        ScriptDevEventSeverity::Error,
+        "ScriptLibraryReloadPartiallyReleased",
+        m_Batch.Package,
+        "reload",
+        "",
+        "Script library reload batch committed new runtimes, but releasing one or more previous runtimes entered partially_released.",
+        fields);
 }
 
 void ScriptLibraryReloadOperation::PublishCommitted() {
@@ -1647,6 +1801,9 @@ bool ScriptLibraryReloadOperation::Run() {
         PublishNoConsumers();
         return true;
     }
+
+    if (RejectIfAnyConsumerDisabled())
+        return true;
 
     const auto now = std::chrono::steady_clock::now();
     if (DeferForManualPending(now))
@@ -1686,11 +1843,43 @@ bool ScriptLibraryReloadOperation::Run() {
         return true;
     }
 
+    for (size_t i = 0; i < m_Batch.Consumers.size(); ++i) {
+        (void)m_Batch.Consumers[i]->PublishCommittedCandidate(*m_Batch.Candidates[i]);
+    }
     ClearCoveredAutomaticModReloads();
     for (ScriptMod *mod : m_Batch.Consumers)
         m_Service.RegisterMod(mod);
     m_Batch.DiscardResources();
-    PublishCommitted();
+
+    bool anyDegraded = false;
+    std::vector<OwnerOutcome> outcomes;
+    outcomes.reserve(m_Batch.Consumers.size());
+    for (size_t i = 0; i < m_Batch.Consumers.size(); ++i) {
+        ScriptMod *mod = m_Batch.Consumers[i];
+        const char *modId = mod ? mod->GetID() : nullptr;
+        const std::string id = modId ? modId : "";
+        if (mod && (mod->IsPartiallyReleased() || mod->IsDispatchDisabled())) {
+            anyDegraded = true;
+            ScriptModReloadResult degraded = m_Batch.CommitResults[i];
+            degraded.Success = false;
+            degraded.Diagnostic = !mod->GetPartialReleaseReason().empty()
+                                      ? mod->GetPartialReleaseReason()
+                                      : mod->GetLastDiagnostic();
+            degraded.Fields.push_back({"state", "partially_released"});
+            m_Service.PublishReloadResult(id, m_Pending.Reason, m_Pending.Options, degraded);
+            outcomes.push_back({id, "partially_released", degraded.Diagnostic});
+        } else {
+            m_Service.PublishReloadResult(id, m_Pending.Reason, m_Pending.Options,
+                                          m_Batch.CommitResults[i]);
+            outcomes.push_back({id, "committed", ""});
+        }
+    }
+
+    if (anyDegraded) {
+        PublishPartiallyReleasedCommit(outcomes);
+    } else {
+        PublishCommitted();
+    }
     return true;
 }
 

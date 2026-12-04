@@ -1,65 +1,21 @@
 // Included once by ScriptBehavior.cpp after its private wrapper types are defined.
 
-static std::string RegistrationError;
-
-template <class T>
-void RegisterRefBehaviors(asIScriptEngine *engine, const char *name,
-                          int &code) {
-    if (code < 0)
-        return;
-    code = engine->RegisterObjectBehaviour(
-        name, asBEHAVE_ADDREF, "void f()", asMETHOD(T, AddRef),
-        asCALL_THISCALL);
-    if (code >= 0) {
-        code = engine->RegisterObjectBehaviour(
-            name, asBEHAVE_RELEASE, "void f()", asMETHOD(T, Release),
-            asCALL_THISCALL);
-    }
-}
-
-bool RequireType(asIScriptEngine *engine, const char *type,
-                 const char **errorMessage) {
-    if (engine->GetTypeInfoByName(type))
-        return true;
-    RegistrationError = "BML Behavior bindings require CKAngelScript type ";
-    RegistrationError += type;
-    RegistrationError += ".";
-    if (errorMessage)
-        *errorMessage = RegistrationError.c_str();
-    return false;
-}
-
-bool Registered(asIScriptEngine *engine, int code, const char *what,
-                const char **errorMessage) {
-    if (code >= 0)
-        return true;
-    RegistrationError = "Failed to register ";
-    RegistrationError += what;
-    RegistrationError += " (AngelScript code ";
-    RegistrationError += std::to_string(code);
-    RegistrationError += ").";
-    engine->SetDefaultNamespace("BML");
-    if (errorMessage)
-        *errorMessage = RegistrationError.c_str();
-    return false;
-}
-
 #define BML_BEHAVIOR_REGISTER(expr, what)                                        \
     do {                                                                          \
         const int registrationCode = (expr);                                      \
-        if (!Registered(engine, registrationCode, what, errorMessage))            \
+        if (!reg.Check(registrationCode, what))                                   \
             return registrationCode;                                              \
     } while (false)
 
-#define BML_BEHAVIOR_REF(type, name)                                              \
+#define BML_BEHAVIOR_REF_TYPE(name)                                               \
     BML_BEHAVIOR_REGISTER(engine->RegisterObjectType(                             \
-        name, 0, asOBJ_REF), "BML::Behavior::" name);                            \
+        name, 0, asOBJ_REF), "BML::Behavior::" name)
+
+#define BML_BEHAVIOR_REF_BEHAVIORS(type, name)                                    \
     do {                                                                          \
-        int registrationCode = asSUCCESS;                                         \
-        RegisterRefBehaviors<type>(engine, name, registrationCode);               \
-        if (!Registered(engine, registrationCode,                                 \
-                        "BML::Behavior::" name " reference behavior",            \
-                        errorMessage))                                             \
+        const int registrationCode =                                              \
+            reg.RegisterRefBehaviors<type>(name, "BML::Behavior::" name " ref"); \
+        if (registrationCode < 0)                                                 \
             return registrationCode;                                              \
     } while (false)
 
@@ -78,68 +34,50 @@ bool Registered(asIScriptEngine *engine, int code, const char *what,
         scriptType, asBEHAVE_CONSTRUCT, declaration,                              \
         BML_AS_GENERIC_OBJECT_FIRST_FUNCTION(function), asCALL_GENERIC), what)
 
-int RegisterScriptBehavior(asIScriptEngine *engine, const char **errorMessage) {
+int RegisterScriptBehaviorTypes(ScriptRegistrationContext &reg) {
+    asIScriptEngine *engine = reg.Engine();
     if (!engine)
-        return asINVALID_ARG;
+        return reg.Fail("BML Behavior type registration received a null engine.", asINVALID_ARG);
     const char *required[] = {
         "CKGUID", "CKObject", "CKBeObject", "CKBehavior", "Vx2DVector",
         "VxVector", "VxQuaternion", "VxRect", "VxColor", "VxBbox",
         "VxMatrix", "array"};
     for (const char *type : required) {
-        if (!RequireType(engine, type, errorMessage)) {
-            engine->SetDefaultNamespace("BML");
+        if (!reg.RequireType(type))
             return asINVALID_TYPE;
-        }
     }
 
-    BML_BEHAVIOR_REGISTER(engine->SetDefaultNamespace("BML::Behavior"),
-                          "namespace BML::Behavior");
+    ScopedScriptNamespace ns(engine, "BML::Behavior");
+    BML_BEHAVIOR_REGISTER(ns.Status(), "namespace BML::Behavior");
 
     BML_BEHAVIOR_REGISTER(engine->RegisterObjectType(
         "Selector", sizeof(ScriptBehaviorSelector),
         asOBJ_VALUE | asGetTypeTraits<ScriptBehaviorSelector>()),
         "BML::Behavior::Selector");
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
-        "Selector", asBEHAVE_CONSTRUCT, "void f()",
-        asFUNCTION(ConstructSelector), asCALL_CDECL_OBJLAST),
-        "BML::Behavior::Selector default constructor");
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
-        "Selector", asBEHAVE_CONSTRUCT, "void f(const Selector &in)",
-        asFUNCTION(CopySelector), asCALL_CDECL_OBJLAST),
-        "BML::Behavior::Selector copy constructor");
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
-        "Selector", asBEHAVE_DESTRUCT, "void f()",
-        asFUNCTION(DestructSelector), asCALL_CDECL_OBJLAST),
-        "BML::Behavior::Selector destructor");
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectMethod(
-        "Selector", "Selector &opAssign(const Selector &in)",
-        asFUNCTION(AssignSelector), asCALL_CDECL_OBJLAST),
-        "BML::Behavior::Selector assignment");
-
     BML_BEHAVIOR_REGISTER(engine->RegisterObjectType(
         "FramePolicy", sizeof(ScriptBehaviorFramePolicy),
         asOBJ_VALUE | asGetTypeTraits<ScriptBehaviorFramePolicy>()),
         "BML::Behavior::FramePolicy");
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
-        "FramePolicy", asBEHAVE_CONSTRUCT, "void f()",
-        asFUNCTION(ConstructFramePolicy), asCALL_CDECL_OBJLAST),
-        "BML::Behavior::FramePolicy default constructor");
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
-        "FramePolicy", asBEHAVE_CONSTRUCT,
-        "void f(const FramePolicy &in)", asFUNCTION(CopyFramePolicy),
-        asCALL_CDECL_OBJLAST),
-        "BML::Behavior::FramePolicy copy constructor");
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
-        "FramePolicy", asBEHAVE_DESTRUCT, "void f()",
-        asFUNCTION(DestructFramePolicy), asCALL_CDECL_OBJLAST),
-        "BML::Behavior::FramePolicy destructor");
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectMethod(
-        "FramePolicy", "FramePolicy &opAssign(const FramePolicy &in)",
-        asFUNCTION(AssignFramePolicy), asCALL_CDECL_OBJLAST),
-        "BML::Behavior::FramePolicy assignment");
-    BML_BEHAVIOR_METHOD(ScriptBehaviorFramePolicy, "FramePolicy",
-                        "FramePolicy Pouts(bool include = true) const",
-                        &ScriptBehaviorFramePolicy::Pouts);
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectType(
+        "Value", sizeof(ScriptBehaviorValue),
+        asOBJ_VALUE | asGetTypeTraits<ScriptBehaviorValue>()),
+        "BML::Behavior::Value");
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectType(
+        "SlotValue", sizeof(ScriptBehaviorSlotValue),
+        asOBJ_VALUE | asGetTypeTraits<ScriptBehaviorSlotValue>()),
+        "BML::Behavior::SlotValue");
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectType(
+        "NodePattern", sizeof(ScriptBehaviorNodePattern),
+        asOBJ_VALUE | asGetTypeTraits<ScriptBehaviorNodePattern>()),
+        "BML::Behavior::NodePattern");
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectType(
+        "HookEvent", sizeof(ScriptBehaviorHookEvent),
+        asOBJ_VALUE | asGetTypeTraits<ScriptBehaviorHookEvent>()),
+        "BML::Behavior::HookEvent");
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectType(
+        "Change", sizeof(ScriptBehaviorChange),
+        asOBJ_VALUE | asGetTypeTraits<ScriptBehaviorChange>()),
+        "BML::Behavior::Change");
 
     BML_BEHAVIOR_REGISTER(engine->RegisterEnum("ValueKind"),
                           "BML::Behavior::ValueKind");
@@ -338,10 +276,122 @@ int RegisterScriptBehavior(asIScriptEngine *engine, const char **errorMessage) {
 #undef BML_REGISTER_BEHAVIOR_ENUM_VALUE
 #undef BML_REGISTER_BEHAVIOR_ENUM
 
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectType(
-        "Value", sizeof(ScriptBehaviorValue),
-        asOBJ_VALUE | asGetTypeTraits<ScriptBehaviorValue>()),
-        "BML::Behavior::Value");
+    BML_BEHAVIOR_REGISTER(engine->RegisterEnum("HookResult"),
+                          "BML::Behavior::HookResult");
+    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
+        "HookResult", "Error", static_cast<int>(Authoring::HookResult::Error)),
+        "BML::Behavior::HookResult::Error");
+    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
+        "HookResult", "Ok", static_cast<int>(Authoring::HookResult::Ok)),
+        "BML::Behavior::HookResult::Ok");
+    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
+        "HookResult", "AgainNextFrame",
+        static_cast<int>(Authoring::HookResult::AgainNextFrame)),
+        "BML::Behavior::HookResult::AgainNextFrame");
+    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
+        "HookResult", "Fault", static_cast<int>(Authoring::HookResult::Fault)),
+        "BML::Behavior::HookResult::Fault");
+
+    BML_BEHAVIOR_REGISTER(engine->RegisterEnum("ChangeKind"),
+                          "BML::Behavior::ChangeKind");
+    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
+        "ChangeKind", "Graph", static_cast<int>(Authoring::ChangeKind::Graph)),
+        "BML::Behavior::ChangeKind::Graph");
+    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
+        "ChangeKind", "Layout", static_cast<int>(Authoring::ChangeKind::Layout)),
+        "BML::Behavior::ChangeKind::Layout");
+    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
+        "ChangeKind", "SampledValue",
+        static_cast<int>(Authoring::ChangeKind::SampledValue)),
+        "BML::Behavior::ChangeKind::SampledValue");
+
+    BML_BEHAVIOR_REF_TYPE("Session");
+    BML_BEHAVIOR_REF_TYPE("Block");
+    BML_BEHAVIOR_REF_TYPE("Call");
+    BML_BEHAVIOR_REF_TYPE("Task");
+    BML_BEHAVIOR_REF_TYPE("Instance");
+    BML_BEHAVIOR_REF_TYPE("Frames");
+    BML_BEHAVIOR_REF_TYPE("Frame");
+    BML_BEHAVIOR_REF_TYPE("ObjectRef");
+    BML_BEHAVIOR_REF_TYPE("ObjectList");
+    BML_BEHAVIOR_REF_TYPE("Layout");
+    BML_BEHAVIOR_REF_TYPE("Slot");
+    BML_BEHAVIOR_REF_TYPE("Graph");
+    BML_BEHAVIOR_REF_TYPE("Node");
+    BML_BEHAVIOR_REF_TYPE("Port");
+    BML_BEHAVIOR_REF_TYPE("Link");
+    BML_BEHAVIOR_REF_TYPE("ObservedValue");
+    BML_BEHAVIOR_REF_TYPE("Watch");
+    BML_BEHAVIOR_REF_TYPE("Edit");
+    BML_BEHAVIOR_REF_TYPE("EditGraph");
+    BML_BEHAVIOR_REF_TYPE("EditNode");
+    BML_BEHAVIOR_REF_TYPE("EditNodes");
+    BML_BEHAVIOR_REF_TYPE("EditPort");
+    BML_BEHAVIOR_REF_TYPE("EditPorts");
+    BML_BEHAVIOR_REF_TYPE("EditLink");
+    BML_BEHAVIOR_REF_TYPE("EditPath");
+    BML_BEHAVIOR_REF_TYPE("Operation");
+    BML_BEHAVIOR_REF_TYPE("Submission");
+    BML_BEHAVIOR_REF_TYPE("Installation");
+    BML_BEHAVIOR_REF_TYPE("Patch");
+    BML_BEHAVIOR_REF_TYPE("Plan");
+    BML_BEHAVIOR_REF_TYPE("Script");
+
+    BML_BEHAVIOR_REGISTER(engine->RegisterFuncdef(
+        "HookResult HookCallback(const BML::Context &in, const HookEvent &in)"),
+        "BML::Behavior::HookCallback");
+    BML_BEHAVIOR_REGISTER(engine->RegisterFuncdef(
+        "void WatchCallback(const BML::Context &in, const Change &in)"),
+        "BML::Behavior::WatchCallback");
+    return asSUCCESS;
+}
+
+int RegisterScriptBehaviorMembers(ScriptRegistrationContext &reg) {
+    asIScriptEngine *engine = reg.Engine();
+    if (!engine)
+        return reg.Fail("BML Behavior member registration received a null engine.", asINVALID_ARG);
+
+    ScopedScriptNamespace ns(engine, "BML::Behavior");
+    BML_BEHAVIOR_REGISTER(ns.Status(), "namespace BML::Behavior");
+
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
+        "Selector", asBEHAVE_CONSTRUCT, "void f()",
+        asFUNCTION(ConstructSelector), asCALL_CDECL_OBJLAST),
+        "BML::Behavior::Selector default constructor");
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
+        "Selector", asBEHAVE_CONSTRUCT, "void f(const Selector &in)",
+        asFUNCTION(CopySelector), asCALL_CDECL_OBJLAST),
+        "BML::Behavior::Selector copy constructor");
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
+        "Selector", asBEHAVE_DESTRUCT, "void f()",
+        asFUNCTION(DestructSelector), asCALL_CDECL_OBJLAST),
+        "BML::Behavior::Selector destructor");
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectMethod(
+        "Selector", "Selector &opAssign(const Selector &in)",
+        asFUNCTION(AssignSelector), asCALL_CDECL_OBJLAST),
+        "BML::Behavior::Selector assignment");
+
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
+        "FramePolicy", asBEHAVE_CONSTRUCT, "void f()",
+        asFUNCTION(ConstructFramePolicy), asCALL_CDECL_OBJLAST),
+        "BML::Behavior::FramePolicy default constructor");
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
+        "FramePolicy", asBEHAVE_CONSTRUCT,
+        "void f(const FramePolicy &in)", asFUNCTION(CopyFramePolicy),
+        asCALL_CDECL_OBJLAST),
+        "BML::Behavior::FramePolicy copy constructor");
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
+        "FramePolicy", asBEHAVE_DESTRUCT, "void f()",
+        asFUNCTION(DestructFramePolicy), asCALL_CDECL_OBJLAST),
+        "BML::Behavior::FramePolicy destructor");
+    BML_BEHAVIOR_REGISTER(engine->RegisterObjectMethod(
+        "FramePolicy", "FramePolicy &opAssign(const FramePolicy &in)",
+        asFUNCTION(AssignFramePolicy), asCALL_CDECL_OBJLAST),
+        "BML::Behavior::FramePolicy assignment");
+    BML_BEHAVIOR_METHOD(ScriptBehaviorFramePolicy, "FramePolicy",
+                        "FramePolicy Pouts(bool include = true) const",
+                        &ScriptBehaviorFramePolicy::Pouts);
+
     BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
         "Value", asBEHAVE_CONSTRUCT, "void f()", asFUNCTION(ConstructValue),
         asCALL_CDECL_OBJLAST), "BML::Behavior::Value default constructor");
@@ -393,10 +443,6 @@ int RegisterScriptBehavior(asIScriptEngine *engine, const char **errorMessage) {
     BML_BEHAVIOR_DIRECT_METHOD(ScriptBehaviorValue, "Value",
                                "bool get_IsNull() const", IsNull);
 
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectType(
-        "SlotValue", sizeof(ScriptBehaviorSlotValue),
-        asOBJ_VALUE | asGetTypeTraits<ScriptBehaviorSlotValue>()),
-        "BML::Behavior::SlotValue");
     BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
         "SlotValue", asBEHAVE_CONSTRUCT, "void f()",
         asFUNCTION(ConstructSlotValue), asCALL_CDECL_OBJLAST),
@@ -424,10 +470,6 @@ int RegisterScriptBehavior(asIScriptEngine *engine, const char **errorMessage) {
         asFUNCTION(AssignSlotValue), asCALL_CDECL_OBJLAST),
         "BML::Behavior::SlotValue assignment");
 
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectType(
-        "NodePattern", sizeof(ScriptBehaviorNodePattern),
-        asOBJ_VALUE | asGetTypeTraits<ScriptBehaviorNodePattern>()),
-        "BML::Behavior::NodePattern");
     BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
         "NodePattern", asBEHAVE_CONSTRUCT, "void f()",
         asFUNCTION(ConstructNodePattern), asCALL_CDECL_OBJLAST),
@@ -481,39 +523,7 @@ int RegisterScriptBehavior(asIScriptEngine *engine, const char **errorMessage) {
         "NodePattern &Target(const Value &in value)", Target);
 #undef BML_REGISTER_PATTERN_METHOD
 
-    BML_BEHAVIOR_REGISTER(engine->RegisterEnum("HookResult"),
-                          "BML::Behavior::HookResult");
-    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
-        "HookResult", "Error", static_cast<int>(Authoring::HookResult::Error)),
-        "BML::Behavior::HookResult::Error");
-    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
-        "HookResult", "Ok", static_cast<int>(Authoring::HookResult::Ok)),
-        "BML::Behavior::HookResult::Ok");
-    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
-        "HookResult", "AgainNextFrame",
-        static_cast<int>(Authoring::HookResult::AgainNextFrame)),
-        "BML::Behavior::HookResult::AgainNextFrame");
-    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
-        "HookResult", "Fault", static_cast<int>(Authoring::HookResult::Fault)),
-        "BML::Behavior::HookResult::Fault");
-
-    BML_BEHAVIOR_REGISTER(engine->RegisterEnum("ChangeKind"),
-                          "BML::Behavior::ChangeKind");
-    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
-        "ChangeKind", "Graph", static_cast<int>(Authoring::ChangeKind::Graph)),
-        "BML::Behavior::ChangeKind::Graph");
-    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
-        "ChangeKind", "Layout", static_cast<int>(Authoring::ChangeKind::Layout)),
-        "BML::Behavior::ChangeKind::Layout");
-    BML_BEHAVIOR_REGISTER(engine->RegisterEnumValue(
-        "ChangeKind", "SampledValue",
-        static_cast<int>(Authoring::ChangeKind::SampledValue)),
-        "BML::Behavior::ChangeKind::SampledValue");
-
-#define BML_REGISTER_BEHAVIOR_VALUE(type, name)                                  \
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectType(                            \
-        name, sizeof(type), asOBJ_VALUE | asGetTypeTraits<type>()),             \
-        "BML::Behavior::" name);                                                \
+#define BML_REGISTER_BEHAVIOR_VALUE_BEHAVIORS(type, name)                        \
     BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(                       \
         name, asBEHAVE_CONSTRUCT, "void f()",                                  \
         asFUNCTION((ConstructBehaviorValue<type>)), asCALL_CDECL_OBJLAST),      \
@@ -530,52 +540,73 @@ int RegisterScriptBehavior(asIScriptEngine *engine, const char **errorMessage) {
         name, name " &opAssign(const " name " &in)",                          \
         asFUNCTION((AssignBehaviorValue<type>)), asCALL_CDECL_OBJLAST),         \
         "BML::Behavior::" name " assignment")
-    BML_REGISTER_BEHAVIOR_VALUE(ScriptBehaviorHookEvent, "HookEvent");
-    BML_REGISTER_BEHAVIOR_VALUE(ScriptBehaviorChange, "Change");
-#undef BML_REGISTER_BEHAVIOR_VALUE
+    BML_REGISTER_BEHAVIOR_VALUE_BEHAVIORS(ScriptBehaviorHookEvent, "HookEvent");
+    BML_REGISTER_BEHAVIOR_VALUE_BEHAVIORS(ScriptBehaviorChange, "Change");
+#undef BML_REGISTER_BEHAVIOR_VALUE_BEHAVIORS
 
-    BML_BEHAVIOR_REF(ScriptBehaviorBlock, "Block");
-    BML_BEHAVIOR_REF(ScriptBehaviorCall, "Call");
-    BML_BEHAVIOR_REF(ScriptBehaviorTask, "Task");
-    BML_BEHAVIOR_REF(ScriptBehaviorInstance, "Instance");
-    BML_BEHAVIOR_REF(ScriptBehaviorFrames, "Frames");
-    BML_BEHAVIOR_REF(ScriptBehaviorFrame, "Frame");
-    BML_BEHAVIOR_REF(ScriptBehaviorObjectRef, "ObjectRef");
-    BML_BEHAVIOR_REF(ScriptBehaviorObjectList, "ObjectList");
-    BML_BEHAVIOR_REF(ScriptBehaviorLayout, "Layout");
-    BML_BEHAVIOR_REF(ScriptBehaviorSlot, "Slot");
-    BML_BEHAVIOR_REF(ScriptBehaviorGraph, "Graph");
-    BML_BEHAVIOR_REF(ScriptBehaviorNode, "Node");
-    BML_BEHAVIOR_REF(ScriptBehaviorPort, "Port");
-    BML_BEHAVIOR_REF(ScriptBehaviorLink, "Link");
-    BML_BEHAVIOR_REF(ScriptBehaviorObservedValue, "ObservedValue");
-    BML_BEHAVIOR_REF(ScriptBehaviorWatch, "Watch");
-    BML_BEHAVIOR_REF(ScriptBehaviorEdit, "Edit");
-    BML_BEHAVIOR_REF(ScriptBehaviorEditGraph, "EditGraph");
-    BML_BEHAVIOR_REF(ScriptBehaviorEditNode, "EditNode");
-    BML_BEHAVIOR_REF(ScriptBehaviorEditNodes, "EditNodes");
-    BML_BEHAVIOR_REF(ScriptBehaviorEditPort, "EditPort");
-    BML_BEHAVIOR_REF(ScriptBehaviorEditPorts, "EditPorts");
-    BML_BEHAVIOR_REF(ScriptBehaviorEditLink, "EditLink");
-    BML_BEHAVIOR_REF(ScriptBehaviorEditPath, "EditPath");
-    BML_BEHAVIOR_REF(ScriptBehaviorEditOperation, "Operation");
-    BML_BEHAVIOR_REF(ScriptBehaviorSubmission, "Submission");
-    BML_BEHAVIOR_REF(ScriptBehaviorInstallation, "Installation");
-    BML_BEHAVIOR_REF(ScriptBehaviorPatch, "Patch");
-    BML_BEHAVIOR_REF(ScriptBehaviorPlan, "Plan");
-    BML_BEHAVIOR_REF(ScriptBehaviorScript, "Script");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorView, "Session");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorBlock, "Block");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorCall, "Call");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorTask, "Task");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorInstance, "Instance");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorFrames, "Frames");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorFrame, "Frame");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorObjectRef, "ObjectRef");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorObjectList, "ObjectList");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorLayout, "Layout");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorSlot, "Slot");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorGraph, "Graph");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorNode, "Node");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorPort, "Port");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorLink, "Link");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorObservedValue, "ObservedValue");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorWatch, "Watch");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorEdit, "Edit");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorEditGraph, "EditGraph");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorEditNode, "EditNode");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorEditNodes, "EditNodes");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorEditPort, "EditPort");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorEditPorts, "EditPorts");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorEditLink, "EditLink");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorEditPath, "EditPath");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorEditOperation, "Operation");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorSubmission, "Submission");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorInstallation, "Installation");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorPatch, "Patch");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorPlan, "Plan");
+    BML_BEHAVIOR_REF_BEHAVIORS(ScriptBehaviorScript, "Script");
 
-    BML_BEHAVIOR_REGISTER(engine->RegisterFuncdef(
-        "HookResult HookCallback(const BML::Context &in, const HookEvent &in)"),
-        "BML::Behavior::HookCallback");
-    BML_BEHAVIOR_REGISTER(engine->RegisterFuncdef(
-        "void WatchCallback(const BML::Context &in, const Change &in)"),
-        "BML::Behavior::WatchCallback");
-
-    BML_BEHAVIOR_REGISTER(engine->RegisterObjectBehaviour(
-        "Edit", asBEHAVE_FACTORY, "Edit@ f()",
-        BML_AS_GENERIC_FUNCTION(&CurrentEdit), asCALL_GENERIC),
-        "BML::Behavior::Edit factory");
+    BML_BEHAVIOR_METHOD(ScriptBehaviorView, "Session", "bool IsValid() const",
+                        &ScriptBehaviorView::IsValid);
+    BML_BEHAVIOR_METHOD(ScriptBehaviorView, "Session",
+                        "Block@ Use(const CKGUID &in prototype) const",
+                        &ScriptBehaviorView::Use);
+    BML_BEHAVIOR_METHOD(ScriptBehaviorView, "Session",
+                        "Block@ Find(const string &in name, const string &in category = \"\", const string &in provider = \"\") const",
+                        &ScriptBehaviorView::Find);
+    BML_BEHAVIOR_METHOD(ScriptBehaviorView, "Session",
+                        "Layout@ Describe(const CKGUID &in prototype) const",
+                        &ScriptBehaviorView::Describe);
+    BML_BEHAVIOR_METHOD(ScriptBehaviorView, "Session",
+                        "Graph@ Inspect(CKBehavior@ graph, bool live = false) const",
+                        &ScriptBehaviorView::Inspect);
+    BML_BEHAVIOR_METHOD(ScriptBehaviorView, "Session", "Edit@ Edit() const",
+                        &ScriptBehaviorView::Edit);
+    BML_BEHAVIOR_METHOD(ScriptBehaviorView, "Session",
+                        "Script@ CreateScript(CKBeObject@ owner, const string &in name, Edit@+ body, int priority = 0) const",
+                        &ScriptBehaviorView::CreateScript);
+    BML_BEHAVIOR_METHOD(ScriptBehaviorView, "Session",
+                        "BML::HookBlockRef@ CreateHook(CKBehavior@ ownerScript, BML::HookBlockCallback@+ callback, const string &in name = \"\", int inputCount = 1, int outputCount = 1) const",
+                        &ScriptBehaviorView::CreateHook);
+    BML_BEHAVIOR_METHOD(ScriptBehaviorView, "Session",
+                        "BML::HookBlockRef@ InsertHookAfter(CKBehavior@ ownerScript, CKBehavior@ source, BML::HookBlockCallback@+ callback, const string &in name = \"\", int sourceOutput = 0, int targetInput = -1) const",
+                        &ScriptBehaviorView::InsertHookAfter);
+    BML_BEHAVIOR_METHOD(ScriptBehaviorView, "Session",
+                        "BML::HookBlockRef@ InsertHookBefore(CKBehavior@ ownerScript, CKBehavior@ target, BML::HookBlockCallback@+ callback, const string &in name = \"\", int sourceOutput = -1, int targetInput = 0) const",
+                        &ScriptBehaviorView::InsertHookBefore);
+    BML_BEHAVIOR_METHOD(ScriptBehaviorView, "Session",
+                        "BML::HookBlockRef@ InsertHookBetween(CKBehavior@ ownerScript, CKBehavior@ source, CKBehavior@ target, BML::HookBlockCallback@+ callback, const string &in name = \"\", int sourceOutput = 0, int targetInput = 0) const",
+                        &ScriptBehaviorView::InsertHookBetween);
 
     BML_BEHAVIOR_DIRECT_METHOD(ScriptBehaviorBlock, "Block",
                                "bool get_IsValid() const", IsValid);
@@ -1668,34 +1699,13 @@ int RegisterScriptBehavior(asIScriptEngine *engine, const char **errorMessage) {
         "Value Euler(const VxVector &in value)",
         BML_AS_GENERIC_FUNCTION(&MakeEuler), asCALL_GENERIC),
         "BML::Behavior::Euler");
-    BML_BEHAVIOR_REGISTER(engine->RegisterGlobalFunction(
-        "Block@ Use(const CKGUID &in prototype)",
-        BML_AS_GENERIC_FUNCTION(&CurrentUse), asCALL_GENERIC),
-        "BML::Behavior::Use");
-    BML_BEHAVIOR_REGISTER(engine->RegisterGlobalFunction(
-        "Block@ Find(const string &in name, const string &in category = \"\", const string &in provider = \"\")",
-        BML_AS_GENERIC_FUNCTION(&CurrentFind), asCALL_GENERIC),
-        "BML::Behavior::Find");
-    BML_BEHAVIOR_REGISTER(engine->RegisterGlobalFunction(
-        "Layout@ Describe(const CKGUID &in prototype)",
-        BML_AS_GENERIC_FUNCTION(&CurrentDescription), asCALL_GENERIC),
-        "BML::Behavior::Describe");
-    BML_BEHAVIOR_REGISTER(engine->RegisterGlobalFunction(
-        "Graph@ Inspect(CKBehavior@ graph, bool live = false)",
-        BML_AS_GENERIC_FUNCTION(&CurrentInspect), asCALL_GENERIC),
-        "BML::Behavior::Inspect");
-    BML_BEHAVIOR_REGISTER(engine->RegisterGlobalFunction(
-        "Script@ CreateScript(CKBeObject@ owner, const string &in name, Edit@+ body, int priority = 0)",
-        BML_AS_GENERIC_FUNCTION(&CurrentCreateScript), asCALL_GENERIC),
-        "BML::Behavior::CreateScript");
 
-    BML_BEHAVIOR_REGISTER(engine->SetDefaultNamespace("BML"),
-                          "restore namespace BML");
     return asSUCCESS;
 }
 
 #undef BML_BEHAVIOR_GENERIC_CONSTRUCTOR
 #undef BML_BEHAVIOR_DIRECT_METHOD
 #undef BML_BEHAVIOR_METHOD
-#undef BML_BEHAVIOR_REF
+#undef BML_BEHAVIOR_REF_BEHAVIORS
+#undef BML_BEHAVIOR_REF_TYPE
 #undef BML_BEHAVIOR_REGISTER

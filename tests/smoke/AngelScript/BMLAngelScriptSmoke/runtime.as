@@ -3,12 +3,12 @@ int menuPageLeaveCount = 0;
 
 void DrawSmokeMenuPage(BML::MenuPageFrame &inout frame) {
   ImGui::TextUnformatted("Script Mod menu page");
-  if (BML::Bui::MainButton("Open child")) frame.Push("child");
+  if (frame.Bui().MainButton("Open child")) frame.Push("child");
 }
 
 void DrawSmokeMenuChild(BML::MenuPageFrame &inout frame) {
   ImGui::TextUnformatted("Hidden child page");
-  if (BML::Bui::MainButton("Return to overview")) frame.Back();
+  if (frame.Bui().MainButton("Return to overview")) frame.Back();
 }
 
 void EnterSmokeMenuPage(BML::MenuPageEnterReason reason) {
@@ -19,7 +19,7 @@ void LeaveSmokeMenuPage(BML::MenuPageLeaveReason reason) {
   ++menuPageLeaveCount;
 }
 
-string CheckDataArrayText(CKContext@ host) {
+string CheckDataArrayText(const BML::Context &in ctx, CKContext@ host) {
   if (host is null) return "FAIL: no CK context";
   CKObject@ object = host.CreateObject(CKCID_DATAARRAY, "__BML_DataArrayTextProbe");
   CKDataArray@ table = cast<CKDataArray>(object);
@@ -28,28 +28,29 @@ string CheckDataArrayText(CKContext@ host) {
   table.InsertColumn(-1, CKARRAYTYPE_STRING, "Text");
   table.InsertRow(-1);
 
+  BML::Engine::View@ engine = ctx.Engine();
   array<string> candidates = {"café", "茅", "あ", "Ж"};
   const bool hasCell = table.GetRowCount() == 1 && table.GetColumnCount() == 1;
   string result = hasCell ? "FAIL: no representable non-ASCII value"
                           : "FAIL: could not create a one-cell string table";
   for (uint i = 0; hasCell && i < candidates.length(); ++i) {
     const string text = candidates[i];
-    if (!BML::CK::SetString(table, 0, 0, text)) continue;
+    if (!engine.SetString(table, 0, 0, text)) continue;
     string embeddedNul = "before after";
     embeddedNul[6] = 0;
-    if (BML::CK::GetString(table, 0, 0, "missing") != text)
+    if (engine.GetString(table, 0, 0, "missing") != text)
       result = "FAIL: non-ASCII string changed on read";
-    else if (BML::CK::SetString(table, 0, 0, embeddedNul))
+    else if (engine.SetString(table, 0, 0, embeddedNul))
       result = "FAIL: embedded NUL accepted";
-    else if (BML::CK::GetString(table, 0, 0, "missing") != text)
+    else if (engine.GetString(table, 0, 0, "missing") != text)
       result = "FAIL: rejected write changed the stored value";
-    else if (BML::CK::GetColumnName(table, 0) != "Text" ||
-             BML::CK::FindColumn(table, "Text") != 0)
+    else if (engine.GetColumnName(table, 0) != "Text" ||
+             engine.FindColumn(table, "Text") != 0)
       result = "FAIL: column name lookup failed";
-    else if (BML::CK::GetString(table, 1, 0, "missing") != "missing")
+    else if (engine.GetString(table, 1, 0, "missing") != "missing")
       result = "FAIL: missing cell did not use the default";
-    else if (!BML::CK::SetString(table, 0, 0, "") ||
-             !BML::CK::GetString(table, 0, 0, "missing").isEmpty())
+    else if (!engine.SetString(table, 0, 0, "") ||
+             !engine.GetString(table, 0, 0, "missing").isEmpty())
       result = "FAIL: cannot round-trip an empty string";
     else
       result = "PASS";
@@ -83,12 +84,12 @@ class BMLBindingsSmokeMod {
                 " highscore=" + (highScoreOk ? "true" : "false"));
 
     CKContext@ host;
-    BML::Engine::BorrowContext(ctx, host);
-    ctx.Log().Info("BML DataArray text smoke: " + CheckDataArrayText(host));
+    ctx.Engine().BorrowContext(host);
+    ctx.Log().Info("BML DataArray text smoke: " + CheckDataArrayText(ctx, host));
     CKObject@ raw = host is null
         ? null
         : host.CreateObject(CKCID_OBJECT, "__BML_RawHandleValidityProbe");
-    bool rawLive = BML::CK::IsValid(raw);
+    bool rawLive = ctx.Engine().IsValid(raw);
     if (host !is null && raw !is null) {
       // Older supported CKAngelScript builds expose this as one declaration
       // with a non-compilable reference default. Supplying all arguments also
@@ -96,7 +97,7 @@ class BMLBindingsSmokeMod {
       CKDependencies dependencies;
       host.DestroyObject(raw, 0, dependencies);
     }
-    bool rawDeleted = !BML::CK::IsValid(raw);
+    bool rawDeleted = !ctx.Engine().IsValid(raw);
     ctx.Log().Info("BML raw handle validity smoke: live=" + (rawLive ? "true" : "false") +
                 " deleted=" + (rawDeleted ? "true" : "false"));
     ctx.Log().Info("BML script mod summary: capabilities");

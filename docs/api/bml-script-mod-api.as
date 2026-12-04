@@ -346,20 +346,6 @@ enum InputReadFlags {
     INPUT_RAW = 1,
 }
 
-funcdef void TimerAction(const Context&in);
-
-funcdef void TimerCallback(const Context&in, const TimerEvent&in);
-
-funcdef bool TimerLoopAction(const Context&in);
-
-funcdef bool TimerLoopCallback(const Context&in, const TimerEvent&in);
-
-funcdef void CommandAction(const CommandCall&in);
-
-funcdef int CommandHandler(const CommandCall&in);
-
-funcdef int CommandComplete(const Context&in, const CommandCompletionRequest&in, const CommandCompletion&in);
-
 funcdef void EventCallback(const Context&in);
 
 funcdef void AnyGameEventCallback(const Context&in, GameEvent);
@@ -380,13 +366,27 @@ funcdef void ObjectEventCallback(const Context&in, const ObjectEvent&in);
 
 funcdef void GUICallback(const Context&in, UiFrame&inout);
 
+funcdef void TimerAction(const Context&in);
+
+funcdef void TimerCallback(const Context&in, const TimerEvent&in);
+
+funcdef bool TimerLoopAction(const Context&in);
+
+funcdef bool TimerLoopCallback(const Context&in, const TimerEvent&in);
+
+funcdef void CommandAction(const CommandCall&in);
+
+funcdef int CommandHandler(const CommandCall&in);
+
+funcdef int CommandComplete(const Context&in, const CommandCompletionRequest&in, const CommandCompletion&in);
+
+funcdef void DataShareCallback(const Context&in, const DataShareEvent&in);
+
 funcdef void MenuPageDraw(MenuPageFrame&inout);
 
 funcdef void MenuPageEnter(MenuPageEnterReason);
 
 funcdef void MenuPageLeave(MenuPageLeaveReason);
-
-funcdef void DataShareCallback(const Context&in, const DataShareEvent&in);
 
 funcdef int HookBlockCallback(const Context&in, const HookBlockEvent&in);
 
@@ -413,7 +413,70 @@ class Context {
     BML::Time::View@ Time() const;
     BML::Mods@ Mods() const;
     BML::Resources@ Resources() const;
+    BML::Engine::View@ Engine() const;
+    BML::Physics::View@ Physics() const;
+    BML::Text::View@ Text() const;
+    BML::Behavior::Session@ Behavior() const;
     BML::DataShare@ DataShare(const string&in scope = "") const;
+}
+
+class StateBag {
+    bool Has(const string&in key) const;
+    bool Remove(const string&in key);
+    void Clear();
+    int get_Count() const;
+    int GetCount() const;
+    bool get_IsReloadState() const;
+    bool IsReloadState() const;
+    string GetKey(int index) const;
+    BML::StateValueType GetType(const string&in key) const;
+    void SetBool(const string&in key, bool value);
+    bool GetBool(const string&in key, bool defaultValue = false) const;
+    void SetInt(const string&in key, int value);
+    int GetInt(const string&in key, int defaultValue = 0) const;
+    void SetFloat(const string&in key, float value);
+    float GetFloat(const string&in key, float defaultValue = 0.0f) const;
+    void SetString(const string&in key, const string&in value);
+    string GetString(const string&in key, const string&in defaultValue = "") const;
+}
+
+class Log {
+    bool IsValid() const;
+    void Info(const string&in message) const;
+    void Warn(const string&in message) const;
+    void Error(const string&in message) const;
+}
+
+class Mods {
+    bool IsValid() const;
+    string Id() const;
+    int Owner(BML::ModRef@&out mod) const;
+    int Self(BML::ModInfo&out info) const;
+    int CheckDependencies(bool&out satisfied) const;
+    int Find(const string&in id, BML::ModRef@&out mod) const;
+    int List(BML::ModList@&out mods) const;
+}
+
+class Resources {
+    bool IsValid() const;
+    int GetDirectory(BML::DirectoryType directory, string&out path) const;
+    int GetPath(const string&in path, string&out absolutePath) const;
+    int Exists(const string&in path, bool&out exists) const;
+    int ReadBytes(const string&in path, uint8[]&out bytes) const;
+    int ReadText(const string&in path, string&out text) const;
+}
+
+class ModRef {
+    bool IsValid() const;
+    int Read(BML::ModInfo&out info) const;
+    int CheckDependencies(bool&out satisfied) const;
+}
+
+class ModList {
+    uint get_Length() const;
+    bool get_IsEmpty() const;
+    int Get(uint index, BML::ModInfo&out mod) const;
+    BML::ModInfo opIndex(uint index) const;
 }
 
 class VxRect {
@@ -465,355 +528,14 @@ class Mat4 {
     BML::Mat4& opAssign(const BML::Mat4&in);
 }
 
-class PhysicalizeDefinition {
-    PhysicalizeDefinition();
-    PhysicalizeDefinition(const BML::PhysicalizeDefinition&in);
-    bool Fixed;
-    float Friction;
-    float Elasticity;
-    float Mass;
-    bool StartFrozen;
-    bool EnableCollision;
-    bool CalcMassCenter;
-    float LinearDamp;
-    float RotDamp;
-    VxVector MassCenter;
-    string get_CollisionGroup() const;
-    void set_CollisionGroup(const string&in value);
-    string get_CollisionSurface() const;
-    void set_CollisionSurface(const string&in value);
-    BML::PhysicalizeDefinition& opAssign(const BML::PhysicalizeDefinition&in);
-}
-
-class ObjectLoadOptions {
-    ObjectLoadOptions();
-    ObjectLoadOptions(const BML::ObjectLoadOptions&in);
-    bool Rename;
-    int FilterClass;
-    bool AddToScene;
-    bool ReuseMeshes;
-    bool ReuseMaterials;
-    bool Dynamic;
-    string get_File() const;
-    void set_File(const string&in value);
-    string get_MasterName() const;
-    void set_MasterName(const string&in value);
-    BML::ObjectLoadOptions& opAssign(const BML::ObjectLoadOptions&in);
-}
-
-class ObjectLoadResult {
-    bool get_Success() const;
-    int get_Count() const;
-    CKObject@ BorrowMainObject() const;
-    CKObject@ BorrowObject(int index) const;
-}
-
-class Text2DDefinition {
-    Text2DDefinition();
-    Text2DDefinition(const BML::Text2DDefinition&in);
-    FontType Font;
-    int Align;
-    VxRect Margin;
-    Vx2DVector Offset;
-    Vx2DVector ParagraphIndent;
-    float CaretSize;
-    int Flags;
-    string get_Text() const;
-    void set_Text(const string&in value);
-    BML::Text2DDefinition& opAssign(const BML::Text2DDefinition&in);
-}
-
-class EventHandle {
-    bool IsValid() const;
-    int Cancel();
-}
-
-class TimerHandle {
-    bool IsValid() const;
-    int Read(BML::TimerInfo&out info) const;
-    int Pause();
-    int Resume();
-    int Cancel();
-}
-
-class TimerEvent {
-    TimerEvent();
-    TimerEvent(const BML::TimerEvent&in);
-    BML::TimerEvent& opAssign(const BML::TimerEvent&in);
-    int Read(BML::TimerInfo&out info) const;
-}
-
-class RenderEvent {
-    RenderEvent();
-    RenderEvent(const BML::RenderEvent&in);
-    BML::RenderEvent& opAssign(const BML::RenderEvent&in);
-    int get_Flags() const;
-}
-
-class CheatEvent {
-    CheatEvent();
-    CheatEvent(const BML::CheatEvent&in);
-    BML::CheatEvent& opAssign(const BML::CheatEvent&in);
-    bool get_Enabled() const;
-}
-
-class LoadObjectEvent {
-    LoadObjectEvent();
-    LoadObjectEvent(const BML::LoadObjectEvent&in);
-    BML::LoadObjectEvent& opAssign(const BML::LoadObjectEvent&in);
-    string get_Filename() const;
-    bool get_IsMap() const;
-    string get_MasterName() const;
-    int get_FilterClass() const;
-    bool get_AddToScene() const;
-    bool get_ReuseMeshes() const;
-    bool get_ReuseMaterials() const;
-    bool get_Dynamic() const;
-    int get_ObjectCount() const;
-    int GetObjectId(int index) const;
-    CKObject@ BorrowObject(int index) const;
-    CKObject@ BorrowMasterObject() const;
-}
-
-class LoadScriptEvent {
-    LoadScriptEvent();
-    LoadScriptEvent(const BML::LoadScriptEvent&in);
-    BML::LoadScriptEvent& opAssign(const BML::LoadScriptEvent&in);
-    string get_Filename() const;
-    int get_ScriptId() const;
-    CKBehavior@ BorrowScript() const;
-}
-
-class CommandEvent {
-    CommandEvent();
-    CommandEvent(const BML::CommandEvent&in);
-    int ReadArgument(uint index, string&out argument) const;
-    string get_InvokedAs() const;
-    BML::CommandEvent& opAssign(const BML::CommandEvent&in);
-    BML::CommandEventPhase get_Phase() const;
-    bool get_IsPre() const;
-    bool get_IsPost() const;
-    bool get_IsExecute() const;
-    bool get_IsComplete() const;
-    string get_Name() const;
-    int get_ArgumentCount() const;
-    bool get_Cheat() const;
-}
-
-class CommandDefinition {
-    CommandDefinition();
-    CommandDefinition(const BML::CommandDefinition&in);
-    bool Cheat;
-    bool Hidden;
-    bool Enabled;
-    string get_Name() const;
-    void set_Name(const string&in value);
-    string get_Alias() const;
-    void set_Alias(const string&in value);
-    string get_Description() const;
-    void set_Description(const string&in value);
-    string get_Usage() const;
-    void set_Usage(const string&in value);
-    string get_Category() const;
-    void set_Category(const string&in value);
-    BML::CommandDefinition& opAssign(const BML::CommandDefinition&in);
-}
-
-class MenuPageDefinition {
-    MenuPageDefinition();
-    MenuPageDefinition(const BML::MenuPageDefinition&in);
-    bool ShowInDetails;
-    string get_Id() const;
-    void set_Id(const string&in value);
-    string get_Label() const;
-    void set_Label(const string&in value);
-    string get_Description() const;
-    void set_Description(const string&in value);
-    BML::MenuPageDefinition& opAssign(const BML::MenuPageDefinition&in);
-    string get_Title() const;
-    void set_Title(const string&in value);
-    bool get_Hidden() const;
-    void set_Hidden(bool value);
-}
-
-class ConfigEvent {
-    ConfigEvent();
-    ConfigEvent(const BML::ConfigEvent&in);
-    BML::ConfigEvent& opAssign(const BML::ConfigEvent&in);
-    string get_ModId() const;
-    string get_Category() const;
-    string get_Key() const;
-    BML::ConfigPropertyType get_Type() const;
-    bool get_HasProperty() const;
-    BML::ConfigProperty@ BorrowProperty() const;
-}
-
-class CommandHandle {
-    bool IsValid() const;
-    int Read(BML::CommandInfo&out info) const;
-    int SetEnabled(bool enabled);
-    int Cancel();
-}
-
-class UiFrame {
-    UiFrame();
-    bool IsValid() const;
-    uint64 get_FrameSequence() const;
-    BML::Vec2 get_ViewportPos() const;
-    BML::Vec2 get_ViewportSize() const;
-    bool get_WantCaptureMouse() const;
-    bool get_WantCaptureKeyboard() const;
-}
-
-class MenuPageFrame {
-    MenuPageFrame();
-    bool IsValid() const;
-    bool Push(const string&in id);
-    bool Replace(const string&in id);
-    void Back();
-    void Close();
-}
-
-class MenuPageHandle {
-    bool IsValid() const;
-    string get_Id() const;
-    int Cancel();
-}
-
-class DataShareEvent {
-    DataShareEvent();
-    DataShareEvent(const BML::DataShareEvent&in);
-    BML::DataShareEvent& opAssign(const BML::DataShareEvent&in);
-    BML::DataShareEventKind get_Kind() const;
-    uint64 get_Version() const;
-    bool get_HasValue() const;
-    bool get_IsRemoved() const;
-    bool get_IsInitial() const;
-    bool get_IsFinal() const;
-    bool get_HasBytes() const;
-    uint get_Size() const;
-    string get_Key() const;
-    int ReadBytes(uint8[]&out bytes) const;
-    int ReadString(string&out value) const;
-    int ReadBool(bool&out value) const;
-    int ReadInt(int&out value) const;
-    int ReadInt64(int64&out value) const;
-    int ReadUInt(uint&out value) const;
-    int ReadUInt64(uint64&out value) const;
-    int ReadFloat(float&out value) const;
-    int ReadDouble(double&out value) const;
-}
-
-class DataShareHandle {
-    bool IsValid() const;
-    string get_Key() const;
-    int Cancel();
-}
-
-class ImcRequestRef {
-    bool get_IsValid() const;
-    bool get_IsComplete() const;
-    int get_Status() const;
-    int Cancel();
-}
-
-class ImcSubscriptionRef {
-    bool get_IsValid() const;
-    int get_Status() const;
-    int GetDroppedCount(uint64&out count) const;
-    int Cancel();
-}
-
-class HookBlockEvent {
-    HookBlockEvent();
-    HookBlockEvent(const BML::HookBlockEvent&in);
-    BML::HookBlockEvent& opAssign(const BML::HookBlockEvent&in);
-    bool get_IsValid() const;
-    int get_BlockId() const;
-    string get_BlockName() const;
-    float get_DeltaTime() const;
-    int get_InputCount() const;
-    int get_OutputCount() const;
-    CKBehavior@ BorrowBlock() const;
-    CKBehavior@ BorrowOwnerScript() const;
-    bool ActivateOutput(int index) const;
-    void ActivateAllOutputs() const;
-}
-
-class HookBlockRef {
-    bool get_IsValid() const;
-    bool get_IsInstalled() const;
-    bool get_Enabled() const;
-    void set_Enabled(bool enabled);
-    bool SetEnabled(bool enabled);
-    bool get_AutoActivateOutputs() const;
-    void set_AutoActivateOutputs(bool enabled);
-    bool SetAutoActivateOutputs(bool enabled);
-    int get_BlockId() const;
-    string get_Name() const;
-    CKBehavior@ BorrowBlock() const;
-    CKBehavior@ BorrowOwnerScript() const;
-    bool Uninstall();
-}
-
-class PhysicalizeEvent {
-    PhysicalizeEvent();
-    PhysicalizeEvent(const BML::PhysicalizeEvent&in);
-    bool get_HasCollisionGroup() const;
-    bool get_HasCollisionSurface() const;
-    BML::PhysicalizeEvent& opAssign(const BML::PhysicalizeEvent&in);
-    int get_TargetId() const;
-    string get_TargetName() const;
-    CK3dEntity@ BorrowTarget() const;
-    bool get_Fixed() const;
-    float get_Friction() const;
-    float get_Elasticity() const;
-    float get_Mass() const;
-    string get_CollisionGroup() const;
-    bool get_StartFrozen() const;
-    bool get_EnableCollision() const;
-    bool get_CalcMassCenter() const;
-    float get_LinearDamp() const;
-    float get_RotDamp() const;
-    string get_CollisionSurface() const;
-    BML::Vec3 get_MassCenter() const;
-    int get_ConvexCount() const;
-    CKMesh@ BorrowConvexMesh(int index) const;
-    int get_SphereCount() const;
-    BML::Vec3 GetSphereCenter(int index) const;
-    float GetSphereRadius(int index) const;
-    int get_ConcaveCount() const;
-    CKMesh@ BorrowConcaveMesh(int index) const;
-}
-
-class ObjectEvent {
-    ObjectEvent();
-    ObjectEvent(const BML::ObjectEvent&in);
-    BML::ObjectEvent& opAssign(const BML::ObjectEvent&in);
-    int get_TargetId() const;
-    string get_TargetName() const;
-    CK3dEntity@ BorrowTarget() const;
-}
-
-class StateBag {
-    StateBag();
-    bool Has(const string&in key) const;
-    bool Remove(const string&in key);
-    void Clear();
-    int get_Count() const;
-    int GetCount() const;
-    bool get_IsReloadState() const;
-    bool IsReloadState() const;
-    string GetKey(int index) const;
-    BML::StateValueType GetType(const string&in key) const;
-    void SetBool(const string&in key, bool value);
-    bool GetBool(const string&in key, bool defaultValue = false) const;
-    void SetInt(const string&in key, int value);
-    int GetInt(const string&in key, int defaultValue = 0) const;
-    void SetFloat(const string&in key, float value);
-    float GetFloat(const string&in key, float defaultValue = 0.0f) const;
-    void SetString(const string&in key, const string&in value);
-    string GetString(const string&in key, const string&in defaultValue = "") const;
+class ObjectRef {
+    ObjectRef();
+    ObjectRef(const BML::ObjectRef&in);
+    BML::ObjectRef& opAssign(const BML::ObjectRef&in);
+    uint get_Domain() const;
+    uint get_Slot() const;
+    uint get_Generation() const;
+    bool get_IsNull() const;
 }
 
 class ModDependency {
@@ -892,159 +614,6 @@ class ConfigPropertyInfo {
     uint64 get_Handle() const;
     BML::ConfigPropertyDefinition get_Definition() const;
     BML::ConfigValue get_CurrentValue() const;
-}
-
-class KeyState {
-    KeyState();
-    KeyState(const BML::KeyState&in);
-    BML::KeyState& opAssign(const BML::KeyState&in);
-    uint get_Key() const;
-    bool get_Down() const;
-    bool get_Up() const;
-    bool get_Toggled() const;
-    bool get_Pressed() const;
-    bool get_Released() const;
-    uint get_DownTimestampMs() const;
-    uint get_ToggledTimestampMs() const;
-}
-
-class KeyEvent {
-    KeyEvent();
-    KeyEvent(const BML::KeyEvent&in);
-    BML::KeyEvent& opAssign(const BML::KeyEvent&in);
-    uint get_Key() const;
-    BML::InputKeyEvent get_State() const;
-    uint get_TimestampMs() const;
-}
-
-class MouseState {
-    MouseState();
-    MouseState(const BML::MouseState&in);
-    BML::MouseState& opAssign(const BML::MouseState&in);
-    bool get_Attached() const;
-    BML::Vec2 get_ScreenPosition() const;
-    BML::Vec2 get_WindowPosition() const;
-    BML::Vec2 get_LastPosition() const;
-    BML::Vec3 get_RelativePosition() const;
-    uint get_DownMask() const;
-    uint get_ClickedMask() const;
-    uint get_ToggledMask() const;
-}
-
-class JoystickState {
-    JoystickState();
-    JoystickState(const BML::JoystickState&in);
-    BML::JoystickState& opAssign(const BML::JoystickState&in);
-    bool get_Attached() const;
-    BML::Vec3 get_Position() const;
-    BML::Vec3 get_Rotation() const;
-    BML::Vec2 get_Sliders() const;
-    float get_PointOfViewAngle() const;
-    uint get_Buttons() const;
-}
-
-class CursorState {
-    CursorState();
-    CursorState(const BML::CursorState&in);
-    BML::CursorState& opAssign(const BML::CursorState&in);
-    bool get_Visible() const;
-    BML::CursorPointer get_Shape() const;
-}
-
-class TimerDefinition {
-    TimerDefinition();
-    TimerDefinition(const BML::TimerDefinition&in);
-    BML::TimerDefinition& opAssign(const BML::TimerDefinition&in);
-    string get_Name() const;
-    void set_Name(const string&in);
-    BML::TimerType get_Type() const;
-    void set_Type(BML::TimerType);
-    BML::TimerTimeBase get_TimeBase() const;
-    void set_TimeBase(BML::TimerTimeBase);
-    bool get_StartPaused() const;
-    void set_StartPaused(bool);
-    int get_Priority() const;
-    void set_Priority(int);
-    double get_DelayMs() const;
-    void set_DelayMs(double);
-    uint64 get_DelayTicks() const;
-    void set_DelayTicks(uint64);
-    uint64 get_RepeatCount() const;
-    void set_RepeatCount(uint64);
-}
-
-class TimerInfo {
-    TimerInfo();
-    TimerInfo(const BML::TimerInfo&in);
-    BML::TimerInfo& opAssign(const BML::TimerInfo&in);
-    uint64 get_Handle() const;
-    string get_Name() const;
-    BML::TimerState get_State() const;
-    BML::TimerType get_Type() const;
-    BML::TimerTimeBase get_TimeBase() const;
-    uint64 get_CompletedIterations() const;
-    int64 get_RemainingIterations() const;
-    float get_Progress() const;
-}
-
-class CommandInfo {
-    CommandInfo();
-    CommandInfo(const BML::CommandInfo&in);
-    BML::CommandInfo& opAssign(const BML::CommandInfo&in);
-    uint64 get_Handle() const;
-    string get_Name() const;
-    string get_Alias() const;
-    string get_Description() const;
-    string get_Usage() const;
-    string get_Category() const;
-    bool get_Cheat() const;
-    bool get_Hidden() const;
-    bool get_Enabled() const;
-}
-
-class CommandCall {
-    CommandCall();
-    CommandCall(const BML::CommandCall&in);
-    BML::CommandCall& opAssign(const BML::CommandCall&in);
-    string get_Name() const;
-    string get_InvokedAs() const;
-    uint get_ArgumentCount() const;
-    int ReadArgument(uint index, string&out argument) const;
-    string GetArg(uint index) const;
-    bool HasInput() const;
-    string get_Input() const;
-    int Write(const string&in text) const;
-    void Reply(const string&in text) const;
-    void ReplyRaw(const string&in text) const;
-    bool BorrowContext(BML::Context&out context) const;
-}
-
-class CommandCompletionRequest {
-    CommandCompletionRequest();
-    CommandCompletionRequest(const BML::CommandCompletionRequest&in);
-    BML::CommandCompletionRequest& opAssign(const BML::CommandCompletionRequest&in);
-    string get_Name() const;
-    string get_InvokedAs() const;
-    uint get_ArgumentCount() const;
-    int ReadArgument(uint index, string&out argument) const;
-    uint get_ActiveArgument() const;
-    string get_Prefix() const;
-}
-
-class CommandCompletion {
-    CommandCompletion();
-    CommandCompletion(const BML::CommandCompletion&in);
-    BML::CommandCompletion& opAssign(const BML::CommandCompletion&in);
-    int Add(const string&in candidate) const;
-    int ReadCount(uint&out count) const;
-    int ReadCandidate(uint index, string&out candidate) const;
-}
-
-class Log {
-    bool IsValid() const;
-    void Info(const string&in message) const;
-    void Warn(const string&in message) const;
-    void Error(const string&in message) const;
 }
 
 class Config {
@@ -1145,6 +714,63 @@ class ConfigProperty {
     CKKEYBOARD GetKey(CKKEYBOARD fallback = 0) const;
 }
 
+class KeyState {
+    KeyState();
+    KeyState(const BML::KeyState&in);
+    BML::KeyState& opAssign(const BML::KeyState&in);
+    uint get_Key() const;
+    bool get_Down() const;
+    bool get_Up() const;
+    bool get_Toggled() const;
+    bool get_Pressed() const;
+    bool get_Released() const;
+    uint get_DownTimestampMs() const;
+    uint get_ToggledTimestampMs() const;
+}
+
+class KeyEvent {
+    KeyEvent();
+    KeyEvent(const BML::KeyEvent&in);
+    BML::KeyEvent& opAssign(const BML::KeyEvent&in);
+    uint get_Key() const;
+    BML::InputKeyEvent get_State() const;
+    uint get_TimestampMs() const;
+}
+
+class MouseState {
+    MouseState();
+    MouseState(const BML::MouseState&in);
+    BML::MouseState& opAssign(const BML::MouseState&in);
+    bool get_Attached() const;
+    BML::Vec2 get_ScreenPosition() const;
+    BML::Vec2 get_WindowPosition() const;
+    BML::Vec2 get_LastPosition() const;
+    BML::Vec3 get_RelativePosition() const;
+    uint get_DownMask() const;
+    uint get_ClickedMask() const;
+    uint get_ToggledMask() const;
+}
+
+class JoystickState {
+    JoystickState();
+    JoystickState(const BML::JoystickState&in);
+    BML::JoystickState& opAssign(const BML::JoystickState&in);
+    bool get_Attached() const;
+    BML::Vec3 get_Position() const;
+    BML::Vec3 get_Rotation() const;
+    BML::Vec2 get_Sliders() const;
+    float get_PointOfViewAngle() const;
+    uint get_Buttons() const;
+}
+
+class CursorState {
+    CursorState();
+    CursorState(const BML::CursorState&in);
+    BML::CursorState& opAssign(const BML::CursorState&in);
+    bool get_Visible() const;
+    BML::CursorPointer get_Shape() const;
+}
+
 class Input {
     bool IsValid() const;
     int ReadKeyboard(BML::KeyboardState@&out state, uint flags = 0) const;
@@ -1190,6 +816,119 @@ class KeyboardState {
     bool IsKeyReleased(BML::Key key) const;
     bool IsKeyToggled(uint key) const;
     bool IsKeyToggled(BML::Key key) const;
+}
+
+class RenderEvent {
+    RenderEvent();
+    RenderEvent(const BML::RenderEvent&in);
+    BML::RenderEvent& opAssign(const BML::RenderEvent&in);
+    int get_Flags() const;
+}
+
+class CheatEvent {
+    CheatEvent();
+    CheatEvent(const BML::CheatEvent&in);
+    BML::CheatEvent& opAssign(const BML::CheatEvent&in);
+    bool get_Enabled() const;
+}
+
+class LoadObjectEvent {
+    LoadObjectEvent();
+    LoadObjectEvent(const BML::LoadObjectEvent&in);
+    BML::LoadObjectEvent& opAssign(const BML::LoadObjectEvent&in);
+    string get_Filename() const;
+    bool get_IsMap() const;
+    string get_MasterName() const;
+    int get_FilterClass() const;
+    bool get_AddToScene() const;
+    bool get_ReuseMeshes() const;
+    bool get_ReuseMaterials() const;
+    bool get_Dynamic() const;
+    int get_ObjectCount() const;
+    int GetObjectId(int index) const;
+    CKObject@ BorrowObject(int index) const;
+    CKObject@ BorrowMasterObject() const;
+}
+
+class LoadScriptEvent {
+    LoadScriptEvent();
+    LoadScriptEvent(const BML::LoadScriptEvent&in);
+    BML::LoadScriptEvent& opAssign(const BML::LoadScriptEvent&in);
+    string get_Filename() const;
+    int get_ScriptId() const;
+    CKBehavior@ BorrowScript() const;
+}
+
+class CommandEvent {
+    CommandEvent();
+    CommandEvent(const BML::CommandEvent&in);
+    BML::CommandEvent& opAssign(const BML::CommandEvent&in);
+    BML::CommandEventPhase get_Phase() const;
+    bool get_IsPre() const;
+    bool get_IsPost() const;
+    bool get_IsExecute() const;
+    bool get_IsComplete() const;
+    string get_Name() const;
+    string get_InvokedAs() const;
+    int get_ArgumentCount() const;
+    int ReadArgument(uint index, string&out argument) const;
+    bool get_Cheat() const;
+}
+
+class ConfigEvent {
+    ConfigEvent();
+    ConfigEvent(const BML::ConfigEvent&in);
+    BML::ConfigProperty@ BorrowProperty() const;
+    BML::ConfigEvent& opAssign(const BML::ConfigEvent&in);
+    string get_ModId() const;
+    string get_Category() const;
+    string get_Key() const;
+    BML::ConfigPropertyType get_Type() const;
+    bool get_HasProperty() const;
+}
+
+class PhysicalizeEvent {
+    PhysicalizeEvent();
+    PhysicalizeEvent(const BML::PhysicalizeEvent&in);
+    BML::PhysicalizeEvent& opAssign(const BML::PhysicalizeEvent&in);
+    bool get_HasCollisionGroup() const;
+    bool get_HasCollisionSurface() const;
+    int get_TargetId() const;
+    string get_TargetName() const;
+    CK3dEntity@ BorrowTarget() const;
+    bool get_Fixed() const;
+    float get_Friction() const;
+    float get_Elasticity() const;
+    float get_Mass() const;
+    string get_CollisionGroup() const;
+    bool get_StartFrozen() const;
+    bool get_EnableCollision() const;
+    bool get_CalcMassCenter() const;
+    float get_LinearDamp() const;
+    float get_RotDamp() const;
+    string get_CollisionSurface() const;
+    BML::Vec3 get_MassCenter() const;
+    int get_ConvexCount() const;
+    CKMesh@ BorrowConvexMesh(int index) const;
+    int get_SphereCount() const;
+    BML::Vec3 GetSphereCenter(int index) const;
+    float GetSphereRadius(int index) const;
+    int get_ConcaveCount() const;
+    CKMesh@ BorrowConcaveMesh(int index) const;
+}
+
+class ObjectEvent {
+    ObjectEvent();
+    ObjectEvent(const BML::ObjectEvent&in);
+    BML::ObjectEvent& opAssign(const BML::ObjectEvent&in);
+    int get_TargetId() const;
+    string get_TargetName() const;
+    CK3dEntity@ BorrowTarget() const;
+}
+
+class EventHandle {
+    bool IsValid() const;
+    int Cancel();
 }
 
 class Events {
@@ -1288,6 +1027,57 @@ class Events {
     int OnPostLifeUp(BML::EventCallback@+ callback, BML::EventHandle@&out handle) const;
 }
 
+class TimerDefinition {
+    TimerDefinition();
+    TimerDefinition(const BML::TimerDefinition&in);
+    BML::TimerDefinition& opAssign(const BML::TimerDefinition&in);
+    string get_Name() const;
+    void set_Name(const string&in);
+    BML::TimerType get_Type() const;
+    void set_Type(BML::TimerType);
+    BML::TimerTimeBase get_TimeBase() const;
+    void set_TimeBase(BML::TimerTimeBase);
+    bool get_StartPaused() const;
+    void set_StartPaused(bool);
+    int get_Priority() const;
+    void set_Priority(int);
+    double get_DelayMs() const;
+    void set_DelayMs(double);
+    uint64 get_DelayTicks() const;
+    void set_DelayTicks(uint64);
+    uint64 get_RepeatCount() const;
+    void set_RepeatCount(uint64);
+}
+
+class TimerInfo {
+    TimerInfo();
+    TimerInfo(const BML::TimerInfo&in);
+    BML::TimerInfo& opAssign(const BML::TimerInfo&in);
+    uint64 get_Handle() const;
+    string get_Name() const;
+    BML::TimerState get_State() const;
+    BML::TimerType get_Type() const;
+    BML::TimerTimeBase get_TimeBase() const;
+    uint64 get_CompletedIterations() const;
+    int64 get_RemainingIterations() const;
+    float get_Progress() const;
+}
+
+class TimerEvent {
+    TimerEvent();
+    TimerEvent(const BML::TimerEvent&in);
+    BML::TimerEvent& opAssign(const BML::TimerEvent&in);
+    int Read(BML::TimerInfo&out info) const;
+}
+
+class TimerHandle {
+    bool IsValid() const;
+    int Read(BML::TimerInfo&out info) const;
+    int Pause();
+    int Resume();
+    int Cancel();
+}
+
 class Timers {
     bool IsValid() const;
     int Register(const BML::TimerDefinition&in definition, BML::TimerAction@+ callback) const;
@@ -1316,6 +1106,92 @@ class Timers {
     int EveryTicks(uint64 ticks, BML::TimerLoopCallback@+ callback, BML::TimerHandle@&out timer, const string&in name = "") const;
 }
 
+class CommandDefinition {
+    CommandDefinition();
+    CommandDefinition(const BML::CommandDefinition&in);
+    bool Cheat;
+    bool Hidden;
+    bool Enabled;
+    BML::CommandDefinition& opAssign(const BML::CommandDefinition&in);
+    string get_Name() const;
+    void set_Name(const string&in value);
+    string get_Alias() const;
+    void set_Alias(const string&in value);
+    string get_Description() const;
+    void set_Description(const string&in value);
+    string get_Usage() const;
+    void set_Usage(const string&in value);
+    string get_Category() const;
+    void set_Category(const string&in value);
+}
+
+class CommandInfo {
+    CommandInfo();
+    CommandInfo(const BML::CommandInfo&in);
+    BML::CommandInfo& opAssign(const BML::CommandInfo&in);
+    uint64 get_Handle() const;
+    string get_Name() const;
+    string get_Alias() const;
+    string get_Description() const;
+    string get_Usage() const;
+    string get_Category() const;
+    bool get_Cheat() const;
+    bool get_Hidden() const;
+    bool get_Enabled() const;
+}
+
+class CommandCall {
+    CommandCall();
+    CommandCall(const BML::CommandCall&in);
+    BML::CommandCall& opAssign(const BML::CommandCall&in);
+    string get_Name() const;
+    string get_InvokedAs() const;
+    uint get_ArgumentCount() const;
+    int ReadArgument(uint index, string&out argument) const;
+    string GetArg(uint index) const;
+    bool HasInput() const;
+    string get_Input() const;
+    int Write(const string&in text) const;
+    void Reply(const string&in text) const;
+    void ReplyRaw(const string&in text) const;
+    bool BorrowContext(BML::Context&out context) const;
+}
+
+class CommandCompletionRequest {
+    CommandCompletionRequest();
+    CommandCompletionRequest(const BML::CommandCompletionRequest&in);
+    BML::CommandCompletionRequest& opAssign(const BML::CommandCompletionRequest&in);
+    string get_Name() const;
+    string get_InvokedAs() const;
+    uint get_ArgumentCount() const;
+    int ReadArgument(uint index, string&out argument) const;
+    uint get_ActiveArgument() const;
+    string get_Prefix() const;
+}
+
+class CommandCompletion {
+    CommandCompletion();
+    CommandCompletion(const BML::CommandCompletion&in);
+    BML::CommandCompletion& opAssign(const BML::CommandCompletion&in);
+    int Add(const string&in candidate) const;
+    int ReadCount(uint&out count) const;
+    int ReadCandidate(uint index, string&out candidate) const;
+}
+
+class CommandHandle {
+    bool IsValid() const;
+    int Read(BML::CommandInfo&out info) const;
+    int SetEnabled(bool enabled);
+    int Cancel();
+}
+
+class CommandList {
+    uint get_Length() const;
+    bool get_IsEmpty() const;
+    int Get(uint index, BML::CommandInfo&out command) const;
+    BML::CommandInfo opIndex(uint index) const;
+}
+
 class Commands {
     bool IsValid() const;
     int Register(const string&in name, const string&in description, BML::CommandAction@+ execute) const;
@@ -1331,52 +1207,34 @@ class Commands {
     int Execute(const string&in line, int&out commandStatus) const;
 }
 
-class HUD {
-    bool IsValid() const;
-    void ShowMessage(const string&in message) const;
-    int ClearMessages() const;
-    int ReadState(BML::HUDState&out state) const;
-    int ConfiguredMode(int&out mode) const;
-    int EffectiveMode(int&out mode) const;
-    int Mode(int&out mode) const;
-    int SetMode(int mode) const;
-    int ShowTitle(bool visible) const;
-    int ShowFPS(bool visible) const;
-    int ShowSRTimer(bool visible) const;
-    int ClearTitleOverride() const;
-    int ClearFPSOverride() const;
-    int ClearSRTimerOverride() const;
-    int ClearOverrides() const;
-    int ReadInputCapture(BML::UIInputCapture&out capture) const;
+class DataShareEvent {
+    DataShareEvent();
+    DataShareEvent(const BML::DataShareEvent&in);
+    BML::DataShareEvent& opAssign(const BML::DataShareEvent&in);
+    BML::DataShareEventKind get_Kind() const;
+    uint64 get_Version() const;
+    bool get_HasValue() const;
+    bool get_IsRemoved() const;
+    bool get_IsInitial() const;
+    bool get_IsFinal() const;
+    bool get_HasBytes() const;
+    uint get_Size() const;
+    string get_Key() const;
+    int ReadBytes(uint8[]&out bytes) const;
+    int ReadString(string&out value) const;
+    int ReadBool(bool&out value) const;
+    int ReadInt(int&out value) const;
+    int ReadInt64(int64&out value) const;
+    int ReadUInt(uint&out value) const;
+    int ReadUInt64(uint64&out value) const;
+    int ReadFloat(float&out value) const;
+    int ReadDouble(double&out value) const;
 }
 
-class Menu {
+class DataShareHandle {
     bool IsValid() const;
-    int RegisterPage(const BML::MenuPageDefinition&in definition, BML::MenuPageDraw@+ draw, BML::MenuPageEnter@+ enter = null, BML::MenuPageLeave@+ leave = null) const;
-    int RegisterPage(const BML::MenuPageDefinition&in definition, BML::MenuPageDraw@+ draw, BML::MenuPageHandle@&out page, BML::MenuPageEnter@+ enter = null, BML::MenuPageLeave@+ leave = null) const;
-    int OpenModsMenu() const;
-    int CloseModsMenu() const;
-    int OpenMapMenu() const;
-    int CloseMapMenu() const;
-}
-
-class Mods {
-    bool IsValid() const;
-    string Id() const;
-    int Owner(BML::ModRef@&out mod) const;
-    int Self(BML::ModInfo&out info) const;
-    int CheckDependencies(bool&out satisfied) const;
-    int Find(const string&in id, BML::ModRef@&out mod) const;
-    int List(BML::ModList@&out mods) const;
-}
-
-class Resources {
-    bool IsValid() const;
-    int GetDirectory(BML::DirectoryType directory, string&out path) const;
-    int GetPath(const string&in path, string&out absolutePath) const;
-    int Exists(const string&in path, bool&out exists) const;
-    int ReadBytes(const string&in path, uint8[]&out bytes) const;
-    int ReadText(const string&in path, string&out text) const;
+    string get_Key() const;
+    int Cancel();
 }
 
 class DataShare {
@@ -1410,34 +1268,35 @@ class DataShare {
     int Watch(const string&in key, BML::DataShareCallback@+ callback, BML::DataShareHandle@&out handle, bool emitInitial = false) const;
 }
 
-class ModRef {
-    bool IsValid() const;
-    int Read(BML::ModInfo&out info) const;
-    int CheckDependencies(bool&out satisfied) const;
+class ImcRequestRef {
+    bool get_IsValid() const;
+    bool get_IsComplete() const;
+    int get_Status() const;
+    int Cancel();
 }
 
-class ModList {
-    uint get_Length() const;
-    bool get_IsEmpty() const;
-    int Get(uint index, BML::ModInfo&out mod) const;
-    BML::ModInfo opIndex(uint index) const;
+class ImcSubscriptionRef {
+    bool get_IsValid() const;
+    int get_Status() const;
+    int GetDroppedCount(uint64&out count) const;
+    int Cancel();
 }
 
-class CommandList {
-    uint get_Length() const;
-    bool get_IsEmpty() const;
-    int Get(uint index, BML::CommandInfo&out command) const;
-    BML::CommandInfo opIndex(uint index) const;
-}
-
-class ObjectRef {
-    ObjectRef();
-    ObjectRef(const BML::ObjectRef&in);
-    BML::ObjectRef& opAssign(const BML::ObjectRef&in);
-    uint get_Domain() const;
-    uint get_Slot() const;
-    uint get_Generation() const;
-    bool get_IsNull() const;
+class MenuPageDefinition {
+    MenuPageDefinition();
+    MenuPageDefinition(const BML::MenuPageDefinition&in);
+    bool ShowInDetails;
+    BML::MenuPageDefinition& opAssign(const BML::MenuPageDefinition&in);
+    string get_Id() const;
+    void set_Id(const string&in value);
+    string get_Label() const;
+    void set_Label(const string&in value);
+    string get_Description() const;
+    void set_Description(const string&in value);
+    string get_Title() const;
+    void set_Title(const string&in value);
+    bool get_Hidden() const;
+    void set_Hidden(bool value);
 }
 
 class HUDState {
@@ -1457,6 +1316,154 @@ class UIInputCapture {
     bool get_WantCaptureKeyboard() const;
 }
 
+class UiFrame {
+    UiFrame();
+    bool IsValid() const;
+    uint64 get_FrameSequence() const;
+    BML::Vec2 get_ViewportPos() const;
+    BML::Vec2 get_ViewportSize() const;
+    bool get_WantCaptureMouse() const;
+    bool get_WantCaptureKeyboard() const;
+    BML::Bui::View@ Bui() const;
+}
+
+class MenuPageFrame {
+    MenuPageFrame();
+    bool IsValid() const;
+    bool Push(const string&in id);
+    bool Replace(const string&in id);
+    void Back();
+    void Close();
+    BML::Bui::View@ Bui() const;
+}
+
+class MenuPageHandle {
+    bool IsValid() const;
+    string get_Id() const;
+    int Cancel();
+}
+
+class HUD {
+    bool IsValid() const;
+    void ShowMessage(const string&in message) const;
+    int ClearMessages() const;
+    int ReadState(BML::HUDState&out state) const;
+    int ConfiguredMode(int&out mode) const;
+    int EffectiveMode(int&out mode) const;
+    int Mode(int&out mode) const;
+    int SetMode(int mode) const;
+    int ShowTitle(bool visible) const;
+    int ShowFPS(bool visible) const;
+    int ShowSRTimer(bool visible) const;
+    int ClearTitleOverride() const;
+    int ClearFPSOverride() const;
+    int ClearSRTimerOverride() const;
+    int ClearOverrides() const;
+    int ReadInputCapture(BML::UIInputCapture&out capture) const;
+}
+
+class Menu {
+    bool IsValid() const;
+    int RegisterPage(const BML::MenuPageDefinition&in definition, BML::MenuPageDraw@+ draw, BML::MenuPageEnter@+ enter = null, BML::MenuPageLeave@+ leave = null) const;
+    int RegisterPage(const BML::MenuPageDefinition&in definition, BML::MenuPageDraw@+ draw, BML::MenuPageHandle@&out page, BML::MenuPageEnter@+ enter = null, BML::MenuPageLeave@+ leave = null) const;
+    int OpenModsMenu() const;
+    int CloseModsMenu() const;
+    int OpenMapMenu() const;
+    int CloseMapMenu() const;
+}
+
+class PhysicalizeDefinition {
+    PhysicalizeDefinition();
+    PhysicalizeDefinition(const BML::PhysicalizeDefinition&in);
+    bool Fixed;
+    float Friction;
+    float Elasticity;
+    float Mass;
+    bool StartFrozen;
+    bool EnableCollision;
+    bool CalcMassCenter;
+    float LinearDamp;
+    float RotDamp;
+    VxVector MassCenter;
+    BML::PhysicalizeDefinition& opAssign(const BML::PhysicalizeDefinition&in);
+    string get_CollisionGroup() const;
+    void set_CollisionGroup(const string&in value);
+    string get_CollisionSurface() const;
+    void set_CollisionSurface(const string&in value);
+}
+
+class ObjectLoadOptions {
+    ObjectLoadOptions();
+    ObjectLoadOptions(const BML::ObjectLoadOptions&in);
+    bool Rename;
+    int FilterClass;
+    bool AddToScene;
+    bool ReuseMeshes;
+    bool ReuseMaterials;
+    bool Dynamic;
+    BML::ObjectLoadOptions& opAssign(const BML::ObjectLoadOptions&in);
+    string get_File() const;
+    void set_File(const string&in value);
+    string get_MasterName() const;
+    void set_MasterName(const string&in value);
+}
+
+class Text2DDefinition {
+    Text2DDefinition();
+    Text2DDefinition(const BML::Text2DDefinition&in);
+    FontType Font;
+    int Align;
+    VxRect Margin;
+    Vx2DVector Offset;
+    Vx2DVector ParagraphIndent;
+    float CaretSize;
+    int Flags;
+    BML::Text2DDefinition& opAssign(const BML::Text2DDefinition&in);
+    string get_Text() const;
+    void set_Text(const string&in value);
+}
+
+class HookBlockEvent {
+    HookBlockEvent();
+    HookBlockEvent(const BML::HookBlockEvent&in);
+    BML::HookBlockEvent& opAssign(const BML::HookBlockEvent&in);
+    bool get_IsValid() const;
+    int get_BlockId() const;
+    string get_BlockName() const;
+    float get_DeltaTime() const;
+    int get_InputCount() const;
+    int get_OutputCount() const;
+    CKBehavior@ BorrowBlock() const;
+    CKBehavior@ BorrowOwnerScript() const;
+    bool ActivateOutput(int index) const;
+    void ActivateAllOutputs() const;
+}
+
+class ObjectLoadResult {
+    bool get_Success() const;
+    int get_Count() const;
+    BML::ObjectRef get_MainObjectRef() const;
+    BML::ObjectRef GetObjectRef(int index) const;
+    CKObject@ BorrowMainObject() const;
+    CKObject@ BorrowObject(int index) const;
+}
+
+class HookBlockRef {
+    bool get_IsValid() const;
+    bool get_IsInstalled() const;
+    bool get_Enabled() const;
+    void set_Enabled(bool enabled);
+    bool SetEnabled(bool enabled);
+    bool get_AutoActivateOutputs() const;
+    void set_AutoActivateOutputs(bool enabled);
+    bool SetAutoActivateOutputs(bool enabled);
+    int get_BlockId() const;
+    string get_Name() const;
+    CKBehavior@ BorrowBlock() const;
+    CKBehavior@ BorrowOwnerScript() const;
+    bool Uninstall();
+}
+
 string GetVersion();
 
 int GetVersionMajor();
@@ -1474,8 +1481,6 @@ bool MeetsModVersion(const string&in version, const string&in minimum);
 string GetErrorString(int errorCode);
 
 string GetGameEventName(GameEvent event);
-
-bool BorrowCurrentContext(Context&out context);
 
 const int ERROR_OK;
 
@@ -1819,6 +1824,20 @@ class Change {
     BML::Behavior::ObservedValue@ Current() const;
 }
 
+class Session {
+    bool IsValid() const;
+    BML::Behavior::Block@ Use(const CKGUID&in prototype) const;
+    BML::Behavior::Block@ Find(const string&in name, const string&in category = "", const string&in provider = "") const;
+    BML::Behavior::Layout@ Describe(const CKGUID&in prototype) const;
+    BML::Behavior::Graph@ Inspect(CKBehavior@ graph, bool live = false) const;
+    BML::Behavior::Edit@ Edit() const;
+    BML::Behavior::Script@ CreateScript(CKBeObject@ owner, const string&in name, BML::Behavior::Edit@+ body, int priority = 0) const;
+    BML::HookBlockRef@ CreateHook(CKBehavior@ ownerScript, BML::HookBlockCallback@+ callback, const string&in name = "", int inputCount = 1, int outputCount = 1) const;
+    BML::HookBlockRef@ InsertHookAfter(CKBehavior@ ownerScript, CKBehavior@ source, BML::HookBlockCallback@+ callback, const string&in name = "", int sourceOutput = 0, int targetInput = -1) const;
+    BML::HookBlockRef@ InsertHookBefore(CKBehavior@ ownerScript, CKBehavior@ target, BML::HookBlockCallback@+ callback, const string&in name = "", int sourceOutput = -1, int targetInput = 0) const;
+    BML::HookBlockRef@ InsertHookBetween(CKBehavior@ ownerScript, CKBehavior@ source, CKBehavior@ target, BML::HookBlockCallback@+ callback, const string&in name = "", int sourceOutput = 0, int targetInput = 0) const;
+}
+
 class Block {
     bool get_IsValid() const;
     BML::Behavior::Block@ Clone() const;
@@ -1901,8 +1920,8 @@ class Call {
     BML::Behavior::Frames@ TakeFrames();
     BML::Behavior::Layout@ Layout();
     BML::Behavior::Graph@ Inspect(bool live = false);
-    bool Set(BML::Behavior::Slot@ slot, const BML::Behavior::Value&in value);
-    bool Bind(BML::Behavior::Slot@ slot, BML::Behavior::Port@ source, BML::Behavior::Relation relation = Direct);
+    bool Set(BML::Behavior::Slot@+ slot, const BML::Behavior::Value&in value);
+    bool Bind(BML::Behavior::Slot@+ slot, BML::Behavior::Port@+ source, BML::Behavior::Relation relation = Direct);
     bool Close();
     bool Pin(const string&in slot, bool value);
     bool Pin(const BML::Behavior::Selector&in slot, bool value);
@@ -1956,8 +1975,8 @@ class Task {
     BML::Behavior::Frames@ TakeFrames();
     BML::Behavior::Layout@ Layout();
     BML::Behavior::Graph@ Inspect(bool live = false);
-    bool Set(BML::Behavior::Slot@ slot, const BML::Behavior::Value&in value);
-    bool Bind(BML::Behavior::Slot@ slot, BML::Behavior::Port@ source, BML::Behavior::Relation relation = Direct);
+    bool Set(BML::Behavior::Slot@+ slot, const BML::Behavior::Value&in value);
+    bool Bind(BML::Behavior::Slot@+ slot, BML::Behavior::Port@+ source, BML::Behavior::Relation relation = Direct);
     bool Close();
     bool Pin(const string&in slot, bool value);
     bool Pin(const BML::Behavior::Selector&in slot, bool value);
@@ -2011,8 +2030,8 @@ class Instance {
     BML::Behavior::Frames@ TakeFrames();
     BML::Behavior::Layout@ Layout();
     BML::Behavior::Graph@ Inspect(bool live = false);
-    bool Set(BML::Behavior::Slot@ slot, const BML::Behavior::Value&in value);
-    bool Bind(BML::Behavior::Slot@ slot, BML::Behavior::Port@ source, BML::Behavior::Relation relation = Direct);
+    bool Set(BML::Behavior::Slot@+ slot, const BML::Behavior::Value&in value);
+    bool Bind(BML::Behavior::Slot@+ slot, BML::Behavior::Port@+ source, BML::Behavior::Relation relation = Direct);
     bool Close();
     bool Pin(const string&in slot, bool value);
     bool Pin(const BML::Behavior::Selector&in slot, bool value);
@@ -2156,30 +2175,30 @@ class Graph {
     BML::Behavior::Node@ NodeAt(int index) const;
     BML::Behavior::Link@ LinkAt(int index) const;
     BML::Behavior::Node@ Find(const BML::Behavior::Selector&in selector, const CKGUID&in prototype) const;
-    int IncomingCount(BML::Behavior::Node@ node) const;
-    int IncomingCount(BML::Behavior::Port@ port) const;
-    int OutgoingCount(BML::Behavior::Node@ node) const;
-    int OutgoingCount(BML::Behavior::Port@ port) const;
-    BML::Behavior::Link@ Incoming(BML::Behavior::Node@ node, int index) const;
-    BML::Behavior::Link@ Incoming(BML::Behavior::Port@ port, int index) const;
-    BML::Behavior::Link@ Outgoing(BML::Behavior::Node@ node, int index) const;
-    BML::Behavior::Link@ Outgoing(BML::Behavior::Port@ port, int index) const;
-    BML::Behavior::Link@ Entering(BML::Behavior::Node@ node) const;
-    BML::Behavior::Link@ Entering(BML::Behavior::Port@ port) const;
-    BML::Behavior::Link@ Leaving(BML::Behavior::Node@ node) const;
-    BML::Behavior::Link@ Leaving(BML::Behavior::Port@ port) const;
-    BML::Behavior::Node@ Previous(BML::Behavior::Node@ node) const;
-    BML::Behavior::Node@ Previous(BML::Behavior::Port@ port) const;
-    BML::Behavior::Node@ Next(BML::Behavior::Node@ node) const;
-    BML::Behavior::Node@ Next(BML::Behavior::Port@ port) const;
-    BML::Behavior::ObservedValue@ Read(BML::Behavior::Port@ port) const;
-    BML::Behavior::Graph@ Inspect(BML::Behavior::Node@ node) const;
+    int IncomingCount(BML::Behavior::Node@+ node) const;
+    int IncomingCount(BML::Behavior::Port@+ port) const;
+    int OutgoingCount(BML::Behavior::Node@+ node) const;
+    int OutgoingCount(BML::Behavior::Port@+ port) const;
+    BML::Behavior::Link@ Incoming(BML::Behavior::Node@+ node, int index) const;
+    BML::Behavior::Link@ Incoming(BML::Behavior::Port@+ port, int index) const;
+    BML::Behavior::Link@ Outgoing(BML::Behavior::Node@+ node, int index) const;
+    BML::Behavior::Link@ Outgoing(BML::Behavior::Port@+ port, int index) const;
+    BML::Behavior::Link@ Entering(BML::Behavior::Node@+ node) const;
+    BML::Behavior::Link@ Entering(BML::Behavior::Port@+ port) const;
+    BML::Behavior::Link@ Leaving(BML::Behavior::Node@+ node) const;
+    BML::Behavior::Link@ Leaving(BML::Behavior::Port@+ port) const;
+    BML::Behavior::Node@ Previous(BML::Behavior::Node@+ node) const;
+    BML::Behavior::Node@ Previous(BML::Behavior::Port@+ port) const;
+    BML::Behavior::Node@ Next(BML::Behavior::Node@+ node) const;
+    BML::Behavior::Node@ Next(BML::Behavior::Port@+ port) const;
+    BML::Behavior::ObservedValue@ Read(BML::Behavior::Port@+ port) const;
+    BML::Behavior::Graph@ Inspect(BML::Behavior::Node@+ node) const;
     BML::Behavior::Graph@ Logical() const;
     BML::Behavior::Graph@ Live() const;
-    BML::Behavior::Patch@ Apply(const string&in name, BML::Behavior::Edit@ edit) const;
-    BML::Behavior::Watch@ Watch(BML::Behavior::WatchCallback@ callback) const;
-    BML::Behavior::Watch@ Watch(BML::Behavior::Node@ node, BML::Behavior::WatchCallback@ callback) const;
-    BML::Behavior::Watch@ Watch(BML::Behavior::Port@ value, BML::Behavior::WatchCallback@ callback) const;
+    BML::Behavior::Patch@ Apply(const string&in name, BML::Behavior::Edit@+ edit) const;
+    BML::Behavior::Watch@ Watch(BML::Behavior::WatchCallback@+ callback) const;
+    BML::Behavior::Watch@ Watch(BML::Behavior::Node@+ node, BML::Behavior::WatchCallback@+ callback) const;
+    BML::Behavior::Watch@ Watch(BML::Behavior::Port@+ value, BML::Behavior::WatchCallback@+ callback) const;
 }
 
 class Node {
@@ -2263,12 +2282,11 @@ class Watch {
 }
 
 class Edit {
-    Edit();
     bool get_IsValid() const;
     BML::Behavior::EditGraph@ Root() const;
-    BML::Behavior::Submission@ Apply(const string&in name, BML::Behavior::Graph@ graph, BML::Behavior::EditOwnership ownership) const;
+    BML::Behavior::Submission@ Apply(const string&in name, BML::Behavior::Graph@+ graph, BML::Behavior::EditOwnership ownership) const;
     BML::Behavior::Submission@ Apply(const string&in name, const string&in script, BML::Behavior::EditOwnership ownership, bool each = false) const;
-    BML::Behavior::Submission@ Apply(const string&in name, BML::Behavior::Graph@ graph, BML::Behavior::EditOwnership ownership, bool enabled) const;
+    BML::Behavior::Submission@ Apply(const string&in name, BML::Behavior::Graph@+ graph, BML::Behavior::EditOwnership ownership, bool enabled) const;
     BML::Behavior::Submission@ Apply(const string&in name, const string&in script, BML::Behavior::EditOwnership ownership, bool each, bool enabled) const;
     BML::Behavior::Plan@ Plan(const string&in name, const string&in script, bool each = false);
     BML::Behavior::Script@ CreateScript(CKBeObject@ owner, const string&in name, int priority = 0);
@@ -2280,68 +2298,68 @@ class EditGraph {
     BML::Behavior::EditNode@ Require(const BML::Behavior::Selector&in selector, const CKGUID&in prototype) const;
     BML::Behavior::EditNode@ Require(const BML::Behavior::NodePattern&in pattern) const;
     BML::Behavior::EditNodes@ Each(const BML::Behavior::NodePattern&in pattern) const;
-    BML::Behavior::EditNode@ Require(BML::Behavior::Node@ node) const;
-    BML::Behavior::EditLink@ Require(BML::Behavior::Link@ link) const;
-    BML::Behavior::EditNode@ Use(BML::Behavior::Node@ node) const;
-    BML::Behavior::EditLink@ Use(BML::Behavior::Link@ link) const;
-    BML::Behavior::EditLink@ Between(BML::Behavior::EditPort@ source, BML::Behavior::EditPort@ sink, int delay = 0) const;
-    BML::Behavior::EditNode@ Next(BML::Behavior::EditPort@ source) const;
-    BML::Behavior::EditNode@ Next(BML::Behavior::EditNode@ source) const;
-    BML::Behavior::EditNode@ Previous(BML::Behavior::EditPort@ sink) const;
-    BML::Behavior::EditNode@ Previous(BML::Behavior::EditNode@ sink) const;
-    BML::Behavior::EditLink@ Leaving(BML::Behavior::EditPort@ source) const;
-    BML::Behavior::EditLink@ Leaving(BML::Behavior::EditNode@ source) const;
-    BML::Behavior::EditLink@ Entering(BML::Behavior::EditPort@ sink) const;
-    BML::Behavior::EditLink@ Entering(BML::Behavior::EditNode@ sink) const;
-    BML::Behavior::EditLink@ To(BML::Behavior::EditPort@ source, BML::Behavior::EditNode@ target) const;
-    BML::Behavior::EditPath@ Follow(BML::Behavior::EditPort@ source) const;
-    BML::Behavior::EditNode@ Add(BML::Behavior::Block@ block) const;
+    BML::Behavior::EditNode@ Require(BML::Behavior::Node@+ node) const;
+    BML::Behavior::EditLink@ Require(BML::Behavior::Link@+ link) const;
+    BML::Behavior::EditNode@ Use(BML::Behavior::Node@+ node) const;
+    BML::Behavior::EditLink@ Use(BML::Behavior::Link@+ link) const;
+    BML::Behavior::EditLink@ Between(BML::Behavior::EditPort@+ source, BML::Behavior::EditPort@+ sink, int delay = 0) const;
+    BML::Behavior::EditNode@ Next(BML::Behavior::EditPort@+ source) const;
+    BML::Behavior::EditNode@ Next(BML::Behavior::EditNode@+ source) const;
+    BML::Behavior::EditNode@ Previous(BML::Behavior::EditPort@+ sink) const;
+    BML::Behavior::EditNode@ Previous(BML::Behavior::EditNode@+ sink) const;
+    BML::Behavior::EditLink@ Leaving(BML::Behavior::EditPort@+ source) const;
+    BML::Behavior::EditLink@ Leaving(BML::Behavior::EditNode@+ source) const;
+    BML::Behavior::EditLink@ Entering(BML::Behavior::EditPort@+ sink) const;
+    BML::Behavior::EditLink@ Entering(BML::Behavior::EditNode@+ sink) const;
+    BML::Behavior::EditLink@ To(BML::Behavior::EditPort@+ source, BML::Behavior::EditNode@+ target) const;
+    BML::Behavior::EditPath@ Follow(BML::Behavior::EditPort@+ source) const;
+    BML::Behavior::EditNode@ Add(BML::Behavior::Block@+ block) const;
     BML::Behavior::EditNode@ AddGraph(const string&in name, int priority = 0) const;
-    BML::Behavior::EditNode@ Replace(BML::Behavior::EditNode@ target, BML::Behavior::Block@ block) const;
-    bool Remove(BML::Behavior::EditNode@ node) const;
-    bool Flow(BML::Behavior::EditPort@ source, BML::Behavior::EditPort@ sink, int delay = 0) const;
-    bool FlowCycle(BML::Behavior::EditPort@ source, BML::Behavior::EditPort@ sink, int delay = 0) const;
-    bool Flow(BML::Behavior::EditPorts@ sources, BML::Behavior::EditPort@ sink, int delay = 0) const;
-    bool Flow(BML::Behavior::EditPort@ source, BML::Behavior::EditPorts@ sinks, int delay = 0) const;
-    bool FlowCycle(BML::Behavior::EditPorts@ sources, BML::Behavior::EditPort@ sink, int delay = 0) const;
-    bool FlowCycle(BML::Behavior::EditPort@ source, BML::Behavior::EditPorts@ sinks, int delay = 0) const;
-    bool Bind(BML::Behavior::EditPort@ sink, BML::Behavior::EditPort@ source) const;
-    bool Share(BML::Behavior::EditPort@ sink, BML::Behavior::EditPort@ source) const;
-    bool Bind(BML::Behavior::EditPorts@ sinks, BML::Behavior::EditPort@ source) const;
-    bool Share(BML::Behavior::EditPorts@ sinks, BML::Behavior::EditPort@ source) const;
-    bool Push(BML::Behavior::EditPort@ source, BML::Behavior::EditPort@ sink) const;
-    bool Push(BML::Behavior::EditPorts@ sources, BML::Behavior::EditPort@ sink) const;
-    bool Push(BML::Behavior::EditPort@ source, BML::Behavior::EditPorts@ sinks) const;
+    BML::Behavior::EditNode@ Replace(BML::Behavior::EditNode@+ target, BML::Behavior::Block@+ block) const;
+    bool Remove(BML::Behavior::EditNode@+ node) const;
+    bool Flow(BML::Behavior::EditPort@+ source, BML::Behavior::EditPort@+ sink, int delay = 0) const;
+    bool FlowCycle(BML::Behavior::EditPort@+ source, BML::Behavior::EditPort@+ sink, int delay = 0) const;
+    bool Flow(BML::Behavior::EditPorts@+ sources, BML::Behavior::EditPort@+ sink, int delay = 0) const;
+    bool Flow(BML::Behavior::EditPort@+ source, BML::Behavior::EditPorts@+ sinks, int delay = 0) const;
+    bool FlowCycle(BML::Behavior::EditPorts@+ sources, BML::Behavior::EditPort@+ sink, int delay = 0) const;
+    bool FlowCycle(BML::Behavior::EditPort@+ source, BML::Behavior::EditPorts@+ sinks, int delay = 0) const;
+    bool Bind(BML::Behavior::EditPort@+ sink, BML::Behavior::EditPort@+ source) const;
+    bool Share(BML::Behavior::EditPort@+ sink, BML::Behavior::EditPort@+ source) const;
+    bool Bind(BML::Behavior::EditPorts@+ sinks, BML::Behavior::EditPort@+ source) const;
+    bool Share(BML::Behavior::EditPorts@+ sinks, BML::Behavior::EditPort@+ source) const;
+    bool Push(BML::Behavior::EditPort@+ source, BML::Behavior::EditPort@+ sink) const;
+    bool Push(BML::Behavior::EditPorts@+ sources, BML::Behavior::EditPort@+ sink) const;
+    bool Push(BML::Behavior::EditPort@+ source, BML::Behavior::EditPorts@+ sinks) const;
     BML::Behavior::Operation@ AddOperation(const CKGUID&in operation, const CKGUID&in result, const CKGUID&in input1 = CKGUID(0, 0), const CKGUID&in input2 = CKGUID(0, 0)) const;
-    bool Bind(BML::Behavior::EditPort@ sink, bool value) const;
-    bool Bind(BML::Behavior::EditPort@ sink, int value) const;
-    bool Bind(BML::Behavior::EditPort@ sink, float value) const;
-    bool Bind(BML::Behavior::EditPort@ sink, const string&in value) const;
-    bool Bind(BML::Behavior::EditPort@ sink, const Vx2DVector&in value) const;
-    bool Bind(BML::Behavior::EditPort@ sink, const VxVector&in value) const;
-    bool Bind(BML::Behavior::EditPort@ sink, const BML::Behavior::Value&in value) const;
-    bool Bind(BML::Behavior::EditPorts@ sinks, const BML::Behavior::Value&in value) const;
+    bool Bind(BML::Behavior::EditPort@+ sink, bool value) const;
+    bool Bind(BML::Behavior::EditPort@+ sink, int value) const;
+    bool Bind(BML::Behavior::EditPort@+ sink, float value) const;
+    bool Bind(BML::Behavior::EditPort@+ sink, const string&in value) const;
+    bool Bind(BML::Behavior::EditPort@+ sink, const Vx2DVector&in value) const;
+    bool Bind(BML::Behavior::EditPort@+ sink, const VxVector&in value) const;
+    bool Bind(BML::Behavior::EditPort@+ sink, const BML::Behavior::Value&in value) const;
+    bool Bind(BML::Behavior::EditPorts@+ sinks, const BML::Behavior::Value&in value) const;
     BML::Behavior::EditPort@ AppendIn(const string&in name) const;
     BML::Behavior::EditPort@ AppendOut(const string&in name) const;
     BML::Behavior::EditPort@ AppendPin(const string&in name, const CKGUID&in type) const;
     BML::Behavior::EditPort@ AppendPout(const string&in name, const CKGUID&in type) const;
     BML::Behavior::EditPort@ AppendLocal(const string&in name, const CKGUID&in type) const;
-    BML::Behavior::EditPort@ AppendIn(BML::Behavior::EditNode@ owner, const string&in name) const;
-    BML::Behavior::EditPort@ AppendOut(BML::Behavior::EditNode@ owner, const string&in name) const;
-    BML::Behavior::EditPort@ AppendPin(BML::Behavior::EditNode@ owner, const string&in name, const CKGUID&in type) const;
-    BML::Behavior::EditPort@ AppendPout(BML::Behavior::EditNode@ owner, const string&in name, const CKGUID&in type) const;
-    BML::Behavior::EditPort@ AppendLocal(BML::Behavior::EditNode@ owner, const string&in name, const CKGUID&in type) const;
-    bool Splice(BML::Behavior::EditLink@ link, BML::Behavior::EditNode@ through) const;
-    bool Splice(BML::Behavior::EditLink@ link, BML::Behavior::EditPort@ sink, BML::Behavior::EditPort@ source) const;
-    bool Redirect(BML::Behavior::EditLink@ link, BML::Behavior::EditPort@ sink) const;
-    bool Redirect(BML::Behavior::EditLink@ link, BML::Behavior::EditLink@ destination) const;
-    bool Reconnect(BML::Behavior::EditLink@ link, BML::Behavior::EditPort@ source, BML::Behavior::EditPort@ sink) const;
-    bool ReconnectCycle(BML::Behavior::EditLink@ link, BML::Behavior::EditPort@ source, BML::Behavior::EditPort@ sink) const;
-    bool Tap(BML::Behavior::EditPort@ source, BML::Behavior::HookCallback@ callback) const;
-    bool Tap(BML::Behavior::EditPorts@ sources, BML::Behavior::HookCallback@ callback) const;
-    bool Before(BML::Behavior::EditLink@ link, BML::Behavior::HookCallback@ callback) const;
-    bool After(BML::Behavior::EditPath@ path, BML::Behavior::HookCallback@ callback) const;
-    bool After(BML::Behavior::EditPort@ source, BML::Behavior::HookCallback@ callback) const;
+    BML::Behavior::EditPort@ AppendIn(BML::Behavior::EditNode@+ owner, const string&in name) const;
+    BML::Behavior::EditPort@ AppendOut(BML::Behavior::EditNode@+ owner, const string&in name) const;
+    BML::Behavior::EditPort@ AppendPin(BML::Behavior::EditNode@+ owner, const string&in name, const CKGUID&in type) const;
+    BML::Behavior::EditPort@ AppendPout(BML::Behavior::EditNode@+ owner, const string&in name, const CKGUID&in type) const;
+    BML::Behavior::EditPort@ AppendLocal(BML::Behavior::EditNode@+ owner, const string&in name, const CKGUID&in type) const;
+    bool Splice(BML::Behavior::EditLink@+ link, BML::Behavior::EditNode@+ through) const;
+    bool Splice(BML::Behavior::EditLink@+ link, BML::Behavior::EditPort@+ sink, BML::Behavior::EditPort@+ source) const;
+    bool Redirect(BML::Behavior::EditLink@+ link, BML::Behavior::EditPort@+ sink) const;
+    bool Redirect(BML::Behavior::EditLink@+ link, BML::Behavior::EditLink@+ destination) const;
+    bool Reconnect(BML::Behavior::EditLink@+ link, BML::Behavior::EditPort@+ source, BML::Behavior::EditPort@+ sink) const;
+    bool ReconnectCycle(BML::Behavior::EditLink@+ link, BML::Behavior::EditPort@+ source, BML::Behavior::EditPort@+ sink) const;
+    bool Tap(BML::Behavior::EditPort@+ source, BML::Behavior::HookCallback@+ callback) const;
+    bool Tap(BML::Behavior::EditPorts@+ sources, BML::Behavior::HookCallback@+ callback) const;
+    bool Before(BML::Behavior::EditLink@+ link, BML::Behavior::HookCallback@+ callback) const;
+    bool After(BML::Behavior::EditPath@+ path, BML::Behavior::HookCallback@+ callback) const;
+    bool After(BML::Behavior::EditPort@+ source, BML::Behavior::HookCallback@+ callback) const;
 }
 
 class EditNode {
@@ -2392,21 +2410,21 @@ class Submission {
     BML::Behavior::SubmissionState get_State() const;
     bool get_RequestedEnabled() const;
     bool SetEnabled(bool enabled);
-    bool Replace(BML::Behavior::Graph@ graph, BML::Behavior::Edit@ edit);
-    bool Replace(const string&in script, BML::Behavior::Edit@ edit, bool each = false);
+    bool Replace(BML::Behavior::Graph@+ graph, BML::Behavior::Edit@+ edit);
+    bool Replace(const string&in script, BML::Behavior::Edit@+ edit, bool each = false);
     bool ReadInstallations(?&out installations) const;
     string get_ApplyError() const;
     string get_RestoreError() const;
-    BML::Behavior::Installation@ Find(BML::Behavior::ObjectRef@ graph = null) const;
-    bool SetInput(BML::Behavior::EditPort@ port, const BML::Behavior::Value&in value) const;
+    BML::Behavior::Installation@ Find(BML::Behavior::ObjectRef@+ graph = null) const;
+    bool SetInput(BML::Behavior::EditPort@+ port, const BML::Behavior::Value&in value) const;
     BML::Behavior::CloseState Close();
 }
 
 class Installation {
     bool get_IsValid() const;
-    BML::Behavior::ObjectRef@ Resolve(BML::Behavior::EditNode@ node) const;
-    BML::Behavior::ObservedValue@ Read(BML::Behavior::EditPort@ port) const;
-    bool Set(BML::Behavior::EditPort@ port, const BML::Behavior::Value&in value) const;
+    BML::Behavior::ObjectRef@ Resolve(BML::Behavior::EditNode@+ node) const;
+    BML::Behavior::ObservedValue@ Read(BML::Behavior::EditPort@+ port) const;
+    bool Set(BML::Behavior::EditPort@+ port, const BML::Behavior::Value&in value) const;
 }
 
 class Patch {
@@ -2416,8 +2434,8 @@ class Patch {
     bool Enable();
     bool Disable();
     BML::Behavior::CloseState Close();
-    bool Replace(BML::Behavior::Graph@ graph, BML::Behavior::Edit@ edit);
-    BML::Behavior::ObjectRef@ Resolve(BML::Behavior::EditNode@ node) const;
+    bool Replace(BML::Behavior::Graph@+ graph, BML::Behavior::Edit@+ edit);
+    BML::Behavior::ObjectRef@ Resolve(BML::Behavior::EditNode@+ node) const;
 }
 
 class Plan {
@@ -2427,7 +2445,7 @@ class Plan {
     bool Enable();
     bool Disable();
     BML::Behavior::CloseState Close();
-    bool Replace(const string&in script, BML::Behavior::Edit@ edit, bool each = false);
+    bool Replace(const string&in script, BML::Behavior::Edit@+ edit, bool each = false);
 }
 
 class Script {
@@ -2438,7 +2456,7 @@ class Script {
     bool Restart();
     bool Deactivate();
     BML::Behavior::Graph@ Inspect(bool live = false) const;
-    BML::Behavior::Patch@ Apply(const string&in name, BML::Behavior::Edit@ edit) const;
+    BML::Behavior::Patch@ Apply(const string&in name, BML::Behavior::Edit@+ edit) const;
     BML::Behavior::CloseState Close();
 }
 
@@ -2460,16 +2478,6 @@ FramePolicy Ignore();
 
 Value Euler(const VxVector&in value);
 
-Block@ Use(const CKGUID&in prototype);
-
-Block@ Find(const string&in name, const string&in category = "", const string&in provider = "");
-
-Layout@ Describe(const CKGUID&in prototype);
-
-Graph@ Inspect(CKBehavior@ graph, bool live = false);
-
-Script@ CreateScript(CKBeObject@ owner, const string&in name, Edit@+ body, int priority = 0);
-
 }
 }
 
@@ -2488,19 +2496,46 @@ enum ButtonType {
     BUTTON_MINUS = 9,
 }
 
-void SetCursorCoord(float x, float y);
-
-float CoordToPixelX(float x);
-
-float CoordToPixelY(float y);
-
-float GetMenuPosX();
-
-float GetMenuPosY();
-
-float GetMenuSizeX();
-
-float GetMenuSizeY();
+class View {
+    bool IsValid() const;
+    void SetCursorCoord(float x, float y) const;
+    float CoordToPixelX(float x) const;
+    float CoordToPixelY(float y) const;
+    float GetMenuPosX() const;
+    float GetMenuPosY() const;
+    float GetMenuSizeX() const;
+    float GetMenuSizeY() const;
+    bool MainButton(const string&in label) const;
+    bool OkButton(const string&in label) const;
+    bool BackButton(const string&in label) const;
+    bool OptionButton(const string&in label) const;
+    bool LevelButton(const string&in label) const;
+    bool LevelButton(const string&in label, bool&inout selected) const;
+    bool SmallButton(const string&in label) const;
+    bool SmallButton(const string&in label, bool&inout selected) const;
+    bool LeftButton(const string&in label) const;
+    bool RightButton(const string&in label) const;
+    bool PlusButton(const string&in label) const;
+    bool MinusButton(const string&in label) const;
+    bool KeyButton(const string&in label, bool&inout toggled, int&inout keyChord) const;
+    void Title(const string&in text, float y = 0.13f, float scale = 1.5f) const;
+    void WrappedText(const string&in text, float width, float baseX = 0.0f, float scale = 1.0f) const;
+    bool NavLeft(float x = 0.36f, float y = 0.124f) const;
+    bool NavRight(float x = 0.6038f, float y = 0.124f) const;
+    bool NavBack(float x = 0.4031f, float y = 0.85f) const;
+    bool YesNoButton(const string&in label, bool&inout value) const;
+    bool RadioButtonText(const string&in label, int&inout currentItem, const string&in items) const;
+    bool InputTextButton(const string&in label, string&inout value, int maxLength = 256) const;
+    bool InputIntButton(const string&in label, int&inout value, int step = 1, int stepFast = 100) const;
+    bool InputFloatButton(const string&in label, float&inout value, float step = 0.0f, float stepFast = 0.0f) const;
+    bool ColorButton(const string&in label, ImVec4&inout color) const;
+    bool SearchBar(string&inout text, float x = 0.4f, float y = 0.18f, float width = 0.2f) const;
+    void PlayMenuClickSound() const;
+    bool SetKeyChordFromIO(int&inout keyChord) const;
+    float GetButtonSizeX(BML::Bui::ButtonType type) const;
+    float GetButtonSizeY(BML::Bui::ButtonType type) const;
+    float GetButtonIndent(BML::Bui::ButtonType type) const;
+}
 
 int CalcPageCount(int totalCount, int pageSize);
 
@@ -2508,146 +2543,17 @@ bool CanPrevPage(int pageIndex);
 
 bool CanNextPage(int pageIndex, int totalCount, int pageSize);
 
-bool MainButton(const string&in label);
-
-bool OkButton(const string&in label);
-
-bool BackButton(const string&in label);
-
-bool OptionButton(const string&in label);
-
-bool LevelButton(const string&in label);
-
-bool LevelButton(const string&in label, bool&inout selected);
-
-bool SmallButton(const string&in label);
-
-bool SmallButton(const string&in label, bool&inout selected);
-
-bool LeftButton(const string&in label);
-
-bool RightButton(const string&in label);
-
-bool PlusButton(const string&in label);
-
-bool MinusButton(const string&in label);
-
-bool KeyButton(const string&in label, bool&inout toggled, int&inout keyChord);
-
-void Title(const string&in text, float y = 0.13f, float scale = 1.5f);
-
-void WrappedText(const string&in text, float width, float baseX = 0.0f, float scale = 1.0f);
-
-bool NavLeft(float x = 0.36f, float y = 0.124f);
-
-bool NavRight(float x = 0.6038f, float y = 0.124f);
-
-bool NavBack(float x = 0.4031f, float y = 0.85f);
-
-bool YesNoButton(const string&in label, bool&inout value);
-
-bool RadioButtonText(const string&in label, int&inout currentItem, const string&in items);
-
-bool InputTextButton(const string&in label, string&inout value, int maxLength = 256);
-
-bool InputIntButton(const string&in label, int&inout value, int step = 1, int stepFast = 100);
-
-bool InputFloatButton(const string&in label, float&inout value, float step = 0.0f, float stepFast = 0.0f);
-
-bool ColorButton(const string&in label, ImVec4&inout color);
-
-bool SearchBar(string&inout text, float x = 0.4f, float y = 0.18f, float width = 0.2f);
-
-void PlayMenuClickSound();
-
 int CKKeyToImGuiKey(CKKEYBOARD key);
 
 CKKEYBOARD ImGuiKeyToCKKey(int key);
 
 string KeyChordToString(int keyChord);
 
-bool SetKeyChordFromIO(int&inout keyChord);
-
-float GetButtonSizeX(ButtonType type);
-
-float GetButtonSizeY(ButtonType type);
-
-float GetButtonIndent(ButtonType type);
-
 float GetButtonSizeCoordX(ButtonType type);
 
 float GetButtonSizeCoordY(ButtonType type);
 
 float GetButtonIndentCoord(ButtonType type);
-
-}
-}
-
-namespace BML {
-namespace CK {
-bool IsValid(CKObject@ object);
-
-int GetId(CKObject@ object);
-
-string GetName(CKObject@ object);
-
-int GetClassId(CKObject@ object);
-
-bool IsVisible(CKObject@ object);
-
-bool IsDynamic(CKObject@ object);
-
-int GetPriority(CKBeObject@ object);
-
-int GetScriptCount(CKBeObject@ object);
-
-int GetAttributeCount(CKBeObject@ object);
-
-void SetIC(CKBeObject@ object, bool hierarchy = false);
-
-void RestoreIC(CKBeObject@ object, bool hierarchy = false);
-
-void Show(CKBeObject@ object, CK_OBJECT_SHOWOPTION show = CKSHOW, bool hierarchy = false);
-
-VxVector GetPosition(CK3dEntity@ entity);
-
-void SetPosition(CK3dEntity@ entity, const VxVector&in position);
-
-VxVector GetScale(CK3dEntity@ entity, bool local = true);
-
-void SetScale(CK3dEntity@ entity, const VxVector&in scale, bool local = true);
-
-int GetChildCount(CK3dEntity@ entity);
-
-CK3dEntity@ BorrowChild(CK3dEntity@ entity, int index);
-
-CK3dEntity@ BorrowParent(CK3dEntity@ entity);
-
-int GetRowCount(CKDataArray@ array);
-
-int GetColumnCount(CKDataArray@ array);
-
-string GetColumnName(CKDataArray@ array, int column);
-
-int FindColumn(CKDataArray@ array, const string&in name);
-
-string GetString(CKDataArray@ array, int row, int column, const string&in defaultValue = "");
-
-bool GetBool(CKDataArray@ array, int row, int column, bool defaultValue = false);
-
-int GetInt(CKDataArray@ array, int row, int column, int defaultValue = 0);
-
-float GetFloat(CKDataArray@ array, int row, int column, float defaultValue = 0.0f);
-
-bool SetString(CKDataArray@ array, int row, int column, const string&in value);
-
-bool SetBool(CKDataArray@ array, int row, int column, bool value);
-
-bool SetInt(CKDataArray@ array, int row, int column, int value);
-
-bool SetFloat(CKDataArray@ array, int row, int column, float value);
-
-BML::ObjectLoadResult@ LoadObject(const BML::ObjectLoadOptions&in options);
 
 }
 }
@@ -2720,7 +2626,7 @@ class ImcReply {
 class ImcProviderRef {
     bool get_IsOpen() const;
     int get_Status() const;
-    int _RegisterRpc(const string&in route, const string&in requestPayload, const string&in responsePayload, BML::Detail::ImcRpcHandler@ handler);
+    int _RegisterRpc(const string&in route, const string&in requestPayload, const string&in responsePayload, BML::Detail::ImcRpcHandler@+ handler);
     int _UnregisterRpc(const string&in route);
     int _Publish(const string&in topic, const string&in payload, const BML::Detail::ImcRecord&in message, uint64&out delivered);
     int _GetSubscriberCount(const string&in topic, uint64&out count) const;
@@ -2729,9 +2635,9 @@ class ImcProviderRef {
 
 int IsImcRpcAvailable(const BML::Context&in ctx, const string&in route, bool&out available);
 
-BML::ImcRequestRef@ CallImc(const BML::Context&in ctx, const string&in route, const string&in requestPayload, const string&in responsePayload, const ImcRecord&in request, ImcCompletion@ callback, uint timeoutMs = 5000);
+BML::ImcRequestRef@ CallImc(const BML::Context&in ctx, const string&in route, const string&in requestPayload, const string&in responsePayload, const ImcRecord&in request, ImcCompletion@+ callback, uint timeoutMs = 5000);
 
-BML::ImcSubscriptionRef@ SubscribeImc(const BML::Context&in ctx, const string&in topic, const string&in payload, ImcTopicCallback@ callback, uint capacity = 256);
+BML::ImcSubscriptionRef@ SubscribeImc(const BML::Context&in ctx, const string&in topic, const string&in payload, ImcTopicCallback@+ callback, uint capacity = 256);
 
 int PublishImc(const BML::Context&in ctx, const string&in topic, const string&in payload, const ImcRecord&in message, uint64&out delivered);
 
@@ -2744,6 +2650,56 @@ ImcProviderRef@ OpenImcProvider(const BML::Context&in ctx);
 
 namespace BML {
 namespace Engine {
+class View {
+    bool IsValid() const;
+    bool IsValid(CKObject@ object) const;
+    bool IsValid(const BML::ObjectRef&in reference) const;
+    int GetId(CKObject@ object) const;
+    string GetName(CKObject@ object) const;
+    int GetClassId(CKObject@ object) const;
+    bool IsVisible(CKObject@ object) const;
+    bool IsDynamic(CKObject@ object) const;
+    int GetPriority(CKBeObject@ object) const;
+    int GetScriptCount(CKBeObject@ object) const;
+    int GetAttributeCount(CKBeObject@ object) const;
+    void SetIC(CKBeObject@ object, bool hierarchy = false) const;
+    void RestoreIC(CKBeObject@ object, bool hierarchy = false) const;
+    void Show(CKBeObject@ object, CK_OBJECT_SHOWOPTION show = CKSHOW, bool hierarchy = false) const;
+    VxVector GetPosition(CK3dEntity@ entity) const;
+    void SetPosition(CK3dEntity@ entity, const VxVector&in position) const;
+    VxVector GetScale(CK3dEntity@ entity, bool local = true) const;
+    void SetScale(CK3dEntity@ entity, const VxVector&in scale, bool local = true) const;
+    int GetChildCount(CK3dEntity@ entity) const;
+    CK3dEntity@ BorrowChild(CK3dEntity@ entity, int index) const;
+    CK3dEntity@ BorrowParent(CK3dEntity@ entity) const;
+    int GetRowCount(CKDataArray@ array) const;
+    int GetColumnCount(CKDataArray@ array) const;
+    string GetColumnName(CKDataArray@ array, int column) const;
+    int FindColumn(CKDataArray@ array, const string&in name) const;
+    string GetString(CKDataArray@ array, int row, int column, const string&in defaultValue = "") const;
+    bool GetBool(CKDataArray@ array, int row, int column, bool defaultValue = false) const;
+    int GetInt(CKDataArray@ array, int row, int column, int defaultValue = 0) const;
+    float GetFloat(CKDataArray@ array, int row, int column, float defaultValue = 0.0f) const;
+    bool SetString(CKDataArray@ array, int row, int column, const string&in value) const;
+    bool SetBool(CKDataArray@ array, int row, int column, bool value) const;
+    bool SetInt(CKDataArray@ array, int row, int column, int value) const;
+    bool SetFloat(CKDataArray@ array, int row, int column, float value) const;
+    BML::ObjectLoadResult@ LoadObject(const BML::ObjectLoadOptions&in options) const;
+    int BorrowContext(CKContext@&out context) const;
+    int BorrowRenderContext(CKRenderContext@&out context) const;
+    int ReferenceObject(CKObject@ object, BML::ObjectRef&out reference) const;
+    int BorrowObject(const BML::ObjectRef&in reference, int expectedClass, CKObject@&out object) const;
+    int BorrowAttributeManager(CKAttributeManager@&out manager) const;
+    int BorrowBehaviorManager(CKBehaviorManager@&out manager) const;
+    int BorrowCollisionManager(CKCollisionManager@&out manager) const;
+    int BorrowMessageManager(CKMessageManager@&out manager) const;
+    int BorrowPathManager(CKPathManager@&out manager) const;
+    int BorrowParameterManager(CKParameterManager@&out manager) const;
+    int BorrowRenderManager(CKRenderManager@&out manager) const;
+    int BorrowSoundManager(CKSoundManager@&out manager) const;
+    int BorrowTimeManager(CKTimeManager@&out manager) const;
+}
+
 int BorrowContext(const BML::Context&in ctx, CKContext@&out context);
 
 int BorrowRenderContext(const BML::Context&in ctx, CKRenderContext@&out context);
@@ -2785,18 +2741,18 @@ class View {
     int ReadCheatEnabled(bool&out enabled) const;
     int EnableCheat(bool enabled) const;
     int ExitGame() const;
-    int RegisterBallType(const BML::Gameplay::BallTypeDefinition&in definition) const;
-    int RegisterFloorType(const BML::Gameplay::FloorTypeDefinition&in definition) const;
-    int RegisterModulBall(const BML::Gameplay::ModulBallDefinition&in definition) const;
-    int RegisterModulConvex(const BML::Gameplay::ModulConvexDefinition&in definition) const;
-    int RegisterTrafo(const BML::Gameplay::TrafoDefinition&in definition) const;
-    int RegisterModul(const BML::Gameplay::ModulDefinition&in definition) const;
     int ReadLevel(BML::Gameplay::LevelState&out state) const;
     int ReadEnergy(BML::Gameplay::EnergyState&out state) const;
     int ReadHighScore(int&out score) const;
     int Catalog(BML::Gameplay::CatalogList@&out entries) const;
     int Checkpoints(BML::Gameplay::CheckpointList@&out entries) const;
     int Resetpoints(BML::Gameplay::ResetpointList@&out entries) const;
+    int RegisterBallType(const BML::Gameplay::BallTypeDefinition&in definition) const;
+    int RegisterFloorType(const BML::Gameplay::FloorTypeDefinition&in definition) const;
+    int RegisterModulBall(const BML::Gameplay::ModulBallDefinition&in definition) const;
+    int RegisterModulConvex(const BML::Gameplay::ModulConvexDefinition&in definition) const;
+    int RegisterTrafo(const BML::Gameplay::TrafoDefinition&in definition) const;
+    int RegisterModul(const BML::Gameplay::ModulDefinition&in definition) const;
 }
 
 class State {
@@ -2976,19 +2932,6 @@ class ResetpointList {
 }
 
 namespace BML {
-namespace Hook {
-BML::HookBlockRef@ Create(CKBehavior@ ownerScript, BML::HookBlockCallback@+ callback, const string&in name = "", int inputCount = 1, int outputCount = 1);
-
-BML::HookBlockRef@ InsertAfter(CKBehavior@ ownerScript, CKBehavior@ source, BML::HookBlockCallback@+ callback, const string&in name = "", int sourceOutput = 0, int targetInput = -1);
-
-BML::HookBlockRef@ InsertBefore(CKBehavior@ ownerScript, CKBehavior@ target, BML::HookBlockCallback@+ callback, const string&in name = "", int sourceOutput = -1, int targetInput = 0);
-
-BML::HookBlockRef@ InsertBetween(CKBehavior@ ownerScript, CKBehavior@ source, CKBehavior@ target, BML::HookBlockCallback@+ callback, const string&in name = "", int sourceOutput = 0, int targetInput = 0);
-
-}
-}
-
-namespace BML {
 namespace Path {
 bool Exists(const string&in path);
 
@@ -3017,21 +2960,17 @@ string RemoveExtension(const string&in path);
 
 namespace BML {
 namespace Physics {
-bool PhysicalizeConvex(CK3dEntity@ target, const BML::PhysicalizeDefinition&in definition, CKMesh@ mesh = null);
-
-bool PhysicalizeBall(CK3dEntity@ target, const BML::PhysicalizeDefinition&in definition, const VxVector&in center, float radius);
-
-bool PhysicalizeConcave(CK3dEntity@ target, const BML::PhysicalizeDefinition&in definition, CKMesh@ mesh = null);
-
-bool Unphysicalize(CK3dEntity@ target);
-
-bool SetForce(CK3dEntity@ target, const VxVector&in position, CK3dEntity@ positionReference, const VxVector&in direction, CK3dEntity@ directionReference, float force);
-
-bool ClearForce(CK3dEntity@ target);
-
-bool Impulse(CK3dEntity@ target, const VxVector&in position, CK3dEntity@ positionReference, const VxVector&in direction, CK3dEntity@ directionReference, float impulse);
-
-bool WakeUp(CK3dEntity@ target);
+class View {
+    bool IsValid() const;
+    bool PhysicalizeConvex(CK3dEntity@ target, const BML::PhysicalizeDefinition&in definition, CKMesh@ mesh = null) const;
+    bool PhysicalizeBall(CK3dEntity@ target, const BML::PhysicalizeDefinition&in definition, const VxVector&in center, float radius) const;
+    bool PhysicalizeConcave(CK3dEntity@ target, const BML::PhysicalizeDefinition&in definition, CKMesh@ mesh = null) const;
+    bool Unphysicalize(CK3dEntity@ target) const;
+    bool SetForce(CK3dEntity@ target, const VxVector&in position, CK3dEntity@ positionReference, const VxVector&in direction, CK3dEntity@ directionReference, float force) const;
+    bool ClearForce(CK3dEntity@ target) const;
+    bool Impulse(CK3dEntity@ target, const VxVector&in position, CK3dEntity@ positionReference, const VxVector&in direction, CK3dEntity@ directionReference, float impulse) const;
+    bool WakeUp(CK3dEntity@ target) const;
+}
 
 }
 }
@@ -3101,9 +3040,11 @@ class TimerState {
 
 namespace BML {
 namespace Text {
-CKBehavior@ Create2DText(CKBehavior@ ownerScript, CK2dEntity@ target, const BML::Text2DDefinition&in definition);
-
-CKBehavior@ Create2DText(CKBehavior@ ownerScript, CK2dEntity@ target, const BML::Text2DDefinition&in definition, CKMaterial@ backgroundMaterial, CKMaterial@ caretMaterial);
+class View {
+    bool IsValid() const;
+    CKBehavior@ Create2DText(CKBehavior@ ownerScript, CK2dEntity@ target, const BML::Text2DDefinition&in definition) const;
+    CKBehavior@ Create2DText(CKBehavior@ ownerScript, CK2dEntity@ target, const BML::Text2DDefinition&in definition, CKMaterial@ backgroundMaterial, CKMaterial@ caretMaterial) const;
+}
 
 }
 }

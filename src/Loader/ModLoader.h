@@ -57,7 +57,10 @@ public:
     std::uint64_t GetModRegistryRevision() const;
     ModRecord *ResolveModContext(BML_ModContextHandle context) const;
     ModRecord *ResolveModHandle(BML_ModHandle handle) const;
-    BML_ModContextHandle IssueModContext(ModRecord *mod);
+    BML_ModContextHandle IssueModContext(
+        ModRecord *mod,
+        BML::OwnerAdmission initialAdmission = BML::OwnerAdmission::Active);
+    bool PublishModContext(BML_ModContextHandle context) noexcept;
     bool RetireModContext(BML_ModContextHandle context) noexcept;
     NativeMod *FindNativeMod(const ModRecord *mod) const;
 
@@ -65,6 +68,7 @@ public:
     std::optional<ModDependency> ReadDependency(const ModRecord *, int index) const;
     std::string InvokedOwnerId() const;
     bool CanDispatchOwner(const ModRecord *) const;
+    bool AcceptsOwnerWork(const ModRecord *) const;
     void FailOwner(ModRecord *, int code, const char *operation);
     bool CanUseProvider(const ModRecord *consumer, const ModRecord *provider) const;
     bool HasLiveDependents(const ModRecord *provider) const;
@@ -132,8 +136,9 @@ public:
     bool PromoteFailedScriptModPlaceholder(BML::ScriptMod *mod, const std::string &oldId,
                                            const BML::ScriptModDefinition &candidate,
                                            std::string &diagnostic);
-    void RestoreFailedScriptModPlaceholder(BML::ScriptMod *mod, const std::string &currentId,
+    bool RestoreFailedScriptModPlaceholder(BML::ScriptMod *mod, const std::string &currentId,
                                            const BML::ScriptModDefinition &oldDefinition);
+    void EnsureScriptModDispatchable(ModRecord *mod);
     bool ReplaceScriptModDependencies(ModRecord *mod,
                                       const BML::ScriptModDefinition &definition) noexcept;
     BML::ScriptDevToolsService *GetScriptDevTools() const { return m_ScriptDevTools.get(); }

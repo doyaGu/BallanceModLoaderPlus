@@ -62,6 +62,7 @@ struct ScriptModReloadCandidate::State {
     ScriptModRuntime CandidateRuntime;
     bool Prepared = false;
     bool Committed = false;
+    bool PendingPublication = false;
     bool RolledBack = false;
     bool OldRuntimeRetained = false;
     bool RecoveryPromoted = false;

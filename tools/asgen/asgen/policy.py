@@ -91,6 +91,7 @@ FRAME_INDEPENDENT_FUNCTIONS = {
     "ColorConvertHSVtoRGB",
     "ColorConvertRGBtoHSV",
     "ColorConvertU32ToFloat4",
+    "GetKeyName",
     "GetVersion",
 }
 

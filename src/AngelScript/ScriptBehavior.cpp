@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <optional>
@@ -13,14 +14,18 @@
 #include <variant>
 #include <vector>
 
+#include "AngelScript/Bindings/ScriptBindingContext.h"
+#include "AngelScript/Bindings/ScriptBindingHelpers.h"
 #include "Api/BehaviorApi.h"
 #include "Api/ObjectRefs.h"
 #include "BML/Behavior.hpp"
 #include "CKAngelScriptAdapter.h"
 #include "Loader/ModContext.h"
 #include "ScriptFunctionSupport.h"
+#include "ScriptHookBlockService.h"
 #include "ScriptMod.h"
 #include "ScriptModRuntime.h"
+#include "ScriptRuntimeScope.h"
 
 namespace BML {
 
@@ -223,9 +228,15 @@ void ConstructValueObject(const CKGUID &type, CKObject *object,
                           ScriptBehaviorValue *self) {
     Authoring::Value value = Authoring::Value::Null(type);
     if (object) {
-        ModContext *context = BML_GetModContext();
-        const BML_ObjectRef reference = context
-            ? context->ObjectRefs().Issue(object) : BML_ObjectRef{};
+        ModContext *context = nullptr;
+        if (ScriptMod *mod = ScriptModRuntime::GetCurrentScriptMod())
+            context = mod->GetModContext();
+        ModContextLease fallbackLease;
+        if (!context)
+            context = fallbackLease.get();
+        const BML_ObjectRef reference =
+            context && context->IsMainThread() ? context->ObjectRefs().Issue(object)
+                                               : BML_ObjectRef{};
         if (!reference.Domain) {
             ScriptStringInterop::RaiseActiveException(
                 "Cannot reference the CKObject used by a Behavior Value.");
@@ -391,22 +402,32 @@ public:
     ModContext *Context = nullptr;
     ScriptMod *Owner = nullptr;
     std::string OwnerId;
+    std::weak_ptr<ScriptRuntimeScope> Scope;
     bool Active = false;
-    std::size_t CallbackHolders = 0;
+    bool Accepting = false;
+    bool Retired = true;
+    std::atomic<std::size_t> CallbackHolders{0};
     std::optional<Authoring::Session> Session;
     // Why Open failed at Bind. GetSession raises it for every later call.
     std::string SessionFailure;
     std::vector<std::weak_ptr<ScriptBehaviorResource>> Resources;
 
-    // Opens the one Session every Behavior value of this Script Mod shares.
-    // The caller check in bml.behavior OpenSession cannot tell Script Mods
-    // apart, so the Session is opened for OwnerId through the Loader.
     void Open() {
+        SessionFailure.clear();
+        BML_ModContextHandle ownerContext = 0;
+        if (auto scope = Scope.lock())
+            ownerContext = scope->Context;
+        else if (Owner)
+            ownerContext = Owner->OwnerContext();
+        if (ownerContext == 0) {
+            SessionFailure = "Open Behavior session failed: missing mod context handle.";
+            return;
+        }
         BML_BehaviorSession handle = nullptr;
         BML_BehaviorStatus status{};
         status.StructSize = sizeof(status);
-        const int code = BML::Api::OpenBehaviorSessionFor(
-            OwnerId, &handle, &status);
+        const int code =
+            BML::Api::BehaviorInterface().OpenSession(ownerContext, &handle, &status);
         if (code != BML_OK) {
             Authoring::Status failure;
             failure.Message.assign(
@@ -433,6 +454,26 @@ public:
                 "Behavior authoring is not active for this Script Mod.");
             return nullptr;
         }
+        if (!Accepting) {
+            ScriptStringInterop::RaiseActiveException(
+                "Behavior authoring is frozen for this Script Mod.");
+            return nullptr;
+        }
+        if (auto scope = Scope.lock()) {
+            ScriptRuntimeAccess access(Scope);
+            if (access.Code() != BML_OK) {
+                ScriptStringInterop::RaiseActiveException(
+                    "Behavior authoring is not active for this Script Mod.");
+                return nullptr;
+            }
+            if (access.CheckMutatingAdmission() != BML_OK) {
+                ScriptStringInterop::RaiseActiveException(
+                    "Behavior authoring is frozen for this Script Mod.");
+                return nullptr;
+            }
+        }
+        if (!Session && Context->AreModsLoaded())
+            Open();
         if (!Session) {
             ScriptStringInterop::RaiseActiveException(
                 SessionFailure.empty() ? "Behavior session is not open."
@@ -440,6 +481,14 @@ public:
             return nullptr;
         }
         return &*Session;
+    }
+
+    const Authoring::Session *PeekSession() {
+        if (!Active || !Context)
+            return nullptr;
+        if (!Session && Context->AreModsLoaded())
+            Open();
+        return Session ? &*Session : nullptr;
     }
 
     void Keep(const std::shared_ptr<ScriptBehaviorResource> &resource) {
@@ -455,10 +504,13 @@ public:
     }
 
     // Returns why retirement failed, or an empty string.
-    std::string Retire() {
-        if (!Active)
+    std::string Retire(bool *outRetryable = nullptr) {
+        if (outRetryable)
+            *outRetryable = false;
+        if (Retired)
             return {};
         Active = false;
+        Accepting = false;
         for (auto &weak : Resources) {
             if (auto resource = weak.lock())
                 resource->Retire();
@@ -467,18 +519,30 @@ public:
         Session.reset();
         SessionFailure.clear();
         std::string failure;
+        bool retryable = false;
         if (Context && !OwnerId.empty()) {
             const auto status = Context->RetireBehaviorOwner(OwnerId);
-            if (!status)
+            if (!status) {
                 failure = status.Message.empty()
                     ? "Failed to retire Script Behavior resources."
                     : status.Message;
+                using InternalError = decltype(status.Code);
+                retryable = status.Code == InternalError::Busy ||
+                            status.Code == InternalError::WrongThread;
+            }
         }
         if (failure.empty() &&
-            CallbackHolders != 0)
+            CallbackHolders.load(std::memory_order_acquire) != 0) {
             failure =
                 "Behavior callbacks remained referenced after owner retirement.";
-        Owner = nullptr;
+            retryable = true;
+        }
+        if (failure.empty()) {
+            Retired = true;
+            Owner = nullptr;
+        } else if (outRetryable) {
+            *outRetryable = retryable;
+        }
         return failure;
     }
 };
@@ -513,7 +577,12 @@ bool ReadSlotValues(const std::shared_ptr<ScriptBehaviorState> &state,
             "Cannot read Behavior SlotValue array size.");
         return false;
     }
-    if (!CKAngelScriptAdapter::IsArrayOf(api, array, "SlotValue", "BML::Behavior")) {
+    asIScriptEngine *expectedEngine =
+        state->Context && state->Context->GetScriptExtensionState()
+            ? state->Context->GetScriptExtensionState()->Engine
+            : nullptr;
+    if (!CKAngelScriptAdapter::IsArrayOf(
+            api, array, "SlotValue", "BML::Behavior", expectedEngine, false)) {
         ScriptStringInterop::RaiseActiveException(
             "Behavior SlotValue array expected array<SlotValue>.");
         return false;
@@ -3554,9 +3623,14 @@ void ReadInstallations(asIScriptGeneric *call) try {
     auto *type = engine->GetTypeInfoById(typeId);
     auto *element = engine->GetTypeInfoByName("BML::Behavior::Installation");
     constexpr int handleFlags = asTYPEID_OBJHANDLE | asTYPEID_HANDLETOCONST;
+    const char *typeName = type ? type->GetName() : nullptr;
+    const char *typeNs = type ? type->GetNamespace() : nullptr;
     if (typeId < 0 || (typeId & handleFlags) || !type || !element ||
-        type->GetSubTypeCount() != 1 || type->GetSubTypeId() != (element->GetTypeId() | asTYPEID_OBJHANDLE) ||
-        type != engine->GetTypeInfoByDecl("array<BML::Behavior::Installation@>")) {
+        type->GetEngine() != engine ||
+        !typeName || std::strcmp(typeName, "array") != 0 ||
+        (typeNs && typeNs[0] != '\0') ||
+        type->GetSubTypeCount() != 1 ||
+        type->GetSubTypeId(0) != (element->GetTypeId() | asTYPEID_OBJHANDLE)) {
         ScriptStringInterop::RaiseActiveException(
             "ReadInstallations expects an output array<BML::Behavior::Installation@>.");
         return;
@@ -3941,120 +4015,199 @@ ScriptBehaviorWatch *ScriptBehaviorGraph::WatchValue(
     }
 }
 
-ScriptBehaviorBlock *CurrentUse(const CKGUID &prototype) {
-    ScriptMod *mod = ScriptModRuntime::GetCurrentScriptMod();
-    if (!mod) {
-        ScriptStringInterop::RaiseActiveException(
-            "BML::Behavior::Use must be called by an active Script Mod.");
-        return nullptr;
-    }
-    return mod->UseBehavior(prototype);
-}
-
-ScriptBehaviorBlock *CurrentFind(const std::string &name,
-                                 const std::string &category,
-                                 const std::string &provider) {
-    ScriptMod *mod = ScriptModRuntime::GetCurrentScriptMod();
-    if (!mod) {
-        ScriptStringInterop::RaiseActiveException(
-            "BML::Behavior::Find must be called by an active Script Mod.");
-        return nullptr;
-    }
-    return mod->FindBehavior(name, category, provider);
-}
-
-ScriptBehaviorLayout *CurrentDescription(CKGUID prototype) {
-    ScriptMod *mod = ScriptModRuntime::GetCurrentScriptMod();
-    if (!mod) {
-        ScriptStringInterop::RaiseActiveException(
-            "BML::Behavior::Describe must be called by an active Script Mod.");
-        return nullptr;
-    }
-    return mod->DescribeBehavior(prototype);
-}
-
-ScriptBehaviorEdit *CurrentEdit() {
-    ScriptMod *mod = ScriptModRuntime::GetCurrentScriptMod();
-    if (!mod) {
-        ScriptStringInterop::RaiseActiveException(
-            "BML::Behavior::Edit must be created by an active Script Mod.");
-        return nullptr;
-    }
-    return mod->CreateBehaviorEdit();
-}
-
-ScriptBehaviorGraph *CurrentInspect(CKBehavior *graph, bool live) {
-    ScriptMod *mod = ScriptModRuntime::GetCurrentScriptMod();
-    if (!mod) {
-        ScriptStringInterop::RaiseActiveException(
-            "BML::Behavior::Inspect must be called by an active Script Mod.");
-        return nullptr;
-    }
-    return mod->InspectBehavior(graph, live);
-}
-
-ScriptBehaviorPlan *CurrentPlan(const std::string &name,
-                                const std::string &script,
-                                ScriptBehaviorEdit *edit, bool each) {
-    ScriptMod *mod = ScriptModRuntime::GetCurrentScriptMod();
-    if (!mod) {
-        ScriptStringInterop::RaiseActiveException(
-            "BML::Behavior::Plan must be created by an active Script Mod.");
-        return nullptr;
-    }
-    return mod->PlanBehavior(name, script, each, edit);
-}
-
-ScriptBehaviorScript *CurrentCreateScript(CKBeObject *owner,
-                                           const std::string &name,
-                                           ScriptBehaviorEdit *body,
-                                           int priority) {
-    ScriptMod *mod = ScriptModRuntime::GetCurrentScriptMod();
-    if (!mod) {
-        ScriptStringInterop::RaiseActiveException(
-            "BML::Behavior::CreateScript must be called by an active Script Mod.");
-        return nullptr;
-    }
-    return mod->CreateBehaviorScript(owner, name, body, priority);
-}
-
 ScriptBehaviorPlan *ScriptBehaviorEdit::Plan(
     const std::string &name, const std::string &script, bool each) {
-    if (!IsValid()) {
+    Authoring::Edit *body = Value();
+    Authoring::Session *session = m_State ? m_State->GetSession() : nullptr;
+    if (!IsValid() || !session || !body) {
         ScriptStringInterop::RaiseActiveException(
             "Create Behavior Plan requires a live Edit.");
         return nullptr;
     }
-    return CurrentPlan(name, script, this, each);
+    auto planned = session->Plan(
+        name, each ? Authoring::Scripts::Each(script)
+                   : Authoring::Scripts::One(script), *body);
+    if (!Accept("Create Behavior Plan", planned))
+        return nullptr;
+    try {
+        auto resource = std::make_shared<PlanResource>(std::move(planned).Value());
+        m_State->Keep(resource);
+        return NewScriptObject<ScriptBehaviorPlan>(
+            "Behavior Plan", m_State, std::move(resource));
+    } catch (const std::bad_alloc &) {
+        ScriptStringInterop::RaiseActiveException(
+            "Out of memory creating Behavior Plan.");
+        return nullptr;
+    }
 }
 
 ScriptBehaviorScript *ScriptBehaviorEdit::CreateScript(
     CKBeObject *owner, const std::string &name, int priority) {
-    if (!IsValid()) {
+    Authoring::Edit *edit = Value();
+    Authoring::Session *session = m_State ? m_State->GetSession() : nullptr;
+    if (!IsValid() || !session || !owner || !edit) {
         ScriptStringInterop::RaiseActiveException(
-            "Create Behavior Script requires a live Edit.");
+            !owner ? "Create Behavior Script requires a live owner."
+                   : "Create Behavior Script requires a live Edit.");
         return nullptr;
     }
-    return CurrentCreateScript(owner, name, this, priority);
+    auto created = session->CreateScript(owner, name, *edit, priority);
+    if (!Accept("Create Behavior Script", created))
+        return nullptr;
+    try {
+        auto resource = std::make_shared<ScriptResource>(std::move(created).Value());
+        m_State->Keep(resource);
+        return NewScriptObject<ScriptBehaviorScript>(
+            "Behavior Script", m_State, std::move(resource));
+    } catch (const std::bad_alloc &) {
+        ScriptStringInterop::RaiseActiveException(
+            "Out of memory creating Behavior Script.");
+        return nullptr;
+    }
+}
+
+class ScriptBehaviorView final : public ScriptView {
+public:
+    using ScriptView::ScriptView;
+
+    ScriptBehaviorBlock *Use(const CKGUID &prototype) const {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK) {
+            ScriptStringInterop::RaiseActiveException("BML::Behavior::Session is not active.");
+            return nullptr;
+        }
+        return access.Owner().UseBehavior(prototype);
+    }
+
+    ScriptBehaviorBlock *Find(const std::string &name,
+                              const std::string &category,
+                              const std::string &provider) const {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK) {
+            ScriptStringInterop::RaiseActiveException("BML::Behavior::Session is not active.");
+            return nullptr;
+        }
+        return access.Owner().FindBehavior(name, category, provider);
+    }
+
+    ScriptBehaviorLayout *Describe(const CKGUID &prototype) const {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK) {
+            ScriptStringInterop::RaiseActiveException("BML::Behavior::Session is not active.");
+            return nullptr;
+        }
+        return access.Owner().DescribeBehavior(prototype);
+    }
+
+    ScriptBehaviorEdit *Edit() const {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK) {
+            ScriptStringInterop::RaiseActiveException("BML::Behavior::Session is not active.");
+            return nullptr;
+        }
+        return access.Owner().CreateBehaviorEdit();
+    }
+
+    ScriptBehaviorGraph *Inspect(CKBehavior *graph, bool live) const {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK) {
+            ScriptStringInterop::RaiseActiveException("BML::Behavior::Session is not active.");
+            return nullptr;
+        }
+        return access.Owner().InspectBehavior(graph, live);
+    }
+
+    ScriptBehaviorScript *CreateScript(CKBeObject *owner,
+                                       const std::string &name,
+                                       ScriptBehaviorEdit *body,
+                                       int priority) const {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.Code() != BML_OK) {
+            ScriptStringInterop::RaiseActiveException("BML::Behavior::Session is not active.");
+            return nullptr;
+        }
+        return access.Owner().CreateBehaviorScript(owner, name, body, priority);
+    }
+
+    ScriptHookBlockRef *CreateHook(CKBehavior *ownerScript,
+                                   asIScriptFunction *callback,
+                                   const std::string &name,
+                                   int inputCount,
+                                   int outputCount) const {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.CheckMutatingAdmission() != BML_OK)
+            return nullptr;
+        return access.Owner().CreateScriptHookBlock(ownerScript, callback, name, inputCount,
+                                                    outputCount);
+    }
+
+    ScriptHookBlockRef *InsertHookAfter(CKBehavior *ownerScript,
+                                        CKBehavior *source,
+                                        asIScriptFunction *callback,
+                                        const std::string &name,
+                                        int sourceOutput,
+                                        int targetInput) const {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.CheckMutatingAdmission() != BML_OK)
+            return nullptr;
+        return access.Owner().InsertScriptHookBlockAfter(ownerScript, source, callback, name,
+                                                         sourceOutput, targetInput);
+    }
+
+    ScriptHookBlockRef *InsertHookBefore(CKBehavior *ownerScript,
+                                         CKBehavior *target,
+                                         asIScriptFunction *callback,
+                                         const std::string &name,
+                                         int sourceOutput,
+                                         int targetInput) const {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.CheckMutatingAdmission() != BML_OK)
+            return nullptr;
+        return access.Owner().InsertScriptHookBlockBefore(ownerScript, target, callback, name,
+                                                          sourceOutput, targetInput);
+    }
+
+    ScriptHookBlockRef *InsertHookBetween(CKBehavior *ownerScript,
+                                          CKBehavior *source,
+                                          CKBehavior *target,
+                                          asIScriptFunction *callback,
+                                          const std::string &name,
+                                          int sourceOutput,
+                                          int targetInput) const {
+        ScriptRuntimeAccess access(Ticket);
+        if (access.CheckMutatingAdmission() != BML_OK)
+            return nullptr;
+        return access.Owner().InsertScriptHookBlockBetween(ownerScript, source, target, callback,
+                                                           name, sourceOutput, targetInput);
+    }
+};
+
+ScriptBehaviorView *AttachScriptBehaviorView(ScriptRuntimeScope &scope,
+                                             const std::shared_ptr<ScriptRuntimeScope> &self) {
+    return Bindings::AttachOwnedView(scope, self, &ScriptRuntimeScope::Behavior);
 }
 
 ScriptBehaviorService::ScriptBehaviorService()
     : m_State(std::make_shared<ScriptBehaviorState>()) {}
 
-ScriptBehaviorService::~ScriptBehaviorService() { Release(); }
+ScriptBehaviorService::~ScriptBehaviorService() { (void)Release(); }
 
 bool ScriptBehaviorService::Bind(ModContext *context, ScriptMod *owner) {
     ScriptDiagnostic released;
-    Release(&released);
-    if (!released.Message.empty())
+    if (!Release(&released))
         return false;
     try {
         m_State = std::make_shared<ScriptBehaviorState>();
         m_State->Context = context;
         m_State->Owner = owner;
         m_State->OwnerId = owner && owner->GetID() ? owner->GetID() : "";
+        m_State->Scope = owner && owner->BorrowContextView()
+                             ? owner->BorrowContextView()->RuntimeScope()
+                             : std::weak_ptr<ScriptRuntimeScope>{};
         m_State->Active = context && owner && !m_State->OwnerId.empty() &&
             context->BehaviorSessions().RegisterOwner(m_State->OwnerId) != 0;
+        m_State->Accepting = m_State->Active;
+        m_State->Retired = !m_State->Active;
         if (m_State->Active)
             m_State->Open();
         return m_State->Active;
@@ -4063,26 +4216,52 @@ bool ScriptBehaviorService::Bind(ModContext *context, ScriptMod *owner) {
     }
 }
 
-void ScriptBehaviorService::Release(ScriptDiagnostic *diagnostic) {
+void ScriptBehaviorService::Freeze() {
+    if (m_State)
+        m_State->Accepting = false;
+}
+
+bool ScriptBehaviorService::Release(ScriptDiagnostic *diagnostic, bool *outRetryable) {
+    if (outRetryable)
+        *outRetryable = false;
     if (!m_State)
-        return;
+        return true;
     try {
-        const std::string failure = m_State->Retire();
-        if (!failure.empty() && diagnostic)
-            *diagnostic = MakeScriptDiagnostic(
-                ScriptDiagnosticPhase::Runtime, failure);
+        bool retryable = false;
+        const std::string failure = m_State->Retire(&retryable);
+        if (!failure.empty()) {
+            if (diagnostic)
+                *diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime, failure);
+            if (outRetryable)
+                *outRetryable = retryable;
+            return false;
+        }
+        return true;
     } catch (const std::exception &error) {
         if (diagnostic)
             *diagnostic = MakeScriptDiagnostic(
                 ScriptDiagnosticPhase::Runtime,
                 std::string("Failed to retire Script Behavior resources: ") +
                     error.what());
+        return false;
     } catch (...) {
         if (diagnostic)
             *diagnostic = MakeScriptDiagnostic(
                 ScriptDiagnosticPhase::Runtime,
                 "Failed to retire Script Behavior resources.");
+        return false;
     }
+}
+
+std::shared_ptr<void> ScriptBehaviorService::AcquireCallbackHolder() const {
+    if (!m_State)
+        return {};
+    std::shared_ptr<ScriptBehaviorState> state = m_State;
+    ++state->CallbackHolders;
+    return std::shared_ptr<void>(state.get(), [state](void *) {
+        if (state->CallbackHolders.load(std::memory_order_acquire) > 0)
+            --state->CallbackHolders;
+    });
 }
 
 std::size_t ScriptBehaviorService::GetActiveCount() const {
@@ -4097,8 +4276,7 @@ std::size_t ScriptBehaviorService::GetActiveCount() const {
 }
 
 const Authoring::Session *ScriptBehaviorService::GetSession() const {
-    return m_State && m_State->Active && m_State->Session
-        ? &*m_State->Session : nullptr;
+    return m_State ? m_State->PeekSession() : nullptr;
 }
 
 ScriptBehaviorBlock *ScriptBehaviorService::Use(CKGUID prototype) {

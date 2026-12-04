@@ -15,6 +15,7 @@
 #include "ScriptFunctionSupport.h"
 #include "ScriptImcRecord.h"
 #include "ScriptMod.h"
+#include "ScriptModContextView.h"
 
 namespace BML {
 
@@ -55,6 +56,7 @@ struct RequestEntry {
     int ImmediateStatus = BML_ERROR_BUSY;
     asIScriptFunction *Callback = nullptr;
     std::shared_ptr<ScriptImcRequestRef::Control> Control;
+    std::shared_ptr<ScriptControlTicket> Ticket;
 };
 
 struct TopicCookie {
@@ -68,10 +70,12 @@ struct SubscriptionEntry {
     BML_ImcPayloadTypeId ExpectedPayload = BML_IMC_INVALID_ID;
     asIScriptFunction *Callback = nullptr;
     std::shared_ptr<ScriptImcSubscriptionRef::Control> Control;
+    std::shared_ptr<ScriptControlTicket> Ticket;
     std::unique_ptr<TopicCookie> Cookie;
 };
 
 struct RpcCookie {
+    std::weak_ptr<ScriptImcServiceState> State;
     ScriptMod *Owner = nullptr;
     asIScriptFunction *Handler = nullptr;
     BML_ImcPayloadTypeId RequestPayload = BML_IMC_INVALID_ID;
@@ -87,6 +91,7 @@ struct RpcInvocation {
     explicit RpcInvocation(const RpcCookie *cookie) {
         if (!cookie)
             return;
+        State = cookie->State;
         Owner = cookie->Owner;
         Handler = cookie->Handler;
         RequestPayload = cookie->RequestPayload;
@@ -103,6 +108,7 @@ struct RpcInvocation {
     RpcInvocation(const RpcInvocation &) = delete;
     RpcInvocation &operator=(const RpcInvocation &) = delete;
 
+    std::weak_ptr<ScriptImcServiceState> State;
     ScriptMod *Owner = nullptr;
     asIScriptFunction *Handler = nullptr;
     BML_ImcPayloadTypeId RequestPayload = BML_IMC_INVALID_ID;
@@ -118,6 +124,7 @@ struct ProviderEntry {
     unsigned int Generation = 0;
     BML_ImcClient Client = nullptr;
     std::shared_ptr<ScriptImcProviderRef::Control> Control;
+    std::shared_ptr<ScriptControlTicket> Ticket;
     std::unordered_map<BML_ImcRpcId, RpcRegistrationEntry> Rpcs;
 };
 
@@ -208,41 +215,7 @@ bool ExecuteRpcCallback(const RpcInvocation &invocation, ScriptImcRecord &reques
 }
 
 int OnRpc(BML_ImcRpcId, const BML_ImcMessage *message,
-          BML_ImcResponse *response, void *userdata) {
-    const RpcInvocation invocation(static_cast<RpcCookie *>(userdata));
-    if (!invocation.Owner || !invocation.Handler)
-        return BML_ERROR_INVALID_PARAMETER;
-
-    ScriptImcRecord *request = nullptr;
-    if (invocation.RequestPayload == BML_IMC_INVALID_ID) {
-        if (message && (message->Size < sizeof(BML_ImcMessage) || message->DataSize != 0))
-            return BML_ERROR_MALFORMED_MESSAGE;
-        request = CreateScriptImcRecord();
-    } else {
-        if (!message || message->Size < sizeof(BML_ImcMessage))
-            return BML_ERROR_MALFORMED_MESSAGE;
-        if (message->PayloadType != invocation.RequestPayload)
-            return BML_ERROR_TYPE_MISMATCH;
-        request = ScriptImcRecord::Decode(*message);
-    }
-    if (!request)
-        return BML_ERROR_OUT_OF_MEMORY;
-    if (request->GetStatus() != BML_OK) {
-        const int status = request->GetStatus();
-        request->Release();
-        return status;
-    }
-
-    ScriptImcReply reply(invocation.ResponsePayload != BML_IMC_INVALID_ID);
-    ScriptDiagnostic diagnostic;
-    const bool executed = ExecuteRpcCallback(invocation, *request, reply, diagnostic);
-    request->Release();
-    if (!executed) {
-        invocation.Owner->RecordScriptDiagnostic(diagnostic);
-        return BML_ERROR_IMC_TARGET_EXECUTION_FAILED;
-    }
-    return reply.Commit(response, invocation.ResponsePayload);
-}
+          BML_ImcResponse *response, void *userdata);
 
 int FutureCompletionStatus(ImcRuntime &runtime, BML_ImcFuture future,
                            BML_ImcMessage &message) {
@@ -271,12 +244,14 @@ int FutureCompletionStatus(ImcRuntime &runtime, BML_ImcFuture future,
 
 } // namespace
 
-class ScriptImcServiceState final {
+class ScriptImcServiceState final : public std::enable_shared_from_this<ScriptImcServiceState> {
 public:
     ModContext *Context = nullptr;
     ScriptMod *Owner = nullptr;
+    std::weak_ptr<ScriptRuntimeScope> Scope;
     BML_ImcClient Client = nullptr;
     bool Active = false;
+    bool Accepting = false;
     int NextId = 1;
     unsigned int NextGeneration = 1;
     mutable std::mutex Mutex;
@@ -285,12 +260,12 @@ public:
     std::unordered_map<int, ProviderEntry> Providers;
     std::deque<PendingTopic> PendingTopics;
 
-    int EnsureClient() {
+    int EnsureClient(bool allowFrozen = false) {
         if (Client)
             return BML_OK;
-        if (!Active || !Context || !Owner)
+        if (!Active || (!allowFrozen && !Accepting) || !Context || !Owner)
             return BML_ERROR_FROZEN;
-        return Context->GetImcRuntime().OpenClient(Owner->GetID(), &Client);
+        return Context->GetImcRuntime().OpenClient(Owner->GetID(), &Client, Owner->OwnerContext());
     }
 
     int CancelRequest(int id, unsigned int generation) {
@@ -313,6 +288,8 @@ public:
             entry.Callback->Release();
         entry.Control->Status.store(BML_ERROR_CANCELLED, std::memory_order_release);
         entry.Control->Active.store(false, std::memory_order_release);
+        if (entry.Ticket)
+            entry.Ticket->Terminal = true;
         return BML_OK;
     }
 
@@ -334,6 +311,8 @@ public:
             entry.Callback->Release();
         entry.Control->Status.store(BML_ERROR_CANCELLED, std::memory_order_release);
         entry.Control->Active.store(false, std::memory_order_release);
+        if (entry.Ticket)
+            entry.Ticket->Terminal = true;
         return BML_OK;
     }
 
@@ -384,7 +363,7 @@ public:
         count = 0;
         if (topic.empty())
             return BML_ERROR_INVALID_PARAMETER;
-        int status = EnsureClient();
+        int status = EnsureClient(true);
         if (status != BML_OK)
             return status;
         ImcRuntime &imc = Context->GetImcRuntime();
@@ -414,6 +393,8 @@ public:
                 provider->second.Generation != generation ||
                 !provider->second.Client)
                 return BML_ERROR_INVALID_HANDLE;
+            if (!Accepting)
+                return BML_ERROR_FROZEN;
             providerClient = provider->second.Client;
         }
 
@@ -445,6 +426,7 @@ public:
         } catch (const std::bad_alloc &) {
             return BML_ERROR_OUT_OF_MEMORY;
         }
+        cookie->State = weak_from_this();
         cookie->Owner = Owner;
         cookie->Handler = handler;
         cookie->Handler->AddRef();
@@ -541,12 +523,59 @@ public:
             return status == BML_OK ? BML_ERROR_INVALID_HANDLE : status;
         provider->second.Control->Status.store(status, std::memory_order_release);
         provider->second.Control->Active.store(false, std::memory_order_release);
+        if (provider->second.Ticket)
+            provider->second.Ticket->Terminal = true;
         Providers.erase(provider);
         return status;
     }
 };
 
 namespace {
+
+int OnRpc(BML_ImcRpcId, const BML_ImcMessage *message,
+          BML_ImcResponse *response, void *userdata) {
+    const RpcInvocation invocation(static_cast<RpcCookie *>(userdata));
+    if (!invocation.Owner || !invocation.Handler)
+        return BML_ERROR_INVALID_PARAMETER;
+    std::shared_ptr<ScriptImcServiceState> state = invocation.State.lock();
+    if (!state || !invocation.Owner->CanDispatchScriptServiceCallback())
+        return BML_ERROR_IMC_PROVIDER_UNLOADED;
+    {
+        std::lock_guard<std::mutex> guard(state->Mutex);
+        if (!state->Active || !state->Accepting)
+            return BML_ERROR_IMC_PROVIDER_UNLOADED;
+    }
+
+    ScriptImcRecord *request = nullptr;
+    if (invocation.RequestPayload == BML_IMC_INVALID_ID) {
+        if (message && (message->Size < sizeof(BML_ImcMessage) || message->DataSize != 0))
+            return BML_ERROR_MALFORMED_MESSAGE;
+        request = CreateScriptImcRecord();
+    } else {
+        if (!message || message->Size < sizeof(BML_ImcMessage))
+            return BML_ERROR_MALFORMED_MESSAGE;
+        if (message->PayloadType != invocation.RequestPayload)
+            return BML_ERROR_TYPE_MISMATCH;
+        request = ScriptImcRecord::Decode(*message);
+    }
+    if (!request)
+        return BML_ERROR_OUT_OF_MEMORY;
+    if (request->GetStatus() != BML_OK) {
+        const int status = request->GetStatus();
+        request->Release();
+        return status;
+    }
+
+    ScriptImcReply reply(invocation.ResponsePayload != BML_IMC_INVALID_ID);
+    ScriptDiagnostic diagnostic;
+    const bool executed = ExecuteRpcCallback(invocation, *request, reply, diagnostic);
+    request->Release();
+    if (!executed) {
+        invocation.Owner->RecordScriptDiagnostic(diagnostic);
+        return BML_ERROR_IMC_TARGET_EXECUTION_FAILED;
+    }
+    return reply.Commit(response, invocation.ResponsePayload);
+}
 
 void OnTopic(BML_ImcTopicId, const BML_ImcMessage *message, void *userdata) {
     auto *cookie = static_cast<TopicCookie *>(userdata);
@@ -567,7 +596,8 @@ void OnTopic(BML_ImcTopicId, const BML_ImcMessage *message, void *userdata) {
                 pending.Bytes.assign(bytes, bytes + message->DataSize);
         }
         std::lock_guard<std::mutex> guard(state->Mutex);
-        if (state->Active && state->Subscriptions.find(cookie->SubscriptionId) != state->Subscriptions.end())
+        if (state->Active && state->Accepting &&
+            state->Subscriptions.find(cookie->SubscriptionId) != state->Subscriptions.end())
             state->PendingTopics.push_back(std::move(pending));
     } catch (const std::bad_alloc &) {
         try {
@@ -575,7 +605,7 @@ void OnTopic(BML_ImcTopicId, const BML_ImcMessage *message, void *userdata) {
             pending.SubscriptionId = cookie->SubscriptionId;
             pending.Status = BML_ERROR_OUT_OF_MEMORY;
             std::lock_guard<std::mutex> guard(state->Mutex);
-            if (state->Active)
+            if (state->Active && state->Accepting)
                 state->PendingTopics.push_back(std::move(pending));
         } catch (...) {
         }
@@ -642,19 +672,45 @@ void ScriptImcRequestRef::Release() {
 }
 
 bool ScriptImcRequestRef::IsValid() const {
+    if (Ticket) {
+        if (Ticket->Terminal)
+            return false;
+        ScriptRuntimeAccess access(*Ticket);
+        if (access.Code() != BML_OK)
+            return false;
+    }
     return m_Control && m_Control->Active.load(std::memory_order_acquire);
 }
 
 bool ScriptImcRequestRef::IsComplete() const {
+    if (Ticket) {
+        if (Ticket->Terminal)
+            return true;
+        ScriptRuntimeAccess access(*Ticket);
+        if (access.Code() != BML_OK)
+            return true;
+    }
     return !m_Control || !m_Control->Active.load(std::memory_order_acquire);
 }
 
 int ScriptImcRequestRef::GetStatus() const {
+    if (Ticket) {
+        ScriptRuntimeAccess access(*Ticket, true);
+        if (access.Code() != BML_OK)
+            return access.Code();
+    }
     return m_Control ? m_Control->Status.load(std::memory_order_acquire)
                      : BML_ERROR_INVALID_HANDLE;
 }
 
 int ScriptImcRequestRef::Cancel() {
+    if (Ticket) {
+        ScriptRuntimeAccess access(*Ticket, true);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (Ticket->Terminal)
+            return BML_ERROR_INVALID_HANDLE;
+    }
     std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
     return state && m_Control
                ? state->CancelRequest(m_Control->Id, m_Control->Generation)
@@ -673,16 +729,33 @@ void ScriptImcSubscriptionRef::Release() {
 }
 
 bool ScriptImcSubscriptionRef::IsValid() const {
+    if (Ticket) {
+        if (Ticket->Terminal)
+            return false;
+        ScriptRuntimeAccess access(*Ticket);
+        if (access.Code() != BML_OK)
+            return false;
+    }
     return m_Control && m_Control->Active.load(std::memory_order_acquire);
 }
 
 int ScriptImcSubscriptionRef::GetStatus() const {
+    if (Ticket) {
+        ScriptRuntimeAccess access(*Ticket, true);
+        if (access.Code() != BML_OK)
+            return access.Code();
+    }
     return m_Control ? m_Control->Status.load(std::memory_order_acquire)
                      : BML_ERROR_INVALID_HANDLE;
 }
 
 int ScriptImcSubscriptionRef::GetDroppedCount(std::uint64_t &count) const {
     count = 0;
+    if (Ticket) {
+        ScriptRuntimeAccess access(*Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+    }
     std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
     return state && m_Control
                ? state->DroppedCount(m_Control->Id, m_Control->Generation, count)
@@ -690,6 +763,13 @@ int ScriptImcSubscriptionRef::GetDroppedCount(std::uint64_t &count) const {
 }
 
 int ScriptImcSubscriptionRef::Cancel() {
+    if (Ticket) {
+        ScriptRuntimeAccess access(*Ticket, true);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (Ticket->Terminal)
+            return BML_ERROR_INVALID_HANDLE;
+    }
     std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
     return state && m_Control
                ? state->CancelSubscription(m_Control->Id, m_Control->Generation)
@@ -701,7 +781,7 @@ ScriptImcProviderRef::ScriptImcProviderRef(
     : m_State(std::move(state)), m_Control(std::move(control)) {}
 
 ScriptImcProviderRef::~ScriptImcProviderRef() {
-    Close();
+    (void)Close();
 }
 
 void ScriptImcProviderRef::AddRef() { ++m_RefCount; }
@@ -712,10 +792,22 @@ void ScriptImcProviderRef::Release() {
 }
 
 bool ScriptImcProviderRef::IsOpen() const {
+    if (Ticket) {
+        if (Ticket->Terminal)
+            return false;
+        ScriptRuntimeAccess access(*Ticket);
+        if (access.Code() != BML_OK)
+            return false;
+    }
     return m_Control && m_Control->Active.load(std::memory_order_acquire);
 }
 
 int ScriptImcProviderRef::GetStatus() const {
+    if (Ticket) {
+        ScriptRuntimeAccess access(*Ticket, true);
+        if (access.Code() != BML_OK)
+            return access.Code();
+    }
     return m_Control ? m_Control->Status.load(std::memory_order_acquire)
                      : BML_ERROR_INVALID_HANDLE;
 }
@@ -723,6 +815,12 @@ int ScriptImcProviderRef::GetStatus() const {
 int ScriptImcProviderRef::RegisterRpc(
     const std::string &route, const std::string &requestPayload,
     const std::string &responsePayload, asIScriptFunction *handler) {
+    if (Ticket) {
+        ScriptRuntimeAccess access(*Ticket);
+        const int admission = access.CheckMutatingAdmission();
+        if (admission != BML_OK)
+            return admission;
+    }
     std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
     if (!state || !m_Control || !IsOpen())
         return BML_ERROR_INVALID_HANDLE;
@@ -734,6 +832,13 @@ int ScriptImcProviderRef::RegisterRpc(
 }
 
 int ScriptImcProviderRef::UnregisterRpc(const std::string &route) {
+    if (Ticket) {
+        ScriptRuntimeAccess access(*Ticket, true);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (Ticket->Terminal)
+            return BML_ERROR_INVALID_HANDLE;
+    }
     std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
     if (!state || !m_Control || !IsOpen())
         return BML_ERROR_INVALID_HANDLE;
@@ -747,9 +852,15 @@ int ScriptImcProviderRef::Publish(const std::string &topic,
                                   const std::string &payload,
                                   const ScriptImcRecord &message,
                                   std::uint64_t &delivered) {
+    delivered = 0;
+    if (Ticket) {
+        ScriptRuntimeAccess access(*Ticket);
+        const int admission = access.CheckMutatingAdmission();
+        if (admission != BML_OK)
+            return admission;
+    }
     std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
     if (!state || !m_Control || !IsOpen()) {
-        delivered = 0;
         return BML_ERROR_INVALID_HANDLE;
     }
     const int status = state->Publish(topic, payload, message, delivered);
@@ -759,21 +870,35 @@ int ScriptImcProviderRef::Publish(const std::string &topic,
 
 int ScriptImcProviderRef::GetSubscriberCount(const std::string &topic,
                                              std::uint64_t &count) const {
+    count = 0;
+    if (Ticket) {
+        ScriptRuntimeAccess access(*Ticket);
+        if (access.Code() != BML_OK)
+            return access.Code();
+    }
     std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
     if (!state || !m_Control || !IsOpen()) {
-        count = 0;
         return BML_ERROR_INVALID_HANDLE;
     }
     return state->GetSubscriberCount(topic, count);
 }
 
 int ScriptImcProviderRef::Close() {
+    if (Ticket) {
+        ScriptRuntimeAccess access(*Ticket, true);
+        if (access.Code() != BML_OK)
+            return access.Code();
+        if (Ticket->Terminal)
+            return BML_ERROR_INVALID_HANDLE;
+    }
     if (!m_Control || !m_Control->Active.load(std::memory_order_acquire))
-        return BML_OK;
+        return BML_ERROR_INVALID_HANDLE;
     std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
     if (!state) {
         m_Control->Status.store(BML_ERROR_INVALID_HANDLE, std::memory_order_release);
         m_Control->Active.store(false, std::memory_order_release);
+        if (Ticket)
+            Ticket->Terminal = true;
         return BML_ERROR_INVALID_HANDLE;
     }
     const int status = state->CloseProvider(m_Control->Id, m_Control->Generation);
@@ -792,16 +917,30 @@ ScriptImcService::~ScriptImcService() {
 
 bool ScriptImcService::Bind(ModContext *context, ScriptMod *owner) {
     try {
-        Release(nullptr);
+        if (!Release(nullptr))
+            return false;
         auto state = std::make_shared<ScriptImcServiceState>();
         state->Context = context;
         state->Owner = owner;
+        state->Scope = owner && owner->BorrowContextView()
+                           ? owner->BorrowContextView()->RuntimeScope()
+                           : std::weak_ptr<ScriptRuntimeScope>{};
         state->Active = context && owner;
+        state->Accepting = state->Active;
         m_State = std::move(state);
         return m_State->Active;
     } catch (const std::bad_alloc &) {
         return false;
     }
+}
+
+void ScriptImcService::Freeze() {
+    std::shared_ptr<ScriptImcServiceState> state = m_State;
+    if (!state)
+        return;
+    std::lock_guard<std::mutex> guard(state->Mutex);
+    state->Accepting = false;
+    state->PendingTopics.clear();
 }
 
 int ScriptImcService::IsRpcAvailable(const std::string &route, bool &available) {
@@ -811,7 +950,7 @@ int ScriptImcService::IsRpcAvailable(const std::string &route, bool &available) 
         return BML_ERROR_INVALID_HANDLE;
     if (route.empty())
         return BML_ERROR_INVALID_PARAMETER;
-    int status = state->EnsureClient();
+    int status = state->EnsureClient(true);
     if (status != BML_OK)
         return status;
 
@@ -848,17 +987,20 @@ ScriptImcRequestRef *ScriptImcService::Call(
         ref = new (std::nothrow) ScriptImcRequestRef(state, control);
         if (!ref)
             return nullptr;
+        auto ticket = std::make_shared<ScriptControlTicket>(state->Scope.lock());
+        ref->Ticket = ticket;
         RequestEntry entry;
         entry.Generation = state->NextGeneration++;
         entry.Callback = callback;
         entry.Callback->AddRef();
         callbackRetained = true;
         entry.Control = control;
+        entry.Ticket = ticket;
         const int id = state->NextId++;
         control->Id = id;
         control->Generation = entry.Generation;
         std::lock_guard<std::mutex> guard(state->Mutex);
-        if (!state->Active) {
+        if (!state->Active || !state->Accepting) {
             entry.Callback->Release();
             callbackRetained = false;
             control->Status.store(BML_ERROR_FROZEN, std::memory_order_release);
@@ -937,12 +1079,15 @@ ScriptImcSubscriptionRef *ScriptImcService::Subscribe(
         ref = new (std::nothrow) ScriptImcSubscriptionRef(state, control);
         if (!ref)
             return nullptr;
+        auto ticket = std::make_shared<ScriptControlTicket>(state->Scope.lock());
+        ref->Ticket = ticket;
         SubscriptionEntry entry;
         entry.Generation = state->NextGeneration++;
         entry.Callback = callback;
         entry.Callback->AddRef();
         callbackRetained = true;
         entry.Control = control;
+        entry.Ticket = ticket;
         entry.Cookie = std::make_unique<TopicCookie>();
         const int id = state->NextId++;
         control->Id = id;
@@ -950,7 +1095,7 @@ ScriptImcSubscriptionRef *ScriptImcService::Subscribe(
         entry.Cookie->State = state;
         entry.Cookie->SubscriptionId = id;
         std::lock_guard<std::mutex> guard(state->Mutex);
-        if (!state->Active) {
+        if (!state->Active || !state->Accepting) {
             entry.Callback->Release();
             callbackRetained = false;
             control->Status.store(BML_ERROR_FROZEN, std::memory_order_release);
@@ -1046,11 +1191,14 @@ ScriptImcProviderRef *ScriptImcService::OpenProvider() {
         ref = new (std::nothrow) ScriptImcProviderRef(state, control);
         if (!ref)
             return nullptr;
+        auto ticket = std::make_shared<ScriptControlTicket>(state->Scope.lock());
+        ref->Ticket = ticket;
 
-        const int status = state->Active && state->Context && state->Owner
-                               ? state->Context->GetImcRuntime().OpenClient(
-                                     state->Owner->GetID(), &providerClient)
-                               : BML_ERROR_FROZEN;
+        const int status =
+            state->Active && state->Accepting && state->Context && state->Owner
+                ? state->Context->GetImcRuntime().OpenClient(
+                      state->Owner->GetID(), &providerClient, state->Owner->OwnerContext())
+                : BML_ERROR_FROZEN;
         control->Status.store(status, std::memory_order_release);
         if (status != BML_OK) {
             control->Active.store(false, std::memory_order_release);
@@ -1060,10 +1208,11 @@ ScriptImcProviderRef *ScriptImcService::OpenProvider() {
         ProviderEntry provider;
         provider.Client = providerClient;
         provider.Control = control;
+        provider.Ticket = ticket;
         bool inserted = false;
         {
             std::lock_guard<std::mutex> guard(state->Mutex);
-            if (state->Active) {
+            if (state->Active && state->Accepting) {
                 provider.Generation = state->NextGeneration++;
                 const int id = state->NextId++;
                 control->Id = id;
@@ -1096,7 +1245,7 @@ ScriptImcProviderRef *ScriptImcService::OpenProvider() {
 
 void ScriptImcService::ProcessQueuedCallbacks() {
     std::shared_ptr<ScriptImcServiceState> state = m_State;
-    if (!state || !state->Active || !state->Context)
+    if (!state || !state->Active || !state->Accepting || !state->Context)
         return;
     ImcRuntime &imc = state->Context->GetImcRuntime();
 
@@ -1194,10 +1343,13 @@ void ScriptImcService::ProcessQueuedCallbacks() {
     }
 }
 
-void ScriptImcService::Release(ScriptDiagnostic *diagnostic) {
-    std::shared_ptr<ScriptImcServiceState> state = std::move(m_State);
+bool ScriptImcService::Release(ScriptDiagnostic *diagnostic, bool *outRetryable) {
+    if (outRetryable)
+        *outRetryable = false;
+    std::shared_ptr<ScriptImcServiceState> state = m_State;
     if (!state)
-        return;
+        return true;
+
     std::unordered_map<int, RequestEntry> requests;
     std::unordered_map<int, SubscriptionEntry> subscriptions;
     std::unordered_map<int, ProviderEntry> providers;
@@ -1205,7 +1357,7 @@ void ScriptImcService::Release(ScriptDiagnostic *diagnostic) {
     BML_ImcClient client = nullptr;
     {
         std::lock_guard<std::mutex> guard(state->Mutex);
-        state->Active = false;
+        state->Accepting = false;
         context = state->Context;
         client = state->Client;
         requests.swap(state->Requests);
@@ -1213,53 +1365,126 @@ void ScriptImcService::Release(ScriptDiagnostic *diagnostic) {
         providers.swap(state->Providers);
         state->PendingTopics.clear();
     }
+
+    auto isRetryableStatus = [](int status) {
+        return status == BML_ERROR_BUSY || status == BML_ERROR_WRONG_THREAD ||
+               status == BML_ERROR_UNAVAILABLE;
+    };
+
     int releaseStatus = BML_OK;
+    bool allRetryable = true;
+    std::unordered_map<int, ProviderEntry> remainingProviders;
     for (auto &[id, provider] : providers) {
-        (void)id;
+        int status = BML_OK;
         if (context && provider.Client) {
-            const int status = context->GetImcRuntime().CloseClient(provider.Client);
-            if (releaseStatus == BML_OK && status != BML_OK &&
-                status != BML_ERROR_INVALID_HANDLE)
-                releaseStatus = status;
+            status = context->GetImcRuntime().CloseClient(provider.Client);
         }
+        if (status != BML_OK && status != BML_ERROR_INVALID_HANDLE) {
+            if (releaseStatus == BML_OK)
+                releaseStatus = status;
+            allRetryable = allRetryable && isRetryableStatus(status);
+            remainingProviders.emplace(id, std::move(provider));
+            continue;
+        }
+        provider.Client = nullptr;
         provider.Control->Status.store(BML_ERROR_CANCELLED, std::memory_order_release);
         provider.Control->Active.store(false, std::memory_order_release);
+        if (provider.Ticket)
+            provider.Ticket->Terminal = true;
     }
+
+    std::unordered_map<int, SubscriptionEntry> remainingSubscriptions;
     for (auto &[id, entry] : subscriptions) {
+        int status = BML_OK;
         if (context && entry.Subscription && client) {
-            const int status = context->GetImcRuntime().Unsubscribe(client, entry.Subscription);
-            if (releaseStatus == BML_OK && status != BML_OK && status != BML_ERROR_INVALID_HANDLE)
-                releaseStatus = status;
+            status = context->GetImcRuntime().Unsubscribe(client, entry.Subscription);
         }
-        if (entry.Callback)
+        if (status != BML_OK && status != BML_ERROR_INVALID_HANDLE) {
+            if (releaseStatus == BML_OK)
+                releaseStatus = status;
+            allRetryable = allRetryable && isRetryableStatus(status);
+            remainingSubscriptions.emplace(id, std::move(entry));
+            continue;
+        }
+        entry.Subscription = nullptr;
+        if (entry.Callback) {
             entry.Callback->Release();
+            entry.Callback = nullptr;
+        }
         entry.Control->Status.store(BML_ERROR_CANCELLED, std::memory_order_release);
         entry.Control->Active.store(false, std::memory_order_release);
+        if (entry.Ticket)
+            entry.Ticket->Terminal = true;
     }
+
+    std::unordered_map<int, RequestEntry> remainingRequests;
     for (auto &[id, entry] : requests) {
+        int status = BML_OK;
         if (context && entry.Future) {
             ImcRuntime &imc = context->GetImcRuntime();
-            imc.FutureCancel(entry.Future);
-            const int status = imc.FutureRelease(entry.Future);
-            if (releaseStatus == BML_OK && status != BML_OK && status != BML_ERROR_INVALID_HANDLE)
-                releaseStatus = status;
+            (void)imc.FutureCancel(entry.Future);
+            status = imc.FutureRelease(entry.Future);
         }
-        if (entry.Callback)
+        if (status != BML_OK && status != BML_ERROR_INVALID_HANDLE) {
+            if (releaseStatus == BML_OK)
+                releaseStatus = status;
+            allRetryable = allRetryable && isRetryableStatus(status);
+            remainingRequests.emplace(id, std::move(entry));
+            continue;
+        }
+        entry.Future = nullptr;
+        if (entry.Callback) {
             entry.Callback->Release();
+            entry.Callback = nullptr;
+        }
         entry.Control->Status.store(BML_ERROR_CANCELLED, std::memory_order_release);
         entry.Control->Active.store(false, std::memory_order_release);
+        if (entry.Ticket)
+            entry.Ticket->Terminal = true;
     }
-    if (context && client) {
+
+    bool clientClosed = (client == nullptr);
+    if (context && client && remainingSubscriptions.empty()) {
         const int status = context->GetImcRuntime().CloseClient(client);
-        if (releaseStatus == BML_OK && status != BML_OK && status != BML_ERROR_INVALID_HANDLE)
-            releaseStatus = status;
+        if (status == BML_OK || status == BML_ERROR_INVALID_HANDLE) {
+            clientClosed = true;
+        } else {
+            if (releaseStatus == BML_OK)
+                releaseStatus = status;
+            allRetryable = allRetryable && isRetryableStatus(status);
+        }
     }
-    if (diagnostic && releaseStatus != BML_OK) {
-        *diagnostic = MakeScriptDiagnostic(
-            ScriptDiagnosticPhase::Unload,
-            "IMC resources could not be released cleanly (status " +
-                std::to_string(releaseStatus) + ").");
+
+    const bool hasRemaining = !remainingProviders.empty() || !remainingSubscriptions.empty() ||
+                              !remainingRequests.empty() || !clientClosed;
+    {
+        std::lock_guard<std::mutex> guard(state->Mutex);
+        if (clientClosed)
+            state->Client = nullptr;
+        for (auto &[id, provider] : remainingProviders)
+            state->Providers.emplace(id, std::move(provider));
+        for (auto &[id, entry] : remainingSubscriptions)
+            state->Subscriptions.emplace(id, std::move(entry));
+        for (auto &[id, entry] : remainingRequests)
+            state->Requests.emplace(id, std::move(entry));
+        if (!hasRemaining)
+            state->Active = false;
     }
+
+    if (hasRemaining) {
+        if (outRetryable)
+            *outRetryable = releaseStatus != BML_OK && allRetryable;
+        if (diagnostic) {
+            *diagnostic = MakeScriptDiagnostic(
+                ScriptDiagnosticPhase::Unload,
+                "IMC resources could not be released cleanly (status " +
+                    std::to_string(releaseStatus) + ").");
+        }
+        return false;
+    }
+
+    m_State.reset();
+    return true;
 }
 
 std::size_t ScriptImcService::GetActiveCount() const {

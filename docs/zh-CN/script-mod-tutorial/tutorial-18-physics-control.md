@@ -16,10 +16,10 @@
 
 | API | 物理类比 | 效果 | 是否需要配套清理 |
 | --- | --- | --- | --- |
-| `BML::Physics::WakeUp(target)` | 推一下正在睡觉的人 | 让休眠对象重新参与仿真 | 不需要 |
-| `BML::Physics::Impulse(...)` | 用锤子敲一下 | 瞬间改变速度 | 不需要 |
-| `BML::Physics::SetForce(...)` | 开风扇 | 每帧持续施加力 | 必须 `ClearForce` |
-| `BML::Physics::ClearForce(target)` | 关风扇 | 停止持续力 | 不需要 |
+| `ctx.Physics().WakeUp(target)` | 推一下正在睡觉的人 | 让休眠对象重新参与仿真 | 不需要 |
+| `ctx.Physics().Impulse(...)` | 用锤子敲一下 | 瞬间改变速度 | 不需要 |
+| `ctx.Physics().SetForce(...)` | 开风扇 | 每帧持续施加力 | 必须 `ClearForce` |
+| `ctx.Physics().ClearForce(target)` | 关风扇 | 停止持续力 | 不需要 |
 
 ### WakeUp：唤醒休眠
 
@@ -28,7 +28,7 @@
 但是，如果你想推一个已经休眠的球，必须先唤醒它。否则 Impulse 和 SetForce 可能没有效果（引擎认为它在睡觉，不参与本帧计算）。
 
 ```angelscript
-bool ok = BML::Physics::WakeUp(spawnedBall);
+bool ok = ctx.Physics().WakeUp(spawnedBall);
 ```
 
 返回 `true` 表示成功唤醒。`false` 表示对象可能未物理化或已无效。
@@ -38,7 +38,7 @@ bool ok = BML::Physics::WakeUp(spawnedBall);
 ### Impulse：瞬间推力
 
 ```angelscript
-bool ok = BML::Physics::Impulse(
+bool ok = ctx.Physics().Impulse(
     spawnedBall,                        // 目标对象
     VxVector(0.0f, 0.0f, 0.0f), null,  // 作用位置, 位置参考系
     VxVector(3.0f, 0.0f, 0.0f), null,  // 方向, 方向参考系
@@ -65,7 +65,7 @@ bool ok = BML::Physics::Impulse(
 ### SetForce：持续力
 
 ```angelscript
-bool ok = BML::Physics::SetForce(
+bool ok = ctx.Physics().SetForce(
     spawnedBall,
     VxVector(0.0f, 0.0f, 0.0f), null,   // 作用位置, 位置参考系
     VxVector(1.0f, 0.0f, 0.0f), null,    // 方向, 方向参考系
@@ -82,7 +82,7 @@ bool ok = BML::Physics::SetForce(
 ### ClearForce：停止持续力
 
 ```angelscript
-BML::Physics::ClearForce(spawnedBall);
+ctx.Physics().ClearForce(spawnedBall);
 ```
 
 调用后，之前 SetForce 施加的力立刻消失。球不会瞬间停下，它保留已有的速度（惯性），但不再加速。之后会在摩擦和阻尼作用下逐渐减速停住。
@@ -166,7 +166,7 @@ class ControlBall {
             return;
         }
 
-        bool ok = BML::Physics::WakeUp(spawnedBall);
+        bool ok = ctx.Physics().WakeUp(spawnedBall);
         ctx.Log().Info("WakeUp ok=" + BoolText(ok));
     }
 
@@ -176,8 +176,8 @@ class ControlBall {
             return;
         }
 
-        BML::Physics::WakeUp(spawnedBall);
-        bool ok = BML::Physics::Impulse(
+        ctx.Physics().WakeUp(spawnedBall);
+        bool ok = ctx.Physics().Impulse(
             spawnedBall,
             VxVector(0.0f, 0.0f, 0.0f), null,
             direction, null,
@@ -195,7 +195,7 @@ class ControlBall {
 
         ClearBallForce(ctx, "replace");
 
-        bool ok = BML::Physics::SetForce(
+        bool ok = ctx.Physics().SetForce(
             spawnedBall,
             VxVector(0.0f, 0.0f, 0.0f), null,
             VxVector(1.0f, 0.0f, 0.0f), null,
@@ -213,8 +213,8 @@ class ControlBall {
     private void ClearBallForce(const BML::Context &in ctx, const string &in reason) {
         if (!forceActive) return;
 
-        if (spawnedBall !is null && BML::CK::IsValid(spawnedBall)) {
-            BML::Physics::ClearForce(spawnedBall);
+        if (spawnedBall !is null && ctx.Engine().IsValid(spawnedBall)) {
+            ctx.Physics().ClearForce(spawnedBall);
         }
 
         forceActive = false;
@@ -240,33 +240,33 @@ class ControlBall {
         options.MasterName = "Tutorial_ControlBall";  options.AddToScene = true;
         options.ReuseMeshes = true;  options.ReuseMaterials = true;  options.Dynamic = true;
 
-        BML::ObjectLoadResult@ result = BML::CK::LoadObject(options);
+        BML::ObjectLoadResult@ result = ctx.Engine().LoadObject(options);
         if (result is null || !result.Success || result.Count <= 0) { ctx.Log().Warn("Load failed"); return; }
         @spawnedBall = FindFirstEntity(result);
         if (spawnedBall is null) return;
 
         CK3dEntity@ playerBall = BorrowActiveBall(ctx);
-        if (playerBall !is null && BML::CK::IsValid(playerBall)) {
-            VxVector pos = BML::CK::GetPosition(playerBall);
-            pos.y += 5.0f;  BML::CK::SetPosition(spawnedBall, pos);
-        } else { BML::CK::SetPosition(spawnedBall, VxVector(0.0f, 10.0f, 0.0f)); }
+        if (playerBall !is null && ctx.Engine().IsValid(playerBall)) {
+            VxVector pos = ctx.Engine().GetPosition(playerBall);
+            pos.y += 5.0f;  ctx.Engine().SetPosition(spawnedBall, pos);
+        } else { ctx.Engine().SetPosition(spawnedBall, VxVector(0.0f, 10.0f, 0.0f)); }
 
         BML::PhysicalizeDefinition physics;
         physics.Fixed = false;  physics.Friction = 0.6f;  physics.Elasticity = 0.2f;
         physics.Mass = 2.0f;  physics.EnableCollision = true;
         physics.LinearDamp = 0.6f;  physics.RotDamp = 0.1f;
         physics.CollisionSurface = "P_Ball_Wood_Mesh";
-        BML::Physics::PhysicalizeBall(spawnedBall, physics, VxVector(0.0f, 0.0f, 0.0f), 2.0f);
-        BML::CK::Show(spawnedBall, CKSHOW, true);
+        ctx.Physics().PhysicalizeBall(spawnedBall, physics, VxVector(0.0f, 0.0f, 0.0f), 2.0f);
+        ctx.Engine().Show(spawnedBall, CKSHOW, true);
         ctx.HUD().ShowMessage("Ball spawned.");
     }
 
     private void CleanupBall(const BML::Context &in ctx) {
         ClearBallForce(ctx, "cleanup");
         if (spawnedBall is null) return;
-        if (BML::CK::IsValid(spawnedBall)) {
-            BML::Physics::Unphysicalize(spawnedBall);
-            BML::CK::Show(spawnedBall, CKHIDE, true);
+        if (ctx.Engine().IsValid(spawnedBall)) {
+            ctx.Physics().Unphysicalize(spawnedBall);
+            ctx.Engine().Show(spawnedBall, CKHIDE, true);
         }
         @spawnedBall = null;
     }
@@ -276,11 +276,11 @@ class ControlBall {
         BML::ObjectRef currentLevelRef;
         CKObject@ currentLevelObject;
         if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
             @currentLevel = cast<CKDataArray>(currentLevelObject);
         if (currentLevel is null) return null;
 
-        int col = BML::CK::FindColumn(currentLevel, "ActiveBall");
+        int col = ctx.Engine().FindColumn(currentLevel, "ActiveBall");
         if (col < 0) return null;
 
         CKObject@ object = currentLevel.GetElementObject(0, col);

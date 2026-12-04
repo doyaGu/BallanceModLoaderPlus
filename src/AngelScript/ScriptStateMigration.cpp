@@ -1,5 +1,9 @@
 #include "ScriptStateMigration.h"
 
+#include <angelscript.h>
+#include <cstring>
+#include <thread>
+
 #include "ScriptModRuntime.h"
 
 namespace BML {
@@ -19,16 +23,24 @@ struct MigrateStateArgs {
 
 class ScriptStateBagAccessScope {
 public:
-    explicit ScriptStateBagAccessScope(ScriptStateBag *state)
+    ScriptStateBagAccessScope(ScriptStateBag *state,
+                              const ScriptMod *owner,
+                              ScriptModReloadPhase phase)
         : m_State(state),
-          m_PreviousAccess(state ? state->IsScriptAccessEnabled() : false) {
-        if (m_State)
-            m_State->SetScriptAccessEnabled(true);
+          m_PreviousAuth(state ? state->GetAuthorization() : ScriptStateBagAuthorization{}) {
+        if (m_State) {
+            ScriptStateBagAuthorization auth;
+            auth.Enabled = true;
+            auth.AuthorizedOwner = owner;
+            auth.AuthorizedPhase = phase;
+            auth.AuthorizedThread = std::this_thread::get_id();
+            m_State->SetAuthorization(auth);
+        }
     }
 
     ~ScriptStateBagAccessScope() {
         if (m_State)
-            m_State->SetScriptAccessEnabled(m_PreviousAccess);
+            m_State->SetAuthorization(m_PreviousAuth);
     }
 
     ScriptStateBagAccessScope(const ScriptStateBagAccessScope &) = delete;
@@ -36,7 +48,7 @@ public:
 
 private:
     ScriptStateBag *m_State = nullptr;
-    bool m_PreviousAccess = false;
+    ScriptStateBagAuthorization m_PreviousAuth;
 };
 
 static CKAS_STATUS WriteStateOnlyArgs(CKAngelScriptArgWriter *writer, void *userData) {
@@ -62,6 +74,7 @@ static CKAS_STATUS WriteMigrateStateArgs(CKAngelScriptArgWriter *writer, void *u
 static bool CallOptionalStateMethod(CKContext *context,
                                     ScriptModRuntime &runtime,
                                     const char *decl,
+                                    ScriptModReloadPhase phase,
                                     ScriptStateBag &state,
                                     CKAngelScriptWriteArgsCallback writeArgs,
                                     void *userData,
@@ -79,7 +92,7 @@ static bool CallOptionalStateMethod(CKContext *context,
     call.UserData = userData;
     call.Phase = ScriptDiagnosticPhase::Runtime;
     call.FailurePrefix = failurePrefix;
-    ScriptStateBagAccessScope stateAccess(&state);
+    ScriptStateBagAccessScope stateAccess(&state, runtime.GetOwner(), phase);
     const bool ok = runtime.CallMethod(context, call, diagnostic);
     called = ok;
 
@@ -92,6 +105,26 @@ static bool CallOptionalStateMethod(CKContext *context,
         return false;
     }
     return true;
+}
+
+static asITypeInfo *FindModuleClassType(asIScriptModule *module,
+                                        const std::string &classNamespace,
+                                        const std::string &className) {
+    if (!module || className.empty())
+        return nullptr;
+    const asUINT count = module->GetObjectTypeCount();
+    for (asUINT i = 0; i < count; ++i) {
+        asITypeInfo *type = module->GetObjectTypeByIndex(i);
+        if (!type)
+            continue;
+        const char *ns = type->GetNamespace();
+        const char *name = type->GetName();
+        if (name && className == name &&
+            classNamespace == (ns ? ns : "")) {
+            return type;
+        }
+    }
+    return nullptr;
 }
 
 static bool HasStateMethod(CKContext *context,
@@ -124,6 +157,7 @@ bool ScriptStateMigration::Save(CKContext *context,
     return CallOptionalStateMethod(context,
                                    runtime,
                                    SaveStateDecl,
+                                   ScriptModReloadPhase::SaveState,
                                    state,
                                    WriteStateOnlyArgs,
                                    &args,
@@ -142,6 +176,7 @@ bool ScriptStateMigration::Migrate(CKContext *context,
     return CallOptionalStateMethod(context,
                                    runtime,
                                    MigrateStateDecl,
+                                   ScriptModReloadPhase::MigrateState,
                                    state,
                                    WriteMigrateStateArgs,
                                    &args,
@@ -159,6 +194,7 @@ bool ScriptStateMigration::Restore(CKContext *context,
     return CallOptionalStateMethod(context,
                                    runtime,
                                    RestoreStateDecl,
+                                   ScriptModReloadPhase::RestoreState,
                                    state,
                                    WriteStateOnlyArgs,
                                    &args,
@@ -196,6 +232,37 @@ bool ScriptStateMigration::HasRestoreHook(CKContext *context,
     if (!HasStateMethod(context, runtime, RestoreStateDecl, hasRestore, diagnostic))
         return false;
 
+    available = hasMigrate || hasRestore;
+    return true;
+}
+
+bool ScriptStateMigration::HasRestoreHookOnType(CKContext *context,
+                                                ScriptModRuntime &runtime,
+                                                const std::string &classNamespace,
+                                                const std::string &className,
+                                                bool &available,
+                                                ScriptDiagnostic &diagnostic) {
+    available = false;
+    if (runtime.HasObject())
+        return HasRestoreHook(context, runtime, available, diagnostic);
+
+    asIScriptEngine *engine = runtime.BorrowEngine(context, &diagnostic);
+    if (!engine)
+        return false;
+    asIScriptModule *module = engine->GetModule(runtime.GetModuleName().c_str());
+    if (!module) {
+        diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::MethodLookup,
+                                          "Candidate script module is not loaded.");
+        return false;
+    }
+    asITypeInfo *type = FindModuleClassType(module, classNamespace, className);
+    if (!type) {
+        diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::MethodLookup,
+                                          "Candidate script mod entry class was not found in module.");
+        return false;
+    }
+    const bool hasMigrate = type->GetMethodByDecl(MigrateStateDecl) != nullptr;
+    const bool hasRestore = type->GetMethodByDecl(RestoreStateDecl) != nullptr;
     available = hasMigrate || hasRestore;
     return true;
 }

@@ -60,13 +60,13 @@ CK3dEntity@ entity;
 BML::ObjectRef entityRef;
 CKObject@ entityObject;
 if (ctx.Scene().FindObject("P_Extra_Point_01", CKCID_3DENTITY, entityRef) == BML::ERROR_OK &&
-    BML::Engine::BorrowObject(ctx, entityRef, CKCID_3DENTITY, entityObject) == BML::ERROR_OK)
+    ctx.Engine().BorrowObject(entityRef, CKCID_3DENTITY, entityObject) == BML::ERROR_OK)
     @entity = cast<CK3dEntity>(entityObject);
 CKGroup@ group;
 BML::ObjectRef groupRef;
 CKObject@ groupObject;
 if (ctx.Scene().FindObject("PC_Checkpoints", CKCID_GROUP, groupRef) == BML::ERROR_OK &&
-    BML::Engine::BorrowObject(ctx, groupRef, CKCID_GROUP, groupObject) == BML::ERROR_OK)
+    ctx.Engine().BorrowObject(groupRef, CKCID_GROUP, groupObject) == BML::ERROR_OK)
     @group = cast<CKGroup>(groupObject);
 ```
 
@@ -103,8 +103,8 @@ class FindDemo {
             return;
         }
 
-        string name = BML::CK::GetName(ball);
-        int id = BML::CK::GetId(ball);
+        string name = ctx.Engine().GetName(ball);
+        int id = ctx.Engine().GetId(ball);
         ctx.Log().Info("ActiveBall: " + name + " id=" + id);
     }
 
@@ -113,11 +113,11 @@ class FindDemo {
         BML::ObjectRef currentLevelRef;
         CKObject@ currentLevelObject;
         if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
             @currentLevel = cast<CKDataArray>(currentLevelObject);
         if (currentLevel is null) return null;
 
-        int col = BML::CK::FindColumn(currentLevel, "ActiveBall");
+        int col = ctx.Engine().FindColumn(currentLevel, "ActiveBall");
         if (col < 0) return null;
 
         CKObject@ object = currentLevel.GetElementObject(0, col);
@@ -129,7 +129,7 @@ class FindDemo {
         BML::ObjectRef checkpointsRef;
         CKObject@ checkpointsObject;
         if (ctx.Scene().FindObject("PC_Checkpoints", CKCID_GROUP, checkpointsRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, checkpointsRef, CKCID_GROUP, checkpointsObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(checkpointsRef, CKCID_GROUP, checkpointsObject) == BML::ERROR_OK)
             @checkpoints = cast<CKGroup>(checkpointsObject);
         if (checkpoints is null) {
             ctx.Log().Info("PC_Checkpoints not found");
@@ -142,7 +142,7 @@ class FindDemo {
         for (int i = 0; i < count; i++) {
             CKBeObject@ member = checkpoints.GetObject(i);
             if (member !is null) {
-                ctx.Log().Info("  [" + i + "] " + BML::CK::GetName(member));
+                ctx.Log().Info("  [" + i + "] " + ctx.Engine().GetName(member));
             }
         }
     }
@@ -156,7 +156,7 @@ class FindDemo {
 
 **FindBall**：从 `CurrentLevel` 表里取 `ActiveBall` 列。Ballance 的玩家球会在木球、纸球、石球之间切换，实际对象名可能是 `Ball_Wood`、`Ball_Paper` 或 `Ball_Stone`。不要写死其中一个名字；运行时表里记录的才是当前正在控制的球。
 
-**BorrowActiveBall**：通过 `ctx.Scene().FindObject` 和 `BML::Engine::BorrowObject` 取得当前关卡状态表；`FindColumn(..., "ActiveBall")` 找到活动球所在列；`GetElementObject(0, col)` 读取这一格里的 CK 对象；最后用 `cast<CK3dEntity>` 转成 3D 实体。
+**BorrowActiveBall**：通过 `ctx.Scene().FindObject` 和 `ctx.Engine().BorrowObject` 取得当前关卡状态表；`ctx.Engine().FindColumn(..., "ActiveBall")` 找到活动球所在列；`GetElementObject(0, col)` 读取这一格里的 CK 对象；最后用 `cast<CK3dEntity>` 转成 3D 实体。
 
 **FindGroup**：`PC_Checkpoints` 是 Ballance 里包含检查点标记的组。`checkpoints.GetObjectCount()` 返回成员数量，`checkpoints.GetObject(i)` 按索引取出第 i 个成员。
 
@@ -167,9 +167,9 @@ class FindDemo {
 找到对象后，最基础的三项信息：
 
 ```angelscript
-string name = BML::CK::GetName(object);    // 对象名
-int id = BML::CK::GetId(object);           // 运行时编号
-int classId = BML::CK::GetClassId(object); // 类型编号
+string name = ctx.Engine().GetName(object);    // 对象名
+int id = ctx.Engine().GetId(object);           // 运行时编号
+int classId = ctx.Engine().GetClassId(object); // 类型编号
 ```
 
 关于 ID 的重要说明：`id` 每次运行都会变。同一个球在这次启动时 id 可能是 1234，下次启动可能是 5678。不要在逻辑里写死 ID。要定位对象，始终用名字。
@@ -194,14 +194,14 @@ for (int i = 0; i < count; i++) {
 }
 ```
 
-`GetObjectCount()` 和 `GetObject(i)` 是 `CKGroup` 自身的成员方法（由 CKAS 绑定提供），直接在 group 对象上调用。这和读取名字用的 `BML::CK::GetName(obj)` 不同，后者是 BML 命名空间下的全局函数。
+`GetObjectCount()` 和 `GetObject(i)` 是 `CKGroup` 自身的成员方法（由 CKAS 绑定提供），直接在 group 对象上调用。这和读取名字用的 `ctx.Engine().GetName(obj)` 不同，后者是挂在当前 `BML::Context` 上的引擎视图方法。
 
 `GetObject(i)` 的返回类型是 `CKBeObject@`，这是 Virtools 对象体系中一个通用基类。如果你知道组里的成员都是 3D 实体，可以用 `cast<CK3dEntity>(member)` 转型：
 
 ```angelscript
 CK3dEntity@ entity = cast<CK3dEntity>(member);
 if (entity !is null) {
-    VxVector pos = BML::CK::GetPosition(entity);
+    VxVector pos = ctx.Engine().GetPosition(entity);
 }
 ```
 

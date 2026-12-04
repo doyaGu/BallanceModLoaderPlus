@@ -35,8 +35,18 @@ const char *CKAngelScriptAdapter::StatusName(CKAS_STATUS) {
 
 namespace BML {
 
-bool CommandContext::RegisterCommand(const void *, std::shared_ptr<CommandRecord>) {
+bool CommandContext::RegisterCommand(const void *, std::shared_ptr<CommandRecord>, bool) {
     return false;
+}
+
+void CommandContext::PublishCommands(const void *) {}
+
+bool CommandContext::HasCommand(const char *) const {
+    return false;
+}
+
+CommandRecord *CommandContext::FindCommandByImplementation(const void *) const {
+    return nullptr;
 }
 
 bool CommandContext::IsValidCommandAlias(const char *alias) {
@@ -104,11 +114,12 @@ void ScriptMod::LeaveScriptCall() const {}
 // live owner/thread and runtime retirement checks run in the Player probe.
 ModContextLease::ModContextLease() = default;
 ModContextLease::~ModContextLease() = default;
-BML::ScriptRuntimeAccess::ScriptRuntimeAccess(const BML::ScriptControlTicket &ticket, bool ending) {
-    m_Code = (!ending && ticket.Terminal) ? BML_ERROR_INVALID_HANDLE : BML_OK;
+BML::ScriptRuntimeAccess::ScriptRuntimeAccess(const BML::ScriptControlTicket &ticket, bool) {
+    m_Code = ticket.Terminal ? BML_ERROR_INVALID_HANDLE : BML_OK;
 }
 NativeMod *ModLoader::FindNativeMod(const ModRecord *) const { return nullptr; }
 bool ModLoader::CanDispatchOwner(const ModRecord *) const { return false; }
+bool ModLoader::AcceptsOwnerWork(const ModRecord *) const { return false; }
 ModRecord *ModLoader::FindMod(const char *) const { return nullptr; }
 BML_ObjectRef BML::ObjectRefs::Issue(CKObject *) noexcept { return {}; }
 CKObject *BML::ObjectRefs::Resolve(BML_ObjectRef) const noexcept { return nullptr; }

@@ -10,21 +10,21 @@ DataArray 就是游戏内的电子表格。它有行有列，每个单元格可�
 
 ```text
 第一步：按名字获取表的句柄
-  -> ctx.Scene().FindObject("表名", CKCID_DATAARRAY, out) -> BML::Engine::BorrowObject
+  -> ctx.Scene().FindObject("表名", CKCID_DATAARRAY, out) -> ctx.Engine().BorrowObject
   -> 返回 CKDataArray@ 或 null
 
 第二步：确认表存在且有数据
   -> 检查 null
-  -> BML::CK::GetRowCount(table) 确认有行
+  -> ctx.Engine().GetRowCount(table) 确认有行
 
 第三步：定位要读的列
-  -> BML::CK::FindColumn(table, "列名") 返回列号
+  -> ctx.Engine().FindColumn(table, "列名") 返回列号
   -> 或者直接用已知的列号
 
 第四步：读取单元格的值
-  -> BML::CK::GetInt(table, row, col, defaultValue)
-  -> BML::CK::GetString(table, row, col, defaultValue)
-  -> BML::CK::GetFloat(table, row, col, defaultValue)
+  -> ctx.Engine().GetInt(table, row, col, defaultValue)
+  -> ctx.Engine().GetString(table, row, col, defaultValue)
+  -> ctx.Engine().GetFloat(table, row, col, defaultValue)
 ```
 
 最后一个参数 `defaultValue` 是安全网：如果读取失败（行号越界、列号错误、类型不匹配），函数返回这个默认值而不是崩溃。
@@ -44,7 +44,7 @@ DataArray 就是游戏内的电子表格。它有行有列，每个单元格可�
 | 4 | Activation Phase? | parameter | 小节切换中的内部状态标记 | `FALSE` |
 | 5 | Points | int | 当前得分 | 0 |
 
-对象和参数列不是字符串列，但用 `BML::CK::GetString` 可以把它们转成适合显示和写日志的文本。后面的代码读 `ActiveBall`、`CurrentResetpoint` 时就是这个用途。
+对象和参数列不是字符串列，但用 `ctx.Engine().GetString` 可以把它们转成适合显示和写日志的文本。后面的代码读 `ActiveBall`、`CurrentResetpoint` 时就是这个用途。
 
 玩第一关时，这些值会随游戏进程变化：
 
@@ -60,23 +60,23 @@ void HandleStartLevel(const BML::Context &in ctx) {
     BML::ObjectRef tableRef;
     CKObject@ tableObject;
     if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
-        BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
+        ctx.Engine().BorrowObject(tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
         @table = cast<CKDataArray>(tableObject);
     if (table is null) {
         ctx.Log().Info("CurrentLevel not found");
         return;
     }
 
-    int rows = BML::CK::GetRowCount(table);
+    int rows = ctx.Engine().GetRowCount(table);
     if (rows < 1) {
         ctx.Log().Info("CurrentLevel has no rows");
         return;
     }
 
     // 用列号直接读取
-    int levelId = BML::CK::GetInt(table, 0, 0, -1);
-    string ball = BML::CK::GetString(table, 0, 1, "?");
-    int points = BML::CK::GetInt(table, 0, 5, 0);
+    int levelId = ctx.Engine().GetInt(table, 0, 0, -1);
+    string ball = ctx.Engine().GetString(table, 0, 1, "?");
+    int points = ctx.Engine().GetInt(table, 0, 5, 0);
 
     ctx.Log().Info("Level=" + levelId + " Ball=" + ball + " Points=" + points);
 }
@@ -92,12 +92,12 @@ void HandleStartLevel(const BML::Context &in ctx) {
 
 上面的代码直接用了列号（0、1、5）。这能工作，但有一个风险：如果某个自定义地图的 DataArray 列顺序不同，代码就会读错数据。
 
-更安全的做法是用 `BML::CK::FindColumn` 按名字查找列号：
+更安全的做法是用 `ctx.Engine().FindColumn` 按名字查找列号：
 
 ```angelscript
-int colLevelId = BML::CK::FindColumn(table, "Level ID");
-int colBall = BML::CK::FindColumn(table, "ActiveBall");
-int colPoints = BML::CK::FindColumn(table, "Points");
+int colLevelId = ctx.Engine().FindColumn(table, "Level ID");
+int colBall = ctx.Engine().FindColumn(table, "ActiveBall");
+int colPoints = ctx.Engine().FindColumn(table, "Points");
 
 // FindColumn 找不到时返回 -1
 if (colLevelId < 0 || colBall < 0 || colPoints < 0) {
@@ -105,9 +105,9 @@ if (colLevelId < 0 || colBall < 0 || colPoints < 0) {
     return;
 }
 
-int levelId = BML::CK::GetInt(table, 0, colLevelId, -1);
-string ball = BML::CK::GetString(table, 0, colBall, "?");
-int points = BML::CK::GetInt(table, 0, colPoints, 0);
+int levelId = ctx.Engine().GetInt(table, 0, colLevelId, -1);
+string ball = ctx.Engine().GetString(table, 0, colBall, "?");
+int points = ctx.Engine().GetInt(table, 0, colPoints, 0);
 ```
 
 `FindColumn` 返回 -1 表示列不存在。这让你的代码更健壮：即使列名拼错了，也不会崩溃，只是读到默认值。
@@ -134,10 +134,10 @@ class DataReadMod {
         CKObject@ currentLevelObject;
         @currentLevel = null;
         if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
             @currentLevel = cast<CKDataArray>(currentLevelObject);
         if (currentLevel !is null) {
-            ctx.Log().Info("CurrentLevel found, rows=" + BML::CK::GetRowCount(currentLevel));
+            ctx.Log().Info("CurrentLevel found, rows=" + ctx.Engine().GetRowCount(currentLevel));
         }
     }
 
@@ -152,11 +152,11 @@ class DataReadMod {
         ImGui::SetNextWindowSize(ImVec2(300.0f, 0.0f), ImGuiCond_Once);
 
         if (ImGui::Begin("CurrentLevel")) {
-            int rows = BML::CK::GetRowCount(currentLevel);
+            int rows = ctx.Engine().GetRowCount(currentLevel);
             if (rows > 0) {
-                int levelId = BML::CK::GetInt(currentLevel, 0, 0, -1);
-                string activeBall = BML::CK::GetString(currentLevel, 0, 1, "?");
-                int points = BML::CK::GetInt(currentLevel, 0, 5, 0);
+                int levelId = ctx.Engine().GetInt(currentLevel, 0, 0, -1);
+                string activeBall = ctx.Engine().GetString(currentLevel, 0, 1, "?");
+                int points = ctx.Engine().GetInt(currentLevel, 0, 5, 0);
 
                 ImGui::TextUnformatted("Level: " + levelId);
                 ImGui::TextUnformatted("Ball: " + activeBall);
@@ -227,14 +227,14 @@ CKDataArray@ allLevel;
 BML::ObjectRef allLevelRef;
 CKObject@ allLevelObject;
 if (ctx.Scene().FindObject("AllLevel", CKCID_DATAARRAY, allLevelRef) == BML::ERROR_OK &&
-    BML::Engine::BorrowObject(ctx, allLevelRef, CKCID_DATAARRAY, allLevelObject) == BML::ERROR_OK)
+    ctx.Engine().BorrowObject(allLevelRef, CKCID_DATAARRAY, allLevelObject) == BML::ERROR_OK)
     @allLevel = cast<CKDataArray>(allLevelObject);
 if (allLevel !is null) {
-    int rows = BML::CK::GetRowCount(allLevel);  // 通常 13
+    int rows = ctx.Engine().GetRowCount(allLevel);  // 通常 13
     for (int row = 0; row < rows; row++) {
-        string file = BML::CK::GetString(allLevel, row, 0, "?");
-        string ball = BML::CK::GetString(allLevel, row, 1, "?");
-        int bonus = BML::CK::GetInt(allLevel, row, 6, 0);
+        string file = ctx.Engine().GetString(allLevel, row, 0, "?");
+        string ball = ctx.Engine().GetString(allLevel, row, 1, "?");
+        int bonus = ctx.Engine().GetInt(allLevel, row, 6, 0);
         ctx.Log().Info("Level " + (row + 1) + ": " + file + " ball=" + ball + " bonus=" + bonus);
     }
 }
@@ -266,7 +266,7 @@ private void HandleStartLevel(const BML::Context &in ctx) {
     CKObject@ currentLevelObject;
     @currentLevel = null;
     if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-        BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+        ctx.Engine().BorrowObject(currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
         @currentLevel = cast<CKDataArray>(currentLevelObject);
 }
 
@@ -288,10 +288,10 @@ private void HandlePreExitLevel(const BML::Context &in ctx) {
 
 ```angelscript
 // 读取布尔值
-bool value = BML::CK::GetBool(table, row, col, false);
+bool value = ctx.Engine().GetBool(table, row, col, false);
 
 // 获取列数（用于遍历所有列）
-int cols = BML::CK::GetColumnCount(table);
+int cols = ctx.Engine().GetColumnCount(table);
 ```
 
 这些函数的参数模式完全一致：`(表, 行号, 列号, 默认值)`。记住这个模式，用起来就不会混淆。
@@ -307,7 +307,7 @@ int cols = BML::CK::GetColumnCount(table);
 **"读出来的值是默认值（-1 或 '?'）"**
 
 两种可能：
-1. 列号写错了。用 `BML::CK::FindColumn` 确认列名对应的列号
+1. 列号写错了。用 `ctx.Engine().FindColumn` 确认列名对应的列号
 2. 行号越界。先用 `GetRowCount` 确认有几行
 
 **"表名拼错了怎么办？"**

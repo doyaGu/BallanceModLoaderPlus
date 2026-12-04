@@ -32,6 +32,7 @@
 #include "Logging/Logger.h"
 #if BML_ENABLE_ANGELSCRIPT
 #include "AngelScript/AngelScriptBindings.h"
+#include "AngelScript/Bindings/ScriptBindingContext.h"
 #include "AngelScript/ScriptDevToolsService.h"
 #endif
 #include "StringUtils.h"
@@ -383,6 +384,10 @@ void ModContext::ClearManagers() noexcept {
 }
 
 void ModContext::RollbackInit() noexcept {
+    m_Inited = false;
+#if BML_ENABLE_ANGELSCRIPT
+    (void)BML_UnregisterAngelScriptBindings(this);
+#endif
     if (m_InitStages.ImGuiPlatform) {
         if (Overlay::ImGuiShutdownPlatform(m_CKContext))
             m_InitStages.ImGuiPlatform = false;
@@ -534,6 +539,7 @@ bool ModContext::Shutdown() {
             m_Logger->Error("Cannot shut down the runtime Context while AngelScript bindings remain retained.");
         return false;
     }
+    m_ScriptExtensionState.reset();
 #endif
 
     if (!m_ImcRuntime.Shutdown()) {
@@ -2387,6 +2393,23 @@ void ModContext::RemoveModDataPath(const ModRecord *mod) {
         ReleaseModDataPath(path);
     m_ModDataPaths.erase(owner);
 }
+
+#if BML_ENABLE_ANGELSCRIPT
+BML::ScriptExtensionState &ModContext::EnsureScriptExtensionState() {
+    if (!m_ScriptExtensionState)
+        m_ScriptExtensionState = std::make_shared<BML::ScriptExtensionState>();
+    m_ScriptExtensionState->Host = this;
+    return *m_ScriptExtensionState;
+}
+
+bool ModContext::IsAngelScriptExtensionRegistered() const {
+    return m_ScriptExtensionState && m_ScriptExtensionState->ExtensionRegistered;
+}
+
+bool ModContext::AreAngelScriptBindingsRegistered() const {
+    return m_ScriptExtensionState && m_ScriptExtensionState->BindingsActive;
+}
+#endif
 
 bool ModContext::CanScheduleTimer() const {
     return IsInited() && m_TimeManager != nullptr && !m_Loader.IsShuttingDown();

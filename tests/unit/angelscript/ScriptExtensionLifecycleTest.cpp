@@ -2,6 +2,8 @@
 
 #include <angelscript.h>
 #include <CKAll.h>
+#define ONIG_ESCAPE_REGEX_T_COLLISION
+#include <oniguruma.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -13,6 +15,7 @@
 #include <vector>
 
 #include "AngelScript/AngelScriptBindings.h"
+#include "AngelScript/Bindings/ScriptBindingContext.h"
 #include "AngelScript/CKAngelScriptAdapter.h"
 #include "AngelScript/ScriptCallbackDispatcher.h"
 #include "AngelScript/ScriptEventService.h"
@@ -22,11 +25,13 @@
 #include "AngelScript/ScriptModRuntime.h"
 #include "AngelScript/ScriptSourceSnapshotBuilder.h"
 #include "AngelScript/ScriptStringInterop.h"
+#include "Api/EventApi.h"
 #include "BML/DataShare.h"
 #include "BML/DataShare.hpp"
 #include "BML/Detail/Format.hpp"
 #include "Loader/ModContext.h"
 #include "Timer/TimerScheduler.h"
+#include "UI/Overlay.h"
 #define BML_SCRIPT_API_DUMP_ENGINE_ONLY
 #include "ScriptApiDump.h"
 #include "Utils/PathUtils.h"
@@ -134,17 +139,61 @@ void ExpectNegativeScriptFails(CKContext *ckContext, const char *name, const cha
     (void)runtime.Release(ckContext, nullptr);
 }
 
+asIScriptEngine *BorrowEngineFromContext(CKContext *ckContext) {
+    ::CKAngelScriptAdapter adapter;
+    EXPECT_TRUE(adapter.Refresh(ckContext)) << adapter.GetDiagnostic();
+    if (!adapter.IsAvailable())
+        return nullptr;
+    asIScriptEngine *engine = nullptr;
+    CKAngelScriptResult borrowResult = {};
+    adapter.GetApi().InitResult(&borrowResult);
+    EXPECT_EQ(CKAS_OK, adapter.GetApi().BorrowEngine(adapter.GetAngelScript(), &engine, &borrowResult));
+    return engine;
+}
+
+bool RunBoolFunction(asIScriptEngine *engine, const char *moduleName, const char *funcDecl,
+                     bool &outResult) {
+    outResult = false;
+    if (!engine)
+        return false;
+    asIScriptModule *module = engine->GetModule(moduleName);
+    if (!module)
+        return false;
+    asIScriptFunction *func = module->GetFunctionByDecl(funcDecl);
+    if (!func)
+        return false;
+    asIScriptContext *ctx = engine->RequestContext();
+    if (!ctx)
+        return false;
+    bool ok = false;
+    if (ctx->Prepare(func) >= 0 && ctx->Execute() == asEXECUTION_FINISHED) {
+        outResult = ctx->GetReturnByte() != 0;
+        ok = true;
+    }
+    engine->ReturnContext(ctx);
+    return ok;
+}
+
 } // namespace
 
-TEST(ScriptExtensionLifecycleTest, RegistersCompilesDumpsUnregistersAndReRegistersCleanly) {
-    ASSERT_EQ(CK_OK, CKStartUp());
+class ScriptExtensionLifecycleTest : public ::testing::Test {
+protected:
+    static void SetUpTestSuite() {
+        ASSERT_EQ(CK_OK, CKStartUp());
 
-    CKPluginManager *plugins = CKGetPluginManager();
-    ASSERT_NE(nullptr, plugins);
-    std::string pluginPath = BML_TEST_ANGELSCRIPT_PLUGIN_PATH;
-    ASSERT_TRUE(fs::exists(pluginPath)) << "Missing AngelScript plugin: " << pluginPath;
-    ASSERT_EQ(CK_OK, plugins->RegisterPlugin(const_cast<char *>(pluginPath.c_str())));
+        CKPluginManager *plugins = CKGetPluginManager();
+        ASSERT_NE(nullptr, plugins);
+        std::string pluginPath = BML_TEST_ANGELSCRIPT_PLUGIN_PATH;
+        ASSERT_TRUE(fs::exists(pluginPath)) << "Missing AngelScript plugin: " << pluginPath;
+        ASSERT_EQ(CK_OK, plugins->RegisterPlugin(const_cast<char *>(pluginPath.c_str())));
+    }
 
+    static void TearDownTestSuite() {
+        CKShutdown();
+    }
+};
+
+TEST_F(ScriptExtensionLifecycleTest, RegistersCompilesDumpsUnregistersAndReRegistersCleanly) {
     CKContext *ckContext1 = nullptr;
     ASSERT_EQ(CK_OK, CKCreateContext(&ckContext1, nullptr, 0, 0));
     ASSERT_NE(nullptr, ckContext1);
@@ -302,7 +351,19 @@ class VNextCoverageMod {
         bool capK = capture.WantCaptureKeyboard;
         int hudFlags = BML::HUD_NONE | BML::HUD_TITLE | BML::HUD_FPS | BML::HUD_SPEEDRUN | BML::HUD_ALL;
         BML::Bui::ButtonType bt = BML::Bui::BUTTON_MAIN;
-        if (bt == BML::Bui::BUTTON_MAIN && BML::Bui::MainButton("ok")) {}
+        string chordText = BML::Bui::KeyChordToString(0);
+        string keyName = ImGui::GetKeyName(ImGuiKey_Space);
+        if (bt == BML::Bui::BUTTON_MAIN && chordText.length() >= 0 && keyName.length() >= 0) {}
+        BML::Engine::View@ engineView = ctx.Engine();
+        BML::Physics::View@ physicsView = ctx.Physics();
+        BML::Text::View@ textView = ctx.Text();
+        BML::Behavior::Session@ behaviorSession = ctx.Behavior();
+        if (engineView !is null && physicsView !is null && textView !is null && behaviorSession !is null) {
+            engineView.IsValid();
+            physicsView.IsValid();
+            textView.IsValid();
+            behaviorSession.IsValid();
+        }
         ctx.Menu().IsValid();
         ctx.Menu().OpenModsMenu();
         ctx.Menu().CloseModsMenu();
@@ -402,6 +463,8 @@ class VNextCoverageMod {
             BML::Vec2 vs = frame.ViewportSize;
             bool m = frame.WantCaptureMouse;
             bool k = frame.WantCaptureKeyboard;
+            BML::Bui::View@ bui = frame.Bui();
+            if (bui !is null && bui.IsValid() && bui.MainButton("ok")) {}
             if (vp.x >= 0.0f && vs.x >= 0.0f && !m && !k) {}
         }
     }
@@ -453,6 +516,15 @@ class VNextCoverageMod {
         ExpectNegativeScriptFails(ckContext1, "hud_open_mods_menu_removed", "void f(const BML::Context &in ctx) { ctx.HUD().OpenModsMenu(); }");
         ExpectNegativeScriptFails(ckContext1, "hud_skip_next_render_removed", "void f(const BML::Context &in ctx) { ctx.HUD().SkipNextRender(); }");
         ExpectNegativeScriptFails(ckContext1, "uiframe_has_no_page_push", "void f(BML::UiFrame &inout frame) { frame.Push(\"x\"); }");
+        ExpectNegativeScriptFails(ckContext1, "ambient_ck_removed", "void f(CKObject@ o) { BML::CK::GetName(o); }");
+        ExpectNegativeScriptFails(ckContext1, "ambient_physics_removed", "void f(CK3dEntity@ e) { BML::Physics::WakeUp(e); }");
+        ExpectNegativeScriptFails(ckContext1, "ambient_text_removed", "void f(CKBehavior@ b, CK2dEntity@ e, const BML::Text2DDefinition &in d) { BML::Text::Create2DText(b, e, d); }");
+        ExpectNegativeScriptFails(ckContext1, "ambient_hook_removed", "void f(CKBehavior@ b, BML::HookBlockCallback@ cb) { BML::Hook::Create(b, cb); }");
+        ExpectNegativeScriptFails(ckContext1, "borrow_current_context_removed", "void f() { BML::Context c; BML::BorrowCurrentContext(c); }");
+        ExpectNegativeScriptFails(ckContext1, "public_statebag_factory_removed", "void f() { BML::StateBag@ b = BML::StateBag(); }");
+        ExpectNegativeScriptFails(ckContext1, "ambient_bui_mainbutton_removed", "void f() { BML::Bui::MainButton(\"x\"); }");
+        ExpectNegativeScriptFails(ckContext1, "ambient_behavior_edit_removed", "void f() { BML::Behavior::Edit@ e = BML::Behavior::Edit(); }");
+        ExpectNegativeScriptFails(ckContext1, "ambient_behavior_find_removed", "void f() { BML::Behavior::Find(\"a\", \"b\"); }");
 
         // Verify DiagnoseLegacyEventMethods distinguishes exact legacy signature from overloaded methods.
         {
@@ -519,7 +591,14 @@ class LegacyEventClass {
             const fs::path tempDir = fs::temp_directory_path() / "bml-as-live-interop-test";
             std::error_code ec;
             fs::remove_all(tempDir, ec);
-            ASSERT_TRUE(fs::create_directories(tempDir, ec)) << ec.message();
+            ASSERT_TRUE(fs::create_directories(tempDir / "Resources", ec)) << ec.message();
+            {
+                std::ofstream resFile(tempDir / "Resources/probe.bin", std::ios::binary | std::ios::trunc);
+                ASSERT_TRUE(resFile.good());
+                const uint8_t payload[4] = {0x42, 0x4D, 0x4C, 0x2B};
+                resFile.write(reinterpret_cast<const char *>(payload), sizeof(payload));
+                ASSERT_TRUE(resFile.good());
+            }
             const fs::path scriptPath = tempDir / "LiveInterop.mod.as";
             {
                 std::ofstream scriptFile(scriptPath, std::ios::binary | std::ios::trunc);
@@ -538,9 +617,19 @@ class LiveInteropMod {
         const int cRc = ctx.DataShare().ReadString("interop.c", cStr);
         const int rawRc = ctx.DataShare().ReadString("interop.c_raw", cRaw);
         const int cppRc = ctx.DataShare().ReadString("interop.cpp", cppStr);
+        array<uint8> resBytes;
+        array<uint8> dsBytes;
+        const int resRc = ctx.Resources().ReadBytes("Resources/probe.bin", resBytes);
+        const int setBytesRc = ctx.DataShare().SetBytes("interop.bytes", resBytes);
+        const int getBytesRc = ctx.DataShare().ReadBytes("interop.bytes", dsBytes);
+        const bool bytesOk = (resRc == BML::ERROR_OK && resBytes.length() == 4 &&
+                              resBytes[0] == 0x42 && resBytes[3] == 0x2B &&
+                              setBytesRc == BML::ERROR_OK && getBytesRc == BML::ERROR_OK &&
+                              dsBytes.length() == 4 && dsBytes[0] == 0x42 && dsBytes[3] == 0x2B);
         const bool ok = (cRc == BML::ERROR_OK && cStr == "hello_from_c" &&
                          rawRc == BML::ERROR_OK && cRaw == "raw_from_c" &&
-                         cppRc == BML::ERROR_OK && cppStr == "hello_from_cpp");
+                         cppRc == BML::ERROR_OK && cppStr == "hello_from_cpp" &&
+                         bytesOk);
         ctx.DataShare().SetInt("interop.as_read_ok", ok ? 1 : 0);
         ctx.DataShare().SetString("interop.as", "hello_from_as");
 
@@ -677,7 +766,336 @@ class LiveInteropMod {
     }
 
     EXPECT_EQ(CK_OK, CKCloseContext(ckContext2));
-    CKShutdown();
+}
+
+TEST_F(ScriptExtensionLifecycleTest, SameVmRegisterUseUnregisterAndReRegisterCleanly) {
+    CKContext *ckContext = nullptr;
+    ASSERT_EQ(CK_OK, CKCreateContext(&ckContext, nullptr, 0, 0));
+    ASSERT_NE(nullptr, ckContext);
+
+    {
+        ModContext modContext(ckContext);
+        ASSERT_TRUE(BML_RegisterAngelScriptBindingsForContext(&modContext));
+        asIScriptEngine *engine = BorrowEngineFromContext(ckContext);
+        ASSERT_NE(nullptr, engine);
+        ASSERT_NE(nullptr, engine->GetTypeInfoByDecl("BML::Context"));
+        ASSERT_NE(nullptr, engine->GetTypeInfoByDecl("BML::Behavior::Session"));
+        ASSERT_NE(nullptr, engine->GetTypeInfoByDecl("BML::Bui::View"));
+
+        const char *script = R"AS(
+bool VerifyViewsAndHelpers() {
+    string chord = BML::Bui::KeyChordToString(0);
+    string key = ImGui::GetKeyName(ImGuiKey_Space);
+    return key == "Space" && chord.length() >= 0;
+}
+class SameVmMod {
+    void OnLoad(const BML::Context &in ctx) {
+        if (ctx.Engine() !is null && ctx.Physics() !is null &&
+            ctx.Text() !is null && ctx.Behavior() !is null) {}
+    }
+}
+)AS";
+        {
+            ScriptModRuntime runtime("bml.test.same_vm.pass1");
+            ScriptDiagnostic diag;
+            ASSERT_TRUE(runtime.LoadModuleFromCode(ckContext, script, "same_vm_1.as", diag))
+                << diag.Message << "\n" << diag.RawMessage;
+            bool ok = false;
+            ASSERT_TRUE(RunBoolFunction(engine, "bml.test.same_vm.pass1", "bool VerifyViewsAndHelpers()", ok));
+            EXPECT_TRUE(ok);
+            ASSERT_TRUE(runtime.Release(ckContext, &diag)) << diag.Message;
+        }
+
+        ASSERT_TRUE(BML_UnregisterAngelScriptBindings(&modContext));
+        EXPECT_FALSE(modContext.IsAngelScriptExtensionRegistered());
+        EXPECT_FALSE(modContext.AreAngelScriptBindingsRegistered());
+        EXPECT_EQ(nullptr, engine->GetTypeInfoByDecl("BML::Context"));
+        EXPECT_EQ(nullptr, engine->GetTypeInfoByDecl("BML::Behavior::Session"));
+        EXPECT_EQ(nullptr, engine->GetTypeInfoByDecl("BML::Bui::View"));
+        EXPECT_EQ(nullptr, ScriptExtensionState::FromEngine(engine));
+
+        // Re-register on the exact same engine without recreating CKContext.
+        ASSERT_TRUE(BML_RegisterAngelScriptBindingsForContext(&modContext));
+        EXPECT_TRUE(modContext.IsAngelScriptExtensionRegistered());
+        EXPECT_TRUE(modContext.AreAngelScriptBindingsRegistered());
+        EXPECT_NE(nullptr, engine->GetTypeInfoByDecl("BML::Context"));
+        EXPECT_NE(nullptr, engine->GetTypeInfoByDecl("BML::Behavior::Session"));
+
+        {
+            ScriptModRuntime runtime("bml.test.same_vm.pass2");
+            ScriptDiagnostic diag;
+            ASSERT_TRUE(runtime.LoadModuleFromCode(ckContext, script, "same_vm_2.as", diag))
+                << diag.Message << "\n" << diag.RawMessage;
+            bool ok = false;
+            ASSERT_TRUE(RunBoolFunction(engine, "bml.test.same_vm.pass2", "bool VerifyViewsAndHelpers()", ok));
+            EXPECT_TRUE(ok);
+            ASSERT_TRUE(runtime.Release(ckContext, &diag)) << diag.Message;
+        }
+
+        ASSERT_TRUE(BML_UnregisterAngelScriptBindings(&modContext));
+        EXPECT_EQ(nullptr, engine->GetTypeInfoByDecl("BML::Context"));
+    }
+
+    EXPECT_EQ(CK_OK, CKCloseContext(ckContext));
+}
+
+TEST_F(ScriptExtensionLifecycleTest,
+       HeldReferenceFailureRejectsDuplicateRegisterPreservesConfigPropertyDefinitionAndRetries) {
+    CKContext *ckContext = nullptr;
+    ASSERT_EQ(CK_OK, CKCreateContext(&ckContext, nullptr, 0, 0));
+    ASSERT_NE(nullptr, ckContext);
+
+    {
+        ModContext modContext(ckContext);
+        ASSERT_TRUE(BML_RegisterAngelScriptBindingsForContext(&modContext));
+        asIScriptEngine *engine = BorrowEngineFromContext(ckContext);
+        ASSERT_NE(nullptr, engine);
+
+        const char *holderScript = R"AS(
+BML::ConfigPropertyDefinition g_Def;
+
+bool InitAndExerciseChoices() {
+    g_Def.Category = "General";
+    g_Def.Key = "Mode";
+    array<string> initial = {"alpha", "beta"};
+    g_Def.Choices = initial;
+
+    BML::ConfigPropertyDefinition copy = g_Def;
+    array<string>@ readBack = copy.Choices;
+    if (readBack is null || readBack.length() != 2 || readBack[0] != "alpha" || readBack[1] != "beta")
+        return false;
+
+    array<string> updated = {"gamma", "delta", "epsilon"};
+    copy.Choices = updated;
+    array<string>@ updatedBack = copy.Choices;
+    return updatedBack !is null && updatedBack.length() == 3 && updatedBack[2] == "epsilon";
+}
+
+void HoldContext(const BML::Context &in ctx) {}
+)AS";
+
+        ScriptModRuntime holder("external.config_holder");
+        ScriptDiagnostic diag;
+        ASSERT_TRUE(holder.LoadModuleFromCode(ckContext, holderScript, "config_holder.as", diag))
+            << diag.Message << "\n" << diag.RawMessage;
+
+        bool ok = false;
+        ASSERT_TRUE(RunBoolFunction(engine, "external.config_holder", "bool InitAndExerciseChoices()", ok));
+        EXPECT_TRUE(ok);
+
+        // Unregister must fail while the external module pins BML config-group types.
+        EXPECT_FALSE(BML_UnregisterAngelScriptBindings(&modContext));
+        EXPECT_TRUE(modContext.IsAngelScriptExtensionRegistered());
+        EXPECT_TRUE(modContext.AreAngelScriptBindingsRegistered());
+        EXPECT_NE(nullptr, engine->GetTypeInfoByDecl("BML::Context"));
+
+        // Duplicate registration must be rejected cleanly while still registered.
+        EXPECT_FALSE(BML_RegisterAngelScriptBindingsForContext(&modContext));
+        EXPECT_TRUE(modContext.IsAngelScriptExtensionRegistered());
+
+        // Existing ConfigPropertyDefinition instances with populated Choices must survive failed unregister.
+        ok = false;
+        ASSERT_TRUE(RunBoolFunction(engine, "external.config_holder", "bool InitAndExerciseChoices()", ok));
+        EXPECT_TRUE(ok);
+
+        // Release holder and retry unregister; config group must now be cleanly removed.
+        ASSERT_TRUE(holder.Release(ckContext, &diag)) << diag.Message;
+        ASSERT_TRUE(BML_UnregisterAngelScriptBindings(&modContext));
+        EXPECT_FALSE(modContext.IsAngelScriptExtensionRegistered());
+        EXPECT_FALSE(modContext.AreAngelScriptBindingsRegistered());
+        EXPECT_EQ(nullptr, engine->GetTypeInfoByDecl("BML::Context"));
+
+        // Re-registering on the same VM succeeds cleanly after retry teardown.
+        ASSERT_TRUE(BML_RegisterAngelScriptBindingsForContext(&modContext));
+        EXPECT_NE(nullptr, engine->GetTypeInfoByDecl("BML::Context"));
+        ASSERT_TRUE(BML_UnregisterAngelScriptBindings(&modContext));
+        EXPECT_EQ(nullptr, engine->GetTypeInfoByDecl("BML::Context"));
+    }
+
+    EXPECT_EQ(CK_OK, CKCloseContext(ckContext));
+}
+
+TEST_F(ScriptExtensionLifecycleTest,
+       MidRegistrationConflictPreservesDiagnosticRestoresNamespaceRollsBackAndRetries) {
+    CKContext *ckContext = nullptr;
+    ASSERT_EQ(CK_OK, CKCreateContext(&ckContext, nullptr, 0, 0));
+    ASSERT_NE(nullptr, ckContext);
+
+    {
+        ModContext modContext(ckContext);
+        asIScriptEngine *engine = BorrowEngineFromContext(ckContext);
+        ASSERT_NE(nullptr, engine);
+
+        // Pre-register a conflicting declaration in BML::Behavior in a separate config group.
+        ASSERT_GE(engine->BeginConfigGroup("TestConflictGroup"), 0);
+        ASSERT_GE(engine->SetDefaultNamespace("BML::Behavior"), 0);
+        ASSERT_GE(engine->RegisterObjectType("Session", 0, asOBJ_REF | asOBJ_NOCOUNT), 0);
+        ASSERT_GE(engine->SetDefaultNamespace(""), 0);
+        ASSERT_GE(engine->EndConfigGroup(), 0);
+
+        EXPECT_FALSE(BML_RegisterAngelScriptBindingsForContext(&modContext));
+        EXPECT_FALSE(modContext.IsAngelScriptExtensionRegistered());
+        EXPECT_FALSE(modContext.AreAngelScriptBindingsRegistered());
+        EXPECT_STREQ("", engine->GetDefaultNamespace());
+        EXPECT_EQ(nullptr, engine->GetTypeInfoByDecl("BML::Context"));
+        EXPECT_EQ(nullptr, ScriptExtensionState::FromEngine(engine));
+
+        const ScriptExtensionState *extState = modContext.GetScriptExtensionState();
+        ASSERT_NE(nullptr, extState);
+        EXPECT_FALSE(extState->LastError.empty());
+
+        // Remove the conflicting config group and verify retry succeeds completely.
+        ASSERT_EQ(asSUCCESS, engine->RemoveConfigGroup("TestConflictGroup"));
+        ASSERT_TRUE(BML_RegisterAngelScriptBindingsForContext(&modContext));
+        EXPECT_TRUE(modContext.IsAngelScriptExtensionRegistered());
+        EXPECT_TRUE(modContext.AreAngelScriptBindingsRegistered());
+        EXPECT_NE(nullptr, engine->GetTypeInfoByDecl("BML::Context"));
+        EXPECT_NE(nullptr, engine->GetTypeInfoByDecl("BML::Behavior::Session"));
+
+        ASSERT_TRUE(BML_UnregisterAngelScriptBindings(&modContext));
+        EXPECT_EQ(nullptr, engine->GetTypeInfoByDecl("BML::Context"));
+    }
+
+    EXPECT_EQ(CK_OK, CKCloseContext(ckContext));
+}
+
+TEST_F(ScriptExtensionLifecycleTest,
+       ProjectionBoundariesPureHelpersAndReadInstallationsDoNotPinConfigGroup) {
+    CKContext *ckContext = nullptr;
+    ASSERT_EQ(CK_OK, CKCreateContext(&ckContext, nullptr, 0, 0));
+    ASSERT_NE(nullptr, ckContext);
+
+    {
+        OnigEncoding encodings[3] = {
+            ONIG_ENCODING_ASCII, ONIG_ENCODING_UTF8, ONIG_ENCODING_UTF16_LE};
+        ASSERT_GE(onig_initialize(encodings, 3), 0);
+
+        ModContext modContext(ckContext);
+        ASSERT_TRUE(modContext.PrepareHeadlessHostForTest());
+        modContext.SetTimeManagerForTest(ckContext->GetTimeManager());
+        ASSERT_NE(Overlay::ImGuiCreateContext(), nullptr);
+        {
+            Overlay::ImGuiContextScope imguiScope;
+            ASSERT_TRUE(modContext.StartRuntime());
+        }
+        ASSERT_TRUE(BML_RegisterAngelScriptBindingsForContext(&modContext));
+        asIScriptEngine *engine = BorrowEngineFromContext(ckContext);
+        ASSERT_NE(nullptr, engine);
+
+        const fs::path tempDir = fs::temp_directory_path() / "bml-as-projection-boundary-test";
+        std::error_code ec;
+        fs::remove_all(tempDir, ec);
+        ASSERT_TRUE(fs::create_directories(tempDir, ec)) << ec.message();
+        const fs::path scriptPath = tempDir / "ProjectionBoundary.mod.as";
+        {
+            std::ofstream out(scriptPath, std::ios::binary | std::ios::trunc);
+            ASSERT_TRUE(out.good());
+            out << R"AS(
+[bml.mod id="bml.test.projection_boundary" name="Projection Boundary" version="1.0.0" author="Test"]
+class ProjectionBoundaryMod {
+    BML::Bui::View@ m_StashedBui;
+
+    void OnLoad(const BML::Context &in ctx) {
+        string key = ImGui::GetKeyName(ImGuiKey_Space);
+        string chord = BML::Bui::KeyChordToString(0);
+        const bool pureOk = (key == "Space" && chord.length() >= 0);
+        ctx.DataShare().SetInt("proj.pure_ok", pureOk ? 1 : 0);
+
+        BML::Behavior::Session@ behavior = ctx.Behavior();
+        bool installsOk = false;
+        if (behavior !is null && behavior.IsValid()) {
+            BML::Behavior::Edit@ edit = behavior.Edit();
+            edit.Root().AddGraph("__BML_ReadInst_Test");
+            BML::Behavior::Submission@ sub = edit.Apply(
+                "read_inst_test", "NonExistentScript",
+                BML::Behavior::EditOwnership::Submission);
+            array<BML::Behavior::Installation@> installs;
+            installsOk = (sub !is null && sub.ReadInstallations(installs));
+            if (sub !is null)
+                sub.Close();
+        }
+        ctx.DataShare().SetInt("proj.installs_ok", installsOk ? 1 : 0);
+    }
+
+    void OnGUI(const BML::Context &in ctx, BML::UiFrame &inout frame) {
+        @m_StashedBui = frame.Bui();
+        const bool inFrameValid = m_StashedBui !is null && m_StashedBui.IsValid();
+        ctx.DataShare().SetInt("proj.in_frame_bui_ok", inFrameValid ? 1 : 0);
+    }
+
+    void OnProcess(const BML::Context &in ctx) {
+        if (m_StashedBui !is null) {
+            const bool validOutside = m_StashedBui.IsValid();
+            const bool btnOutside = m_StashedBui.MainButton("outside");
+            m_StashedBui.PlayMenuClickSound();
+            ctx.DataShare().SetInt("proj.outside_rejected",
+                                   (!validOutside && !btnOutside) ? 1 : 0);
+        }
+    }
+}
+)AS";
+            ASSERT_TRUE(out.good());
+        }
+
+        const ScriptModLoadCandidate candidate = MakeDirectoryScriptModCandidate(
+            utils::Utf8ToUtf16(tempDir.string()),
+            ScriptModEntrySourceKind::SingleFile,
+            utils::Utf8ToUtf16(scriptPath.string()));
+        ModRecord *liveMod = modContext.GetModLoader().LoadScriptModForTest(candidate);
+        ASSERT_NE(nullptr, liveMod);
+        ASSERT_NE(nullptr, liveMod->Script);
+        ASSERT_FALSE(liveMod->Script->IsFailed()) << liveMod->Script->GetLastDiagnostic();
+
+        liveMod->Script->OnLoad();
+        ASSERT_TRUE(liveMod->Script->IsLoaded()) << liveMod->Script->GetLastDiagnostic();
+        modContext.GetModLoader().AddActiveModForTest(liveMod);
+
+        // Dispatch one real UI frame so OnGUI captures frame.Bui(), then run OnProcess outside frame.
+        {
+            Overlay::ImGuiContextScope imguiScope;
+            ASSERT_TRUE(Overlay::BeginHeadlessFrameForTest());
+            modContext.GetEventApi().DispatchUiDraw({0.0f, 0.0f}, {800.0f, 600.0f}, false, false);
+            EXPECT_TRUE(Overlay::RenderHeadlessFrameForTest());
+        }
+        liveMod->Script->OnProcess();
+
+        const BML::DataShare::Store cppStore(nullptr);
+        ASSERT_TRUE(static_cast<bool>(cppStore));
+        int32_t pureOk = 0;
+        int32_t installsOk = 0;
+        int32_t inFrameBuiOk = 0;
+        int32_t outsideRejected = 0;
+        EXPECT_TRUE(cppStore.Copy("proj.pure_ok", &pureOk, sizeof(pureOk)));
+        EXPECT_EQ(1, pureOk);
+        EXPECT_TRUE(cppStore.Copy("proj.installs_ok", &installsOk, sizeof(installsOk)));
+        EXPECT_EQ(1, installsOk);
+        EXPECT_TRUE(cppStore.Copy("proj.in_frame_bui_ok", &inFrameBuiOk, sizeof(inFrameBuiOk)));
+        EXPECT_EQ(1, inFrameBuiOk);
+        EXPECT_TRUE(cppStore.Copy("proj.outside_rejected", &outsideRejected, sizeof(outsideRejected)));
+        EXPECT_EQ(1, outsideRejected);
+
+        const ScriptExtensionState *extState = modContext.GetScriptExtensionState();
+        ASSERT_NE(nullptr, extState);
+        EXPECT_TRUE(extState->LoggedBuiOutsideFrame);
+
+        liveMod->Script->OnUnload();
+        ASSERT_TRUE(modContext.GetModLoader().UnregisterModForTest(liveMod));
+        {
+            Overlay::ImGuiContextScope imguiScope;
+            ASSERT_TRUE(modContext.StopRuntime());
+        }
+        modContext.SetTimeManagerForTest(nullptr);
+        Overlay::ImGuiDestroyContext();
+        onig_end();
+        fs::remove_all(tempDir, ec);
+
+        // ReadInstallations() must not leave any array type reference pinning config group "BML".
+        ASSERT_TRUE(BML_UnregisterAngelScriptBindings(&modContext));
+        EXPECT_EQ(nullptr, engine->GetTypeInfoByDecl("BML::Context"));
+        EXPECT_EQ(nullptr, engine->GetTypeInfoByDecl("BML::Behavior::Installation"));
+    }
+
+    EXPECT_EQ(CK_OK, CKCloseContext(ckContext));
 }
 
 } // namespace Test

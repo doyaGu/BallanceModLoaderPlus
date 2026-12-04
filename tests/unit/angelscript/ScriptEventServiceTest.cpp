@@ -109,12 +109,12 @@ TEST(ScriptEventServiceTest, SnapshotSkipsNewlyAddedAndCanceledListenersAndDefer
     EXPECT_TRUE(addedHandle != nullptr && addedHandle->IsValid());
     EXPECT_EQ(1u, service.GetListenerCount());
 
-    // Subsequent dispatch sees only the dynamically added listener, and idempotent self-cancel works.
+    // Subsequent dispatch sees only the dynamically added listener, and retired handles reject re-cancel.
     log.clear();
     EXPECT_TRUE(service.DispatchGameEvent(ScriptGameEventStartLevel));
     ASSERT_EQ(1u, log.size());
     EXPECT_EQ("added", log[0]);
-    EXPECT_EQ(BML_OK, firstHandle->Cancel());
+    EXPECT_EQ(BML_ERROR_INVALID_HANDLE, firstHandle->Cancel());
 
     firstHandle->Release();
     secondHandle->Release();

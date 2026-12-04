@@ -133,6 +133,7 @@ bool ScriptModReloadTransaction::DeactivateCurrentRuntime(Failure &failure) {
             ScriptDiagnosticPhase::Runtime,
             "Cannot hot-reload script mod while overlay rendering is in flight.");
         failure.PublishDiagnostic = true;
+        failure.RetryLater = true;
         return false;
     }
 
@@ -223,7 +224,8 @@ void ScriptModReloadTransaction::SyncRuntimeMetadata() {
 void ScriptModReloadTransaction::InstallPreparedRuntime() {
     m_Mod.m_Definition = std::move(m_State.CandidateDefinition);
     m_Mod.m_Entry = m_State.Snapshot.CommitEntry;
-    SyncRuntimeMetadata();
+    if (m_State.RecoveryPromoted)
+        m_Mod.m_Record.RefreshMetadata(m_Mod);
     m_Mod.m_Runtime = std::move(m_State.CandidateRuntime);
     m_Mod.m_Runtime.SetOwner(&m_Mod);
     m_Mod.SetRuntimeDiagnosticPathRewrite(m_State.Snapshot.DiagnosticStagedRootUtf8,
@@ -232,6 +234,7 @@ void ScriptModReloadTransaction::InstallPreparedRuntime() {
 }
 
 void ScriptModReloadTransaction::RestoreRetainedRuntime() {
+    m_Mod.m_Staging = false;
     m_Mod.m_Definition = std::move(m_State.OldDefinition);
     m_Mod.m_Entry = std::move(m_State.OldEntry);
     SyncRuntimeMetadata();
@@ -241,11 +244,19 @@ void ScriptModReloadTransaction::RestoreRetainedRuntime() {
     m_Mod.SetRuntimeDiagnosticPathRewrite(m_State.OldDiagnosticPathFrom, m_State.OldDiagnosticPathTo);
 }
 
-void ScriptModReloadTransaction::RestoreFailedPlaceholderAfterRejectedRecovery(const std::string &candidateId) {
-    RestoreRetainedRuntime();
-    if (m_State.RecoveryPromoted && m_Mod.m_Context)
-        m_Mod.m_Context->GetModLoader().RestoreFailedScriptModPlaceholder(&m_Mod, candidateId,
-                                                                          m_Mod.m_Definition);
+bool ScriptModReloadTransaction::RestoreFailedPlaceholderAfterRejectedRecovery(const std::string &candidateId) {
+    if (m_State.OldRuntimeRetained) {
+        RestoreRetainedRuntime();
+    } else {
+        m_Mod.m_Staging = false;
+    }
+    if (!m_State.RecoveryPromoted || !m_Mod.m_Context)
+        return true;
+    const bool restored = m_Mod.m_Context->GetModLoader().RestoreFailedScriptModPlaceholder(
+        &m_Mod, candidateId, m_Mod.m_Definition);
+    m_State.RecoveryPromoted = false;
+    m_Mod.m_Record.RefreshMetadata(m_Mod);
+    return restored;
 }
 
 bool ScriptModReloadTransaction::InstallPreparedRuntimeForCommit(Failure &failure) {
@@ -275,14 +286,16 @@ bool ScriptModReloadTransaction::LoadRuntimeForPhase(ScriptModReloadPhase phase,
                                                      ScriptStateBag *restoreState,
                                                      const std::string &restoreFromVersion,
                                                      bool migrateState,
-                                                     std::vector<ScriptModReloadDiagnosticField> *failureFields) {
+                                                     std::vector<ScriptModReloadDiagnosticField> *failureFields,
+                                                     bool stageActivation) {
     ScriptModReloadPhaseScope phaseScope(m_Mod, phase);
     return m_Mod.LoadCurrentRuntime(true,
                                     failedLoadRecovery,
                                     restoreState,
                                     restoreFromVersion,
                                     migrateState,
-                                    failureFields);
+                                    failureFields,
+                                    stageActivation);
 }
 
 void ScriptModReloadTransaction::RemoveCommittedStaging(const ScriptModEntry &committedEntry) {

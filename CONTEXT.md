@@ -413,8 +413,16 @@ and share the Behavior Runtime used by the owner-scoped authoring projection.
   writes its records.
 - src/Engine/ holds the shared CK text and DataArray adapters used by the native
   interfaces and script bindings.
-- src/AngelScript/ owns script adapters, including Script Engine Calls;
-  per-owner Behavior authoring remains a client of the public facade.
+- `src/AngelScript/` owns the CKAngelScript extension (`ScriptExtensionState`
+  per engine/host, retryable `RemoveConfigGroup` teardown, and modular domain
+  binding units under `src/AngelScript/Bindings/`), explicit Context/Frame
+  script views (`ctx.Engine()`, `ctx.Physics()`, `ctx.Text()`, `ctx.Behavior()`,
+  `frame.Bui()`), `ScriptEngineCalls`, and hot-reload candidate staging,
+  state-hook isolation, placeholder promotion, and atomic batch rollback.
+  Per-owner Behavior authoring remains a client of the public facade without
+  including internal Loader Behavior or Detail headers. When built with
+  `BML_WITH_ANGELSCRIPT=OFF`, `AngelScriptBindingsDisabled.cpp` supplies the
+  compiled no-op boundary.
 - src/Behavior/ owns Sessions, Prototypes, graph authoring, live node/slot
   access, and Runtime. Core/ holds Status, values, parameters,
   and layouts; Engine/ the CK2 primitives; Edit/ the Program, Ops, and

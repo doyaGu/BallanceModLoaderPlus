@@ -458,12 +458,24 @@ CK3dEntity *ScriptObjectEventView::BorrowTarget() const {
     return static_cast<CK3dEntity *>(ResolveObject(m_TargetRef, CKCID_3DENTITY));
 }
 
-ScriptUiFrameView::ScriptUiFrameView(const BML_GUIEvent &event) noexcept
+ScriptUiFrameView::ScriptUiFrameView(const BML_GUIEvent &event,
+                                     std::weak_ptr<ScriptRuntimeScope> scope) noexcept
     : m_Active(event.Frame.Token != 0),
+      m_Frame(event.Frame),
       m_FrameSequence(event.FrameSequence),
       m_ViewportPos(event.ViewportPos),
       m_ViewportSize(event.ViewportSize),
       m_WantCaptureMouse(event.WantCaptureMouse != 0),
-      m_WantCaptureKeyboard(event.WantCaptureKeyboard != 0) {}
+      m_WantCaptureKeyboard(event.WantCaptureKeyboard != 0),
+      m_Scope(std::move(scope)) {
+    if (m_Active) {
+        try {
+            m_LiveToken = std::make_shared<bool>(true);
+        } catch (...) {
+            m_Active = false;
+            m_Frame = BML_UI_FRAME_INVALID;
+        }
+    }
+}
 
 } // namespace BML

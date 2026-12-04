@@ -24,7 +24,8 @@ ModResourceRegistry::~ModResourceRegistry() {
 
 int ModResourceRegistry::IssueOwner(std::string ownerId, ModRecord *mod, void *moduleHandle,
                                     uint64_t generation, OwnerKind kind,
-                                    BML_ModContextHandle &outHandle) noexcept {
+                                    BML_ModContextHandle &outHandle,
+                                    OwnerAdmission initialAdmission) noexcept {
     outHandle = 0;
     if (ownerId.empty())
         return BML_ERROR_INVALID_PARAMETER;
@@ -32,6 +33,10 @@ int ModResourceRegistry::IssueOwner(std::string ownerId, ModRecord *mod, void *m
         return BML_ERROR_INVALID_PARAMETER;
     if (kind != OwnerKind::SystemBml && !mod)
         return BML_ERROR_INVALID_PARAMETER;
+    if (initialAdmission != OwnerAdmission::Active &&
+        initialAdmission != OwnerAdmission::Staging) {
+        return BML_ERROR_INVALID_PARAMETER;
+    }
 
     const uint64_t handle = BML::Api::NextHandle(m_NextContextHandle);
     if (!handle)
@@ -45,6 +50,7 @@ int ModResourceRegistry::IssueOwner(std::string ownerId, ModRecord *mod, void *m
         entry->ModuleHandle = moduleHandle;
         entry->Generation = generation;
         entry->Kind = kind;
+        entry->Admission.store(initialAdmission, std::memory_order_relaxed);
 
         std::lock_guard lock(m_Mutex);
         if (m_Abandoned)
@@ -69,6 +75,29 @@ int ModResourceRegistry::IssueOwner(std::string ownerId, ModRecord *mod, void *m
     }
 }
 
+bool ModResourceRegistry::PublishOwner(BML_ModContextHandle handle) noexcept {
+    if (!handle)
+        return false;
+    std::lock_guard lock(m_Mutex);
+    const auto found = m_Owners.find(handle);
+    if (found == m_Owners.end() || !found->second)
+        return false;
+    OwnerAdmission expected = OwnerAdmission::Staging;
+    if (found->second->Admission.compare_exchange_strong(
+            expected, OwnerAdmission::Active, std::memory_order_acq_rel)) {
+        return true;
+    }
+    return expected == OwnerAdmission::Active;
+}
+
+bool ModResourceRegistry::IsOwnerPublished(BML_ModContextHandle handle) const noexcept {
+    if (!handle)
+        return false;
+    std::lock_guard lock(m_Mutex);
+    const auto found = m_Owners.find(handle);
+    return found != m_Owners.end() && found->second && found->second->IsPublished();
+}
+
 int ModResourceRegistry::TryAcquireOwnerLease(BML_ModContextHandle handle, bool allowFrozen,
                                               OwnerLease &outLease) const noexcept {
     outLease.Release();
@@ -84,9 +113,9 @@ int ModResourceRegistry::TryAcquireOwnerLease(BML_ModContextHandle handle, bool 
     const OwnerAdmission admission = entry->Admission.load(std::memory_order_acquire);
     if (admission == OwnerAdmission::Retired)
         return BML_ERROR_INVALID_HANDLE;
-    if (!allowFrozen && admission != OwnerAdmission::Active)
+    if (!allowFrozen && admission != OwnerAdmission::Active && admission != OwnerAdmission::Staging)
         return BML_ERROR_FROZEN;
-    if (!entry->TryPinHotLease(allowFrozen))
+    if (!entry->TryPinHotLease(allowFrozen, /*allowStaging=*/true))
         return BML_ERROR_FROZEN;
     outLease = OwnerLease(entry);
     return BML_OK;
@@ -133,14 +162,14 @@ int ModResourceRegistry::TryAcquireOwnerLeaseById(const std::string &ownerId, bo
         if (!entry)
             continue;
         const OwnerAdmission admission = entry->Admission.load(std::memory_order_acquire);
-        if (admission == OwnerAdmission::Retired)
+        if (admission == OwnerAdmission::Retired || admission == OwnerAdmission::Staging)
             continue;
         if (admission != OwnerAdmission::Active) {
             sawFrozen = true;
             if (!allowFrozen)
                 continue;
         }
-        if (entry->TryPinHotLease(allowFrozen)) {
+        if (entry->TryPinHotLease(allowFrozen, /*allowStaging=*/false)) {
             outLease = OwnerLease(entry);
             return BML_OK;
         }
@@ -168,9 +197,13 @@ void ModResourceRegistry::FreezeOwner(BML_ModContextHandle handle) noexcept {
     const auto found = m_Owners.find(handle);
     if (found == m_Owners.end() || !found->second)
         return;
-    OwnerAdmission expected = OwnerAdmission::Active;
-    (void)found->second->Admission.compare_exchange_strong(
-        expected, OwnerAdmission::Frozen, std::memory_order_acq_rel);
+    OwnerAdmission current = found->second->Admission.load(std::memory_order_acquire);
+    while (current == OwnerAdmission::Active || current == OwnerAdmission::Staging) {
+        if (found->second->Admission.compare_exchange_weak(
+                current, OwnerAdmission::Frozen, std::memory_order_acq_rel)) {
+            break;
+        }
+    }
 }
 
 void ModResourceRegistry::FreezeOwnerById(const std::string &ownerId) noexcept {
@@ -183,9 +216,13 @@ void ModResourceRegistry::FreezeOwnerById(const std::string &ownerId) noexcept {
     for (const auto &entry : found->second) {
         if (!entry)
             continue;
-        OwnerAdmission expected = OwnerAdmission::Active;
-        (void)entry->Admission.compare_exchange_strong(
-            expected, OwnerAdmission::Frozen, std::memory_order_acq_rel);
+        OwnerAdmission current = entry->Admission.load(std::memory_order_acquire);
+        while (current == OwnerAdmission::Active || current == OwnerAdmission::Staging) {
+            if (entry->Admission.compare_exchange_weak(
+                    current, OwnerAdmission::Frozen, std::memory_order_acq_rel)) {
+                break;
+            }
+        }
     }
 }
 
@@ -312,8 +349,11 @@ int ModResourceRegistry::Register(BML_ModContextHandle owner,
         if (m_Abandoned)
             return BML_ERROR_FROZEN;
         const auto ownerIt = m_Owners.find(owner);
-        if (ownerIt == m_Owners.end() || !ownerIt->second ||
-            ownerIt->second->Admission.load(std::memory_order_acquire) != OwnerAdmission::Active)
+        const OwnerAdmission admission =
+            (ownerIt != m_Owners.end() && ownerIt->second)
+                ? ownerIt->second->Admission.load(std::memory_order_acquire)
+                : OwnerAdmission::Retired;
+        if (admission != OwnerAdmission::Active && admission != OwnerAdmission::Staging)
             return BML_ERROR_FROZEN;
 
         RegistrationEntry entry;
@@ -379,9 +419,12 @@ bool ModResourceRegistry::TryAcquireQueuedRef(RegistrationToken token) noexcept 
     if (found == m_Registrations.end())
         return false;
     auto &reg = found->second;
-    if (reg.State != RegState::Active || !reg.Owner ||
-        reg.Owner->Admission.load(std::memory_order_acquire) != OwnerAdmission::Active)
+    const OwnerAdmission admission =
+        reg.Owner ? reg.Owner->Admission.load(std::memory_order_acquire) : OwnerAdmission::Retired;
+    if (reg.State != RegState::Active ||
+        (admission != OwnerAdmission::Active && admission != OwnerAdmission::Staging)) {
         return false;
+    }
     ++reg.QueuedRefs;
     return true;
 }

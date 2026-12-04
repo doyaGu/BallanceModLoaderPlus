@@ -191,7 +191,8 @@ NativeMod *ModLoader::FindNativeMod(const ModRecord *mod) const {
     return it == m_CNativeMods.end() ? nullptr : it->second.get();
 }
 
-BML_ModContextHandle ModLoader::IssueModContext(ModRecord *mod) {
+BML_ModContextHandle ModLoader::IssueModContext(ModRecord *mod,
+                                                BML::OwnerAdmission initialAdmission) {
     if (!mod)
         throw std::invalid_argument("Cannot issue capability handle for null Mod");
     const std::string ownerId = mod->GetID() ? mod->GetID() : "";
@@ -207,10 +208,14 @@ BML_ModContextHandle ModLoader::IssueModContext(ModRecord *mod) {
     const auto kind = mod->Script ? BML::OwnerKind::Script : BML::OwnerKind::Native;
     BML_ModContextHandle handle = 0;
     const int status =
-        m_Resources.IssueOwner(ownerId, mod, dll.get(), generation, kind, handle);
+        m_Resources.IssueOwner(ownerId, mod, dll.get(), generation, kind, handle, initialAdmission);
     if (status != BML_OK || !handle)
         throw std::overflow_error("Mod context handles exhausted");
     return handle;
+}
+
+bool ModLoader::PublishModContext(BML_ModContextHandle context) noexcept {
+    return m_Resources.PublishOwner(context);
 }
 
 bool ModLoader::RetireModContext(BML_ModContextHandle context) noexcept {
@@ -265,10 +270,37 @@ bool ModLoader::CanDispatchOwner(const ModRecord *mod) const {
     if (auto *native = FindNativeMod(mod))
         return native->IsLoading() || native->IsLoaded();
 #if BML_ENABLE_ANGELSCRIPT
-    if (auto *script = mod->Script)
-        return script->IsLoaded() && !script->IsFailed();
+    if (auto *script = mod->Script) {
+        return script->IsLoaded() && !script->IsFailed() && !script->IsPartiallyReleased() &&
+               !script->IsDispatchDisabled() && !script->IsReloading() && !script->IsStaging();
+    }
 #endif
     return !m_ShuttingDown.load(std::memory_order_acquire);
+}
+
+bool ModLoader::AcceptsOwnerWork(const ModRecord *mod) const {
+    if (!mod || m_ShuttingDown.load(std::memory_order_acquire))
+        return false;
+    if (auto *native = FindNativeMod(mod))
+        return native->IsLoading() || native->IsLoaded();
+#if BML_ENABLE_ANGELSCRIPT
+    if (auto *script = mod->Script) {
+        if (!script->IsLoaded() || script->IsFailed() || script->IsPartiallyReleased() ||
+            script->IsDispatchDisabled()) {
+            return false;
+        }
+        const auto phase = script->GetReloadPhase();
+        if (phase == BML::ScriptModReloadPhase::Unload ||
+            phase == BML::ScriptModReloadPhase::Cleanup ||
+            phase == BML::ScriptModReloadPhase::SaveState ||
+            phase == BML::ScriptModReloadPhase::MigrateState ||
+            phase == BML::ScriptModReloadPhase::RestoreState) {
+            return false;
+        }
+        return !script->IsReloading() || script->IsStaging() || script->IsInLoadCallback();
+    }
+#endif
+    return true;
 }
 
 void ModLoader::FailOwner(ModRecord *mod, int code, const char *operation) {
@@ -1585,6 +1617,17 @@ bool ModLoader::PromoteFailedScriptModPlaceholder(BML::ScriptMod *mod,
         diagnostic = "Script mod failed-load recovery requires non-empty old and new ids.";
         return false;
     }
+    if (!candidate.Enabled) {
+        diagnostic = "Script mod failed-load recovery candidate is disabled.";
+        return false;
+    }
+    BMLVersion currentBml;
+    if (currentBml < candidate.MinBmlVersion) {
+        diagnostic = "Script mod failed-load recovery candidate requires newer BML.";
+        return false;
+    }
+    if (!ValidateScriptModReloadDependencies(mod, candidate, diagnostic, nullptr))
+        return false;
 
     const bool changedId = candidate.Id != oldId;
     {
@@ -1638,22 +1681,21 @@ bool ModLoader::PromoteFailedScriptModPlaceholder(BML::ScriptMod *mod,
     if (changedId)
         m_Context.RetireFailedModOwner(oldId);
 
-    ReplaceScriptModDependencies(&mod->Registration(), candidate);
     return true;
 }
 #endif
 
 #if BML_ENABLE_ANGELSCRIPT
-void ModLoader::RestoreFailedScriptModPlaceholder(BML::ScriptMod *mod,
-                                                   const std::string &currentId,
-                                                   const BML::ScriptModDefinition &oldDefinition) {
+bool ModLoader::RestoreFailedScriptModPlaceholder(BML::ScriptMod *mod,
+                                                  const std::string &currentId,
+                                                  const BML::ScriptModDefinition &oldDefinition) {
     if (m_CallFrame.IsCallActiveOnCurrentThread()) {
         if (m_Context.GetLogger())
             m_Context.GetLogger()->Error("Script mod failed-load recovery cannot restore owners during a Mod callback.");
-        return;
+        return false;
     }
     if (!mod)
-        return;
+        return false;
 
     const bool changedId = currentId != oldDefinition.Id;
     {
@@ -1661,16 +1703,16 @@ void ModLoader::RestoreFailedScriptModPlaceholder(BML::ScriptMod *mod,
         const auto current = m_ModIndex.find(currentId);
         if (current == m_ModIndex.end() || current->second >= m_Mods.size() ||
             m_Mods[current->second] != &mod->Registration())
-            return;
+            return false;
         const auto old = m_ModIndex.find(oldDefinition.Id);
         if (changedId && old != m_ModIndex.end())
-            return;
+            return false;
     }
     if (changedId && !m_Context.RegisterModOwner(oldDefinition.Id)) {
         if (m_Context.GetLogger())
             m_Context.GetLogger()->Error("Script mod failed-load recovery could not restore owner %s.",
                                       oldDefinition.Id.c_str());
-        return;
+        return false;
     }
 
     bool restored = false;
@@ -1698,13 +1740,32 @@ void ModLoader::RestoreFailedScriptModPlaceholder(BML::ScriptMod *mod,
             m_Context.RetireFailedModOwner(oldDefinition.Id);
         if (m_Context.GetLogger())
             m_Context.GetLogger()->Error("Script mod failed-load recovery could not restore its registration.");
-        return;
+        return false;
     }
 
     if (changedId)
         m_Context.RetireFailedModOwner(currentId);
 
+    {
+        std::unique_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
+        m_ActiveMods.erase(
+            std::remove(m_ActiveMods.begin(), m_ActiveMods.end(), &mod->Registration()),
+            m_ActiveMods.end());
+    }
+    RemoveDispatchableOwner(&mod->Registration());
     ReplaceScriptModDependencies(&mod->Registration(), oldDefinition);
+    return true;
+}
+
+void ModLoader::EnsureScriptModDispatchable(ModRecord *mod) {
+    if (!mod)
+        return;
+    {
+        std::unique_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
+        if (std::find(m_ActiveMods.begin(), m_ActiveMods.end(), mod) == m_ActiveMods.end())
+            m_ActiveMods.push_back(mod);
+    }
+    AddDispatchableOwner(mod);
 }
 #endif
 

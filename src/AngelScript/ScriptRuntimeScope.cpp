@@ -3,6 +3,32 @@
 #include "ScriptModRuntime.h"
 
 namespace BML {
+ScriptRuntimeScope::~ScriptRuntimeScope() {
+    for (ScriptView *view : OwnedViews) {
+        if (view)
+            view->Release();
+    }
+    OwnedViews.clear();
+    Log = {};
+    Config = {};
+    Input = {};
+    Events = {};
+    Timers = {};
+    Commands = {};
+    HUD = {};
+    Menu = {};
+    Gameplay = {};
+    Scene = {};
+    Speedrun = {};
+    Time = {};
+    Mods = {};
+    Resources = {};
+    Engine = {};
+    Physics = {};
+    Text = {};
+    Behavior = {};
+}
+
 void ScriptRuntimeAccess::Enter(BML_ModHandle owner) {
     if (!m_Context)
         return;
@@ -24,8 +50,40 @@ void ScriptRuntimeAccess::Lock(const std::weak_ptr<ScriptRuntimeScope> &scope) {
         return;
     m_Scope = scope.lock();
     if (!m_Scope || !m_Scope->Active ||
-        m_Owner->BorrowContextView()->RuntimeScope().lock() != m_Scope)
+        m_Owner->BorrowContextView()->RuntimeScope().lock() != m_Scope) {
         m_Code = BML_ERROR_INVALID_HANDLE;
+        return;
+    }
+    if (m_Scope->Context == 0) {
+        m_Code = BML_ERROR_INVALID_HANDLE;
+        return;
+    }
+    const int leaseStatus = m_Context->GetModLoader().Resources().TryAcquireOwnerLease(
+        m_Scope->Context, /*allowFrozen=*/true, m_OwnerLease);
+    if (leaseStatus != BML_OK) {
+        m_Code = leaseStatus;
+        return;
+    }
+}
+
+int ScriptRuntimeAccess::CheckMutatingAdmission() const noexcept {
+    if (m_Code != BML_OK)
+        return m_Code;
+    if (!m_Scope || !m_Scope->Accepting || m_OwnerLease.IsFrozen())
+        return BML_ERROR_FROZEN;
+    if (m_Owner) {
+        switch (m_Owner->GetReloadPhase()) {
+        case ScriptModReloadPhase::Unload:
+        case ScriptModReloadPhase::Cleanup:
+        case ScriptModReloadPhase::SaveState:
+        case ScriptModReloadPhase::MigrateState:
+        case ScriptModReloadPhase::RestoreState:
+            return BML_ERROR_FROZEN;
+        default:
+            break;
+        }
+    }
+    return BML_OK;
 }
 
 ScriptRuntimeAccess::ScriptRuntimeAccess(const std::weak_ptr<ScriptRuntimeScope> &scope) {
@@ -44,9 +102,12 @@ ScriptRuntimeAccess::ScriptRuntimeAccess(const ScriptModContextView &view) {
 }
 
 ScriptRuntimeAccess::ScriptRuntimeAccess(const ScriptControlTicket &ticket, bool ending) {
+    (void)ending;
     Enter(ticket.Owner);
-    if (m_Code == BML_OK && ending && ticket.Terminal)
+    if (m_Code == BML_OK && ticket.Terminal) {
+        m_Code = BML_ERROR_INVALID_HANDLE;
         return;
+    }
     Lock(ticket.Scope);
 }
 
@@ -64,6 +125,8 @@ bool RetireScriptRuntime(std::shared_ptr<ScriptRuntimeScope> &scope,
     bool retryable = true;
     int lastError = BML_OK;
     ModContextLease context;
+    if (context && scope->Context != 0)
+        context->GetModLoader().Resources().FreezeOwner(scope->Context);
     if (context) {
         if (auto *owner = context->GetModLoader().ResolveModHandle(scope->Owner)) {
             context->GetConfigApi().CleanupOwner(*owner);
@@ -93,6 +156,14 @@ bool RetireScriptRuntime(std::shared_ptr<ScriptRuntimeScope> &scope,
         if (outDiagnostic) {
             *outDiagnostic = "Failed to release " + std::to_string(scope->Blocks.size()) +
                              " script input block(s) (status " + std::to_string(lastError) + ").";
+        }
+        return false;
+    }
+    if (!context && scope->Context != 0) {
+        if (outRetryable)
+            *outRetryable = false;
+        if (outDiagnostic) {
+            *outDiagnostic = "Script context capability cannot be retired because ModContext is unavailable.";
         }
         return false;
     }

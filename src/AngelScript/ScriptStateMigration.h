@@ -51,6 +51,13 @@ public:
                                ScriptModRuntime &runtime,
                                bool &available,
                                ScriptDiagnostic &diagnostic);
+
+    static bool HasRestoreHookOnType(CKContext *context,
+                                     ScriptModRuntime &runtime,
+                                     const std::string &classNamespace,
+                                     const std::string &className,
+                                     bool &available,
+                                     ScriptDiagnostic &diagnostic);
 };
 
 } // namespace BML

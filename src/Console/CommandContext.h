@@ -47,7 +47,8 @@ namespace BML {
         CommandContext &operator=(const CommandContext &rhs) = delete;
         CommandContext &operator=(CommandContext &&rhs) noexcept = delete;
 
-        bool RegisterCommand(const void *registrar, std::shared_ptr<CommandRecord> command);
+        bool RegisterCommand(const void *registrar, std::shared_ptr<CommandRecord> command,
+                             bool staged = false);
 
         template <class T> bool RegisterCommand(const void *registrar, T *command) {
             return RegisterCommand(registrar, MakeCommandRecord(command));
@@ -55,16 +56,19 @@ namespace BML {
 
         template <class T>
         bool RegisterCommand(const void *registrar, T *command, CommandInfo info,
-                             std::shared_ptr<void> lifetime = {}) {
+                             std::shared_ptr<void> lifetime = {}, bool staged = false) {
             return RegisterCommand(
-                registrar, MakeCommandRecord(command, std::move(info), std::move(lifetime)));
+                registrar, MakeCommandRecord(command, std::move(info), std::move(lifetime)), staged);
         }
+        void PublishCommands(const void *registrar);
         UnregisterResult UnregisterCommand(const void *registrar, const char *name);
         void UnregisterCommands(const void *registrar);
 
         std::size_t GetCommandCount() const;
         CommandRecord *GetCommandByIndex(std::size_t index) const;
         CommandRecord *GetCommandByName(const char *name) const;
+        bool HasCommand(const char *name) const;
+        CommandRecord *FindCommandByImplementation(const void *implementation) const;
         bool AcquireCommand(const char *name, CommandCall &call) const;
         std::vector<CommandInfo> GetCommandSnapshot() const;
         bool GetCommandInfoByIndex(std::size_t index, CommandInfo &info) const;
@@ -102,6 +106,7 @@ namespace BML {
             const void *Registrar = nullptr;
             std::string NameKey;
             std::string AliasKey;
+            bool Staged = false;
         };
 
         struct CommandKeyHash {

@@ -30,7 +30,7 @@ class GameStateExample {
             return;
         }
 
-        string name = BML::CK::GetName(ball);
+        string name = ctx.Engine().GetName(ball);
         ctx.Log().Info("Level " + level.Id + " active ball: " + name);
         ctx.HUD().ShowMessage("Active ball: " + name);
     }

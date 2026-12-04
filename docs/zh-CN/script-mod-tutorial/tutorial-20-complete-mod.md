@@ -171,7 +171,7 @@ ImGui 按钮 Despawn ─┤
 
 在理解了这个架构之后，可以尝试以下修改来加深理解：
 
-**添加新命令参数 `cmod force`**：让球体受到持续向上的力 60 帧。需要在 `OnCommand` 的分发中增加一个分支，设置 `forceActive = true` 和 `forceFramesLeft = 60`，并调用 `BML::Physics::SetForce`。`TickForce` 已经在处理倒计时，到时间后会自动调用 `ClearBallForce`。
+**添加新命令参数 `cmod force`**：让球体受到持续向上的力 60 帧。需要在 `OnCommand` 的分发中增加一个分支，设置 `forceActive = true` 和 `forceFramesLeft = 60`，并调用 `ctx.Physics().SetForce`。`TickForce` 已经在处理倒计时，到时间后会自动调用 `ClearBallForce`。
 
 **修改物理参数观察效果**：把 `Elasticity` 从 `0.2f` 改为 `0.9f`，球体会变得像弹力球一样弹跳。把 `Mass` 从 `2.0f` 改为 `0.5f`，推力效果会变得更明显。
 

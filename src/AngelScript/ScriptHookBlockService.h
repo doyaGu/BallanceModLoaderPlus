@@ -78,6 +78,7 @@ public:
     // so behavior must outlive every call except Release and ProcessFrame.
     bool Bind(ModContext *context, ScriptMod *owner, ScriptModContextView *contextView,
               const ScriptBehaviorService *behavior);
+    void Freeze();
     ScriptHookBlockRef *Create(CKBehavior *ownerScript,
                                asIScriptFunction *callback,
                                const std::string &name,
@@ -102,7 +103,7 @@ public:
                                       const std::string &name,
                                       int sourceOutput,
                                       int targetInput);
-    void Release(ScriptDiagnostic *diagnostic = nullptr);
+    bool Release(ScriptDiagnostic *diagnostic = nullptr, bool *outRetryable = nullptr);
     void ProcessFrame();
     std::size_t GetActiveCount() const;
 

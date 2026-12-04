@@ -2,8 +2,13 @@
 
 #include <angelscript.h>
 #include <CKAll.h>
+#define ONIG_ESCAPE_REGEX_T_COLLISION
+#include <oniguruma.h>
 
+#include <atomic>
+#include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -11,11 +16,18 @@
 #include "AngelScript/AngelScriptBindings.h"
 #include "AngelScript/CKAngelScriptAdapter.h"
 #include "AngelScript/ScriptDataShareService.h"
+#include "AngelScript/ScriptDevToolsService.h"
 #include "AngelScript/ScriptMod.h"
+#include "AngelScript/ScriptModEntryScanner.h"
+#include "AngelScript/ScriptModHotReloadService.h"
 #include "AngelScript/ScriptModReloadCandidateInternal.h"
 #include "AngelScript/ScriptModReloadTransaction.h"
 #include "AngelScript/ScriptRuntimeScope.h"
+#include "Api/EventApi.h"
+#include "BML/DataShare.hpp"
 #include "Loader/ModContext.h"
+#include "UI/Overlay.h"
+#include "Utils/StringUtils.h"
 
 namespace BML {
 
@@ -570,6 +582,816 @@ TEST_F(ScriptReloadTransactionRuntimeTest,
 
     bindingsGuard.Registered = false;
     EXPECT_TRUE(BML_UnregisterAngelScriptBindings(&modContext));
+}
+
+namespace {
+
+namespace fs = std::filesystem;
+
+std::atomic<uint64_t> g_ReloadTxWorkDirCounter{1};
+
+class HeadlessReloadHost {
+public:
+    explicit HeadlessReloadHost(CKContext *ckContext) : m_CKContext(ckContext) {}
+
+    ~HeadlessReloadHost() { TearDown(); }
+
+    void SetUp() {
+        m_PreviousCwd = fs::current_path();
+        const uint64_t id = g_ReloadTxWorkDirCounter.fetch_add(1, std::memory_order_relaxed);
+        m_WorkDir = fs::temp_directory_path() / ("bml_as_reload_tx_" + std::to_string(id));
+        std::error_code ec;
+        fs::remove_all(m_WorkDir, ec);
+        ASSERT_TRUE(fs::create_directories(m_WorkDir / "ModLoader" / "Mods", ec)) << ec.message();
+        ASSERT_TRUE(fs::create_directories(m_WorkDir / "ModLoader" / "ScriptLibs", ec)) << ec.message();
+        fs::current_path(m_WorkDir);
+
+        OnigEncoding encodings[3] = {
+            ONIG_ENCODING_ASCII, ONIG_ENCODING_UTF8, ONIG_ENCODING_UTF16_LE};
+        ASSERT_GE(onig_initialize(encodings, 3), 0);
+        m_OnigOwned = true;
+
+        m_ModContext = std::make_unique<ModContext>(m_CKContext);
+        ASSERT_TRUE(m_ModContext->PrepareHeadlessHostForTest());
+        m_ModContext->SetTimeManagerForTest(m_CKContext->GetTimeManager());
+        ASSERT_NE(Overlay::ImGuiCreateContext(), nullptr);
+        m_ImGuiOwned = true;
+        {
+            Overlay::ImGuiContextScope imguiScope;
+            ASSERT_TRUE(m_ModContext->StartRuntime());
+        }
+        m_RuntimeStarted = true;
+        ASSERT_TRUE(BML_RegisterAngelScriptBindingsForContext(m_ModContext.get()));
+        m_BindingsRegistered = true;
+    }
+
+    void TearDown() {
+        if (m_TornDown)
+            return;
+        m_TornDown = true;
+
+        if (m_ModContext) {
+            if (m_RuntimeStarted) {
+                Overlay::ImGuiContextScope imguiScope;
+                EXPECT_TRUE(m_ModContext->StopRuntime());
+                m_RuntimeStarted = false;
+            }
+            if (m_BindingsRegistered) {
+                EXPECT_TRUE(BML_UnregisterAngelScriptBindings(m_ModContext.get()));
+                m_BindingsRegistered = false;
+            }
+            m_ModContext->SetTimeManagerForTest(nullptr);
+            m_ModContext.reset();
+        }
+        if (m_ImGuiOwned) {
+            Overlay::ImGuiDestroyContext();
+            m_ImGuiOwned = false;
+        }
+        if (m_OnigOwned) {
+            onig_end();
+            m_OnigOwned = false;
+        }
+        if (!m_PreviousCwd.empty()) {
+            std::error_code ec;
+            fs::current_path(m_PreviousCwd, ec);
+        }
+        if (!m_WorkDir.empty()) {
+            std::error_code ec;
+            fs::remove_all(m_WorkDir, ec);
+        }
+    }
+
+    ModContext &Context() { return *m_ModContext; }
+    ModLoader &Loader() { return m_ModContext->GetModLoader(); }
+    const fs::path &WorkDir() const { return m_WorkDir; }
+
+    void WriteText(const fs::path &path, const std::string &content) const {
+        std::error_code ec;
+        fs::create_directories(path.parent_path(), ec);
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(out.good()) << "Failed to write " << path.string();
+        out.write(content.data(), static_cast<std::streamsize>(content.size()));
+        ASSERT_TRUE(out.good());
+    }
+
+    ModRecord *LoadAndActivateScript(const fs::path &scriptPath, bool expectLoaded = true) {
+        const fs::path modDir = scriptPath.parent_path();
+        ScriptModLoadCandidate candidate = MakeDirectoryScriptModCandidate(
+            utils::Utf8ToUtf16(modDir.string()),
+            ScriptModEntrySourceKind::Directory,
+            utils::Utf8ToUtf16(modDir.string()));
+        candidate.EntryPaths = {utils::Utf8ToUtf16(scriptPath.string())};
+        ModRecord *record = Loader().LoadScriptModForTest(candidate);
+        EXPECT_NE(nullptr, record);
+        if (!record || !record->Script)
+            return record;
+        if (expectLoaded) {
+            EXPECT_FALSE(record->Script->IsFailed()) << record->Script->GetLastDiagnostic();
+            record->Script->OnLoad();
+            EXPECT_TRUE(record->Script->IsLoaded()) << record->Script->GetLastDiagnostic();
+            Loader().AddActiveModForTest(record);
+        } else {
+            EXPECT_TRUE(record->Script->IsFailedPlaceholder());
+        }
+        return record;
+    }
+
+private:
+    CKContext *m_CKContext = nullptr;
+    fs::path m_PreviousCwd;
+    fs::path m_WorkDir;
+    std::unique_ptr<ModContext> m_ModContext;
+    bool m_OnigOwned = false;
+    bool m_ImGuiOwned = false;
+    bool m_RuntimeStarted = false;
+    bool m_BindingsRegistered = false;
+    bool m_TornDown = false;
+};
+
+int32_t ReadDataShareInt(const BML::DataShare::Store &store, const char *key, int32_t fallback = -1) {
+    int32_t value = fallback;
+    return store.Copy(key, &value, sizeof(value)) ? value : fallback;
+}
+
+std::string ReadDataShareString(const BML::DataShare::Store &store, const char *key) {
+    char buf[256] = {};
+    if (!store.Copy(key, buf, sizeof(buf) - 1))
+        return {};
+    return std::string(buf);
+}
+
+void WriteDataShareInt(const BML::DataShare::Store &store, const char *key, int32_t value) {
+    EXPECT_TRUE(store.Set(key, &value, sizeof(value)));
+}
+
+std::string FindEventField(const ScriptDevEvent &event, const std::string &key) {
+    for (const auto &field : event.Fields) {
+        if (field.Key == key)
+            return field.Value;
+    }
+    return {};
+}
+
+} // namespace
+
+TEST_F(ScriptReloadTransactionRuntimeTest,
+       PrepareAndDryRunDoNotExecuteCandidateAndDryRunCannotMutateLiveState) {
+    HeadlessReloadHost host(m_CKContext);
+    ASSERT_NO_FATAL_FAILURE(host.SetUp());
+
+    const BML::DataShare::Store store(nullptr);
+    ASSERT_TRUE(static_cast<bool>(store));
+    store.Remove("dryrun.ctor_ran");
+    store.Remove("dryrun.onload_ran");
+    store.Remove("dryrun.live_tag");
+    store.Remove("dryrun.state_mutated");
+
+    const fs::path scriptPath = host.WorkDir() / "ModLoader" / "Mods" / "DryRunMod" / "DryRunMod.mod.as";
+    host.WriteText(scriptPath, R"AS(
+[bml.mod id="test.tx.dryrun" name="Dry Run Mod" version="1.0.0" author="Test"]
+class DryRunMod {
+    BML::CommandHandle@ m_Cmd;
+
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.DataShare().SetString("dryrun.live_tag", "v1");
+        BML::CommandDefinition def;
+        def.Name = "tx_dryrun_live";
+        def.Enabled = true;
+        ctx.Commands().Register(def, BML::CommandAction(this.OnCmd), m_Cmd);
+    }
+
+    void SaveState(BML::StateBag@ state) {
+        if (state !is null)
+            state.SetInt("val", 10);
+    }
+
+    void RestoreState(BML::StateBag@ state) {}
+
+    void OnCmd(const BML::CommandCall &in call) {}
+}
+)AS");
+
+    ModRecord *record = host.LoadAndActivateScript(scriptPath);
+    ASSERT_NE(nullptr, record);
+    ASSERT_TRUE(host.Context().GetCommandContext().HasCommand("tx_dryrun_live"));
+    EXPECT_EQ("v1", ReadDataShareString(store, "dryrun.live_tag"));
+
+    // Overwrite with v2 whose constructor and OnLoad would have observable effects if executed.
+    host.WriteText(scriptPath, R"AS(
+[bml.mod id="test.tx.dryrun" name="Dry Run Mod" version="2.0.0" author="Test"]
+class DryRunMod {
+    int m_Val = 0;
+
+    DryRunMod() {
+        // Pure constructor; if invoked during plain Prepare/DryRun, we check m_Val and side effects below.
+        m_Val = 777;
+    }
+
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.DataShare().SetInt("dryrun.onload_ran", 1);
+        ctx.DataShare().SetString("dryrun.live_tag", "v2");
+    }
+
+    void MigrateState(const string &in version, BML::StateBag@ state) {
+        if (state !is null)
+            state.SetInt("val", state.GetInt("val", 0) + 5);
+    }
+
+    void RestoreState(BML::StateBag@ state) {
+        if (state !is null)
+            m_Val = state.GetInt("val", -1);
+    }
+}
+)AS");
+
+    // Plain dry-run: validates entry class type metadata without instantiating or running OnLoad.
+    ScriptModReloadOptions plainDryRun;
+    plainDryRun.DryRun = true;
+    plainDryRun.CheckStateHooks = false;
+    ScriptModReloadResult plainResult = record->Script->TryHotReloadDryRun(plainDryRun);
+    EXPECT_TRUE(plainResult.Success) << plainResult.Diagnostic;
+    EXPECT_EQ(-1, ReadDataShareInt(store, "dryrun.onload_ran", -1));
+    EXPECT_EQ("v1", ReadDataShareString(store, "dryrun.live_tag"));
+    EXPECT_TRUE(host.Context().GetCommandContext().HasCommand("tx_dryrun_live"));
+
+    // State-check dry-run: validates SaveState -> MigrateState -> RestoreState in frozen scope
+    // without running OnLoad or perturbing live registrations.
+    ScriptModReloadOptions stateDryRun;
+    stateDryRun.DryRun = true;
+    stateDryRun.CheckStateHooks = true;
+    ScriptModReloadResult stateResult = record->Script->TryHotReloadDryRun(stateDryRun);
+    EXPECT_TRUE(stateResult.Success) << stateResult.Diagnostic;
+    EXPECT_EQ(-1, ReadDataShareInt(store, "dryrun.onload_ran", -1));
+    EXPECT_EQ("v1", ReadDataShareString(store, "dryrun.live_tag"));
+    EXPECT_TRUE(host.Context().GetCommandContext().HasCommand("tx_dryrun_live"));
+    EXPECT_TRUE(record->Script->IsLoaded());
+
+    host.TearDown();
+}
+
+TEST_F(ScriptReloadTransactionRuntimeTest,
+       PrivateCandidateRegistrationsInvisibleUntilCommitAndRetiredHandlesReturnInvalidHandle) {
+    HeadlessReloadHost host(m_CKContext);
+    ASSERT_NO_FATAL_FAILURE(host.SetUp());
+
+    const BML::DataShare::Store store(nullptr);
+    ASSERT_TRUE(static_cast<bool>(store));
+    store.Remove("retired.all_invalid_handle");
+
+    const fs::path scriptPath = host.WorkDir() / "ModLoader" / "Mods" / "StagingVisibility" / "StagingVisibility.mod.as";
+    host.WriteText(scriptPath, R"AS(
+[bml.mod id="test.tx.staging" name="Staging Visibility" version="1.0.0" author="Test"]
+class StagingVisibilityMod {
+    BML::CommandHandle@ m_Cmd;
+    BML::EventHandle@ m_Ev;
+    BML::TimerHandle@ m_Timer;
+    BML::MenuPageHandle@ m_Page;
+    BML::DataShareHandle@ m_Watch;
+    BML::InputBlockHandle@ m_Block;
+
+    void OnLoad(const BML::Context &in ctx) {
+        BML::CommandDefinition def;
+        def.Name = "tx_vis_cmd_v1";
+        def.Enabled = true;
+        ctx.Commands().Register(def, BML::CommandAction(this.OnCmd), m_Cmd);
+        ctx.Events().OnStartLevel(BML::EventCallback(this.OnStart), m_Ev);
+        ctx.Timers().EveryTicks(10, BML::TimerLoopAction(this.OnTick), m_Timer);
+        BML::MenuPageDefinition page;
+        page.Id = "vis-page-v1";
+        page.Label = "Vis V1";
+        ctx.Menu().RegisterPage(page, BML::MenuPageDraw(this.OnPage), m_Page);
+        ctx.DataShare().Watch("vis.watch.key", BML::DataShareCallback(this.OnWatch), m_Watch, false);
+        const int blockRc = ctx.Input().AcquireBlock(1, m_Block);
+
+        // Cancel each handle once, then verify a second teardown returns ERROR_INVALID_HANDLE.
+        const bool blockOk = (blockRc == BML::ERROR_OK)
+                                 ? (m_Block !is null && m_Block.Release() == BML::ERROR_OK &&
+                                    m_Block.Release() == BML::ERROR_INVALID_HANDLE)
+                                 : (blockRc == BML::ERROR_UNAVAILABLE && m_Block is null);
+        const bool firstOk =
+            (m_Cmd !is null && m_Cmd.Cancel() == BML::ERROR_OK) &&
+            (m_Ev !is null && m_Ev.Cancel() == BML::ERROR_OK) &&
+            (m_Timer !is null && m_Timer.Cancel() == BML::ERROR_OK) &&
+            (m_Page !is null && m_Page.Cancel() == BML::ERROR_OK) &&
+            (m_Watch !is null && m_Watch.Cancel() == BML::ERROR_OK);
+        const bool secondInvalid =
+            (m_Cmd.Cancel() == BML::ERROR_INVALID_HANDLE) &&
+            (m_Ev.Cancel() == BML::ERROR_INVALID_HANDLE) &&
+            (m_Timer.Cancel() == BML::ERROR_INVALID_HANDLE) &&
+            (m_Page.Cancel() == BML::ERROR_INVALID_HANDLE) &&
+            (m_Watch.Cancel() == BML::ERROR_INVALID_HANDLE);
+        ctx.DataShare().SetInt("retired.all_invalid_handle", (blockOk && firstOk && secondInvalid) ? 1 : 0);
+
+        // Re-register v1 command so we can verify replacement during staged reload.
+        ctx.Commands().Register(def, BML::CommandAction(this.OnCmd), m_Cmd);
+    }
+
+    void OnCmd(const BML::CommandCall &in call) {}
+    void OnStart(const BML::Context &in ctx) {}
+    bool OnTick(const BML::Context &in ctx) { return true; }
+    void OnPage(BML::MenuPageFrame &inout frame) {}
+    void OnWatch(const BML::Context &in ctx, const BML::DataShareEvent &in ev) {}
+}
+)AS");
+
+    ModRecord *record = host.LoadAndActivateScript(scriptPath);
+    ASSERT_NE(nullptr, record);
+    EXPECT_EQ(1, ReadDataShareInt(store, "retired.all_invalid_handle"));
+    EXPECT_TRUE(host.Context().GetCommandContext().HasCommand("tx_vis_cmd_v1"));
+
+    // Write v2 registering a new command and commit with DeferPublication = true.
+    host.WriteText(scriptPath, R"AS(
+[bml.mod id="test.tx.staging" name="Staging Visibility" version="2.0.0" author="Test"]
+class StagingVisibilityMod {
+    BML::CommandHandle@ m_Cmd;
+
+    void OnLoad(const BML::Context &in ctx) {
+        BML::CommandDefinition def;
+        def.Name = "tx_vis_cmd_v2";
+        def.Enabled = true;
+        ctx.Commands().Register(def, BML::CommandAction(this.OnCmd), m_Cmd);
+    }
+
+    void OnCmd(const BML::CommandCall &in call) {}
+}
+)AS");
+
+    ScriptModReloadOptions prepareOpts;
+    ScriptModReloadResult prepareResult;
+    std::unique_ptr<ScriptModReloadCandidate> candidate =
+        record->Script->PrepareReloadCandidate(prepareOpts, prepareResult);
+    ASSERT_NE(nullptr, candidate) << prepareResult.Diagnostic;
+
+    ScriptModReloadOptions commitOpts;
+    commitOpts.DeferPublication = true;
+    ScriptModReloadResult commitResult =
+        record->Script->CommitReloadCandidate(*candidate, commitOpts);
+    ASSERT_TRUE(commitResult.Success) << commitResult.Diagnostic;
+
+    // While staged (before publication), candidate registrations must NOT be visible to external lookup/dispatch.
+    EXPECT_EQ(nullptr, host.Context().GetCommandContext().GetCommandByName("tx_vis_cmd_v1"));
+    EXPECT_EQ(nullptr, host.Context().GetCommandContext().GetCommandByName("tx_vis_cmd_v2"));
+    BML::CommandContext::CommandCall cmdCall;
+    EXPECT_FALSE(host.Context().GetCommandContext().AcquireCommand("tx_vis_cmd_v2", cmdCall));
+    BML::CommandContext::CommandInfo cmdInfo;
+    EXPECT_FALSE(host.Context().GetCommandContext().GetCommandInfoByName("tx_vis_cmd_v2", cmdInfo));
+    EXPECT_FALSE(host.Loader().CanDispatchOwner(record));
+
+    // Publishing flips the owner live and makes candidate commands visible atomically.
+    ASSERT_TRUE(record->Script->PublishCommittedCandidate(*candidate));
+    EXPECT_NE(nullptr, host.Context().GetCommandContext().GetCommandByName("tx_vis_cmd_v2"));
+    EXPECT_TRUE(host.Context().GetCommandContext().GetCommandInfoByName("tx_vis_cmd_v2", cmdInfo));
+    EXPECT_TRUE(host.Loader().CanDispatchOwner(record));
+
+    candidate.reset();
+    host.TearDown();
+}
+
+TEST_F(ScriptReloadTransactionRuntimeTest,
+       StateHookFailureIsolationRollbackUnpollutedAndStashedStateBagThrows) {
+    HeadlessReloadHost host(m_CKContext);
+    ASSERT_NO_FATAL_FAILURE(host.SetUp());
+
+    const BML::DataShare::Store store(nullptr);
+    ASSERT_TRUE(static_cast<bool>(store));
+    store.Remove("state.v1_restored_counter");
+    store.Remove("state.v1_restored_polluted");
+    store.Remove("state.stashed_threw");
+    store.Remove("state.fail_save");
+    store.Remove("state.fail_v1_restore");
+
+    const fs::path scriptPath = host.WorkDir() / "ModLoader" / "Mods" / "StateIsolation" / "StateIsolation.mod.as";
+    const std::string v1Source = R"AS(
+[bml.mod id="test.tx.stateiso" name="State Isolation" version="1.0.0" author="Test"]
+class StateIsolationMod {
+    BML::StateBag@ m_StashedBag;
+    int m_RestoredCounter = -1;
+    int m_RestoredPolluted = -1;
+    bool m_ShouldFailSave = false;
+    bool m_ShouldFailRestore = false;
+
+    void OnLoad(const BML::Context &in ctx) {
+        int flag = 0;
+        if (ctx.DataShare().ReadInt("state.fail_save", flag) == BML::ERROR_OK)
+            m_ShouldFailSave = (flag != 0);
+        if (ctx.DataShare().ReadInt("state.fail_v1_restore", flag) == BML::ERROR_OK)
+            m_ShouldFailRestore = (flag != 0);
+        if (m_RestoredCounter >= 0) {
+            ctx.DataShare().SetInt("state.v1_restored_counter", m_RestoredCounter);
+            ctx.DataShare().SetInt("state.v1_restored_polluted", m_RestoredPolluted);
+        }
+    }
+
+    void OnProcess(const BML::Context &in ctx) {
+        int flag = 0;
+        if (ctx.DataShare().ReadInt("state.fail_save", flag) == BML::ERROR_OK)
+            m_ShouldFailSave = (flag != 0);
+        if (ctx.DataShare().ReadInt("state.fail_v1_restore", flag) == BML::ERROR_OK)
+            m_ShouldFailRestore = (flag != 0);
+
+        if (m_StashedBag !is null) {
+            bool threw = false;
+            try {
+                m_StashedBag.GetInt("counter", 0);
+            } catch {
+                threw = true;
+            }
+            ctx.DataShare().SetInt("state.stashed_threw", threw ? 1 : 0);
+        }
+    }
+
+    void SaveState(BML::StateBag@ state) {
+        @m_StashedBag = state;
+        if (m_ShouldFailSave)
+            throw("intentional SaveState failure");
+        if (state !is null) {
+            state.SetInt("counter", 42);
+        }
+    }
+
+    void RestoreState(BML::StateBag@ state) {
+        if (m_ShouldFailRestore)
+            throw("intentional v1 rollback RestoreState failure");
+        if (state !is null) {
+            m_RestoredCounter = state.GetInt("counter", -1);
+            m_RestoredPolluted = state.Has("polluted") ? 1 : 0;
+        }
+    }
+}
+)AS";
+
+    host.WriteText(scriptPath, v1Source);
+    ModRecord *record = host.LoadAndActivateScript(scriptPath);
+    ASSERT_NE(nullptr, record);
+
+    // Case A: SaveState failure preserves live v1 runtime cleanly.
+    WriteDataShareInt(store, "state.fail_save", 1);
+    record->Script->OnProcess();
+
+    host.WriteText(scriptPath, R"AS(
+[bml.mod id="test.tx.stateiso" name="State Isolation" version="2.0.0" author="Test"]
+class StateIsolationMod {
+    void RestoreState(BML::StateBag@ state) {}
+}
+)AS");
+    ScriptModReloadResult saveFail = record->Script->TryHotReload(ScriptModReloadOptions{});
+    EXPECT_FALSE(saveFail.Success);
+    EXPECT_TRUE(record->Script->IsLoaded());
+
+    // Calling OnProcess now accesses the stashed StateBag outside SaveState -> must throw AS exception!
+    WriteDataShareInt(store, "state.fail_save", 0);
+    record->Script->OnProcess();
+    EXPECT_EQ(1, ReadDataShareInt(store, "state.stashed_threw"));
+
+    // Case B: v2 MigrateState pollutes its bag then throws -> rollback delivers unpolluted state to v1!
+    host.WriteText(scriptPath, R"AS(
+[bml.mod id="test.tx.stateiso" name="State Isolation" version="2.0.0" author="Test"]
+class StateIsolationMod {
+    void MigrateState(const string &in version, BML::StateBag@ state) {
+        if (state !is null) {
+            state.SetInt("counter", 9999);
+            state.SetString("polluted", "yes");
+        }
+        throw("intentional MigrateState failure");
+    }
+    void RestoreState(BML::StateBag@ state) {}
+}
+)AS");
+    store.Remove("state.v1_restored_counter");
+    store.Remove("state.v1_restored_polluted");
+    ScriptModReloadResult migrateFail = record->Script->TryHotReload(ScriptModReloadOptions{});
+    EXPECT_FALSE(migrateFail.Success);
+    EXPECT_TRUE(record->Script->IsLoaded());
+    EXPECT_EQ(42, ReadDataShareInt(store, "state.v1_restored_counter"));
+    EXPECT_EQ(0, ReadDataShareInt(store, "state.v1_restored_polluted"));
+
+    // Case C: v2 MigrateState succeeds, v2 RestoreState throws -> rollback delivers unpolluted state to v1!
+    host.WriteText(scriptPath, R"AS(
+[bml.mod id="test.tx.stateiso" name="State Isolation" version="2.0.0" author="Test"]
+class StateIsolationMod {
+    void MigrateState(const string &in version, BML::StateBag@ state) {
+        if (state !is null) {
+            state.SetInt("counter", 8888);
+            state.SetString("polluted", "yes");
+        }
+    }
+    void RestoreState(BML::StateBag@ state) {
+        throw("intentional RestoreState failure");
+    }
+}
+)AS");
+    store.Remove("state.v1_restored_counter");
+    store.Remove("state.v1_restored_polluted");
+    ScriptModReloadResult restoreFail = record->Script->TryHotReload(ScriptModReloadOptions{});
+    EXPECT_FALSE(restoreFail.Success);
+    EXPECT_TRUE(record->Script->IsLoaded());
+    EXPECT_EQ(42, ReadDataShareInt(store, "state.v1_restored_counter"));
+    EXPECT_EQ(0, ReadDataShareInt(store, "state.v1_restored_polluted"));
+
+    // Case D: Rollback RestoreState itself throws -> mod must be quarantined (not loaded/dispatchable).
+    // Reloading v1 with a version whose RestoreState fails on rollback:
+    host.WriteText(scriptPath, R"AS(
+[bml.mod id="test.tx.stateiso" name="State Isolation" version="1.1.0" author="Test"]
+class StateIsolationMod {
+    void SaveState(BML::StateBag@ state) {
+        if (state !is null)
+            state.SetInt("counter", 7);
+    }
+    void RestoreState(BML::StateBag@ state) {
+        if (state !is null && state.GetInt("counter", 0) == 7)
+            throw("intentional rollback RestoreState failure");
+    }
+}
+)AS");
+    ScriptModReloadResult upgradeResult = record->Script->TryHotReload(ScriptModReloadOptions{});
+    ASSERT_TRUE(upgradeResult.Success) << upgradeResult.Diagnostic;
+
+    host.WriteText(scriptPath, R"AS(
+[bml.mod id="test.tx.stateiso" name="State Isolation" version="2.0.0" author="Test"]
+class StateIsolationMod {
+    void RestoreState(BML::StateBag@ state) {
+        throw("trigger rollback to broken 1.1.0");
+    }
+}
+)AS");
+    ScriptModReloadResult doubleFail = record->Script->TryHotReload(ScriptModReloadOptions{});
+    EXPECT_FALSE(doubleFail.Success);
+    EXPECT_FALSE(record->Script->IsLoaded());
+    EXPECT_FALSE(record->Script->CanDispatchScriptServiceCallback());
+
+    host.TearDown();
+}
+
+TEST_F(ScriptReloadTransactionRuntimeTest,
+       PlaceholderPromotionConflictRollbackAndDispatchableEventDelivery) {
+    HeadlessReloadHost host(m_CKContext);
+    ASSERT_NO_FATAL_FAILURE(host.SetUp());
+
+    const BML::DataShare::Store store(nullptr);
+    ASSERT_TRUE(static_cast<bool>(store));
+    store.Remove("promo.start_level_count");
+
+    // Load an existing live mod whose ID we will intentionally collide with during placeholder promotion.
+    const fs::path existingPath = host.WorkDir() / "ModLoader" / "Mods" / "ExistingOwner" / "ExistingOwner.mod.as";
+    host.WriteText(existingPath, R"AS(
+[bml.mod id="test.promo.conflict" name="Existing Owner" version="1.0.0" author="Test"]
+class ExistingOwnerMod {
+    void OnLoad(const BML::Context &in ctx) {}
+}
+)AS");
+    ModRecord *existingRecord = host.LoadAndActivateScript(existingPath);
+    ASSERT_NE(nullptr, existingRecord);
+
+    // Load a broken script so it becomes a failed placeholder.
+    const fs::path brokenPath = host.WorkDir() / "ModLoader" / "Mods" / "BrokenMod" / "BrokenMod.mod.as";
+    host.WriteText(brokenPath, "this is not valid AngelScript syntax ;;;\n");
+    ModRecord *placeholder = host.LoadAndActivateScript(brokenPath, /*expectLoaded=*/false);
+    ASSERT_NE(nullptr, placeholder);
+    ASSERT_TRUE(placeholder->Script->IsFailedPlaceholder());
+    const std::string originalPlaceholderId = placeholder->Script->GetID();
+
+    // Case A: ID conflict must be rejected and placeholder identity/state preserved.
+    host.WriteText(brokenPath, R"AS(
+[bml.mod id="test.promo.conflict" name="Conflicting Promotion" version="1.0.0" author="Test"]
+class ConflictingPromotionMod {
+    void OnLoad(const BML::Context &in ctx) {}
+}
+)AS");
+    ScriptModReloadResult conflictResult =
+        placeholder->Script->TryHotReload(ScriptModReloadOptions{});
+    EXPECT_FALSE(conflictResult.Success);
+    EXPECT_TRUE(placeholder->Script->IsFailedPlaceholder());
+    EXPECT_EQ(originalPlaceholderId, placeholder->Script->GetID());
+    EXPECT_TRUE(existingRecord->Script->IsLoaded());
+
+    // Case B: Unsatisfied dependency must be rejected and placeholder restored cleanly.
+    host.WriteText(brokenPath, R"AS(
+[bml.mod id="test.promo.missing_dep" name="Missing Dep" version="1.0.0" author="Test"]
+[bml.require id="nonexistent.dependency.mod" min="1.0.0"]
+class MissingDepMod {
+    void OnLoad(const BML::Context &in ctx) {}
+}
+)AS");
+    ScriptModReloadResult depFailResult =
+        placeholder->Script->TryHotReload(ScriptModReloadOptions{});
+    EXPECT_FALSE(depFailResult.Success);
+    EXPECT_TRUE(placeholder->Script->IsFailedPlaceholder());
+    EXPECT_EQ(originalPlaceholderId, placeholder->Script->GetID());
+
+    // Case C: Valid promotion succeeds and immediately receives host-dispatched events.
+    host.WriteText(brokenPath, R"AS(
+[bml.mod id="test.promo.live" name="Promoted Live Mod" version="1.0.0" author="Test"]
+class PromotedLiveMod {
+    int m_StartCount = 0;
+
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.Events().OnStartLevel(BML::EventCallback(this.OnStartLevel));
+    }
+
+    void OnStartLevel(const BML::Context &in ctx) {
+        ++m_StartCount;
+        ctx.DataShare().SetInt("promo.start_level_count", m_StartCount);
+    }
+}
+)AS");
+    ScriptModReloadResult promoResult =
+        placeholder->Script->TryHotReload(ScriptModReloadOptions{});
+    ASSERT_TRUE(promoResult.Success) << promoResult.Diagnostic;
+    EXPECT_FALSE(placeholder->Script->IsFailedPlaceholder());
+    EXPECT_TRUE(placeholder->Script->IsLoaded());
+    EXPECT_STREQ("test.promo.live", placeholder->Script->GetID());
+
+    // Same-frame reload fence holds event callbacks until the next tick, after which
+    // the newly promoted mod receives host-dispatched events normally.
+    host.Context().GetEventApi().DispatchGame(BML_GAME_EVENT_START_LEVEL);
+    EXPECT_EQ(-1, ReadDataShareInt(store, "promo.start_level_count"));
+
+    CKTimeManager *timeManager = host.Context().GetTimeManager();
+    ASSERT_NE(nullptr, timeManager);
+    const CKDWORD prevTick = timeManager->GetMainTickCount();
+    timeManager->OnCKPlay();
+    timeManager->PreProcess();
+    EXPECT_GT(timeManager->GetMainTickCount(), prevTick);
+    host.Context().GetEventApi().DispatchGame(BML_GAME_EVENT_START_LEVEL);
+    EXPECT_EQ(1, ReadDataShareInt(store, "promo.start_level_count"));
+
+    host.TearDown();
+}
+
+TEST_F(ScriptReloadTransactionRuntimeTest,
+       TwoConsumerSharedScriptLibBatchReloadOrderingPrepareAndCommitRollback) {
+    HeadlessReloadHost host(m_CKContext);
+    ASSERT_NO_FATAL_FAILURE(host.SetUp());
+
+    const BML::DataShare::Store store(nullptr);
+    ASSERT_TRUE(static_cast<bool>(store));
+    store.Remove("batch.a.ver");
+    store.Remove("batch.b.ver");
+
+    const wchar_t *loaderDirW = host.Context().GetDirectory(BML_DIR_LOADER);
+    ASSERT_NE(nullptr, loaderDirW);
+    const fs::path libPkgDir =
+        fs::path(utils::Utf16ToUtf8(loaderDirW)) / "ScriptLibs" / "com.test.shared";
+    struct ScopedLibCleanup {
+        fs::path Dir;
+        ~ScopedLibCleanup() {
+            std::error_code ec;
+            fs::remove_all(Dir, ec);
+        }
+    } libCleanup{libPkgDir};
+    const fs::path libPath = libPkgDir / "1.0.0" / "shared.as";
+    host.WriteText(libPath, "int SharedVersion() { return 1; }\n");
+
+    const fs::path consumerAPath = host.WorkDir() / "ModLoader" / "Mods" / "ConsumerA" / "ConsumerA.mod.as";
+    const fs::path consumerBPath = host.WorkDir() / "ModLoader" / "Mods" / "ConsumerB" / "ConsumerB.mod.as";
+
+    host.WriteText(consumerAPath, R"AS(
+#include "/bml/libs/com.test.shared@1.0.0/shared.as"
+[bml.mod id="batch.consumer.a" name="Consumer A" version="1.0.0" author="Test"]
+class ConsumerAMod {
+    void OnLoad(const BML::Context &in ctx) {
+        ctx.DataShare().SetInt("batch.a.ver", SharedVersion());
+    }
+}
+)AS");
+    host.WriteText(consumerBPath, R"AS(
+#include "/bml/libs/com.test.shared@1.0.0/shared.as"
+[bml.mod id="batch.consumer.b" name="Consumer B" version="1.0.0" author="Test"]
+[bml.require id="batch.consumer.a" min="1.0.0"]
+class ConsumerBMod {
+    void OnLoad(const BML::Context &in ctx) {
+        if (SharedVersion() == 2)
+            throw("intentional consumer B v2 OnLoad failure");
+        ctx.DataShare().SetInt("batch.b.ver", SharedVersion());
+    }
+}
+)AS");
+
+    ModRecord *modA = host.LoadAndActivateScript(consumerAPath);
+    ModRecord *modB = host.LoadAndActivateScript(consumerBPath);
+    ASSERT_NE(nullptr, modA);
+    ASSERT_NE(nullptr, modB);
+    EXPECT_EQ(1, ReadDataShareInt(store, "batch.a.ver"));
+    EXPECT_EQ(1, ReadDataShareInt(store, "batch.b.ver"));
+
+    ScriptDevToolsService devTools(&host.Context());
+    ScriptModHotReloadService hotReload(&host.Context(), devTools);
+    devTools.SetHotReload(hotReload);
+    hotReload.SetAutomaticEnabled(false);
+    hotReload.Start();
+    hotReload.RegisterMod(modB->Script);
+    hotReload.RegisterMod(modA->Script);
+
+    // Case A: Prepare failure in consumer B blocks commit of consumer A completely.
+    host.WriteText(libPath, "int SharedVersion() { return 3; }\n");
+    host.WriteText(consumerBPath, R"AS(
+#include "/bml/libs/com.test.shared@1.0.0/shared.as"
+[bml.mod id="batch.consumer.b" name="Consumer B" version="1.0.0" author="Test"]
+class ConsumerBMod { syntax error here ;;; }
+)AS");
+    {
+        std::string queueMsg;
+        ASSERT_TRUE(hotReload.QueueReloadLibrary("com.test.shared", "1.0.0",
+                                                 ScriptModReloadOptions{}, queueMsg))
+            << queueMsg;
+        hotReload.Process();
+
+        EXPECT_EQ(1, ReadDataShareInt(store, "batch.a.ver"));
+        EXPECT_EQ(1, ReadDataShareInt(store, "batch.b.ver"));
+        const std::vector<ScriptDevEvent> events = devTools.GetEventSnapshot();
+        bool sawRejected = false;
+        for (const auto &ev : events) {
+            if (ev.Code == "ScriptLibraryReloadRejected")
+                sawRejected = true;
+            EXPECT_NE("ScriptReloadCommitted", ev.Code);
+        }
+        EXPECT_TRUE(sawRejected);
+    }
+
+    // Case B: Mid-batch commit failure in consumer B rolls back consumer A before publication.
+    host.WriteText(libPath, "int SharedVersion() { return 2; }\n");
+    host.WriteText(consumerBPath, R"AS(
+#include "/bml/libs/com.test.shared@1.0.0/shared.as"
+[bml.mod id="batch.consumer.b" name="Consumer B" version="1.0.0" author="Test"]
+[bml.require id="batch.consumer.a" min="1.0.0"]
+class ConsumerBMod {
+    void OnLoad(const BML::Context &in ctx) {
+        if (SharedVersion() == 2)
+            throw("intentional consumer B v2 OnLoad failure");
+        ctx.DataShare().SetInt("batch.b.ver", SharedVersion());
+    }
+}
+)AS");
+    {
+        const size_t eventStart = devTools.GetEventSnapshot().size();
+        std::string queueMsg;
+        ASSERT_TRUE(hotReload.QueueReloadLibrary("com.test.shared", "1.0.0",
+                                                 ScriptModReloadOptions{}, queueMsg))
+            << queueMsg;
+        hotReload.Process();
+
+        // Consumer A was rolled back to v1 (re-ran v1 OnLoad), consumer B stayed on v1.
+        EXPECT_EQ(1, ReadDataShareInt(store, "batch.a.ver"));
+        EXPECT_EQ(1, ReadDataShareInt(store, "batch.b.ver"));
+        EXPECT_TRUE(modA->Script->IsLoaded());
+        EXPECT_TRUE(modB->Script->IsLoaded());
+        EXPECT_TRUE(host.Loader().CanDispatchOwner(modA));
+        EXPECT_TRUE(host.Loader().CanDispatchOwner(modB));
+
+        const std::vector<ScriptDevEvent> events = devTools.GetEventSnapshot();
+        bool sawCommittedForA = false;
+        bool sawBatchFailure = false;
+        std::string statusA;
+        std::string statusB;
+        std::string ckSideEffects;
+        for (size_t i = eventStart; i < events.size(); ++i) {
+            const ScriptDevEvent &ev = events[i];
+            if (ev.Code == "ScriptReloadCommitted" && ev.ModId == "batch.consumer.a")
+                sawCommittedForA = true;
+            if (ev.Code == "ScriptLibraryReloadRolledBack") {
+                sawBatchFailure = true;
+                statusA = FindEventField(ev, "owner.batch.consumer.a.status");
+                statusB = FindEventField(ev, "owner.batch.consumer.b.status");
+                ckSideEffects = FindEventField(ev, "ckWorldSideEffects");
+            }
+        }
+        EXPECT_FALSE(sawCommittedForA);
+        EXPECT_TRUE(sawBatchFailure);
+        EXPECT_EQ("rolled_back", statusA);
+        EXPECT_EQ("failed", statusB);
+        EXPECT_FALSE(ckSideEffects.empty());
+    }
+
+    // Case C: PartiallyReleased consumer rejects the batch immediately without retry spin.
+    ScriptModTestAccess::EnterPartiallyReleased(*modB->Script, "test busy resource", false);
+    ASSERT_TRUE(modB->Script->IsPartiallyReleased());
+    {
+        const size_t eventStart = devTools.GetEventSnapshot().size();
+        std::string queueMsg;
+        ASSERT_TRUE(hotReload.QueueReloadLibrary("com.test.shared", "1.0.0",
+                                                 ScriptModReloadOptions{}, queueMsg))
+            << queueMsg;
+        const auto t0 = std::chrono::steady_clock::now();
+        hotReload.Process();
+        const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - t0).count();
+
+        EXPECT_LT(elapsedMs, 100);
+        EXPECT_EQ(std::string::npos, hotReload.GetStatus().find("pendingLibs=1"));
+
+        const std::vector<ScriptDevEvent> events = devTools.GetEventSnapshot();
+        bool sawRejected = false;
+        for (size_t i = eventStart; i < events.size(); ++i) {
+            if (events[i].Code == "ScriptLibraryReloadRejected")
+                sawRejected = true;
+        }
+        EXPECT_TRUE(sawRejected);
+    }
+
+    hotReload.Stop();
+    hotReload.UnregisterMod(modA->Script);
+    hotReload.UnregisterMod(modB->Script);
+    host.TearDown();
 }
 
 } // namespace Test

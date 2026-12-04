@@ -234,7 +234,12 @@ public:
     static const char *StatusName(CKAS_STATUS status);
     static const char *FeatureName(CKAS_FEATURE feature);
     static std::string FormatResult(CKAS_STATUS status, const CKAngelScriptResult &result);
-    static bool IsArrayOf(const Api &api, const void *array, const char *elementName, const char *elementNamespace);
+    static bool IsArrayOf(const Api &api,
+                          const void *array,
+                          const char *elementName,
+                          const char *elementNamespace,
+                          asIScriptEngine *expectedEngine = nullptr,
+                          bool expectHandle = false);
 
 private:
     bool ResolveRequiredExports(void *module);

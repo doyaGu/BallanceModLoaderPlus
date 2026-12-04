@@ -296,7 +296,8 @@ int InvokeScriptBinding(void *userData, BML_ModContextHandle, const void *payloa
     }
     case Api::EventFamily::UiDraw: {
         const auto &draw = *static_cast<const BML_GUIEvent *>(payload);
-        ScriptUiFrameView view(draw);
+        ScriptUiFrameView view(
+            draw, contextView ? contextView->RuntimeScope() : std::weak_ptr<ScriptRuntimeScope>{});
         struct InvalidateGuard {
             ScriptUiFrameView &View;
             ~InvalidateGuard() { View.Invalidate(); }
@@ -594,8 +595,10 @@ int ScriptEventHandle::Cancel() try {
     if (!Ticket)
         return BML_ERROR_INVALID_HANDLE;
     ScriptRuntimeAccess access(*Ticket, true);
-    if (access.Code() != BML_OK || Ticket->Terminal)
+    if (access.Code() != BML_OK)
         return access.Code();
+    if (Ticket->Terminal)
+        return BML_ERROR_INVALID_HANDLE;
     auto state = m_State.lock();
     if (!state)
         return BML_ERROR_INVALID_HANDLE;

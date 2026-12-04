@@ -10,7 +10,7 @@ def emit_stub(ctx, functions: list[FunctionBinding]) -> str:
     out = [
         HEADER,
         "// BML generated ImGui AngelScript API reference stub.\n",
-        "// Frame-scope API: script mods call it during OnProcess while the BML+ ImGui frame is active.\n\n",
+        "// Frame-scope API: script mods call it during OnGUI or Mod Menu page Draw while the BML+ ImGui frame is active.\n\n",
         "class CKTexture;\n\n",
         "class ImVec2 {\n",
         "  float x;\n",

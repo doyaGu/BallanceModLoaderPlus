@@ -32,12 +32,12 @@ details entry and, optionally, hidden child pages from `OnLoad`:
 
 ```angelscript
 void DrawEntry(BML::MenuPageFrame &inout frame) {
-  if (BML::Bui::MainButton("Details")) frame.Push("child");
+  if (frame.Bui().MainButton("Details")) frame.Push("child");
 }
 
 void DrawChild(BML::MenuPageFrame &inout frame) {
   ImGui::TextUnformatted("More information");
-  if (BML::Bui::MainButton("Return to overview")) frame.Back();
+  if (frame.Bui().MainButton("Return to overview")) frame.Back();
 }
 
 [bml.mod id="example.menu.script" name="Menu Example" version="1.0.0"]
@@ -91,9 +91,11 @@ restored from the BML registrations. The existing CKAngelScript/ImGui editor
 baseline is retained. These files are editor references, not a universal engine
 ABI; CKAS platform aliases and optional FFI still depend on the matching host.
 
-To update or verify the BML reference, build the independent Player probe with
-matching CKAngelScript headers, run `RunPostProcessTest.py --dump-api <export>`,
+To update or verify the BML reference, either dump live VM registrations via
+`BML_TEST_DUMP_API_OUT=<export> ./ScriptExtensionLifecycleTest` (also verified
+in CTest by `ScriptApiZeroDriftTest`) or run `RunPostProcessTest.py --dump-api <export>`,
 then run `python3 tools/generate_script_api.py --export <export>` (or add
-`--check`). The generator preserves the non-BML portions of `as.predefined`.
+`--check`). The generator preserves the non-BML portions of `as.predefined` and
+verifies 100% `@+` auto-handle recovery across the binding units.
 Registration and teardown tests must still pass; a text export alone does not
 prove object lifetime or config-group cleanup.

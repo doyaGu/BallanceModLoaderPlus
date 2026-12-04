@@ -40,7 +40,7 @@ ScriptModContextView::CallImc(const std::string &route, const std::string &reque
                               const std::string &responsePayload, const ScriptImcRecord &request,
                               asIScriptFunction *callback, unsigned int timeoutMs) const {
     ScriptRuntimeAccess access(*this);
-    return access.Code() == BML_OK
+    return access.CheckMutatingAdmission() == BML_OK
                ? access.Owner().CallScriptImc(route, requestPayload, responsePayload, request,
                                               callback, timeoutMs)
                : nullptr;
@@ -51,7 +51,7 @@ ScriptImcSubscriptionRef *ScriptModContextView::SubscribeImc(const std::string &
                                                              asIScriptFunction *callback,
                                                              unsigned int capacity) const {
     ScriptRuntimeAccess access(*this);
-    return access.Code() == BML_OK
+    return access.CheckMutatingAdmission() == BML_OK
                ? access.Owner().SubscribeScriptImc(topic, payload, callback, capacity)
                : nullptr;
 }
@@ -60,9 +60,9 @@ int ScriptModContextView::PublishImc(const std::string &topic, const std::string
                                      const ScriptImcRecord &message,
                                      std::uint64_t &delivered) const {
     ScriptRuntimeAccess access(*this);
-    if (access.Code() != BML_OK) {
+    if (const int admission = access.CheckMutatingAdmission(); admission != BML_OK) {
         delivered = 0;
-        return access.Code();
+        return admission;
     }
     return access.Owner().PublishScriptImc(topic, payload, message, delivered);
 }
@@ -79,7 +79,8 @@ int ScriptModContextView::GetImcSubscriberCount(const std::string &topic,
 
 ScriptImcProviderRef *ScriptModContextView::OpenImcProvider() const {
     ScriptRuntimeAccess access(*this);
-    return access.Code() == BML_OK ? access.Owner().OpenScriptImcProvider() : nullptr;
+    return access.CheckMutatingAdmission() == BML_OK ? access.Owner().OpenScriptImcProvider()
+                                                     : nullptr;
 }
 
 } // namespace BML

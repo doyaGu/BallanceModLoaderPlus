@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 
+#include "AngelScript/Bindings/ScriptBindingContext.h"
 #include "Loader/ModContext.h"
 #include "UI/Overlay.h"
 #include "ScriptMod.h"
@@ -12,26 +13,34 @@
 
 #include "imgui.h"
 
-static std::string g_BMLImGuiASLastRegistrationError;
-
 namespace {
+ModContext *ResolveImGuiHostContext() {
+    if (BML::ScriptMod *scriptMod = BML::ScriptModRuntime::GetCurrentScriptMod()) {
+        if (ModContext *ownerContext = scriptMod->GetModContext())
+            return ownerContext;
+    }
+    return BML_GetModContext();
+}
+
 bool BMLImGuiASActivateContext(ImGuiContext *&previous, bool &changed, bool reportOutsideFrame) {
     previous = nullptr;
     changed = false;
 
-    ModContext *context = BML_GetModContext();
+    BML::ScriptMod *scriptMod = BML::ScriptModRuntime::GetCurrentScriptMod();
+    ModContext *context = ResolveImGuiHostContext();
     if (!context || !context->IsInited())
         return false;
 
-    BML::ScriptMod *scriptMod = BML::ScriptModRuntime::GetCurrentScriptMod();
     ModRecord *owner = scriptMod ? &scriptMod->Registration() : nullptr;
     const BML_ModContextHandle ownerContext = scriptMod ? scriptMod->OwnerContext() : 0;
     const int status = Overlay::ValidateUiDrawBorrow(*context, ownerContext, owner, nullptr,
                                                      reportOutsideFrame);
     if (status != BML_OK) {
-        static bool loggedOutsideFrame = false;
-        if (reportOutsideFrame && !loggedOutsideFrame) {
-            loggedOutsideFrame = true;
+        BML::ScriptExtensionState *extState = context->GetScriptExtensionState();
+        const bool alreadyLogged = extState && extState->LoggedImGuiOutsideFrame;
+        if (reportOutsideFrame && !alreadyLogged) {
+            if (extState)
+                extState->LoggedImGuiOutsideFrame = true;
             BMLImGuiASReportRuntimeWarning(
                 "ImGui calls require an active UI draw callback (OnGUI or Mod Menu page Draw).");
         }
@@ -168,17 +177,22 @@ void BMLImGuiASSetRegistrationError(const char **errorMessage, const char *expre
                   expression ? expression : "<unknown>",
                   code);
     buffer[sizeof(buffer) - 1] = '\0';
-    g_BMLImGuiASLastRegistrationError = buffer;
 
+    if (BML::ScriptRegistrationContext *reg = BML::ScriptRegistrationContext::Current()) {
+        (void)reg->Fail(buffer, code);
+        if (errorMessage)
+            *errorMessage = reg->State().LastError.c_str();
+        return;
+    }
     if (errorMessage)
-        *errorMessage = g_BMLImGuiASLastRegistrationError.c_str();
+        *errorMessage = "BML ImGui AngelScript registration failed.";
 }
 
 void BMLImGuiASReportRuntimeWarning(const char *message) {
     if (!message || message[0] == '\0')
         return;
 
-    ModContext *context = BML_GetModContext();
+    ModContext *context = ResolveImGuiHostContext();
     if (!context || !context->GetLogger())
         return;
 

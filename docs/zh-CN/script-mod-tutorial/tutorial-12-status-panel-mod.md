@@ -76,7 +76,7 @@ class PanelMod {
         CKObject@ currentLevelObject;
         @currentLevel = null;
         if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
             @currentLevel = cast<CKDataArray>(currentLevelObject);
     }
 
@@ -108,12 +108,12 @@ class PanelMod {
             if (currentLevel is null) {
                 ImGui::TextUnformatted("Not in level");
             } else {
-                int rows = BML::CK::GetRowCount(currentLevel);
+                int rows = ctx.Engine().GetRowCount(currentLevel);
                 if (rows > 0) {
-                    int levelId = BML::CK::GetInt(currentLevel, 0, 0, -1);
-                    string activeBall = BML::CK::GetString(currentLevel, 0, 1, "?");
-                    string resetpoint = BML::CK::GetString(currentLevel, 0, 3, "?");
-                    int points = BML::CK::GetInt(currentLevel, 0, 5, 0);
+                    int levelId = ctx.Engine().GetInt(currentLevel, 0, 0, -1);
+                    string activeBall = ctx.Engine().GetString(currentLevel, 0, 1, "?");
+                    string resetpoint = ctx.Engine().GetString(currentLevel, 0, 3, "?");
+                    int points = ctx.Engine().GetInt(currentLevel, 0, 5, 0);
 
                     ImGui::Separator();
                     ImGui::TextUnformatted("Level: " + levelId);
@@ -254,7 +254,7 @@ private void HandleStartLevel(const BML::Context &in ctx) {
     CKObject@ currentLevelObject;
     @currentLevel = null;
     if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-        BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+        ctx.Engine().BorrowObject(currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
         @currentLevel = cast<CKDataArray>(currentLevelObject);
 }
 
@@ -328,7 +328,7 @@ private void HandlePreExitLevel(const BML::Context &in ctx) {
 
 这个面板是你的开发工具。后续章节可以继续往里面加东西：
 
-- **球坐标**：结合第 9 章，用 `ctx.Scene().FindObject` 和 `BML::Engine::BorrowObject` 获取球，`BML::CK::GetPosition` 取坐标，在面板里多显示一行 XYZ
+- **球坐标**：结合第 9 章，用 `ctx.Scene().FindObject` 和 `ctx.Engine().BorrowObject` 获取球，`ctx.Engine().GetPosition` 取坐标，在面板里多显示一行 XYZ
 - **关卡计时**：在 `OnStartLevel` 回调中重置一个 `elapsed` 变量，`OnProcess` 里累加 `DeltaTime`，显示经过的秒数
 - **Sector 信息**：根据球的位置判断当前在哪个小节
 - **调试入口**：每次开发新 mod 时，先在面板里加一行显示相关数据，确认值正确后再写正式逻辑

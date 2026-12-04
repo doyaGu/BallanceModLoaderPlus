@@ -22,38 +22,40 @@ physics.MassCenter = VxVector(0.0f, 0.0f, 0.0f);
 
 ## 物理化
 
+通过 `ctx.Physics()` 返回的 `BML::Physics::View@` 调用（例如 `BML::Physics::View@ physicsView = ctx.Physics();`）：
+
 ```angelscript
-bool BML::Physics::PhysicalizeBall(CK3dEntity@ target,
+bool physicsView.PhysicalizeBall(CK3dEntity@ target,
     const BML::PhysicalizeDefinition &in definition,
     const VxVector &in center, float radius);
 
-bool BML::Physics::PhysicalizeConvex(CK3dEntity@ target,
+bool physicsView.PhysicalizeConvex(CK3dEntity@ target,
     const BML::PhysicalizeDefinition &in definition,
     CKMesh@ mesh = null);
 
-bool BML::Physics::PhysicalizeConcave(CK3dEntity@ target,
+bool physicsView.PhysicalizeConcave(CK3dEntity@ target,
     const BML::PhysicalizeDefinition &in definition,
     CKMesh@ mesh = null);
 
-bool BML::Physics::Unphysicalize(CK3dEntity@ target);
+bool physicsView.Unphysicalize(CK3dEntity@ target);
 ```
 
 ## 物理操作
 
 ```angelscript
-bool BML::Physics::WakeUp(CK3dEntity@ target);
+bool physicsView.WakeUp(CK3dEntity@ target);
 
-bool BML::Physics::Impulse(CK3dEntity@ target,
+bool physicsView.Impulse(CK3dEntity@ target,
     const VxVector &in position, CK3dEntity@ positionReference,
     const VxVector &in direction, CK3dEntity@ directionReference,
     float impulse);
 
-bool BML::Physics::SetForce(CK3dEntity@ target,
+bool physicsView.SetForce(CK3dEntity@ target,
     const VxVector &in position, CK3dEntity@ positionReference,
     const VxVector &in direction, CK3dEntity@ directionReference,
     float force);
 
-bool BML::Physics::ClearForce(CK3dEntity@ target);
+bool physicsView.ClearForce(CK3dEntity@ target);
 ```
 
 | API | 效果 | 持续性 |
@@ -77,13 +79,13 @@ physics.LinearDamp = 0.6f;
 physics.RotDamp = 0.1f;
 physics.CollisionSurface = "P_Ball_Wood_Mesh";
 
-bool ok = BML::Physics::PhysicalizeBall(ball, physics, VxVector(0, 0, 0), 2.0f);
+bool ok = ctx.Physics().PhysicalizeBall(ball, physics, VxVector(0, 0, 0), 2.0f);
 ```
 
 ```angelscript
 // 施加冲量
-BML::Physics::WakeUp(ball);
-BML::Physics::Impulse(ball,
+ctx.Physics().WakeUp(ball);
+ctx.Physics().Impulse(ball,
     VxVector(0, 0, 0), null,    // 作用位置，参考坐标系
     VxVector(1, 0, 0), null,    // 方向，参考坐标系
     1.5f);                      // 冲量大小
@@ -91,22 +93,22 @@ BML::Physics::Impulse(ball,
 
 ```angelscript
 // 持续力
-BML::Physics::SetForce(ball,
+ctx.Physics().SetForce(ball,
     VxVector(0, 0, 0), null,
     VxVector(1, 0, 0), null,
     0.6f);
 
 // 清除
-BML::Physics::ClearForce(ball);
+ctx.Physics().ClearForce(ball);
 ```
 
 ## 清理模板
 
 ```angelscript
-if (ball !is null && BML::CK::IsValid(ball)) {
-    BML::Physics::ClearForce(ball);
-    BML::Physics::Unphysicalize(ball);
-    BML::CK::Show(ball, CKHIDE, true);
+if (ball !is null && ctx.Engine().IsValid(ball)) {
+    ctx.Physics().ClearForce(ball);
+    ctx.Physics().Unphysicalize(ball);
+    ctx.Engine().Show(ball, CKHIDE, true);
 }
 @ball = null;
 ```

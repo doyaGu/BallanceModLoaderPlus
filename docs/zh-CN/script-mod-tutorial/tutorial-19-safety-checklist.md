@@ -17,7 +17,7 @@
 - 打印日志、显示 BML 消息
 - 注册命令、读取配置
 - Timer 定时输出
-- 只读查找对象（`ctx.Scene().FindObject` + `BML::Engine::BorrowObject` 后只读取不修改）
+- 只读查找对象（`ctx.Scene().FindObject` + `ctx.Engine().BorrowObject` 后只读取不修改）
 - 只读打印 group 成员数量
 - 只读打印 DataArray 内容
 
@@ -84,13 +84,13 @@ private bool ValidateTarget(const BML::Context &in ctx,
     }
 
     // 检查 2：对象是否仍然有效（可能已被引擎销毁）
-    if (!BML::CK::IsValid(target)) {
+    if (!ctx.Engine().IsValid(target)) {
         ctx.Log().Warn("Target is no longer valid");
         return false;
     }
 
     // 检查 3：名字是否匹配预期
-    string actualName = BML::CK::GetName(target);
+    string actualName = ctx.Engine().GetName(target);
     if (actualName != expectedName) {
         ctx.Log().Warn("Name mismatch: expected=" + expectedName
                      + " actual=" + actualName);
@@ -131,8 +131,8 @@ private bool ValidateTableForRead(const BML::Context &in ctx,
     CKDataArray@ table;
     BML::ObjectRef tableRef;
     CKObject@ tableObject;
-        if (ctx.Scene().FindObject(tableName, CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
-        BML::Engine::BorrowObject(ctx, tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
+    if (ctx.Scene().FindObject(tableName, CKCID_DATAARRAY, tableRef) == BML::ERROR_OK &&
+        ctx.Engine().BorrowObject(tableRef, CKCID_DATAARRAY, tableObject) == BML::ERROR_OK)
         @table = cast<CKDataArray>(tableObject);
 
     // 表是否存在
@@ -142,7 +142,7 @@ private bool ValidateTableForRead(const BML::Context &in ctx,
     }
 
     // 列数是否匹配预期
-    int cols = BML::CK::GetColumnCount(table);
+    int cols = ctx.Engine().GetColumnCount(table);
     if (cols < expectedColumns) {
         ctx.Log().Warn(tableName + " columns=" + cols
                      + " expected>=" + expectedColumns);
@@ -150,7 +150,7 @@ private bool ValidateTableForRead(const BML::Context &in ctx,
     }
 
     // 行数是否满足最低要求
-    int rows = BML::CK::GetRowCount(table);
+    int rows = ctx.Engine().GetRowCount(table);
     if (rows < minRows) {
         ctx.Log().Warn(tableName + " rows=" + rows
                      + " expected>=" + minRows);
@@ -180,7 +180,7 @@ private bool ValidateTableForRead(const BML::Context &in ctx,
 private bool ValidateForPhysics(const BML::Context &in ctx,
                                  CK3dEntity@ target,
                                  bool knownPhysicalized) {
-    if (target is null || !BML::CK::IsValid(target)) {
+    if (target is null || !ctx.Engine().IsValid(target)) {
         ctx.Log().Warn("Physics target invalid");
         return false;
     }
@@ -192,7 +192,7 @@ private bool ValidateForPhysics(const BML::Context &in ctx,
     // 脚本 API 没有“是否已物理化”的查询函数。
     // 自己创建的对象应保存 PhysicalizeBall 的返回值。
     if (!knownPhysicalized) {
-        ctx.Log().Warn(BML::CK::GetName(target) + " is not physicalized");
+        ctx.Log().Warn(ctx.Engine().GetName(target) + " is not physicalized");
         return false;
     }
 

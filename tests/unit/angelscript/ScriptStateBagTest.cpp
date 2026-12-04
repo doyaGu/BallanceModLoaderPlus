@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <thread>
+
 using BML::ScriptStateBag;
 using BML::ScriptStateValueType;
 
@@ -117,4 +119,39 @@ TEST(ScriptStateBagTest, CloneNoThrowPreservesReloadBagState) {
     EXPECT_FALSE(clone->IsScriptAccessEnabled());
     EXPECT_EQ(1, clone->GetStoredCount());
     EXPECT_EQ(0, clone->GetCount());
+}
+
+TEST(ScriptStateBagTest, AuthorizationEnforcesOwnerPhaseAndThreadIsolation) {
+    ScriptStateBag bag;
+    bag.SetReloadState(true);
+    bag.SetInt("counter", 42);
+
+    const auto *ownerA = reinterpret_cast<const BML::ScriptMod *>(0x1001);
+    const auto *ownerB = reinterpret_cast<const BML::ScriptMod *>(0x1002);
+    const std::thread::id mainThread = std::this_thread::get_id();
+
+    BML::ScriptStateBagAuthorization auth;
+    auth.Enabled = true;
+    auth.AuthorizedOwner = ownerA;
+    auth.AuthorizedPhase = BML::ScriptModReloadPhase::SaveState;
+    auth.AuthorizedThread = mainThread;
+    bag.SetAuthorization(auth);
+
+    EXPECT_TRUE(bag.IsAuthorizedFor(ownerA, BML::ScriptModReloadPhase::SaveState, mainThread));
+    EXPECT_FALSE(bag.IsAuthorizedFor(ownerB, BML::ScriptModReloadPhase::SaveState, mainThread));
+    EXPECT_FALSE(bag.IsAuthorizedFor(nullptr, BML::ScriptModReloadPhase::SaveState, mainThread));
+    EXPECT_FALSE(bag.IsAuthorizedFor(ownerA, BML::ScriptModReloadPhase::RestoreState, mainThread));
+    EXPECT_FALSE(bag.IsAuthorizedFor(ownerA, BML::ScriptModReloadPhase::None, mainThread));
+
+    bool authorizedOnWorker = true;
+    std::thread worker([&]() {
+        authorizedOnWorker =
+            bag.IsAuthorizedFor(ownerA, BML::ScriptModReloadPhase::SaveState);
+    });
+    worker.join();
+    EXPECT_FALSE(authorizedOnWorker);
+
+    bag.SetScriptAccessEnabled(false);
+    EXPECT_FALSE(bag.IsAuthorizedFor(ownerA, BML::ScriptModReloadPhase::SaveState, mainThread));
+    EXPECT_EQ(1, bag.GetStoredCount());
 }

@@ -54,7 +54,7 @@ inline bool AcceptsModWork(ModContext &context, ModRecord &owner) noexcept {
     const auto *native = context.GetModLoader().FindNativeMod(&owner);
     if (native)
         return native->IsLoading() || native->IsLoaded();
-    return context.GetModLoader().CanDispatchOwner(&owner);
+    return context.GetModLoader().AcceptsOwnerWork(&owner);
 }
 
 template <class T> void WriteOutput(T *out, const T &value, size_t knownPrefix) noexcept {

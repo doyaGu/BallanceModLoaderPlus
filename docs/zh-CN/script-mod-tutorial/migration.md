@@ -385,7 +385,7 @@ span 和命令 sink 保留各自较短的借用寿命。诊断 Generation 属性
 | CommandEvent.CommandName/ArgCount/GetArg/ArgsText | Name/ArgumentCount/ReadArgument；文本按需在本地拼接 | 载荷迁移，通知点不变 |
 | 事件 Borrow* | 同角色方法，内部使用 ObjectRef 校验 | 保留，无裸 ID 重新绑定 |
 | 仅文档中的 Events::Stream | 无实际接口 | 删除过时声明，不实现新总线 |
-| StateBag、ReloadPhase、DataShare、IMC、Behavior、CK、Physics、Text、Hook、UI 控件 | 当前真实注册的完整专用接口，本指南列出的管理函数变化除外 | 保留既有功能，不是兼容层 |
+| StateBag、ReloadPhase、DataShare、IMC、Engine、Physics、Text、Behavior、Bui 视图 | 通过 `ctx.Engine()`、`ctx.Physics()`、`ctx.Text()`、`ctx.Behavior()` 与 `frame.Bui()` 显式访问；不再保留环境全局函数与 `BML::BorrowCurrentContext` | 显式上下文与帧视图边界 |
 
 Gameplay 旧 Context 注册重载迁到 `ctx.Gameplay()` 的六个具名函数；每个函数都必须经过原
 RegisterScript* 的 OnLoad/Capture/Validate 事务。原注册参数及定义类型不变。

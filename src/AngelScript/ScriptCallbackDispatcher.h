@@ -23,7 +23,7 @@ class ScriptCallbackDispatcher {
 public:
     void Bind(CKContext *context, ScriptModRuntime &runtime, ScriptModContextView &contextView);
     bool Cache(ScriptDiagnostic &diagnostic);
-    bool Release(ScriptDiagnostic *diagnostic = nullptr);
+    bool Release(ScriptDiagnostic *diagnostic = nullptr, bool *outRetryable = nullptr);
 
     bool HasCallback(ScriptCallbackId id) const;
     bool HasOnProcess() const { return HasCallback(ScriptCallbackOnProcess); }

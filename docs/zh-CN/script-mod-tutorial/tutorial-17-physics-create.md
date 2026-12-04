@@ -21,7 +21,7 @@
 
 ## 步骤 1：加载资源（ObjectLoadOptions）
 
-Ballance 的 3D 对象存储在 `.nmo` 文件中。要把文件变成运行时对象，使用 `BML::CK::LoadObject`：
+Ballance 的 3D 对象存储在 `.nmo` 文件中。要把文件变成运行时对象，使用 `ctx.Engine().LoadObject`：
 
 ```angelscript
 BML::ObjectLoadOptions options;
@@ -33,7 +33,7 @@ options.ReuseMeshes = true;         // 复用已有同名网格（节省内存�
 options.ReuseMaterials = true;      // 复用已有同名材质（节省显存）
 options.Dynamic = true;             // 标记为动态对象（可移动）
 
-BML::ObjectLoadResult@ result = BML::CK::LoadObject(options);
+BML::ObjectLoadResult@ result = ctx.Engine().LoadObject(options);
 ```
 
 `Rename = true` 配合 `MasterName`，加载后对象名变成类似 `Tutorial_SpawnBall_BMLLoad_1`，避免和场景中已有对象重名。`Dynamic = true` 告诉引擎这个对象会移动，不要做静态优化。
@@ -65,12 +65,12 @@ private CK3dEntity@ FindFirstEntity(BML::ObjectLoadResult@ result) {
 
 ```angelscript
 CK3dEntity@ playerBall = BorrowActiveBall(ctx);
-if (playerBall !is null && BML::CK::IsValid(playerBall)) {
-    VxVector pos = BML::CK::GetPosition(playerBall);
+if (playerBall !is null && ctx.Engine().IsValid(playerBall)) {
+    VxVector pos = ctx.Engine().GetPosition(playerBall);
     pos.y += 5.0f;
-    BML::CK::SetPosition(spawnedBall, pos);
+    ctx.Engine().SetPosition(spawnedBall, pos);
 } else {
-    BML::CK::SetPosition(spawnedBall, VxVector(0.0f, 10.0f, 0.0f));
+    ctx.Engine().SetPosition(spawnedBall, VxVector(0.0f, 10.0f, 0.0f));
 }
 ```
 
@@ -98,8 +98,8 @@ physics.CollisionSurface = "P_Ball_Wood_Mesh";  // 碰撞面网格名
 然后调用：
 
 ```angelscript
-bool physical = BML::Physics::PhysicalizeBall(spawnedBall, physics,
-                                               VxVector(0.0f, 0.0f, 0.0f), 2.0f);
+bool physical = ctx.Physics().PhysicalizeBall(spawnedBall, physics,
+                                              VxVector(0.0f, 0.0f, 0.0f), 2.0f);
 ```
 
 四个参数：目标对象、物理定义、碰撞球中心偏移（相对于对象位置）、碰撞球半径。返回 `true` 表示成功。
@@ -107,7 +107,7 @@ bool physical = BML::Physics::PhysicalizeBall(spawnedBall, physics,
 ## 步骤 4：显示
 
 ```angelscript
-BML::CK::Show(spawnedBall, CKSHOW, true);
+ctx.Engine().Show(spawnedBall, CKSHOW, true);
 ```
 
 `true` 表示递归显示子对象。到这一步，画面上就能看到球落下了。
@@ -121,9 +121,9 @@ BML::CK::Show(spawnedBall, CKSHOW, true);
 ```angelscript
 private void CleanupBall(const BML::Context &in ctx) {
     if (spawnedBall is null) return;
-    if (BML::CK::IsValid(spawnedBall)) {
-        BML::Physics::Unphysicalize(spawnedBall);   // 1. 从物理引擎移除
-        BML::CK::Show(spawnedBall, CKHIDE, true);   // 2. 从渲染移除
+    if (ctx.Engine().IsValid(spawnedBall)) {
+        ctx.Physics().Unphysicalize(spawnedBall);   // 1. 从物理引擎移除
+        ctx.Engine().Show(spawnedBall, CKHIDE, true);   // 2. 从渲染移除
     }
     @spawnedBall = null;                             // 3. 释放句柄
 }
@@ -192,7 +192,7 @@ class SpawnBall {
         options.ReuseMaterials = true;
         options.Dynamic = true;
 
-        BML::ObjectLoadResult@ result = BML::CK::LoadObject(options);
+        BML::ObjectLoadResult@ result = ctx.Engine().LoadObject(options);
         if (result is null || !result.Success || result.Count <= 0) {
             ctx.Log().Warn("Load failed");
             return;
@@ -206,12 +206,12 @@ class SpawnBall {
 
         // 2. 设置位置（放在玩家球上方）
         CK3dEntity@ playerBall = BorrowActiveBall(ctx);
-        if (playerBall !is null && BML::CK::IsValid(playerBall)) {
-            VxVector pos = BML::CK::GetPosition(playerBall);
+        if (playerBall !is null && ctx.Engine().IsValid(playerBall)) {
+            VxVector pos = ctx.Engine().GetPosition(playerBall);
             pos.y += 5.0f;
-            BML::CK::SetPosition(spawnedBall, pos);
+            ctx.Engine().SetPosition(spawnedBall, pos);
         } else {
-            BML::CK::SetPosition(spawnedBall, VxVector(0.0f, 10.0f, 0.0f));
+            ctx.Engine().SetPosition(spawnedBall, VxVector(0.0f, 10.0f, 0.0f));
         }
 
         // 3. 物理化
@@ -226,13 +226,13 @@ class SpawnBall {
         physics.RotDamp = 0.1f;
         physics.CollisionSurface = "P_Ball_Wood_Mesh";
 
-        bool physical = BML::Physics::PhysicalizeBall(spawnedBall, physics,
-                                                       VxVector(0.0f, 0.0f, 0.0f), 2.0f);
+        bool physical = ctx.Physics().PhysicalizeBall(spawnedBall, physics,
+                                                      VxVector(0.0f, 0.0f, 0.0f), 2.0f);
 
         // 4. 显示
-        BML::CK::Show(spawnedBall, CKSHOW, true);
+        ctx.Engine().Show(spawnedBall, CKSHOW, true);
 
-        string name = BML::CK::GetName(spawnedBall);
+        string name = ctx.Engine().GetName(spawnedBall);
         ctx.Log().Info("Spawned: " + name + " physical=" + BoolText(physical));
         ctx.HUD().ShowMessage("Ball spawned above player.");
     }
@@ -240,9 +240,9 @@ class SpawnBall {
     private void CleanupBall(const BML::Context &in ctx) {
         if (spawnedBall is null) return;
 
-        if (BML::CK::IsValid(spawnedBall)) {
-            BML::Physics::Unphysicalize(spawnedBall);
-            BML::CK::Show(spawnedBall, CKHIDE, true);
+        if (ctx.Engine().IsValid(spawnedBall)) {
+            ctx.Physics().Unphysicalize(spawnedBall);
+            ctx.Engine().Show(spawnedBall, CKHIDE, true);
         }
 
         @spawnedBall = null;
@@ -254,11 +254,11 @@ class SpawnBall {
         BML::ObjectRef currentLevelRef;
         CKObject@ currentLevelObject;
         if (ctx.Scene().FindObject("CurrentLevel", CKCID_DATAARRAY, currentLevelRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(currentLevelRef, CKCID_DATAARRAY, currentLevelObject) == BML::ERROR_OK)
             @currentLevel = cast<CKDataArray>(currentLevelObject);
         if (currentLevel is null) return null;
 
-        int col = BML::CK::FindColumn(currentLevel, "ActiveBall");
+        int col = ctx.Engine().FindColumn(currentLevel, "ActiveBall");
         if (col < 0) return null;
 
         CKObject@ object = currentLevel.GetElementObject(0, col);

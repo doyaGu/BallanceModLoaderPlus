@@ -48,6 +48,7 @@ struct ScriptModReloadOptions {
     bool Automatic = false;
     bool DryRun = false;
     bool CheckStateHooks = false;
+    bool DeferPublication = false;
     ScriptLibrarySourceCache *LibrarySourceCache = nullptr;
 };
 
@@ -126,6 +127,7 @@ public:
     }
     bool IsFailedPlaceholder() const;
     bool IsReloading() const { return m_Reloading.load(); }
+    bool IsStaging() const { return m_Staging; }
     bool CanHotReloadNow() const;
     bool TryRetryPartialReleaseCleanup();
     const std::string &GetLastDiagnostic() const { return m_State.GetLastDiagnosticText(); }
@@ -275,6 +277,7 @@ public:
                                                                      ScriptModReloadResult &result);
     ScriptModReloadResult CommitReloadCandidate(ScriptModReloadCandidate &candidate,
                                                 const ScriptModReloadOptions &options);
+    bool PublishCommittedCandidate(ScriptModReloadCandidate &candidate);
     ScriptModReloadResult RollbackCommittedCandidate(ScriptModReloadCandidate &candidate);
     ScriptModReloadResult TryHotReload(const ScriptModReloadOptions &options);
     ScriptModReloadResult TryHotReloadDryRun(const ScriptModReloadOptions &options);
@@ -294,6 +297,7 @@ public:
     size_t GetActiveTimerCount() const { return m_Timers.GetActiveCount(); }
     size_t GetActiveEventListenerCount() const { return m_Events.GetListenerCount(); }
     size_t GetActiveCommandCount() const { return m_Commands.GetActiveCount(); }
+    size_t GetActiveMenuPageCount() const { return m_MenuPages.GetActiveCount(); }
     size_t GetActiveDataShareRequestCount() const { return m_DataShareRequests.GetActiveCount(); }
     size_t GetActiveImcOperationCount() const { return m_Imc.GetActiveCount(); }
     size_t GetActiveHookBlockCount() const { return m_HookBlocks.GetActiveCount(); }
@@ -324,7 +328,9 @@ private:
                             ScriptStateBag *restoreState = nullptr,
                             const std::string &restoreFromVersion = std::string(),
                             bool migrateState = true,
-                            std::vector<ScriptModReloadDiagnosticField> *failureFields = nullptr);
+                            std::vector<ScriptModReloadDiagnosticField> *failureFields = nullptr,
+                            bool stageActivation = false);
+    void PublishStagedActivation();
     void CleanupFailedLoad();
     void FailIfEventCallFailed(bool ok, const ScriptDiagnostic &diagnostic);
     void Record(const ScriptDiagnostic &diagnostic);
@@ -341,7 +347,7 @@ private:
     void ReleaseScriptImGuiState();
     bool ReleaseRuntime();
     bool ReleaseRuntimeOnly(ScriptModRuntime &runtime, bool *outRetryable = nullptr);
-    bool RebindServices();
+    bool RebindServices(bool staged = false);
     void FenceCallbacksForCurrentFrame();
     void SetReloadDiagnostic(const std::string &diagnostic);
     void SetReloadDiagnostic(const ScriptDiagnostic &diagnostic);
@@ -379,6 +385,7 @@ private:
     ScriptModState m_State;
     Overlay::ScriptImGuiState m_ScriptImGuiState;
     bool m_InLoadCallback = false;
+    bool m_Staging = false;
     mutable std::mutex m_ReloadMutex;
     mutable int m_ActiveScriptCalls = 0;
     mutable std::thread::id m_ReloadThreadId;

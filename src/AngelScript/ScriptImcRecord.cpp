@@ -12,6 +12,11 @@
 namespace BML {
 namespace {
 
+ModContext *CurrentImcModContext() {
+    ScriptMod *mod = ScriptModRuntime::GetCurrentScriptMod();
+    return mod ? mod->GetModContext() : nullptr;
+}
+
 const CKAngelScriptAdapter::Api *CurrentArrayApi() {
     ScriptMod *mod = ScriptModRuntime::GetCurrentScriptMod();
     return mod ? &mod->GetRuntimeForFacade().GetApi() : nullptr;
@@ -61,7 +66,7 @@ int CopyToScriptArray(void *array, const std::vector<Value> &values) {
 
 int CopyObjectsFromScriptArray(const void *array, std::vector<BML_ObjectRef> &out) {
     const CKAngelScriptAdapter::Api *api = CurrentArrayApi();
-    ModContext *context = BML_GetModContext();
+    ModContext *context = CurrentImcModContext();
     if (!array || !api || !api->ArrayGetSize || !api->ArrayGetConstElementAddress || !context)
         return BML_ERROR_INVALID_PARAMETER;
 
@@ -98,7 +103,7 @@ bool IsExpectedArray(const void *array, const char *bmlElementName) {
 
 int CopyObjectsToScriptArray(void *array, const std::vector<BML_ObjectRef> &values) {
     const CKAngelScriptAdapter::Api *api = CurrentArrayApi();
-    ModContext *context = BML_GetModContext();
+    ModContext *context = CurrentImcModContext();
     if (!array || !api || !api->ArrayResize || !api->ArraySetElementValue || !context)
         return BML_ERROR_INVALID_PARAMETER;
     if (values.size() > static_cast<std::size_t>(UINT32_MAX))
@@ -159,7 +164,7 @@ void ScriptImcRecord::WriteBytes(unsigned int id, const void *values) {
 }
 
 void ScriptImcRecord::WriteObject(unsigned int id, CKObject *value) {
-    ModContext *context = BML_GetModContext();
+    ModContext *context = CurrentImcModContext();
     if (!context || !value) {
         SetError(BML_ERROR_OBJECT_INVALID);
         return;
@@ -264,7 +269,7 @@ int ScriptImcRecord::ReadObject(unsigned int id, CKObject *&value) const {
                                          m_Bytes.data() + slice.Offset, slice.Size};
         status = Imc::Wire::Reader::ReadObject(field, reference);
     }
-    ModContext *context = BML_GetModContext();
+    ModContext *context = CurrentImcModContext();
     if (status != BML_OK || !context)
         return status != BML_OK ? status : BML_ERROR_UNAVAILABLE;
     value = context->ObjectRefs().Resolve(reference);

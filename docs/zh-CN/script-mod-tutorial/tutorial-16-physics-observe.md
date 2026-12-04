@@ -35,15 +35,15 @@ void HandleStartLevel(const BML::Context &in ctx) {
     BML::ObjectRef physBallsRef;
     CKObject@ physBallsObject;
     if (ctx.Scene().FindObject("Physicalize_Balls", CKCID_DATAARRAY, physBallsRef) == BML::ERROR_OK &&
-        BML::Engine::BorrowObject(ctx, physBallsRef, CKCID_DATAARRAY, physBallsObject) == BML::ERROR_OK)
+        ctx.Engine().BorrowObject(physBallsRef, CKCID_DATAARRAY, physBallsObject) == BML::ERROR_OK)
         @physBalls = cast<CKDataArray>(physBallsObject);
     if (physBalls !is null) {
-        int rows = BML::CK::GetRowCount(physBalls);
+        int rows = ctx.Engine().GetRowCount(physBalls);
         for (int i = 0; i < rows; i++) {
-            string name = BML::CK::GetString(physBalls, i, 0, "?");
-            float friction = BML::CK::GetFloat(physBalls, i, 1, 0.0f);
-            float elasticity = BML::CK::GetFloat(physBalls, i, 2, 0.0f);
-            float mass = BML::CK::GetFloat(physBalls, i, 3, 0.0f);
+            string name = ctx.Engine().GetString(physBalls, i, 0, "?");
+            float friction = ctx.Engine().GetFloat(physBalls, i, 1, 0.0f);
+            float elasticity = ctx.Engine().GetFloat(physBalls, i, 2, 0.0f);
+            float mass = ctx.Engine().GetFloat(physBalls, i, 3, 0.0f);
             ctx.Log().Info(name + " friction=" + friction
                          + " elasticity=" + elasticity
                          + " mass=" + mass);
@@ -52,7 +52,7 @@ void HandleStartLevel(const BML::Context &in ctx) {
 }
 ```
 
-注意这里用的是 `BML::CK::GetString` 和 `BML::CK::GetFloat`，不是 `ReadString` / `ReadFloat`。参数含义是：表对象、行号、列号、默认值。
+注意这里用的是 `ctx.Engine().GetString` 和 `ctx.Engine().GetFloat`，不是 `ReadString` / `ReadFloat`。参数含义是：表对象、行号、列号、默认值。
 
 运行后，日志中会出现类似：
 
@@ -156,21 +156,21 @@ class PhysObserve {
         BML::ObjectRef physBallsRef;
         CKObject@ physBallsObject;
         if (ctx.Scene().FindObject("Physicalize_Balls", CKCID_DATAARRAY, physBallsRef) == BML::ERROR_OK &&
-            BML::Engine::BorrowObject(ctx, physBallsRef, CKCID_DATAARRAY, physBallsObject) == BML::ERROR_OK)
+            ctx.Engine().BorrowObject(physBallsRef, CKCID_DATAARRAY, physBallsObject) == BML::ERROR_OK)
             @physBalls = cast<CKDataArray>(physBallsObject);
         if (physBalls is null) {
             ctx.Log().Info("Physicalize_Balls not found");
             return;
         }
 
-        int rows = BML::CK::GetRowCount(physBalls);
+        int rows = ctx.Engine().GetRowCount(physBalls);
         ctx.Log().Info("Physicalize_Balls rows=" + rows);
 
         for (int i = 0; i < rows; i++) {
-            string name = BML::CK::GetString(physBalls, i, 0, "?");
-            float friction = BML::CK::GetFloat(physBalls, i, 1, 0.0f);
-            float elasticity = BML::CK::GetFloat(physBalls, i, 2, 0.0f);
-            float mass = BML::CK::GetFloat(physBalls, i, 3, 0.0f);
+            string name = ctx.Engine().GetString(physBalls, i, 0, "?");
+            float friction = ctx.Engine().GetFloat(physBalls, i, 1, 0.0f);
+            float elasticity = ctx.Engine().GetFloat(physBalls, i, 2, 0.0f);
+            float mass = ctx.Engine().GetFloat(physBalls, i, 3, 0.0f);
             ctx.Log().Info(name + " friction=" + friction + " elasticity=" + elasticity + " mass=" + mass);
         }
     }

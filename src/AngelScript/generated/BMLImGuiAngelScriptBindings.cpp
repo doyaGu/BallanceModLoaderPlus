@@ -1435,13 +1435,8 @@ ImVec2 BMLImGuiAS_475_igGetItemRectSize() {
 }
 
 std::string BMLImGuiAS_476_igGetKeyName(ImGuiKey key) {
-    BMLImGuiASCallScope scope;
-    if (!BMLImGuiASBeginCall(&scope)) {
-        return std::string();
-    }
     const char *result = ImGui::GetKeyName(key);
     std::string copy = result ? result : "";
-    BMLImGuiASEndCall(&scope);
     return copy;
 }
 

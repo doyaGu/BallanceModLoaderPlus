@@ -1,11 +1,3 @@
-void TraceStateHookPhase(BML::ReloadPhase expected, const string &in label) {
-  BML::Context current;
-  if (BML::BorrowCurrentContext(current)) {
-    const bool phaseOk = current.IsReloading && current.ReloadPhase == expected;
-    current.Log().Info("BML state hook phase: " + label + "=" + (phaseOk ? "valid" : "unexpected"));
-  }
-}
-
 [bml.mod id="bml.state.reload.smoke" name="BML AngelScript State Reload Smoke" version="2.0.0" author="BML" bml="0.4.0" reload="auto" description="Smoke test for script hot reload state migration."]
 class BMLStateReloadSmokeMod {
   bool migrated = false;
@@ -24,7 +16,6 @@ class BMLStateReloadSmokeMod {
   BML::HookBlockRef@ reloadHook;
 
   void MigrateState(const string &in version, BML::StateBag@ state) {
-    TraceStateHookPhase(BML::RELOAD_MIGRATE_STATE, "v2 migrate");
     if (state is null) {
       return;
     }
@@ -38,7 +29,6 @@ class BMLStateReloadSmokeMod {
   }
 
   void RestoreState(BML::StateBag@ state) {
-    TraceStateHookPhase(BML::RELOAD_RESTORE_STATE, "v2 restore");
     if (state is null) {
       return;
     }
@@ -184,7 +174,7 @@ class BMLStateReloadSmokeMod {
     CKObject@ object;
     CKBehavior@ owner;
     if (ctx.Scene().FindObject("Menu_Init", CKCID_BEHAVIOR, reference) == BML::ERROR_OK &&
-        BML::Engine::BorrowObject(ctx, reference, CKCID_BEHAVIOR, object) == BML::ERROR_OK)
+        ctx.Engine().BorrowObject(reference, CKCID_BEHAVIOR, object) == BML::ERROR_OK)
       @owner = cast<CKBehavior>(object);
     if (owner is null) {
       return false;
@@ -192,7 +182,7 @@ class BMLStateReloadSmokeMod {
     const bool oldHookAbsent = !HasChildNamed(owner, "__BML_StateReload_Hook_v1");
     if (oldHookAbsent) {
       BML::HookBlockCallback@ callback = BML::HookBlockCallback(this.OnReloadHook);
-      @reloadHook = BML::Hook::Create(
+      @reloadHook = ctx.Behavior().CreateHook(
           owner, callback, "__BML_StateReload_Hook_v2", 1, 1);
     }
 
