@@ -76,6 +76,9 @@ public:
 
     ModContext *Context() const noexcept { return m_ModContext; }
     bool StartRuntimeForTest() { return StartRuntime(); }
+    bool StartAttachedRuntimeForTest() {
+        return StartAttachedRuntime(reinterpret_cast<CKRenderContext *>(0x1));
+    }
     bool StopRuntimeForTest() { return StopRuntime(); }
     CKRenderContext *RenderContextForTest() const noexcept { return m_RenderContext; }
     void SetRenderContextForTest(CKRenderContext *rc) noexcept { m_RenderContext = rc; }
@@ -609,6 +612,34 @@ TEST(HostLifecycleTest, StopRuntimeResetAndEndDeferSafelyWhileOverlayRenderIsInF
     EXPECT_EQ(host.GetCommandCount(), 0);
 
     g_RenderGuardState = nullptr;
+}
+
+TEST(HostLifecycleTest, IncompleteStartupRollbackKeepsFrameEntriesClosedUntilCleanup) {
+    LifecycleHostFixture fixture;
+    fixture.SetUpHeadless(/*startRuntime=*/false);
+    auto &host = fixture.Host();
+    auto &manager = fixture.Manager();
+    host.SetLifecycleFaultForTest(ModContext::LifecycleFaultPoint::StartModLoader);
+    const auto tick = host.GetHostTickSequence();
+
+    {
+        Overlay::ScopedRenderInFlightForTest inFlight;
+        EXPECT_FALSE(manager.StartAttachedRuntimeForTest());
+        EXPECT_NE(manager.RenderContextForTest(), nullptr);
+        EXPECT_TRUE(Overlay::IsFrameProductionBlocked());
+        (void)manager.PreProcess();
+        (void)manager.PostProcess();
+        EXPECT_EQ(tick, host.GetHostTickSequence());
+    }
+
+    EXPECT_EQ(CK_OK, manager.PostProcess());
+    EXPECT_EQ(tick, host.GetHostTickSequence());
+    EXPECT_EQ(nullptr, manager.RenderContextForTest());
+    EXPECT_EQ(nullptr, host.GetLoaderServices());
+
+    EXPECT_TRUE(manager.StartAttachedRuntimeForTest());
+    EXPECT_EQ(CK_OK, manager.PostProcess());
+    EXPECT_NE(tick, host.GetHostTickSequence());
 }
 
 TEST(HostLifecycleTest, PendingResetCompletesAtNextTickAndKeepsHostInitialized) {

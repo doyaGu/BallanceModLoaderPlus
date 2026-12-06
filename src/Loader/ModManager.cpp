@@ -76,7 +76,7 @@ CKERROR ModManager::OnCKPlay() {
             return status;
     }
     if (m_Context->IsReseted() && m_Context->GetCurrentLevel() != nullptr &&
-        !m_RenderContext && !StartRuntime())
+        !IsRuntimeRunning() && !StartRuntime())
         return CKERR_NOTINITIALIZED;
 
     return CK_OK;
@@ -118,7 +118,7 @@ CKERROR ModManager::SequenceToBeDeleted(CK_ID *objids, int count) {
 CKERROR ModManager::PreProcess() {
     if (m_PendingStop != PendingStop::None)
         return CK_OK;
-    if (!m_ModContext || !m_ModContext->IsInited() || !m_RenderContext)
+    if (!IsRuntimeRunning())
         return CK_OK;
 
     // Advance the host tick sequence before Virtools behaviors run so menu open
@@ -166,12 +166,20 @@ void ModManager::SynchronizeUiFonts() {
         m_ModContext->GetLogger()->Warn("UI font: %s", diagnostic.c_str());
 }
 
+bool ModManager::IsRuntimeRunning() const noexcept {
+    return m_RuntimeState == RuntimeState::Running && m_ModContext->IsInited();
+}
+
 bool ModManager::StartRuntime() {
     if (!m_ModContext || !m_ModContext->IsInited())
         return false;
-    if (m_RenderContext)
+    if (IsRuntimeRunning())
         return true;
+    if (m_RuntimeState == RuntimeState::Starting ||
+        (m_RuntimeState == RuntimeState::CleanupPending && !StopRuntime()))
+        return false;
 
+    Overlay::SetFrameProductionBlocked(true);
     CKRenderContext *renderContext = m_Context->GetPlayerRenderContext();
     if (!renderContext)
         return false;
@@ -189,34 +197,32 @@ bool ModManager::StartRuntime() {
 #endif
 
     if (!Overlay::ImGuiInitRenderer(m_Context)) {
-        m_ModContext->DetachRenderHook();
+        if (!m_ModContext->DetachRenderHook())
+            m_RuntimeState = RuntimeState::CleanupPending;
         m_ModContext->GetLogger()->Error("Failed to initialize the ImGui renderer backend");
         return false;
     }
 
+    return StartAttachedRuntime(renderContext);
+}
+
+bool ModManager::StartAttachedRuntime(CKRenderContext *renderContext) {
     m_RenderContext = renderContext;
+    m_RuntimeState = RuntimeState::Starting;
     m_TickStartedInPreProcess = false;
     Overlay::ResetPublishedCaptureSnapshot();
-    Overlay::SetFrameProductionBlocked(false);
+    Overlay::SetFrameProductionBlocked(true);
 
     if (!m_ModContext->StartRuntime()) {
-        const bool fullyRolledBack =
-            !m_ModContext->AreModsLoaded() &&
-            !m_ModContext->AreModsInited() &&
-            m_ModContext->GetModLoader().GetModCount() == 0 &&
-            m_ModContext->GetLoaderServices() == nullptr &&
-            m_ModContext->GetGameplayTypeRegistry() == nullptr &&
-            m_ModContext->LoaderContextHandle() == 0;
-        if (fullyRolledBack && Overlay::ImGuiShutdownRenderer(m_Context)) {
-            if (m_ModContext->DetachRenderHook())
-                m_RenderContext = nullptr;
-        }
+        (void)StopRuntime();
         return false;
     }
 
     if (auto *input = m_ModContext->GetInputManager())
         DeferInputPostProcess(*input, true);
 
+    m_RuntimeState = RuntimeState::Running;
+    Overlay::SetFrameProductionBlocked(false);
     return true;
 }
 
@@ -224,6 +230,7 @@ bool ModManager::StopRuntime() {
     if (!m_ModContext)
         return true;
 
+    m_RuntimeState = RuntimeState::CleanupPending;
     m_TickStartedInPreProcess = false;
     Overlay::SetFrameProductionBlocked(true);
     if (Overlay::IsImGuiRenderingInFlight()) {
@@ -259,6 +266,8 @@ bool ModManager::StopRuntime() {
     const bool detached = m_ModContext->DetachRenderHook();
     if (!detached && m_ModContext->GetLogger())
         m_ModContext->GetLogger()->Warn("Render skip hook could not be detached cleanly");
+    if (detached)
+        m_RuntimeState = RuntimeState::Stopped;
     return detached;
 }
 
@@ -267,7 +276,9 @@ CKERROR ModManager::PostProcess() {
         TickCompletionGuard tickCompletion(*m_ModContext);
         return CompletePendingStop();
     }
-    if (!m_ModContext || !m_ModContext->IsInited() || !m_RenderContext)
+    if (m_RuntimeState == RuntimeState::CleanupPending)
+        return StopRuntime() ? CK_OK : CKERR_NOTINITIALIZED;
+    if (!IsRuntimeRunning())
         return CK_OK;
 
     if (!m_TickStartedInPreProcess)
@@ -331,7 +342,7 @@ CKERROR ModManager::PostProcess() {
 }
 
 CKERROR ModManager::OnPostRender(CKRenderContext *dev) {
-    if (!m_ModContext || !m_ModContext->IsInited() || !m_RenderContext)
+    if (!IsRuntimeRunning())
         return CK_OK;
 
     m_ModContext->OnRender(dev);
@@ -340,7 +351,7 @@ CKERROR ModManager::OnPostRender(CKRenderContext *dev) {
 }
 
 CKERROR ModManager::OnPostSpriteRender(CKRenderContext *dev) {
-    if (!m_ModContext || !m_ModContext->IsInited() || !m_RenderContext)
+    if (!IsRuntimeRunning())
         return CK_OK;
 
     Overlay::ImGuiOnRender();

@@ -59,6 +59,7 @@ public:
 
 protected:
     bool StartRuntime();
+    bool StartAttachedRuntime(CKRenderContext *renderContext);
     bool StopRuntime();
     void SynchronizeUiFonts();
 
@@ -68,8 +69,11 @@ protected:
     bool m_TickStartedInPreProcess = false;
 
 private:
+    enum class RuntimeState { Stopped, Starting, Running, CleanupPending };
     enum class PendingStop { None, Reset, End };
+    bool IsRuntimeRunning() const noexcept;
     CKERROR CompletePendingStop();
+    RuntimeState m_RuntimeState = RuntimeState::Stopped;
     PendingStop m_PendingStop = PendingStop::None;
 };
 
