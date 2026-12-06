@@ -622,10 +622,8 @@ public:
 private:
     template <class Fn>
     [[nodiscard]] int ValidateAsyncRequest(std::string_view key, const Fn &fn) const noexcept {
-        if constexpr (requires { static_cast<bool>(fn); }) {
-            if (!static_cast<bool>(fn))
-                return BML_ERROR_INVALID_PARAMETER;
-        }
+        if (!Mod::Detail::IsNonNullCallable(fn))
+            return BML_ERROR_INVALID_PARAMETER;
         if (m_InitError != BML_OK)
             return m_InitError;
         if (!Detail::IsValidKey(key))

@@ -293,10 +293,8 @@ public:
 
     template <class ExecFn>
     [[nodiscard]] Result<Handle> Register(const Definition &definition, ExecFn &&exec) const try {
-        if constexpr (requires { static_cast<bool>(exec); }) {
-            if (!static_cast<bool>(exec))
-                return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
-        }
+        if (!Mod::Detail::IsNonNullCallable(exec))
+            return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
         return RegisterImpl(definition, AdaptExec(std::forward<ExecFn>(exec)), {});
     } catch (const std::bad_alloc &) {
         return Result<Handle>::Failure(BML_ERROR_OUT_OF_MEMORY);
@@ -307,17 +305,11 @@ public:
     template <class ExecFn, class CompleteFn>
     [[nodiscard]] Result<Handle> Register(const Definition &definition, ExecFn &&exec,
                                           CompleteFn &&complete) const try {
-        if constexpr (requires { static_cast<bool>(exec); }) {
-            if (!static_cast<bool>(exec))
-                return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
-        }
+        if (!Mod::Detail::IsNonNullCallable(exec))
+            return Result<Handle>::Failure(BML_ERROR_INVALID_PARAMETER);
         Detail::CompleteCallback adaptedComplete;
-        if constexpr (requires { static_cast<bool>(complete); }) {
-            if (static_cast<bool>(complete))
-                adaptedComplete = AdaptComplete(std::forward<CompleteFn>(complete));
-        } else {
+        if (Mod::Detail::IsNonNullCallable(complete))
             adaptedComplete = AdaptComplete(std::forward<CompleteFn>(complete));
-        }
         return RegisterImpl(definition, AdaptExec(std::forward<ExecFn>(exec)),
                             std::move(adaptedComplete));
     } catch (const std::bad_alloc &) {

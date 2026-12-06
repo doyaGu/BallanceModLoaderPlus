@@ -14,10 +14,22 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace BML::Mod::Detail {
+
+template <class Fn>
+[[nodiscard]] bool IsNonNullCallable(const Fn &fn) {
+    using Type = std::remove_cvref_t<Fn>;
+    if constexpr (std::is_pointer_v<Type> || std::is_member_pointer_v<Type>)
+        return fn != nullptr;
+    else if constexpr (requires { fn.operator bool(); })
+        return static_cast<bool>(fn);
+    else
+        return true;
+}
 
 enum class SlotState : uint8_t {
     Creating = 0,
