@@ -54,7 +54,7 @@ target_include_directories(BMLUpdaterSdlTest PRIVATE "${BML_SOURCE_DIR}")
 add_test(NAME BMLUpdaterSdlTest COMMAND BMLUpdaterSdlTest)
 set_tests_properties(BMLUpdaterSdlTest PROPERTIES LABELS "updater;sdl;integration" TIMEOUT 120 RUN_SERIAL TRUE)
 
-set(BML_TEST_RUNTIME_ARCHIVE "" CACHE PATH "Extracted runtime-only archive for updater acceptance")
+set(BML_TEST_RUNTIME_ARCHIVE "" CACHE PATH "Runtime files of an extracted release archive, without its Mods, for updater acceptance")
 set(BML_TEST_RELEASE_PLAYER "" CACHE PATH "Complete Player with the extracted runtime overlaid")
 set(_bml_production_updater "$<TARGET_FILE:Updater>")
 if(BML_TEST_RUNTIME_ARCHIVE AND BML_TEST_RELEASE_PLAYER)

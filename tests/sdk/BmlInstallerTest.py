@@ -11,7 +11,6 @@ import os
 from pathlib import Path
 import shutil
 import stat
-import struct
 import subprocess
 import sys
 import tempfile
@@ -138,7 +137,7 @@ class BmlInstallerTest(unittest.TestCase):
         (resources / "base.cmo").write_bytes(b"CMO")
         return bundle
 
-    def make_release_zips(
+    def make_release(
         self,
         folder: Path,
         plat: str = "macos",
@@ -147,25 +146,22 @@ class BmlInstallerTest(unittest.TestCase):
         extra_font: str | None = None,
         include_mods: bool = True,
         mod_ext_hash: str | None = None,
-    ) -> tuple[Path, Path | None]:
+    ) -> Path:
+        """Writes a release archive: one folder with the runtime, the Mods and extras."""
         abi = make_abi(plat=plat, arch=arch, version=version, scripts=True)
-        label = f"{version}-sdl-{plat}-{arch}-dynamic"
-        loader = installer.loader_relative_path(abi)
-        angelscript = installer.angelscript_relative_path(abi)
-        updater = installer.updater_relative_path(abi)
-        runtime_entries = {
+        base = f"BMLPlus-{version}-sdl-{plat}-{arch}"
+        entries = {
+            "README.txt": b"readme",
+            "ModLoader/installed-files.txt": b"list",
             "ModLoader/BML.abi.json": (json.dumps(abi, indent=2) + "\n").encode("utf-8"),
-            loader: fake_binary(plat, arch, False),
-            angelscript: fake_binary(plat, arch, False),
-            updater: fake_binary(plat, arch, True),
+            installer.loader_relative_path(abi): fake_binary(plat, arch, False),
+            installer.angelscript_relative_path(abi): fake_binary(plat, arch, False),
+            installer.updater_relative_path(abi): fake_binary(plat, arch, True),
             "ModLoader/Fonts/Core.ttf": b"font-v-" + version.encode("ascii"),
             "ModLoader/Licenses/CRYPTO-NOTICES.txt": b"license",
         }
         if extra_font:
-            runtime_entries[f"ModLoader/Fonts/{extra_font}"] = b"legacy-font"
-        runtime_zip = create_zip(folder / f"BMLPlus-Runtime-{label}.zip", runtime_entries)
-
-        mods_zip = None
+            entries[f"ModLoader/Fonts/{extra_font}"] = b"legacy-font"
         if include_mods:
             mod_abi = make_mod_abi(abi, ext_hash=mod_ext_hash)
             mod_bytes = fake_binary(plat, arch, False, abi=mod_abi)
@@ -174,12 +170,9 @@ class BmlInstallerTest(unittest.TestCase):
             with zipfile.ZipFile(nested_buf, "w", compression=zipfile.ZIP_DEFLATED) as nzf:
                 nzf.writestr("BMLModuls.bmodp", mod_bytes)
                 nzf.writestr("assets/readme.txt", b"hello")
-            mod_entries = {
-                "ModLoader/Mods/BMLModuls.zip": nested_buf.getvalue(),
-                "ModLoader/Mods/TASSupport.bmodp": mod_bytes,
-            }
-            mods_zip = create_zip(folder / f"BMLPlus-Mods-{label}.zip", mod_entries)
-        return runtime_zip, mods_zip
+            entries["ModLoader/Mods/BMLModuls.zip"] = nested_buf.getvalue()
+            entries["ModLoader/Mods/TASSupport.bmodp"] = mod_bytes
+        return create_zip(folder / f"{base}.zip", {f"{base}/{name}": data for name, data in entries.items()})
 
     def test_binary_header_inspection(self):
         for plat, arch in (
@@ -248,8 +241,8 @@ class BmlInstallerTest(unittest.TestCase):
     def test_install_upgrade_and_uninstall_preserve_user_data_and_clean_conflicts(self):
         game = self.make_standard_game("MyBallance", "linux", "x64")
         releases = self.root / "releases"
-        rt_v1, _ = self.make_release_zips(releases / "v1", "linux", "x64", version="0.4.0", extra_font="OldFont.ttf")
-        rt_v2, _ = self.make_release_zips(releases / "v2", "linux", "x64", version="0.5.0", extra_font=None)
+        rt_v1 = self.make_release(releases / "v1", "linux", "x64", version="0.4.0", extra_font="OldFont.ttf")
+        rt_v2 = self.make_release(releases / "v2", "linux", "x64", version="0.5.0", extra_font=None)
 
         # Pre-existing user files + stale loose BMLModuls.bmodp that conflicts with BMLModuls.zip
         (game / "ModLoader/Configs").mkdir(parents=True)
@@ -262,7 +255,7 @@ class BmlInstallerTest(unittest.TestCase):
         custom_map.write_bytes(b"MAPDATA")
 
         with patch.object(installer, "player_is_running", return_value=False):
-            # Shorthand install (without explicit 'install' subcommand) + sibling Mods auto-discovery
+            # Shorthand install (without explicit 'install' subcommand) with the archive's bundled Mods
             rc = installer.main([str(game), "--runtime", str(rt_v1), "--map", str(custom_map), "--sign-identity", "none"])
             self.assertEqual(rc, 0)
 
@@ -273,6 +266,7 @@ class BmlInstallerTest(unittest.TestCase):
             self.assertTrue((game / "ModLoader/Mods/BMLModuls.zip").is_file())
             self.assertTrue((game / "ModLoader/Mods/TASSupport.bmodp").is_file())
             self.assertTrue((game / "ModLoader/Maps/Skyrail_Cross.nmo").is_file())
+            self.assertFalse((game / "README.txt").exists())
             # Conflicting loose BMLModuls.bmodp was cleaned automatically!
             self.assertFalse((game / "ModLoader/Mods/BMLModuls.bmodp").exists())
             self.assertFalse((game / "ModLoader/Mods/BMLModuls.bmodp.abi.json").exists())
@@ -316,42 +310,22 @@ class BmlInstallerTest(unittest.TestCase):
             self.assertTrue((game / "Bin/libCK2.so").is_file())
             self.assertTrue((game / "base.cmo").is_file())
 
-    def test_install_from_release_archive_with_bundled_mods(self):
-        game = self.make_standard_game("ArchiveBallance", "linux", "x64")
-        runtime_zip, mods_zip = self.make_release_zips(self.root / "parts", "linux", "x64")
-        # A release archive holds one folder with the runtime, the Mods and extras.
-        folder = "BMLPlus-0.4.0-sdl-linux-x64/"
-        entries = {folder + "README.txt": b"readme", folder + "ModLoader/installed-files.txt": b"list"}
-        for part in (runtime_zip, mods_zip):
-            with zipfile.ZipFile(part) as archive:
-                entries.update({folder + name: archive.read(name) for name in archive.namelist()})
-        release = create_zip(self.root / "release" / "BMLPlus-0.4.0-sdl-linux-x64.zip", entries)
-        with patch.object(installer, "player_is_running", return_value=False):
-            rc = installer.main(["install", str(game), "--runtime", str(release), "--sign-identity", "none"])
-        self.assertEqual(rc, 0)
-        self.assertTrue((game / "Managers/libBMLPlus.so").is_file())
-        self.assertTrue((game / "ModLoader/Mods/BMLModuls.zip").is_file())
-        self.assertTrue((game / "ModLoader/Mods/TASSupport.bmodp").is_file())
-        self.assertFalse((game / "README.txt").exists())
-
     def test_rejects_architecture_and_mod_abi_mismatches(self):
         app = self.make_macos_app("Ballance.app", "arm64")
         releases = self.root / "bad-releases"
-        x64_zip, _ = self.make_release_zips(releases / "x64", "macos", "x64", include_mods=False)
+        x64_zip = self.make_release(releases / "x64", "macos", "x64", include_mods=False)
         with patch.object(installer, "player_is_running", return_value=False):
             with self.assertRaisesRegex(installer.InstallerError, "does not match BML\\+ runtime"):
                 with tempfile.TemporaryDirectory() as tmp:
                     args = installer.build_parser().parse_args(["install", str(app), "--runtime", str(x64_zip)])
                     installer.prepare_payload(installer.inspect_target(app), args, Path(__file__), Path(tmp))
 
-        bad_mod_rt, bad_mod_zip = self.make_release_zips(
+        bad_mod_release = self.make_release(
             releases / "badmod", "macos", "arm64", include_mods=True, mod_ext_hash="f" * 64
         )
         with self.assertRaisesRegex(installer.InstallerError, "extension 'engine' ABI mismatch"):
             with tempfile.TemporaryDirectory() as tmp:
-                args = installer.build_parser().parse_args(
-                    ["install", str(app), "--runtime", str(bad_mod_rt), "--mods", str(bad_mod_zip)]
-                )
+                args = installer.build_parser().parse_args(["install", str(app), "--runtime", str(bad_mod_release)])
                 installer.prepare_payload(installer.inspect_target(app), args, Path(__file__), Path(tmp))
 
         runtime_abi = make_abi("macos", "arm64")
@@ -383,7 +357,7 @@ class BmlInstallerTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 installer.safe_extract_zip(evil_zip, Path(tmp))
 
-        rt_zip, _ = self.make_release_zips(self.root / "rel", "linux", "x64")
+        rt_zip = self.make_release(self.root / "rel", "linux", "x64")
         with patch.object(installer, "player_is_running", return_value=True):
             with self.assertRaisesRegex(installer.InstallerError, "currently running"):
                 with tempfile.TemporaryDirectory() as tmp:
@@ -398,8 +372,8 @@ class BmlInstallerTest(unittest.TestCase):
 
     def test_rollback_restores_previous_install_on_failure(self):
         game = self.make_standard_game("RollbackBallance", "macos", "arm64")
-        rt_v1, _ = self.make_release_zips(self.root / "r1", "macos", "arm64", version="0.4.0", include_mods=False)
-        rt_v2, _ = self.make_release_zips(self.root / "r2", "macos", "arm64", version="0.5.0", include_mods=False)
+        rt_v1 = self.make_release(self.root / "r1", "macos", "arm64", version="0.4.0", include_mods=False)
+        rt_v2 = self.make_release(self.root / "r2", "macos", "arm64", version="0.5.0", include_mods=False)
         with patch.object(installer, "player_is_running", return_value=False):
             self.assertEqual(
                 installer.main(["install", str(game), "--runtime", str(rt_v1), "--sign-identity", "none"]), 0

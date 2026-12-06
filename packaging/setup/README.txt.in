@@ -1,5 +1,4 @@
 BML+ @VERSION@ (Ballance Mod Loader Plus) for @SYSTEM@
-==========================================================
 
 BML+ loads Mods into Ballance and comes with a set of Mods. It needs the
 modular variant of Ballance@REQUIREMENT@, from
