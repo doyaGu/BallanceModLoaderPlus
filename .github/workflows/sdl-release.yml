@@ -82,19 +82,22 @@ jobs:
           cmake -E copy_directory "$package/ModLoader/Mods" "$ROOT/unpacked/mods/ModLoader/Mods"
           cmake -E copy_directory "$BML_RELEASE_PLAYER" "$ROOT/unpacked/player"
           cmake -E copy_directory "$ROOT/unpacked/runtime" "$ROOT/unpacked/player"
-      - name: Check extracted native runtime dependencies
-        if: runner.os == 'Linux'
+      - name: Check the extracted runtime
         env:
           ROOT: "${{ steps.paths.outputs.root }}"
         run: |
           game="$ROOT/unpacked/player"
-          unset LD_LIBRARY_PATH
-          for binary in "$game/Managers/libBMLPlus.so" "$game/BuildingBlocks/libAngelScript.so"; do
-            ldd "$binary" | tee "$ROOT/$(basename "$binary").ldd"
-            if grep -q 'not found' "$ROOT/$(basename "$binary").ldd"; then
-              exit 1
-            fi
-          done
+          # Layout, ABI, and the Loader's and script plugin's binary format.
+          python scripts/bml_installer.py doctor "$game"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            unset LD_LIBRARY_PATH
+            for binary in "$game/Managers/libBMLPlus.so" "$game/BuildingBlocks/libAngelScript.so"; do
+              ldd "$binary" | tee "$ROOT/$(basename "$binary").ldd"
+              if grep -q 'not found' "$ROOT/$(basename "$binary").ldd"; then
+                exit 1
+              fi
+            done
+          fi
       - name: Exercise the installed SDK and the release packager
         env:
           ROOT: "${{ steps.paths.outputs.root }}"

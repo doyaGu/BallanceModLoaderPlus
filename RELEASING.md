@@ -3,7 +3,8 @@
 This runbook describes BML+ 0.4.0 and the tools present in this checkout.
 The dynamic targets are Ballanced SDL and BallancePlayer Win32. Win32 uses
 `BML_RUNTIME=virtools` with VS 2022 `-A Win32`. Build and stage each target in
-its own directories. Release packages include the target tuple in their names. [Player acceptance](tests/player/README.md)
+its own directories. Release packages include the target tuple in their names.
+[Player acceptance](tests/player/README.md)
 
 The [build workflow](.github/workflows/build.yml) currently runs standalone SDK,
 CLI and UI framework contracts on Windows, Linux and macOS. The manually
@@ -16,9 +17,8 @@ and distribution signing are separate steps.
 
 Set `BML_RELEASE_PLAYER` on each native runner to a complete matching Player
 fixture. Set `BML_RELEASE_CMAKE_PREFIX_PATH` to the CMake prefixes for its NeMo2
-and SDL3 SDKs. The
-Windows runner needs Git Bash, Visual Studio 2022 with the x64 C++ tools and
-NSIS, with `makensis` on PATH, for the setup.
+and SDL3 SDKs. The Windows runner needs Git Bash, Visual Studio 2022 with the x64
+C++ tools and NSIS, with `makensis` on PATH, for the setup.
 The Linux runner needs Ninja and usable X11 and Wayland sessions. Both need
 CMake, Python, a renderer and game data. Set BML_RELEASE_CKANGELSCRIPT_ROOT to
 the reviewed dual-runtime CKAngelScript checkout. The workflow builds it against
@@ -103,7 +103,9 @@ on each accepted target. Do not ship user configuration as package defaults.
 
 1. A maintainer reviews the tag, release notes, target descriptors and complete
    asset set. State unverified targets explicitly.
-2. Publish the immutable versioned assets and verify their download URLs.
+2. Publish the immutable versioned assets and verify their download URLs. Keep
+   the `/updates` namespace on Pages: the Updaters of BML+ 0.3.x read their
+   signed channel there.
 3. On an isolated copy of each accepted target's Player, run the setup over the
    previous release. Verify preserved Mods and configuration, executable modes,
    restart and game acceptance.

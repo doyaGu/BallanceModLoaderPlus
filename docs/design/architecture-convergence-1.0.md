@@ -199,7 +199,7 @@ C++ `Interfaces::Reference<Traits>::Open(ctx)` 从 consumer 的 Context 查询�
 | 消费者 | 必须验证的链接与运行语义 |
 | --- | --- |
 | 调色板与分配器 | `src/UI/PaletteCommand.cpp` 20、29、43 行实际调用 `BML_Utf16ToAnsi`，返回值来自 BML 堆，当前使用 `delete[]`。先改成具有值语义的私有 UTF-8 路径转换再删导出。跨堆返回一律由匹配的 `BML_Free*` 释放。 |
-| updater 与启动 | `tools/updater/UpdaterPathsSdl.cpp` 的 `utils::*W` 来自私有平台库。保留独立 updater 的 `BML_Platform/BML_PathUtils/BML_StringUtils` 链接。`src/BMLWin32.cpp` 的 `utils::OutputDebugA` 和 `::GetModuleHandleA` 属私有/OS 调用。负向检查针对被删除的完整 BML 名字。 |
+| 启动 | `src/BMLWin32.cpp` 的 `utils::OutputDebugA` 和 `::GetModuleHandleA` 属私有/OS 调用。负向检查针对被删除的完整 BML 名字。 |
 | 纯 C 与 ABI | `examples/native-c-mod/Mod.c` 消费内置表及 Mod 入口 major。`tests/abi/BmlCAbiCompile.c` 实际使用 `BML_FreeWStringArray`。按导入库、动态导出表和重定位安装的纯 C 程序分别检验，不能仅靠头文件编译。 |
 | File 轻量链接 | `File::ReadText` 路径只允许 `BML_ReadTextFileUtf8`、`BML_FreeString` 两个 BML 符号。`BML_ReadBinaryFileUtf8` 遇到零字节文件返回 0、data=null、size=0。`File::ReadBytes` 对存在的空文件返回成功空向量，对缺失文件返回 `NOT_FOUND`。保留二进制读取所需的文件探测，不把依赖带进纯文本读取。[File.hpp](../../include/BML/File.hpp) · [最小链接探针](../../tests/unit/core/SegmentCommandBehaviorTest.cpp) |
 
@@ -219,13 +219,13 @@ C++ `Interfaces::Reference<Traits>::Open(ctx)` 从 consumer 的 Context 查询�
 | **D1** · C2 | 两个 Player 验证开启菜单的那次按键、Console/IME、键鼠捕获、游戏光标、字体热更新、脚本及 Segment 绘制、缺 input、跳帧/reset 和关闭。测跨监听借用、异常恢复、两次 PostSpriteRender、发布后撤销及渲染中 Stop。 | 帧外可借用、双重推进输入、残留捕获、后端调用已退代码或绘制缺失，成组恢复 C2 的绘制生产者、渲染器、绑定与消费者。 |
 | **D2** · C2 | 五个 Mod 逐行满足第 6 节玩法探针。覆盖重复名称、错类型、失效世界/布局、编辑失败无残留、卸载恢复。公开头从 CMake 安装和干净重定位 SDK 消失，迁移后消费者独立编译并链接。 | 任一玩法或恢复失败、仍依赖源码内公开头，恢复前一组五个 Mod、公开 SDK 与对应宿主。 |
 | **E** · D1、D2 集成 | 实际 2.39.0 VM 执行注册/移除/再注册，保留引用时失败后可重试。覆盖两个库消费者、占位晋升/冲突、Save/Migrate/Restore 失败、批次中段失败、旧视图失效及声明零漂移。AS=OFF 仍可独立安装并运行。 | 配置组仍被引用却释放宿主、资源跨代泄漏、回滚袋污染或生成声明缺 `@+`，恢复已验证 D 集合、旧脚本包、注册器和声明。 |
-| **F** · E | 原版 Win32、Windows SDL 及其他受支持 SDL 平台通过路径与导出测试。用可由 ACP 表示、不可表示且有/无短路径、ACP 65001 的实际目录验证地图、资源搜索路径优先级与删除。验证 updater、File 最小链接、74 项删除清单、页保护回滚及完整交付矩阵。 | 路径静默替换、仅对象名通过而资源无法加载、恢复页保护失败后卸钩、旧导出遗漏或独立 SDK/updater 断链，恢复 E 的路径适配、导出表、SDK 与安装工具。 |
+| **F** · E | 原版 Win32、Windows SDL 及其他受支持 SDL 平台通过路径与导出测试。用可由 ACP 表示、不可表示且有/无短路径、ACP 65001 的实际目录验证地图、资源搜索路径优先级与删除。验证 File 最小链接、74 项删除清单、页保护回滚及完整交付矩阵。 | 路径静默替换、仅对象名通过而资源无法加载、恢复页保护失败后卸钩、旧导出遗漏或独立 SDK 断链，恢复 E 的路径适配、导出表、SDK 与安装工具。 |
 
 <a id="verification"></a>
 
 ## 10. 交付矩阵与 1.0 完成条件
 
-- **编译、链接、加载分开验证。** `RelWithDebInfo/BML_ENABLE_ANGELSCRIPT=ON` 和 `Release/BML_ENABLE_ANGELSCRIPT=OFF` 都开启 `BML_BUILD_TESTS`、`BML_BUILD_MODS` 并跑各自全量 CTest。在相应平台覆盖 `BML_BUILD_PLATFORM_TESTS=ON`、`BML_BUILD_UI_AUTOMATION=ON`、`BML_BUILD_UPDATER=ON`。包含常规及测试专用 Behavior 表、ABI 结构、动态符号有/无、最小链接目标。UI headless 用例和实际 Player 均需通过。[ABI 用例](../../tests/abi) · [UI 测试说明](../../tests/ui/README.md)
+- **编译、链接、加载分开验证。** `RelWithDebInfo/BML_ENABLE_ANGELSCRIPT=ON` 和 `Release/BML_ENABLE_ANGELSCRIPT=OFF` 都开启 `BML_BUILD_TESTS`、`BML_BUILD_MODS` 并跑各自全量 CTest。在相应平台覆盖 `BML_BUILD_PLATFORM_TESTS=ON` 和 `BML_BUILD_UI_AUTOMATION=ON`。包含常规及测试专用 Behavior 表、ABI 结构、动态符号有/无、最小链接目标。UI headless 用例和实际 Player 均需通过。[ABI 用例](../../tests/abi) · [UI 测试说明](../../tests/ui/README.md)
 - **脱离仓库消费。** 核对 `src/CMakeLists.txt` 的公开头、可选扩展 target、SDK 工具和数据安装清单，核对运行包文件清单。移动已安装 SDK 后，运行 `scripts/bml.py` 的建项、构建和打包。先安装 provider 的头及 CMake 包，再在独立项目构建 consumer。以纯 C、C++、Engine、ImGui、脚本及生成的 IMC 示例验证，打包/解包/部署须复验嵌入描述。安装器和 Loader 均拒绝旧 ABI、错误运行时以及不匹配扩展。保留脚手架与负向包测试。[SDK 消费探针](../../tests/sdk/SdlSdkConsumerTest.py) · [安装清单](../../src/CMakeLists.txt) · [运行包清单](../../cmake/BMLRuntimePackage.cmake)
 - **运行证据。** SDL 的 macOS/Linux/Windows 及原版 Win32 x86 分别记录制品、适用探针及执行结果。至少使用两类实际 Player 验证加载、场景切换、卸载、重复关闭。UI、五个 Mod 的玩法及非 ASCII 地图要进入相关关卡。只编译或只启动不能放行这些分项。每阶段验证恢复点可在新进程加载、运行与退出。[Player 探针](../../tests/player/README.md)
 - **同步公开契约。** 实施改变公开契约的阶段同时更新 `CONTEXT.md`、`examples/`、`templates/`、`docs/en/`、`docs/zh-CN/`、安装包文档与脚本声明。按参考配置检查运行时反射，英文和中文分别执行 MkDocs strict。最终要求生产调用/宏定义零返回地址推断、DataShare 异步等待/观察全部迁入显式 `ctx` 与统一退休契约、安装物零公开 ScriptHelper。检查各阶段回滚记录后方可标记 1.0 完成。[双语校验与声明流程](../README.md)

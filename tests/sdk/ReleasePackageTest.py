@@ -87,12 +87,14 @@ class ReleasePackageTest(unittest.TestCase):
             names = archive.getnames()
             listed = archive.extractfile(folder + "ModLoader/installed-files.txt").read().decode().splitlines()
             readme = archive.extractfile(folder + "README.txt").read().decode()
+            descriptor = archive.extractfile(folder + "ModLoader/BML.abi.json").read()
             uninstall = archive.getmember(folder + "ModLoader/uninstall.sh")
         self.assertTrue(all(name.startswith(folder) for name in names))
         self.assertIn(folder + "Managers/libBMLPlus.so", names)
         self.assertIn(folder + "ModLoader/Mods/Fixture.bmodp", names)
         self.assertIn(folder + "ModLoader/Licenses/BMLPlus.txt", names)
         self.assertEqual(stat.S_IMODE(uninstall.mode), 0o755)
+        self.assertEqual(descriptor, self.abi_path.read_bytes())
         self.assertIn("ModLoader/Mods/Fixture.bmodp", listed)
         self.assertEqual(listed[-1], "ModLoader/")
         self.assertIn("cp -R Managers ModLoader ~/.local/share/Ballance/", readme)
@@ -134,7 +136,7 @@ class ReleasePackageTest(unittest.TestCase):
         self.mod()
         self.release(error="Runtime manifest is missing BuildingBlocks/libAngelScript.so")
 
-    def test_manifest_cannot_claim_host_or_tool_files(self):
+    def test_manifest_cannot_claim_host_or_unowned_files(self):
         for name in ("Bin/Updater", "Bin/libSDL3.so.0", "Bin/Player"):
             with self.subTest(name=name):
                 path = self.stage / name

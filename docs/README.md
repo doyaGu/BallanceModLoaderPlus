@@ -16,6 +16,7 @@ are separate context, not the current authoring contract.
 | Script declarations | `src/AngelScript/AngelScriptBindings.cpp`, `src/AngelScript/Bindings/*`, `src/AngelScript/ScriptBehaviorBindings.inc`, `tools/generate_script_api.py` |
 | ImGui bindings | `tools/asgen`, generated binding report and `docs/api/bml-imgui-api.as` |
 | Project commands and packaging | `scripts/bml.py`, template CMake files and workflow tests |
+| Release packages and setups | `scripts/package_sdl_release.py`, `packaging/setup`, `tests/sdk/ReleasePackageTest.py` |
 | Actual platform coverage | Dated `en/validation.md` / `zh-CN/validation.md` and test artifacts |
 
 Do not turn an old proposal, existing target tag, cross-compile or
@@ -39,7 +40,8 @@ python -m mkdocs build --strict --config-file mkdocs.zh-CN.yml
 The English build cleans `site`; build it first, then Chinese into `site/zh-CN`.
 The configurations check links and anchors. Both languages copy the three API
 assets through `hooks/copy_api_assets.py`. Confirm their contents match `docs/api`
-The docs CI uploads an artifact; it does not publish Pages.
+and that `site/updates` does not exist: the Updaters of BML+ 0.3.x read their
+signed channel there. The docs CI uploads an artifact; it does not publish Pages.
 
 Keep site links within each language’s `docs_dir`. Link to the repository URL
 for files outside it. Check README/SDK/template links separately because MkDocs

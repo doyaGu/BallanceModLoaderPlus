@@ -33,6 +33,7 @@ import tempfile
 import zipfile
 
 from bml import BmlError, check_abi_match, read_mod_abi_bytes
+from bml_installer import angelscript_relative_path, is_allowed_runtime_path, loader_relative_path
 
 SOURCE_DIR = Path(__file__).resolve().parents[1]
 SETUP_DIR = SOURCE_DIR / "packaging/setup"
@@ -109,28 +110,7 @@ def valid_target(target: dict) -> bool:
             and (architecture != "x86" or platform == "windows"))
 
 
-def loader_path(target: dict) -> str:
-    if target["runtime"] == "virtools":
-        return "BuildingBlocks/BMLPlus.dll"
-    return {"windows": "Managers/BMLPlus.dll", "linux": "Managers/libBMLPlus.so",
-            "macos": "Managers/libBMLPlus.dylib"}[target["platform"]]
-
-
-def runtime_path(path: str, target: dict) -> bool:
-    """Whether the runtime may own path: never Player, its engine or SDL."""
-    if path == "ModLoader/BML.abi.json" or path.startswith(("ModLoader/Fonts/", "ModLoader/Licenses/")):
-        return True
-    prefix, suffix = {"windows": ("", ".dll"), "linux": ("lib", ".so"), "macos": ("lib", ".dylib")}[target["platform"]]
-    if path in {loader_path(target), f"BuildingBlocks/{prefix}AngelScript{suffix}"}:
-        return True
-    if not path.startswith("Bin/") or "/" in path[4:]:
-        return False
-    name = path[4:].lower()
-    return not name.startswith(("ck2", "libck2", "vxmath", "libvxmath", "sdl3", "libsdl3", "player")) and (
-        name.endswith((".dll", ".dylib", ".so")) or ".so." in name)
-
-
-def validate_pe(stream, architecture: str, executable: bool, name: str) -> None:
+def validate_dll(stream, architecture: str, name: str) -> None:
     dos = stream.read(64)
     if len(dos) != 64 or dos[:2] != b"MZ":
         raise ValueError(f"Invalid PE binary: {name}")
@@ -144,17 +124,16 @@ def validate_pe(stream, architecture: str, executable: bool, name: str) -> None:
     machine, = struct.unpack_from("<H", header, 4)
     flags, magic = struct.unpack_from("<HH", header, 22)
     expected = {"x86": (0x14c, 0x10b), "x64": (0x8664, 0x20b), "arm64": (0xaa64, 0x20b)}
-    if (machine, magic) != expected[architecture] or bool(flags & 0x2000) == executable:
+    if (machine, magic) != expected[architecture] or not flags & 0x2000:
         raise ValueError(f"PE binary does not match {architecture} target: {name}")
 
 
 def package_source(path: Path, stage: Path, selected: dict, target: dict) -> Path:
     """Returns the file to package for path, the library a Linux SONAME link names."""
     if not path.is_symlink():
-        suffix = path.suffix.lower()
-        if target["platform"] == "windows" and suffix in {".dll", ".exe"}:
+        if target["platform"] == "windows" and path.suffix.lower() == ".dll":
             with path.open("rb") as binary:
-                validate_pe(binary, target["architecture"], suffix == ".exe", path.name)
+                validate_dll(binary, target["architecture"], path.name)
         return path
     if (target["platform"] != "linux" or path.parent != stage / "Bin"
             or not re.fullmatch(r"[^/]+\.so(?:\.[0-9]+)*", path.name)):
@@ -297,8 +276,6 @@ def main() -> int:
         if any(abi.get(key) != value for key, value in sdk_abi.items()):
             raise ValueError("Runtime stage and installed SDK target do not match")
         platform = abi["platform"]
-        prefix, suffix = {"windows": ("", ".dll"), "linux": ("lib", ".so"),
-                          "macos": ("lib", ".dylib")}[platform]
         version = abi["version"]
         architecture = abi["architecture"]
         if (not valid_target(abi) or abi["host_linkage"] != "dynamic"
@@ -306,13 +283,13 @@ def main() -> int:
             raise ValueError("Expected a versioned dynamic BML runtime stage")
         runtime = {path.relative_to(stage).as_posix(): path
                    for path in installed_files(stage, args.install_manifest)}
-        required = {abi_name, loader_path(abi)}
+        required = {abi_name, loader_relative_path(abi)}
         if abi["scripts"]:
-            required.add(f"BuildingBlocks/{prefix}AngelScript{suffix}")
+            required.add(angelscript_relative_path(abi))
         if required - runtime.keys():
             raise ValueError(f"Runtime manifest is missing {', '.join(sorted(required - runtime.keys()))}")
         for name in runtime:
-            if not runtime_path(name, abi):
+            if not is_allowed_runtime_path(name, abi):
                 raise ValueError(f"Runtime manifest includes an unowned path: {name}")
         runtime = {name: package_source(path, stage, runtime, abi) for name, path in runtime.items()}
 
@@ -337,7 +314,7 @@ def main() -> int:
             mod_abi = read_mod_abi_bytes(mod_bytes, mod_label, target_arch=architecture)
             check_abi_match(abi, mod_abi, mod_label, require_mod_extensions=True)
             if platform == "windows":
-                validate_pe(io.BytesIO(mod_bytes), architecture, False, mod_label)
+                validate_dll(io.BytesIO(mod_bytes), architecture, mod_label)
 
         for module in modules:
             path = f"ModLoader/Mods/{module}"
@@ -363,9 +340,9 @@ def main() -> int:
         if platform != "windows":
             files["ModLoader/uninstall.sh"] = SETUP_DIR / "uninstall.sh"
         folders = sorted({name.split("/")[0] for name in files})
-        listed = {"folders": ", ".join(folders[:-1]) + " and " + folders[-1],
-                  "folders_zh": "、".join(folders), "command": " ".join(folders)}
-        manual, manual_zh = (text.format(**listed) for text in MANUAL[platform])
+        folder_names = {"folders": ", ".join(folders[:-1]) + " and " + folders[-1],
+                        "folders_zh": "、".join(folders), "command": " ".join(folders)}
+        manual, manual_zh = (text.format(**folder_names) for text in MANUAL[platform])
         uninstall, uninstall_zh = UNINSTALL[platform]
         requirement, requirement_zh = REQUIREMENT.get(platform, ("", ""))
         values = {
