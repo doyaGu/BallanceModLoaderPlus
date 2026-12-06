@@ -7,7 +7,16 @@ libcurl’s TLS backend follows its own build. The original engine’s schema 1
 updater is outside this SDL branch. This branch builds dynamic hosts; static
 metadata routing below is not completed static Player integration.
 
-From an SDL installation, run:
+Release packages and setups do not include the Updater: players update BML+ by
+running the newer setup. Build the Updater with `BML_BUILD_UPDATER=ON` and
+install its `BMLUpdater` component into a game whose `Bin` holds the SDL Player:
+
+```sh
+cmake --install build --component BMLUpdater --prefix /path/to/game
+```
+
+On macOS this rules out the game folder of Ballance.app, which keeps Player
+inside the app. From that game, run:
 
 ```sh
 ./Bin/Updater doctor --game-root "/path/to/game"
@@ -82,7 +91,8 @@ hint. After a process interruption, new application is blocked until `rollback`
 finishes. Rollback is repeatable after an interruption of rollback itself.
 Do not delete transaction backups to clear an error; restore write permissions
 or missing backup files first. A successful transaction keeps its backups for
-manual rollback. The Updater executable is bootstrapped from a full manual package.
+manual rollback. The Updater does not update itself; install the `BMLUpdater`
+component again to replace it.
 
 ## Producing a signed package
 

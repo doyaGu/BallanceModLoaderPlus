@@ -153,14 +153,14 @@ theme changes take effect immediately.
 
 ## Updates and recovery
 
-Use [Updater and doctor](updater-sdl.md). Close Player before update or rollback.
-Channels are target-specific, signed, and preserve user Mods/configuration.
-Doctor is a diagnostic tool, not a substitute for launching the game.
+Close Player, then run the newer setup. It replaces the files that the previous
+setup installed and keeps your Mods, settings and maps. A manual update uses the
+matching complete release archive. Preserve user configuration, keep Player's
+engine/SDL and do not overlay an unrelated SDK.
 
-A newer setup also updates BML+. A manual update uses the matching complete
-release archive. Preserve user configuration, keep Player's engine/SDL and do
-not overlay an unrelated SDK. The Updater does not handle the macOS app's game
-folder yet; use the setup there.
+Releases do not include the Updater. Developers who build it can run its doctor,
+signed channel updates and rollback as [Updater and doctor](updater-sdl.md)
+describes. Doctor is a diagnostic tool, not a substitute for launching the game.
 
 ## Uninstall
 
@@ -179,7 +179,7 @@ CK2, VxMath or SDL.
 | --- | --- |
 | No BML startup log | Correct game root and Managers library; wrong OS/architecture; duplicate old Loader |
 | Module rejected | Matching embedded `.bmlabi` metadata, `bml.mod` protocol, required provider/version and extensions |
-| Missing library / wrong image | Run doctor; inspect the matching runtime, executable permissions and host dependencies |
+| Missing library / wrong image | Inspect the matching runtime, executable permissions and host dependencies; doctor reports them if you built the Updater |
 | Script unavailable | Runtime descriptor `scripts`, matching BuildingBlocks plugin, `script status` / `script diag <id>` |
 | Resource or include not found | Exact case, relative path, packaged resource and ZIP entry layout |
 | Two SDL instances or broken input | Restore matching Player/SDK deployment; do not bundle a second SDL with the Mod |

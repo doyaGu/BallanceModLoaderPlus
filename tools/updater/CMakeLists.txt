@@ -57,10 +57,17 @@ endif()
 if(COMMAND bml_refresh_runtime_binary)
     bml_refresh_runtime_binary(Updater Bin)
 endif()
-install(TARGETS Updater RUNTIME_DEPENDENCY_SET BMLRuntimeDependencies
-    RUNTIME DESTINATION Bin COMPONENT BMLRuntime EXCLUDE_FROM_ALL)
+# The Updater is a tool apart from the runtime that players install with the
+# setups; install the BMLUpdater component to add it to a game.
+install(TARGETS Updater RUNTIME_DEPENDENCY_SET BMLUpdaterDependencies
+    RUNTIME DESTINATION Bin COMPONENT BMLUpdater EXCLUDE_FROM_ALL)
+bml_install_runtime_dependencies(BMLUpdaterDependencies BMLUpdater)
 if(TARGET bml-stage)
     add_dependencies(bml-stage Updater)
+    add_custom_command(TARGET bml-stage POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" --install "${PROJECT_BINARY_DIR}"
+            --config "$<CONFIG>" --prefix "${BML_PLAYER_RUNTIME_DIR}" --component BMLUpdater
+        VERBATIM)
 endif()
 if(BML_BUILD_TESTS)
     # A separate binary uses the public P-256 generator point (private key

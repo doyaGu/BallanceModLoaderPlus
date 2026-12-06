@@ -6,6 +6,16 @@ BML+ 不直接依赖 OpenSSL；libcurl 的 TLS 后端取决于它自身的构建
 schema 1 更新器不属于本分支。当前 Loader 仅支持动态宿主，下述静态包分流
 不表示已完成静态 Player 集成。
 
+发行包和安装程序不含 Updater：玩家运行新版本的安装程序来更新 BML+。用
+`BML_BUILD_UPDATER=ON` 构建 Updater，再把 `BMLUpdater` 组件安装到 `Bin` 中有 SDL
+Player 的游戏里：
+
+```sh
+cmake --install build --component BMLUpdater --prefix /path/to/game
+```
+
+因此在 macOS 上不能装进 Ballance.app 的游戏文件夹，那里的 Player 在应用内。之后在该游戏中运行：
+
 ```sh
 ./Bin/Updater doctor --game-root "/path/to/game"
 ./Bin/Updater configure https://example.org/bml --game-root "/path/to/game"
@@ -67,7 +77,7 @@ ABI 元数据及所属运行时依赖，不更新 Player、CK2、VxMath 或 SDL�
 应用失败会尝试回滚；回滚失败会保留日志与 pending 标记。进程意外退出后，新更新
 会被阻止，须先执行 `rollback`。回滚本身被中断后也可再次执行。不要删除备份来
 消除错误，应先恢复写入权限或缺失的备份文件。成功事务会保留备份以供手动回滚。
-Updater 可执行文件仍通过完整手动包更新。
+Updater 不更新自身；再次安装 `BMLUpdater` 组件即可替换它。
 
 ## 生成签名更新包
 

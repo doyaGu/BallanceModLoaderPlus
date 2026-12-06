@@ -100,10 +100,11 @@ Ctrl+Y 粘贴，Ctrl+L 清除消息板。不完整的引号或尾随 `&&` 会进
 
 ## 更新、恢复和卸载
 
-按 [Updater 和 doctor](updater-sdl.md)执行更新、诊断、回滚。更新或回滚前关闭 Player。
-通道按目标区分并校验签名，保留用户 Mod 和配置；doctor 不能替代游戏启动验收。
-运行新版本的安装程序也会更新 BML+。手动更新必须使用匹配的完整发行压缩包，不用 SDK 覆盖游戏。
-Updater 暂不支持 macOS 应用的游戏文件夹，请在 macOS 上使用安装程序。
+关闭 Player 后运行新版本的安装程序即可更新 BML+。它替换旧版安装的文件，保留你的 Mod、
+设置和地图。手动更新必须使用匹配的完整发行压缩包，保留用户配置，不用 SDK 覆盖游戏。
+
+发行包不含 Updater。自行构建 Updater 的开发者可按 [Updater 和 doctor](updater-sdl.md)
+执行诊断、签名通道更新和回滚；doctor 不能替代游戏启动验收。
 
 卸载时关闭 Player。用安装程序安装的，在 Windows 的“设置 > 应用”中卸载，或在 Linux 和 macOS
 上运行 `ModLoader/uninstall.sh`，它们会保留你的 Mod、设置和地图。否则删除
@@ -117,7 +118,7 @@ Player 的 CK2、VxMath 或 SDL。
 | --- | --- |
 | 没有 BML 启动日志 | 根目录、Managers 库、平台/架构、重复旧 Loader |
 | 原生模块被拒绝 | 内嵌 ABI 元数据、`bml.mod` 协议、provider 版本、扩展 ABI |
-| 缺库或镜像架构错误 | doctor、运行时包、可执行权限和宿主依赖 |
+| 缺库或镜像架构错误 | 运行时包、可执行权限和宿主依赖；自行构建了 Updater 的可用 doctor 检查 |
 | 脚本不可用 | 描述中的 `scripts`、BuildingBlocks 插件、`script status`/`diag` |
 | 找不到资源/include | 文件名大小写、相对路径、归档层级和实际打包资源 |
 | 输入异常或第二份 SDL | 恢复配套 Player/SDK 部署，不随 Mod 放入另一个 SDL |

@@ -84,6 +84,8 @@ jobs:
           cmake -E copy_directory "$package/ModLoader/Mods" "$ROOT/unpacked/mods/ModLoader/Mods"
           cmake -E copy_directory "$BML_RELEASE_PLAYER" "$ROOT/unpacked/player"
           cmake -E copy_directory "$ROOT/unpacked/runtime" "$ROOT/unpacked/player"
+          # The packages leave out the Updater; the updater tests run it from this Player.
+          cmake --install "$ROOT/build" --config Release --prefix "$ROOT/unpacked/player" --component BMLUpdater
       - name: Check extracted native runtime dependencies
         env:
           ROOT: "${{ steps.paths.outputs.root }}"

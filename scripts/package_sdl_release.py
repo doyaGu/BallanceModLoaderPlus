@@ -48,22 +48,20 @@ MACOS_GAME_FOLDER = "Library/Application Support/Ballance/Game"
 # How to install by hand and remove BML+, by platform, for README.txt.
 MANUAL = {
     "windows": (
-        "Copy the folders Bin, BuildingBlocks, Managers and ModLoader of this\n"
-        "archive into your Ballance folder, the one that holds Bin\\Player.exe.\n"
-        "The Ballance setup installs it into %LOCALAPPDATA%\\Programs\\Ballance.",
-        "将本压缩包中的 Bin、BuildingBlocks、Managers 和 ModLoader 文件夹复制到 Ballance\n"
-        "文件夹（包含 Bin\\Player.exe 的文件夹，Ballance 安装程序默认安装到\n"
-        "%LOCALAPPDATA%\\Programs\\Ballance）。",
+        "Copy the folders {folders} of this archive into your Ballance\n"
+        "folder, the one that holds Bin\\Player.exe. The Ballance setup installs it\n"
+        "into %LOCALAPPDATA%\\Programs\\Ballance.",
+        "将本压缩包中的 {folders_zh} 文件夹复制到 Ballance 文件夹（包含 Bin\\Player.exe\n"
+        "的文件夹，Ballance 安装程序默认安装到 %LOCALAPPDATA%\\Programs\\Ballance）。",
     ),
     "linux": (
-        "Copy the folders Bin, BuildingBlocks, Managers and ModLoader of this\n"
-        "archive into your Ballance folder, the one that holds Bin/Player. The\n"
-        "Ballance setup installs it into ~/.local/share/Ballance:\n"
+        "Copy the folders {folders} of this archive into your Ballance\n"
+        "folder, the one that holds Bin/Player. The Ballance setup installs it into\n"
+        "~/.local/share/Ballance:\n"
         "\n"
-        "    cp -R Bin BuildingBlocks Managers ModLoader ~/.local/share/Ballance/",
-        "将本压缩包中的 Bin、BuildingBlocks、Managers 和 ModLoader 文件夹复制到 Ballance\n"
-        "文件夹（包含 Bin/Player 的文件夹，Ballance 安装程序默认安装到\n"
-        "~/.local/share/Ballance）。",
+        "    cp -R {command} ~/.local/share/Ballance/",
+        "将本压缩包中的 {folders_zh} 文件夹复制到 Ballance 文件夹（包含 Bin/Player 的\n"
+        "文件夹，Ballance 安装程序默认安装到 ~/.local/share/Ballance）。",
     ),
     "macos": (
         "BML+ goes into your Ballance game folder,\n"
@@ -71,11 +69,11 @@ MANUAL = {
         "Terminal, in this folder, clear the download quarantine and copy it:\n"
         "\n"
         "    xattr -dr com.apple.quarantine .\n"
-        "    cp -R BuildingBlocks Managers ModLoader ~/Library/Application\\ Support/Ballance/Game/",
+        "    cp -R {command} ~/Library/Application\\ Support/Ballance/Game/",
         "BML+ 安装到 Ballance 的游戏文件夹 ~/Library/Application Support/Ballance/Game，\n"
         "而不是 Ballance.app。在终端中进入本文件夹，先清除下载隔离属性再复制：\n"
         "xattr -dr com.apple.quarantine . ，然后\n"
-        "cp -R BuildingBlocks Managers ModLoader ~/Library/Application\\ Support/Ballance/Game/",
+        "cp -R {command} ~/Library/Application\\ Support/Ballance/Game/",
     ),
 }
 UNINSTALL = {
@@ -231,15 +229,10 @@ def main() -> int:
             required.add(f"BuildingBlocks/{prefix}AngelScript{suffix}")
         if required - runtime.keys():
             raise ValueError(f"Runtime manifest is missing {', '.join(sorted(required - runtime.keys()))}")
-        updater = "Bin/Updater.exe" if platform == "windows" else "Bin/Updater"
         for name in runtime:
-            if name != updater and not allowed_path(name, abi):
+            if not allowed_path(name, abi):
                 raise ValueError(f"Runtime manifest includes an unowned path: {name}")
         runtime = {name: package_source(path, stage, runtime, abi) for name, path in runtime.items()}
-        if platform == "macos":
-            # The Updater expects Player in the game folder, which the macOS
-            # app keeps apart; the setup .pkg updates BML+ there instead.
-            runtime.pop(updater, None)
 
         development = {}
         mods = {}
@@ -287,7 +280,10 @@ def main() -> int:
         files = {**runtime, **mods, "ModLoader/Licenses/BMLPlus.txt": SOURCE_DIR / "LICENSE"}
         if platform != "windows":
             files["ModLoader/uninstall.sh"] = SETUP_DIR / "uninstall.sh"
-        manual, manual_zh = MANUAL[platform]
+        folders = sorted({name.split("/")[0] for name in files})
+        listed = {"folders": ", ".join(folders[:-1]) + " and " + folders[-1],
+                  "folders_zh": "、".join(folders), "command": " ".join(folders)}
+        manual, manual_zh = (text.format(**listed) for text in MANUAL[platform])
         uninstall, uninstall_zh = UNINSTALL[platform]
         requirement, requirement_zh = REQUIREMENT.get(platform, ("", ""))
         values = {

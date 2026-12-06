@@ -15,7 +15,7 @@ BML+ **0.4.0** 为 **Ballanced 的 SDL Player** 和 Win32 **BallancePlayer 0.3.9
 | 编写原生或脚本 Mod | [开发 Mod](docs/zh-CN/modding.md) |
 | 迁移已有原生 Mod | [迁移指南](docs/zh-CN/native-mod-migration.md) |
 | 构建或修改 BML+ | [参与开发](docs/zh-CN/contributing.md) |
-| 更新运行时 | [Updater 和 doctor](docs/zh-CN/updater-sdl.md) |
+| 更新 BML+ | [使用 BML+](docs/zh-CN/using-bml.md) |
 | 查看实际支持与验收范围 | [支持与验证](docs/zh-CN/validation.md) |
 | 准备发布 | [发布手册（英文）](RELEASING.md) |
 

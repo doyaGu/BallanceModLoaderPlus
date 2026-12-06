@@ -208,11 +208,15 @@ if (BML_BUILD_UPDATER)
     add_subdirectory(tools/updater)
 endif ()
 
-# Relocate and sign installed copies after all runtime targets, including the
-# standalone Updater, have been installed.
+# Relocate and sign installed copies after all runtime targets, and the
+# standalone Updater of its own component, have been installed.
 if(APPLE)
     install(SCRIPT "${PROJECT_SOURCE_DIR}/cmake/RelocateBMLRuntime.cmake"
         COMPONENT BMLRuntime EXCLUDE_FROM_ALL)
+    if (BML_BUILD_UPDATER)
+        install(SCRIPT "${PROJECT_SOURCE_DIR}/cmake/RelocateBMLRuntime.cmake"
+            COMPONENT BMLUpdater EXCLUDE_FROM_ALL)
+    endif ()
 endif()
 if (BML_BUILD_BENCHMARKS)
     add_subdirectory(tools/benchmarks)

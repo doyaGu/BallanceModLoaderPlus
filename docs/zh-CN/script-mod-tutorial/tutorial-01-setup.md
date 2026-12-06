@@ -50,7 +50,8 @@ Windows Player 带 `.exe`。目录名、资源名和扩展名须保持大小写�
 详细安装和字体、输入法、权限处理见[使用 BML+](../using-bml.md)。
 SDK 是开发包，放在源码工作区，不要把它当运行时解压进游戏。
 
-启动失败时先运行随包工具（扁平布局去掉 `Bin/`；Windows 使用 `Updater.exe`）：
+启动失败时先查看 `ModLoader/ModLoader.log`。自行构建并安装了
+[Updater](../updater-sdl.md) 的，可以运行 doctor（扁平布局去掉 `Bin/`；Windows 使用 `Updater.exe`）：
 
 ```sh
 ./Bin/Updater doctor --game-root "/path/to/game"

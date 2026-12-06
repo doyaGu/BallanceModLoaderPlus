@@ -89,8 +89,9 @@ SDK installation's `Mods` directory under `ModLoader/Mods` (each `.bmodp` embeds
 its ABI metadata), `ModLoader/Licenses/BMLPlus.txt`, `ModLoader/uninstall.sh` on
 Linux and macOS, and `ModLoader/installed-files.txt`. That list names the
 payload's files, then its folders deepest first, ending in a separator; setups
-and uninstallers remove only those. The payload includes the Updater when it
-was built, except on macOS, whose app keeps Player apart from the game folder.
+and uninstallers remove only those. The payload leaves out the Updater: players
+update by running the newer setup, and the Updater installs apart, as the
+`BMLUpdater` component.
 `--require-setup` fails when the setup cannot be built: the Windows setup needs
 `makensis`, the macOS one `pkgbuild`. Setups exist only for the SDL runtime.
 
