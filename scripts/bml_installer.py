@@ -6,8 +6,11 @@ Installs, upgrades, inspects, diagnoses, and uninstalls BML+ across:
   - Standard Ballance directories (Bin/Player[.exe])
   - Flat Ballance directories (Player[.exe] + base.cmo)
 
-Supports release archives (BMLPlus-Runtime-*.zip / BMLPlus-Mods-*.zip),
-staged runtime directories, and CMake build trees (--build-dir).
+Supports release archives (BMLPlus-<version>-<runtime>-<platform>-<arch>.zip,
+which carries the bundled Mods, or the older BMLPlus-Runtime-*.zip with its
+BMLPlus-Mods-*.zip), staged runtime directories, and CMake build trees
+(--build-dir). Players use the release setups instead; this tool is for
+development and testing.
 """
 
 from __future__ import annotations
@@ -654,7 +657,9 @@ def auto_discover_runtime_zip(target: TargetInstallation, script_path: Path) -> 
     for directory in search_dirs:
         if not directory.is_dir():
             continue
-        for candidate in sorted(directory.glob("BMLPlus-Runtime-*.zip")):
+        for candidate in sorted(directory.glob("BMLPlus-*.zip")):
+            if candidate.name.startswith(("BMLPlus-SDK-", "BMLPlus-Mods-", "BMLPlus-Update-")):
+                continue
             resolved = candidate.resolve()
             if resolved in seen or not resolved.is_file():
                 continue
@@ -662,7 +667,8 @@ def auto_discover_runtime_zip(target: TargetInstallation, script_path: Path) -> 
             name = resolved.name.lower()
             if preferred_plat and f"-{preferred_plat}-" not in name:
                 continue
-            if preferred_arches and not any(f"-{arch}-" in name for arch in preferred_arches):
+            if preferred_arches and not any(f"-{arch}-" in name or name.endswith(f"-{arch}.zip")
+                                            for arch in preferred_arches):
                 continue
             matches.append(resolved)
     if len(matches) == 1:
@@ -1109,7 +1115,7 @@ def prepare_payload(
         if runtime_path is None:
             raise InstallerError(
                 "No BML+ runtime package found automatically. "
-                "Provide --runtime <BMLPlus-Runtime-*.zip or stage dir> or --build-dir <cmake-build-dir>."
+                "Provide --runtime <BMLPlus-*.zip or stage dir> or --build-dir <cmake-build-dir>."
             )
         if not runtime_path.exists():
             raise InstallerError(f"Runtime path does not exist: {runtime_path}")
@@ -1119,9 +1125,14 @@ def prepare_payload(
             runtime_desc = str(runtime_path)
             if include_mods and mods_source is None:
                 sibling_mods = find_sibling_mods_zip(runtime_path)
+                package_root = find_single_root_strip(runtime_stage, ABI_DESCRIPTOR_REL)
                 if sibling_mods is not None:
                     mods_source = sibling_mods
                     mods_desc = str(sibling_mods)
+                elif (package_root / "ModLoader/Mods").is_dir():
+                    # A release archive carries the bundled Mods itself.
+                    mods_source = package_root
+                    mods_desc = str(runtime_path)
         elif runtime_path.is_dir():
             runtime_stage = runtime_path
             runtime_desc = str(runtime_path)
@@ -1142,7 +1153,7 @@ def prepare_payload(
     elif getattr(args, "with_mods", False) and not include_mods:
         raise InstallerError("Cannot combine --with-mods and --without-mods.")
     elif getattr(args, "only_mods", None) and mods_source is None:
-        raise InstallerError("--only-mods requires a Mods source (--mods, sibling BMLPlus-Mods-*.zip, or --build-dir with built Mods).")
+        raise InstallerError("--only-mods requires a Mods source (--mods, a release archive with Mods, or --build-dir with built Mods).")
 
     map_files = collect_map_files([Path(p) for p in (getattr(args, "map", None) or [])])
 
@@ -1723,8 +1734,8 @@ def run_interactive(script_path: Path) -> int:
         raise InstallerError(f"Unknown selection: {action}")
 
     detected_zip = auto_discover_runtime_zip(target, script_path)
-    prompt = f"Path to BMLPlus-Runtime-*.zip, stage dir, or build dir [{detected_zip}]: " if detected_zip else (
-        "Path to BMLPlus-Runtime-*.zip, stage dir, or CMake build dir: "
+    prompt = f"Path to BMLPlus-*.zip, stage dir, or build dir [{detected_zip}]: " if detected_zip else (
+        "Path to BMLPlus-*.zip, stage dir, or CMake build dir: "
     )
     source_input = input(prompt).strip().strip("'\"")
     runtime_arg = None
@@ -1768,7 +1779,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Examples:\n"
             "  install-bml ~/Games/Ballance.app\n"
-            "  install-bml install ~/Games/Ballance.app --runtime BMLPlus-Runtime-*.zip\n"
+            "  install-bml install ~/Games/Ballance.app --runtime BMLPlus-*.zip\n"
             "  install-bml install ~/Games/Ballance.app --build-dir /Volumes/RamBuild/bmlp-release --with-mods\n"
             "  install-bml status ~/Games/Ballance.app\n"
             "  install-bml doctor ~/Games/Ballance.app\n"
@@ -1780,10 +1791,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_install = sub.add_parser("install", help="Install or upgrade BML+ into a Ballance folder or .app bundle")
     p_install.add_argument("target", type=Path, help="Ballance directory or macOS Ballance.app bundle")
-    p_install.add_argument("--runtime", type=Path, help="BMLPlus-Runtime-*.zip or staged runtime directory")
+    p_install.add_argument("--runtime", type=Path, help="BMLPlus-*.zip release archive or staged runtime directory")
     p_install.add_argument("--build-dir", type=Path, help="CMake build directory of BallanceModLoaderPlus")
     p_install.add_argument("--config", help="Build configuration for multi-config CMake build directories")
-    p_install.add_argument("--mods", type=Path, help="BMLPlus-Mods-*.zip or directory containing Mods")
+    p_install.add_argument("--mods", type=Path, help="ZIP or directory containing Mods (default: those of the release archive)")
     p_install.add_argument("--with-mods", action="store_true", help="Install in-tree/bundled Mods (default when sibling ZIP exists)")
     p_install.add_argument("--without-mods", action="store_true", help="Install runtime only without Mods")
     p_install.add_argument("--only-mods", nargs="+", help="Install only the named Mod(s) by stem")

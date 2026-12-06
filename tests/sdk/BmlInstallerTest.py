@@ -316,6 +316,24 @@ class BmlInstallerTest(unittest.TestCase):
             self.assertTrue((game / "Bin/libCK2.so").is_file())
             self.assertTrue((game / "base.cmo").is_file())
 
+    def test_install_from_release_archive_with_bundled_mods(self):
+        game = self.make_standard_game("ArchiveBallance", "linux", "x64")
+        runtime_zip, mods_zip = self.make_release_zips(self.root / "parts", "linux", "x64")
+        # A release archive holds one folder with the runtime, the Mods and extras.
+        folder = "BMLPlus-0.4.0-sdl-linux-x64/"
+        entries = {folder + "README.txt": b"readme", folder + "ModLoader/installed-files.txt": b"list"}
+        for part in (runtime_zip, mods_zip):
+            with zipfile.ZipFile(part) as archive:
+                entries.update({folder + name: archive.read(name) for name in archive.namelist()})
+        release = create_zip(self.root / "release" / "BMLPlus-0.4.0-sdl-linux-x64.zip", entries)
+        with patch.object(installer, "player_is_running", return_value=False):
+            rc = installer.main(["install", str(game), "--runtime", str(release), "--sign-identity", "none"])
+        self.assertEqual(rc, 0)
+        self.assertTrue((game / "Managers/libBMLPlus.so").is_file())
+        self.assertTrue((game / "ModLoader/Mods/BMLModuls.zip").is_file())
+        self.assertTrue((game / "ModLoader/Mods/TASSupport.bmodp").is_file())
+        self.assertFalse((game / "README.txt").exists())
+
     def test_rejects_architecture_and_mod_abi_mismatches(self):
         app = self.make_macos_app("Ballance.app", "arm64")
         releases = self.root / "bad-releases"
