@@ -38,6 +38,12 @@ the bundled Mods, for the modular Ballance of the
 | `BMLPlus-<version>-sdl-<platform>-<arch>.zip` (`.tar.gz` on Linux) | The same files to copy in by hand; its `README.txt` has the steps |
 | `BMLPlus-SDK-<version>-sdl-<platform>-<arch>.zip` | The development package for Mod authors |
 
+The BallancePlayer Win32 release has the same three files, labelled
+`virtools-windows-x86`. Its setup adds BML+ to a Ballance that runs
+[BallancePlayer](https://github.com/doyaGu/BallancePlayer) 0.3.9 and replaces
+BML+ 0.3, including its Updater. It asks for administrator rights when your
+account has them, because Ballance often lives in Program Files.
+
 On Windows and Linux BML+ goes into the Ballance folder; on macOS it goes into
 the game folder `~/Library/Application Support/Ballance/Game`, outside
 Ballance.app. `ModLoader/installed-files.txt` lists the files of the package;

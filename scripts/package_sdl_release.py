@@ -4,8 +4,8 @@
 For the runtime's target, <label> is <version>-<runtime>-<platform>-<architecture>:
 
   BMLPlus-<label>-setup.exe, .run or .pkg
-      adds the Loader and the bundled Mods to an installed modular Ballance
-      (SDL runtime only).
+      adds the Loader and the bundled Mods to an installed modular Ballance,
+      or on the virtools runtime to a Ballance that runs BallancePlayer.
       The .exe needs makensis and the .pkg needs macOS; without them the setup
       is skipped, unless --require-setup is given.
   BMLPlus-<label>.zip (.tar.gz on Linux)
@@ -45,7 +45,8 @@ MACOS_ARCHITECTURES = {"x64": "x86_64", "arm64": "arm64"}
 PKG_IDENTIFIER = "io.github.doyagu.BallanceModLoaderPlus"
 MACOS_GAME_FOLDER = "Library/Application Support/Ballance/Game"
 
-# How to install by hand and remove BML+, by platform, for README.txt.
+# How to install by hand and remove BML+, by platform on the SDL runtime and
+# by runtime otherwise, for README.txt.
 MANUAL = {
     "windows": (
         "Copy the folders {folders} of this archive into your Ballance\n"
@@ -63,6 +64,15 @@ MANUAL = {
         "将本压缩包中的 {folders_zh} 文件夹复制到 Ballance 文件夹（包含 Bin/Player 的\n"
         "文件夹，Ballance 安装程序默认安装到 ~/.local/share/Ballance）。",
     ),
+    "virtools": (
+        "Copy the folders {folders} of this archive into your Ballance\n"
+        "folder, the one that holds base.cmo and Bin\\Player.exe. Over BML+ 0.3,\n"
+        "first delete its Updater: Bin\\Updater.exe, Bin\\Updater-README.txt and\n"
+        "the ModLoader\\Updater folder.",
+        "将本压缩包中的 {folders_zh} 文件夹复制到 Ballance 文件夹（包含 base.cmo 和\n"
+        "Bin\\Player.exe 的文件夹）。覆盖 BML+ 0.3 时，先删除它的 Updater：Bin\\Updater.exe、\n"
+        "Bin\\Updater-README.txt 和 ModLoader\\Updater 文件夹。",
+    ),
     "macos": (
         "BML+ goes into your Ballance game folder,\n"
         "~/Library/Application Support/Ballance/Game, not into Ballance.app. In\n"
@@ -77,6 +87,12 @@ MANUAL = {
     ),
 }
 UNINSTALL = {
+    "virtools": (
+        "use BML+ for BallancePlayer in Settings > Apps if the setup installed\n"
+        "it. Otherwise delete the files that ModLoader\\installed-files.txt lists.",
+        "如果是用安装程序安装的，在“设置 > 应用”中卸载 BML+ for BallancePlayer；否则删除\n"
+        "ModLoader\\installed-files.txt 中列出的文件。",
+    ),
     "windows": (
         "use BML+ in Settings > Apps if the setup installed it. Otherwise\n"
         "delete the files that ModLoader\\installed-files.txt lists.",
@@ -97,6 +113,22 @@ UNINSTALL = {
 # Ballance.app loads modules from the game folder from the release after 0.2.0.
 REQUIREMENT = {
     "macos": (" (a release after 0.2.0)", "（0.2.0 之后的版本）"),
+}
+# The Ballance that BML+ needs, by runtime, for README.txt.
+HOST = {
+    "sdl": (
+        "It needs the\nmodular variant of Ballance{requirement}, from\n"
+        "https://github.com/doyaGu/Ballanced/releases; the static variant cannot load it.",
+        "它需要 modular 版本的 Ballance{requirement}\n"
+        "（https://github.com/doyaGu/Ballanced/releases）；static 版本无法加载它。",
+    ),
+    "virtools": (
+        "It needs\nBallancePlayer 0.3.9 in the Bin folder of your Ballance, from\n"
+        "https://github.com/doyaGu/BallancePlayer/releases; the original Player.exe\n"
+        "cannot load it.",
+        "它需要放在 Ballance 的 Bin 文件夹中的 BallancePlayer 0.3.9\n"
+        "（https://github.com/doyaGu/BallancePlayer/releases）；原版 Player.exe 无法加载它。",
+    ),
 }
 
 
@@ -213,12 +245,12 @@ def file_version(version: str) -> str:
     return ".".join(numbers.groups()) + ".0" if numbers else "0.0.0.0"
 
 
-def windows_setup(payload: Path, output: Path, version: str, makensis: str) -> None:
+def windows_setup(payload: Path, output: Path, version: str, runtime: str, makensis: str) -> None:
     environment = dict(os.environ)
     if os.name != "nt" and not any(environment.get(name) for name in ("LC_ALL", "LC_CTYPE", "LANG")):
         environment["LC_ALL"] = "C.UTF-8"  # makensis aborts without a locale
     subprocess.run([makensis, "-V2", "-WX", "-INPUTCHARSET", "UTF8", f"-DVERSION={version}",
-                    f"-DFILE_VERSION={file_version(version)}", f"-DPAYLOAD={payload}",
+                    f"-DFILE_VERSION={file_version(version)}", f"-DRUNTIME={runtime}", f"-DPAYLOAD={payload}",
                     f"-DOUTFILE={output}", str(SETUP_DIR / "BMLPlusSetup.nsi")], check=True, env=environment)
 
 
@@ -342,9 +374,13 @@ def main() -> int:
         folders = sorted({name.split("/")[0] for name in files})
         folder_names = {"folders": ", ".join(folders[:-1]) + " and " + folders[-1],
                         "folders_zh": "、".join(folders), "command": " ".join(folders)}
-        manual, manual_zh = (text.format(**folder_names) for text in MANUAL[platform])
-        uninstall, uninstall_zh = UNINSTALL[platform]
+        runtime_kind = abi["runtime"]
+        manual_key = platform if runtime_kind == "sdl" else runtime_kind
+        manual, manual_zh = (text.format(**folder_names) for text in MANUAL[manual_key])
+        uninstall, uninstall_zh = UNINSTALL[manual_key]
         requirement, requirement_zh = REQUIREMENT.get(platform, ("", ""))
+        host, host_zh = HOST[runtime_kind]
+        host, host_zh = host.format(requirement=requirement), host_zh.format(requirement=requirement_zh)
         values = {
             "VERSION": version, "LABEL": label, "SYSTEM": SYSTEMS[platform], "ARCH": architecture,
             "SETUP_NAME": setup_name, "SETUP_EXT": SETUP_EXTENSIONS[platform],
@@ -352,13 +388,11 @@ def main() -> int:
             "HOST_ARCHITECTURES": MACOS_ARCHITECTURES.get(architecture, architecture),
             "IDENTIFIER": PKG_IDENTIFIER, "MANUAL": manual, "MANUAL_ZH": manual_zh,
             "UNINSTALL": uninstall, "UNINSTALL_ZH": uninstall_zh,
-            "REQUIREMENT": requirement, "REQUIREMENT_ZH": requirement_zh,
+            "HOST": host, "HOST_ZH": host_zh,
         }
 
         setup_reason = None
-        if abi["runtime"] != "sdl":
-            setup_reason = "setups install into Ballanced, which runs the SDL runtime"
-        elif platform == "windows" and not args.makensis:
+        if platform == "windows" and not args.makensis:
             setup_reason = "makensis is not installed"
         elif platform == "macos" and not (shutil.which("pkgbuild") and shutil.which("productbuild")):
             setup_reason = "pkgbuild and productbuild need macOS"
@@ -378,17 +412,16 @@ def main() -> int:
 
             folder = work / "archive" / base
             shutil.copytree(payload, folder)
-            if abi["runtime"] == "sdl":
-                (folder / "README.txt").write_text(
-                    fill((SETUP_DIR / "README.txt.in").read_text(encoding="utf-8"), values),
-                    encoding="utf-8", newline="\r\n" if platform == "windows" else "\n")
+            (folder / "README.txt").write_text(
+                fill((SETUP_DIR / "README.txt.in").read_text(encoding="utf-8"), values),
+                encoding="utf-8", newline="\r\n" if platform == "windows" else "\n")
             contents = tree(folder, f"{base}/")
             (write_tar if platform == "linux" else write_zip)(work / archive_name, contents)
             write_zip(work / sdk_name, development)
 
             if not setup_reason:
                 if platform == "windows":
-                    windows_setup(payload, work / setup_name, version, args.makensis)
+                    windows_setup(payload, work / setup_name, version, runtime_kind, args.makensis)
                 elif platform == "linux":
                     linux_setup(payload, work / setup_name, values)
                 else:

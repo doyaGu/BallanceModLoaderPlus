@@ -75,7 +75,7 @@ For `<label>` = `<version>-<runtime>-<platform>-<architecture>`, it writes:
 
 | Package | Contents |
 | --- | --- |
-| `BMLPlus-<label>-setup.exe`, `.run` or `.pkg` | Adds the payload to an installed modular Ballance: NSIS on Windows, a self-extracting shell script on Linux, a macOS Installer package for the user's game folder |
+| `BMLPlus-<label>-setup.exe`, `.run` or `.pkg` | Adds the payload to an installed modular Ballance, or on the virtools runtime to a Ballance that runs BallancePlayer: NSIS on Windows, a self-extracting shell script on Linux, a macOS Installer package for the user's game folder |
 | `BMLPlus-<label>.zip` (`.tar.gz` on Linux) | The payload in one folder of the same name, with `README.txt` |
 | `BMLPlus-SDK-<label>.zip` | The SDK installation without its Mods |
 
@@ -87,7 +87,9 @@ payload's files, then its folders deepest first, ending in a separator; setups
 and uninstallers remove only those. Players update by running the newer setup,
 which keeps the Mods, settings and maps they added.
 `--require-setup` fails when the setup cannot be built: the Windows setup needs
-`makensis`, the macOS one `pkgbuild`. Setups exist only for the SDL runtime.
+`makensis`, the macOS one `pkgbuild`. The same command packages a virtools stage;
+its setup asks for administrator rights when the account has them and removes
+the Updater of BML+ 0.3.
 
 The runtime prefix is an isolated copy of the **matching complete Player**, with
 host SDL available for macOS fixup. Keep CK2/VxMath/SDL supplied by Player. The

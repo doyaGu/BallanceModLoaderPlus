@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
@@ -63,10 +64,10 @@ class ReleasePackageTest(unittest.TestCase):
     def manifest(self, *paths):
         self.inventory.write_text("\n".join(str(path) for path in paths), encoding="utf-8")
 
-    def release(self, error=None):
+    def release(self, *options, error=None):
         result = subprocess.run([sys.executable, str(args.packager), "--stage", str(self.stage),
                                  "--sdk", str(self.sdk), "--install-manifest", str(self.inventory),
-                                 "--output", str(self.output)], text=True, capture_output=True)
+                                 "--output", str(self.output), *options], text=True, capture_output=True)
         if error:
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(error, result.stderr)
@@ -112,15 +113,23 @@ class ReleasePackageTest(unittest.TestCase):
 
         self.release(error="PE binary does not match x86 target: AngelScript.dll")
         plugin.write_bytes(fixture_helper.make_pe_binary("x86", False))
-        self.release()
+        # The setup needs NSIS; with it, the packager must build one.
+        makensis = shutil.which("makensis")
+        self.release(*(["--require-setup"] if makensis else []))
         label = "0.4.0-virtools-windows-x86"
-        self.assertEqual(sorted(path.name for path in self.output.iterdir()),
-                         [f"BMLPlus-{label}.zip", f"BMLPlus-SDK-{label}.zip"])
+        expected = [f"BMLPlus-{label}.zip", f"BMLPlus-SDK-{label}.zip"]
+        if makensis:
+            expected.append(f"BMLPlus-{label}-setup.exe")
+        self.assertEqual(sorted(path.name for path in self.output.iterdir()), sorted(expected))
         folder = f"BMLPlus-{label}/"
         with zipfile.ZipFile(self.output / f"BMLPlus-{label}.zip") as archive:
             listed = archive.read(folder + "ModLoader/installed-files.txt").decode("utf-8").splitlines()
+            readme = archive.read(folder + "README.txt").decode("utf-8")
         self.assertIn("ModLoader\\Mods\\Fixture.bmodp", listed)
         self.assertEqual(listed[-1], "ModLoader\\")
+        self.assertIn("BallancePlayer 0.3.9", readme)
+        self.assertIn("base.cmo", readme)
+        self.assertNotIn("modular", readme)
 
     def test_manifest_requires_descriptor(self):
         self.manifest(self.loader)

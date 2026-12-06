@@ -34,6 +34,11 @@ SDL 版每个平台发布一个安装程序和一个包含 Loader 与自带 Mod 
 | `BMLPlus-<版本>-sdl-<平台>-<架构>.zip`（Linux 为 `.tar.gz`） | 相同文件，用于手动复制；步骤见其中的 `README.txt` |
 | `BMLPlus-SDK-<版本>-sdl-<平台>-<架构>.zip` | 供 Mod 作者使用的开发包 |
 
+BallancePlayer Win32 版同样发布这三个文件，标记为 `virtools-windows-x86`。它的安装程序
+把 BML+ 装进使用 [BallancePlayer](https://github.com/doyaGu/BallancePlayer) 0.3.9
+的 Ballance，并替换 BML+ 0.3 及其 Updater。Ballance 常装在 Program Files 中，因此账户
+有管理员权限时，安装程序会请求该权限。
+
 Windows 和 Linux 上 BML+ 安装到 Ballance 文件夹；macOS 上安装到游戏文件夹
 `~/Library/Application Support/Ballance/Game`，不修改 Ballance.app。
 `ModLoader/installed-files.txt` 列出包内文件，更新和卸载只删除这些文件。

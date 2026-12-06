@@ -14,8 +14,8 @@ See [Support and validation](validation.md) for tested and untested targets.
 
 ## Install with the setup
 
-BML+ needs the modular Ballance; the static variant cannot load it. Close
-Ballance and run the setup for your platform:
+On Ballanced, BML+ needs the modular Ballance; the static variant cannot load
+it. Close Ballance and run the setup for your platform:
 
 - **Windows**: `BMLPlus-<version>-sdl-windows-<arch>-setup.exe` finds the folder
   that the Ballance setup installed and adds BML+ there, without administrator
@@ -27,6 +27,12 @@ Ballance and run the setup for your platform:
   folder `~/Library/Application Support/Ballance/Game`, which Ballance.app
   uses from the Ballance release after 0.2.0. The app itself stays unchanged.
   `ModLoader/uninstall.sh` in that folder removes it again.
+- **BallancePlayer (Win32)**: `BMLPlus-<version>-virtools-windows-x86-setup.exe`
+  adds BML+ to a Ballance that runs BallancePlayer 0.3.9: the folder that holds
+  `base.cmo` and `Bin\Player.exe`. It asks for administrator rights when your
+  account has them, because Ballance often lives in Program Files. It replaces
+  BML+ 0.3, including its Updater, and appears in Settings > Apps as
+  "BML+ for BallancePlayer".
 
 Run a newer setup to update. Each package lists its files in
 `ModLoader/installed-files.txt`; updates and uninstalling remove only those,

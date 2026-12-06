@@ -1,8 +1,6 @@
 BML+ @VERSION@ (Ballance Mod Loader Plus) for @SYSTEM@
 
-BML+ loads Mods into Ballance and comes with a set of Mods. It needs the
-modular variant of Ballance@REQUIREMENT@, from
-https://github.com/doyaGu/Ballanced/releases; the static variant cannot load it.
+BML+ loads Mods into Ballance and comes with a set of Mods. @HOST@
 
 Easiest: install it with the setup
 ----------------------------------
@@ -28,8 +26,7 @@ the Mods, settings and maps that you add, are not in it.
 中文说明
 ========
 
-BML+ 为 Ballance 加载 Mod，并自带一组 Mod。它需要 modular 版本的 Ballance@REQUIREMENT_ZH@
-（https://github.com/doyaGu/Ballanced/releases）；static 版本无法加载它。
+BML+ 为 Ballance 加载 Mod，并自带一组 Mod。@HOST_ZH@
 
 最简单的方式是下载 BMLPlus-@LABEL@-setup@SETUP_EXT@ 并运行。它会为 Ballance
 安装 BML+；运行新版本即可更新，你的 Mod、设置和地图会保留。

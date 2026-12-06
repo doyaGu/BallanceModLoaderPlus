@@ -12,7 +12,7 @@ Mod 还需匹配依赖的编译器、运行库和配置 ABI。原版 Player 的�
 
 ## 用安装程序安装
 
-BML+ 需要 modular 版 Ballance，static 版无法加载它。关闭 Ballance 后运行对应平台的安装程序：
+在 Ballanced 上，BML+ 需要 modular 版 Ballance，static 版无法加载它。关闭 Ballance 后运行对应平台的安装程序：
 
 - **Windows**：`BMLPlus-<版本>-sdl-windows-<架构>-setup.exe` 会找到 Ballance 安装程序
   安装的文件夹并把 BML+ 装进去，不需要管理员权限。之后可在“设置 > 应用”中卸载 BML+。
@@ -21,6 +21,10 @@ BML+ 需要 modular 版 Ballance，static 版无法加载它。关闭 Ballance �
 - **macOS**：`BMLPlus-<版本>-sdl-macos-<架构>-setup.pkg` 安装到游戏文件夹
   `~/Library/Application Support/Ballance/Game`（0.2.0 之后的 Ballance 版本使用该文件夹），
   不修改 Ballance.app。该文件夹中的 `ModLoader/uninstall.sh` 用于卸载。
+- **BallancePlayer（Win32）**：`BMLPlus-<版本>-virtools-windows-x86-setup.exe` 把 BML+
+  装进使用 BallancePlayer 0.3.9 的 Ballance，即包含 `base.cmo` 和 `Bin\Player.exe`
+  的文件夹。Ballance 常装在 Program Files 中，因此账户有管理员权限时会请求该权限。它会替换
+  BML+ 0.3 及其 Updater，并在“设置 > 应用”中显示为“BML+ for BallancePlayer”。
 
 运行新版本的安装程序即可更新。每个包在 `ModLoader/installed-files.txt` 中列出自己的文件，
 更新和卸载只删除这些文件，Ballance 以及你添加的 Mod、设置和地图都会保留。
