@@ -550,17 +550,8 @@ public:
     void UnloadMod(ActiveMod &mod) {
         if (!mod.Record || !mod.Native)
             return;
-        const std::string ownerId = mod.Record->GetID();
-        Host().StopModWork(mod.Record);
-        {
-            auto inv = Loader().EnterModCall();
-            EXPECT_EQ(BML_OK, mod.Native->Unload());
-        }
-        EXPECT_TRUE(Host().PrepareModUnload(ownerId)) << "ownerId=" << ownerId;
-        Host().BehaviorInstallations().ProcessFrame();
-        Host().CleanupModState(ownerId);
-        mod.Native->Destroy();
         EXPECT_TRUE(Loader().UnregisterModForTest(mod.Record));
+        Host().BehaviorInstallations().ProcessFrame();
         mod = {};
     }
 

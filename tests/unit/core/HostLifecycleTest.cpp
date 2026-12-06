@@ -345,6 +345,7 @@ struct ActivationRollbackState {
     std::vector<std::string> Trace;
     const BML_EventInterface *Events = nullptr;
     const BML_CommandInterfaceV2 *Commands = nullptr;
+    const BML_TimerInterface *Timers = nullptr;
 };
 
 static ActivationRollbackState *g_RollbackState = nullptr;
@@ -357,6 +358,11 @@ static void BML_CDECL RollbackProviderRelease(void *) {
 static void BML_CDECL RollbackConsumerRelease(void *) {
     if (g_RollbackState)
         g_RollbackState->Trace.push_back("consumer:event_release");
+}
+
+static void BML_CDECL RollbackConsumerTimerRelease(void *) {
+    if (g_RollbackState)
+        g_RollbackState->Trace.push_back("consumer:timer_release");
 }
 
 static int BML_CDECL RollbackProviderCreate(BML_ModContextHandle, void **out) {
@@ -425,6 +431,15 @@ static int BML_CDECL RollbackConsumerOnLoad(void *, BML_ModContextHandle ctx) {
     BML_CommandHandle cmdHandle = 0;
     EXPECT_EQ(BML_OK, g_RollbackState->Commands->Register(ctx, &cmd, &cmdHandle));
 
+    BML_TimerDefinition timer{sizeof(BML_TimerDefinition)};
+    timer.Name = "activation_rollback_timer";
+    timer.DelayTicks = 100;
+    BML_TimerHandle timerHandle = 0;
+    EXPECT_EQ(BML_OK, g_RollbackState->Timers->Register(
+        ctx, &timer,
+        [](void *, BML_ModContextHandle, const BML_TimerEvent *, uint32_t *) { return BML_OK; },
+        nullptr, &RollbackConsumerTimerRelease, &timerHandle));
+
     // Throwing during OnLoad triggers RollbackModActivation() while provider is already active.
     throw std::runtime_error("consumer activation failure");
 }
@@ -451,6 +466,9 @@ TEST(HostLifecycleTest, PartialActivationFailureUnwindsConsumerBeforeProviderWit
     ASSERT_EQ(BML_OK, BML_GetInterface(BML_COMMAND_INTERFACE_ID, BML_COMMAND_INTERFACE_MAJOR, &rawCommands));
     state.Events = static_cast<const BML_EventInterface *>(rawEvents);
     state.Commands = static_cast<const BML_CommandInterfaceV2 *>(rawCommands);
+    const void *rawTimers = nullptr;
+    ASSERT_EQ(BML_OK, BML_GetInterface(BML_TIMER_INTERFACE_ID, BML_TIMER_INTERFACE_MAJOR, &rawTimers));
+    state.Timers = static_cast<const BML_TimerInterface *>(rawTimers);
     g_RollbackState = &state;
 
     static const BML_ModDefinition providerDef{
@@ -496,6 +514,8 @@ TEST(HostLifecycleTest, PartialActivationFailureUnwindsConsumerBeforeProviderWit
     EXPECT_GE(pos("provider:load"), 0);
     EXPECT_GT(pos("consumer:load"), pos("provider:load"));
     EXPECT_GE(pos("consumer:event_release"), 0);
+    EXPECT_EQ(1, std::count(state.Trace.begin(), state.Trace.end(), "consumer:timer_release"));
+    EXPECT_LT(pos("consumer:timer_release"), pos("consumer:destroy"));
     EXPECT_GE(pos("consumer:destroy"), 0);
     EXPECT_GE(pos("provider:unload"), 0);
     EXPECT_GE(pos("provider:event_release"), 0);

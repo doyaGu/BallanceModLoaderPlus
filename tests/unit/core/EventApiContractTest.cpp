@@ -588,8 +588,8 @@ TEST(EventApiContractTest, OnLoadReentrantSubscriptionAndFailedActivationCleanup
     EXPECT_EQ(state.Calls, 1); // Received event during OnLoad
     EXPECT_TRUE(installed.Native->IsFailed());
 
-    // Simulate failed activation cleanup: must cancel and release the subscription.
-    harness.Host().CleanupModState(installed.Record->GetID());
+    // The runtime failure path must cancel and release the subscription.
+    harness.Host().GetModLoader().ProcessFailedNativeMods();
     EXPECT_EQ(state.Releases, 1);
     EXPECT_FALSE(harness.Host().GetEventApi().Registry().HasLiveEntries(installed.Record));
 

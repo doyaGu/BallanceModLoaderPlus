@@ -221,6 +221,9 @@ private:
     bool InitMods();
     void ShutdownMods();
     void DeactivateActiveMods(bool dispatchPendingNotifications);
+    bool DrainModWork(ModRecord &mod, const std::string &ownerId);
+    int UnloadNativeInstance(NativeMod &native);
+    bool RetireModRegistrations(ModRecord &mod, const std::string &ownerId);
     void RollbackModActivation();
     void LogCallbackFailure(ModRecord *mod, const char *reason) const;
     void LogImGuiRecovery(ModRecord *mod) const;

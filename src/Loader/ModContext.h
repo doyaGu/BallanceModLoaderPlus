@@ -198,8 +198,6 @@ public:
     void StopModWork(ModRecord *owner) noexcept;
     void RetireFailedModOwner(const std::string &ownerId) noexcept;
     bool PrepareModUnload(const std::string &ownerId);
-    void RetireModBehaviorState(const std::string &ownerId) noexcept;
-    void CleanupModState(const std::string &ownerId) noexcept;
     void SnapshotConfigMetadata();
     void FlushConfigChanges(bool saveAll = false, bool dispatchNotifications = true);
     bool UnregisterNativeCommands(const void *module) noexcept;

@@ -2342,15 +2342,6 @@ bool ModContext::CleanupModRegistrations(const std::string &ownerId) noexcept {
     return cleaned;
 }
 
-void ModContext::RetireModBehaviorState(const std::string &ownerId) noexcept {
-    (void) RetireBehaviorState(ownerId, BehaviorRetirement::Log);
-}
-
-void ModContext::CleanupModState(const std::string &ownerId) noexcept {
-    RetireModBehaviorState(ownerId);
-    (void) CleanupModRegistrations(ownerId);
-}
-
 bool ModContext::UnregisterNativeCommands(const void *module) noexcept {
     if (!module)
         return true;

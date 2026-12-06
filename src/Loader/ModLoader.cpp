@@ -395,42 +395,18 @@ void ModLoader::ProcessFailedNativeMods() {
         auto &native = *nativePtr;
         if (HasLiveDependents(&native.Registration()) || !native.NeedsFailureCleanup())
             continue;
-        m_Context.StopModWork(&native.Registration());
-        if (native.Context())
-            m_Resources.FreezeOwner(native.Context());
-        if (!Overlay::ImGuiDiscardDrawDataForOwner(native.GetID()))
+        if (!DrainModWork(native.Registration(), native.GetID()) || !native.BeginFailureCleanup())
             continue;
-        (void)m_Resources.PumpFinalReleases();
-        if (m_Resources.HasActiveLeasesById(native.GetID()))
-            continue;
-        if (!native.BeginFailureCleanup())
-            continue;
-        int unloadStatus = BML_OK;
-        {
-            ModInvocation invocation(this, &native.Registration());
-            unloadStatus = native.Unload();
-        }
-        if (unloadStatus == BML_ERROR_BUSY && m_Resources.PumpFinalReleases() > 0) {
-            ModInvocation invocation(this, &native.Registration());
-            unloadStatus = native.Unload();
-        }
+        const int unloadStatus = UnloadNativeInstance(native);
         if (unloadStatus != BML_OK) {
             if (unloadStatus == BML_ERROR_BUSY)
                 native.ResetFailureCleanupAttempt();
             continue;
         }
-        if (!m_Context.PrepareModUnload(native.GetID()) ||
-            (m_Resources.PumpFinalReleases(),
-             m_Resources.TryRetireMod(&native.Registration()) != BML_OK)) {
+        if (!RetireModRegistrations(native.Registration(), native.GetID())) {
             native.ResetFailureCleanupAttempt();
             continue;
         }
-        if (::Config *config = m_Context.GetConfig(&native.Registration());
-            config && !m_Context.RemoveConfig(config)) {
-            native.ResetFailureCleanupAttempt();
-            continue;
-        }
-        m_Context.GetConfigApi().CleanupOwner(native.Registration());
         native.Destroy();
         m_ActiveMods.erase(
             std::remove(m_ActiveMods.begin(), m_ActiveMods.end(), &native.Registration()),
@@ -799,6 +775,35 @@ void ModLoader::ShutdownMods() {
         m_ModsInited = false;
 }
 
+bool ModLoader::DrainModWork(ModRecord &mod, const std::string &ownerId) {
+    m_Context.StopModWork(&mod);
+    if (!Overlay::ImGuiDiscardDrawDataForOwner(ownerId))
+        return false;
+    (void) m_Resources.PumpFinalReleases();
+    return !m_Resources.HasActiveLeasesById(ownerId);
+}
+
+int ModLoader::UnloadNativeInstance(NativeMod &native) {
+    const auto unload = [&] {
+        ModInvocation invocation(this, &native.Registration());
+        return native.Unload();
+    };
+    const int status = unload();
+    return status == BML_ERROR_BUSY && m_Resources.PumpFinalReleases() > 0 ? unload() : status;
+}
+
+bool ModLoader::RetireModRegistrations(ModRecord &mod, const std::string &ownerId) {
+    if (!m_Context.PrepareModUnload(ownerId) || m_Resources.TryRetireMod(&mod) != BML_OK)
+        return false;
+    if (::Config *config = m_Context.GetConfig(&mod); config && !m_Context.RemoveConfig(config)) {
+        if (m_Context.GetLogger())
+            m_Context.GetLogger()->Error("Failed to detach config before unloading Mod %s.", ownerId.c_str());
+        return false;
+    }
+    m_Context.GetConfigApi().CleanupOwner(mod);
+    return true;
+}
+
 void ModLoader::DeactivateActiveMods(bool dispatchPendingNotifications) {
     // A normal shutdown still owes Mods notifications queued by the last frame.
     // Deliver them at most once before the first OnUnload so teardown remains the final
@@ -828,10 +833,7 @@ void ModLoader::DeactivateActiveMods(bool dispatchPendingNotifications) {
         try {
             if (HasLiveDependents(mod))
                 continue;
-            const char *ownerId = mod ? mod->GetID() : nullptr;
-            m_Context.StopModWork(mod);
-            (void)m_Resources.PumpFinalReleases();
-            if (ownerId && ownerId[0] != '\0' && m_Resources.HasActiveLeasesById(ownerId))
+            if (!DrainModWork(*mod, mod->GetID()))
                 continue;
             if (std::find(m_UnloadedMods.begin(), m_UnloadedMods.end(), mod) ==
                 m_UnloadedMods.end()) {
@@ -856,10 +858,6 @@ void ModLoader::DeactivateActiveMods(bool dispatchPendingNotifications) {
         }
         if (!readyForCleanup)
             continue;
-        // Flush any config changes made during OnUnload before UnregisterMod detaches config,
-        // then unregister this consumer immediately so its providers see zero live dependents
-        // on the next iteration of this reverse-order pass.
-        m_Context.FlushConfigChanges(true, false);
         if (UnregisterMod(mod))
             completedNonNative.push_back(mod);
     }
@@ -923,46 +921,11 @@ void ModLoader::RollbackModActivation() {
             continue;
         if (std::find(m_ActiveMods.begin(), m_ActiveMods.end(), mod) != m_ActiveMods.end())
             continue;
-        try {
-            m_Context.StopModWork(mod);
-            if (auto *native = FindNativeMod(mod)) {
-                if (const BML_ModContextHandle handle = native->Context())
-                    m_Resources.FreezeOwner(handle);
-                if (native->HasInstance() && UnregisterMod(mod))
-                    continue;
-            }
-            const char *ownerId = mod->GetID();
-            if (ownerId && ownerId[0] != '\0')
-                m_Context.CleanupModState(ownerId);
-        } catch (...) {
-            if (m_Context.GetLogger())
-                m_Context.GetLogger()->Error("Failed to roll back partially activated Mod state.");
-        }
+        (void) UnregisterMod(mod);
     }
 
-    // Now deactivate every already-active mod in reverse dependency order.
+    // The normal stop path retries any retained owners once their work drains.
     DeactivateActiveMods(false);
-
-    // Final reverse-order sweep for any remaining owners whose cleanup was skipped.
-    {
-        std::shared_lock<std::shared_mutex> lock(m_ModRegistryMutex);
-        snapshot = m_Mods;
-    }
-    for (auto rit = snapshot.rbegin(); rit != snapshot.rend(); ++rit) {
-        ModRecord *mod = *rit;
-        if (!mod || !GetModGeneration(mod))
-            continue;
-        if (std::find(m_ActiveMods.begin(), m_ActiveMods.end(), mod) != m_ActiveMods.end())
-            continue;
-        try {
-            const char *ownerId = mod->GetID();
-            if (ownerId && ownerId[0] != '\0')
-                m_Context.CleanupModState(ownerId);
-        } catch (...) {
-            if (m_Context.GetLogger())
-                m_Context.GetLogger()->Error("Failed to resolve a Mod id during activation rollback.");
-        }
-    }
     if (m_ActiveMods.empty())
         m_ModsInited = false;
 }
@@ -1992,23 +1955,10 @@ bool ModLoader::UnregisterMod(ModRecord *mod) {
                 return false;
         }
 #endif
-        m_Context.StopModWork(mod);
-        m_Resources.FreezeOwnerById(modIdCopy);
-        if (!Overlay::ImGuiDiscardDrawDataForOwner(modIdCopy))
-            return false;
-        (void)m_Resources.PumpFinalReleases();
-        if (m_Resources.HasActiveLeasesById(modIdCopy))
+        if (!DrainModWork(*mod, modIdCopy))
             return false;
         if (auto *native = FindNativeMod(mod); native && native->HasInstance()) {
-            int unloadStatus = BML_OK;
-            {
-                ModInvocation invocation(this, mod);
-                unloadStatus = native->Unload();
-            }
-            if (unloadStatus == BML_ERROR_BUSY && m_Resources.PumpFinalReleases() > 0) {
-                ModInvocation invocation(this, mod);
-                unloadStatus = native->Unload();
-            }
+            const int unloadStatus = UnloadNativeInstance(*native);
             if (unloadStatus != BML_OK) {
                 if (m_Context.GetLogger())
                     m_Context.GetLogger()->Error("Retaining Mod %s: %s", modIdCopy.c_str(),
@@ -2016,10 +1966,7 @@ bool ModLoader::UnregisterMod(ModRecord *mod) {
                 return false;
             }
         }
-        if (!m_Context.PrepareModUnload(modIdCopy))
-            return false;
-        (void)m_Resources.PumpFinalReleases();
-        if (m_Resources.TryRetireMod(mod) != BML_OK)
+        if (!RetireModRegistrations(*mod, modIdCopy))
             return false;
 #if BML_ENABLE_ANGELSCRIPT
         if (m_ScriptHotReload) {
@@ -2031,14 +1978,6 @@ bool ModLoader::UnregisterMod(ModRecord *mod) {
         {
             std::shared_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
             ownedDllHandle = m_NativeModRegistry.FindDllForMod(modIdCopy);
-        }
-
-        // Config persistence needs the live Mod id, so detach and destroy the
-        // loader-owned config before the Mod instance or its DLL goes away.
-        if (::Config *config = m_Context.GetConfig(mod); config && !m_Context.RemoveConfig(config)) {
-            if (m_Context.GetLogger())
-                m_Context.GetLogger()->Error("Failed to detach config before unloading mod %s.", modIdCopy.c_str());
-            return false;
         }
 
         void *rawDllHandle = ownedDllHandle.get();
@@ -2089,7 +2028,6 @@ bool ModLoader::UnregisterMod(ModRecord *mod) {
             m_ModDependencies.erase(mod);
         }
 
-        m_Context.GetConfigApi().CleanupOwner(*mod);
         DestroyNativeMod(mod);
         m_Context.RemoveModDataPath(mod);
 
