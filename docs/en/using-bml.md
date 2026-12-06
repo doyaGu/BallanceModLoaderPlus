@@ -29,9 +29,10 @@ it. Close Ballance and run the setup for your platform:
   `ModLoader/uninstall.sh` in that folder removes it again.
 - **BallancePlayer (Win32)**: `BMLPlus-<version>-virtools-windows-x86-setup.exe`
   adds BML+ to a Ballance that runs BallancePlayer 0.3.9: the folder that holds
-  `base.cmo` and `Bin\Player.exe`. It asks for administrator rights when your
-  account has them, because Ballance often lives in Program Files. It replaces
-  BML+ 0.3, including its Updater, and appears in Settings > Apps as
+  `base.cmo` and `Bin\Player.exe`. Setup runs with your current account's
+  permissions. If Ballance is in a protected folder such as Program Files,
+  copy the game to a writable folder and select that copy. Setup replaces
+  BML+ 0.3 and its Updater. In Settings > Apps it appears as
   "BML+ for BallancePlayer".
 
 Run a newer setup to update. Each package lists its files in

@@ -23,8 +23,9 @@ Mod 还需匹配依赖的编译器、运行库和配置 ABI。原版 Player 的�
   不修改 Ballance.app。该文件夹中的 `ModLoader/uninstall.sh` 用于卸载。
 - **BallancePlayer（Win32）**：`BMLPlus-<版本>-virtools-windows-x86-setup.exe` 把 BML+
   装进使用 BallancePlayer 0.3.9 的 Ballance，即包含 `base.cmo` 和 `Bin\Player.exe`
-  的文件夹。Ballance 常装在 Program Files 中，因此账户有管理员权限时会请求该权限。它会替换
-  BML+ 0.3 及其 Updater，并在“设置 > 应用”中显示为“BML+ for BallancePlayer”。
+  的文件夹。安装程序使用当前账户的权限。如果游戏装在 Program Files 等受保护目录，
+  请把游戏复制到可写目录，再选择该副本。安装程序会替换 BML+ 0.3 及其 Updater，并在
+  “设置 > 应用”中显示为“BML+ for BallancePlayer”。
 
 运行新版本的安装程序即可更新。每个包在 `ModLoader/installed-files.txt` 中列出自己的文件，
 更新和卸载只删除这些文件，Ballance 以及你添加的 Mod、设置和地图都会保留。

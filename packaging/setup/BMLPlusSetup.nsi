@@ -1,8 +1,5 @@
-; BML+ setup for Windows: adds the Loader and the bundled Mods to a Ballance.
-; RUNTIME sdl installs into the modular Ballance of the current user, without
-; administrator rights. RUNTIME virtools installs into a Ballance that runs
-; BallancePlayer, which often lives in Program Files, so it asks for them when
-; the account has them.
+; BML+ setup for Windows: adds the Loader and bundled Mods to a writable
+; Ballance folder under the current user's permissions.
 ;
 ;   makensis -INPUTCHARSET UTF8 -DVERSION=<version> -DFILE_VERSION=<a.b.c.d>
 ;            -DRUNTIME=<sdl|virtools> -DPAYLOAD_FILES=<payload wildcard>
@@ -20,13 +17,7 @@
 Unicode true
 ManifestDPIAware true
 SetCompressor /SOLID lzma
-!if ${RUNTIME} == "virtools"
-    RequestExecutionLevel highest
-!else if ${RUNTIME} == "sdl"
-    RequestExecutionLevel user
-!else
-    !error "RUNTIME must be sdl or virtools"
-!endif
+RequestExecutionLevel user
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -36,13 +27,15 @@ SetCompressor /SOLID lzma
 !if ${RUNTIME} == "virtools"
     !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BMLPlus-BallancePlayer"
     !define DISPLAY_NAME "BML+ for BallancePlayer"
-    !define DEFAULT_DIR "$PROGRAMFILES32\Ballance"
+    !define DEFAULT_DIR "$LOCALAPPDATA\Programs\BallancePlayer"
     !define FOLDER_TEXT "Choose your Ballance folder, the one that contains base.cmo and Bin\Player.exe. BML+ needs BallancePlayer 0.3.9 in Bin; the original Player.exe cannot load it."
-!else
+!else if ${RUNTIME} == "sdl"
     !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BMLPlus"
     !define DISPLAY_NAME "BML+ (Ballance Mod Loader Plus)"
     !define DEFAULT_DIR "$LOCALAPPDATA\Programs\Ballance"
     !define FOLDER_TEXT "Choose your Ballance folder, the one that the Ballance setup installed and that contains Bin\Player.exe. BML+ needs the modular Ballance; the static one cannot load it."
+!else
+    !error "RUNTIME must be sdl or virtools"
 !endif
 !define FILE_LIST "ModLoader\installed-files.txt"
 !define UNINSTALLER "ModLoader\Uninstall BML+.exe"
@@ -101,17 +94,34 @@ Function .onVerifyInstDir
     ${EndIf}
 FunctionEnd
 
-; Windows protects some folders, such as Program Files, from accounts without
-; administrator rights.
+; Check before replacing old files, including in silent mode.
 Function CheckWritable
     ClearErrors
-    FileOpen $0 "$INSTDIR\.bmlplus-setup-check" w
-    ${If} ${Errors}
-        MessageBox MB_ICONEXCLAMATION|MB_OK "Windows does not let this setup change $INSTDIR. Run the setup as administrator, or choose another folder."
+    GetTempFileName $2
+    ${IfNot} ${Errors}
+        ${GetFileName} "$2" $1
+        StrCpy $1 "$INSTDIR\.bmlplus-$1"
+        ${IfNot} ${FileExists} "$1"
+            ClearErrors
+            FileOpen $0 "$1" w
+            ${IfNot} ${Errors}
+                FileClose $0
+                Delete "$1"
+                ${IfNot} ${Errors}
+                    Delete "$2"
+                    Return
+                ${EndIf}
+            ${EndIf}
+        ${EndIf}
+        Delete "$2"
+    ${EndIf}
+    ${If} ${Silent}
+        SetErrorLevel 1
+        Quit
+    ${Else}
+        MessageBox MB_ICONEXCLAMATION|MB_OK "Choose a Ballance folder that your Windows account can modify. To use a protected installation, copy the game to a writable folder and choose that copy."
         Abort
     ${EndIf}
-    FileClose $0
-    Delete "$INSTDIR\.bmlplus-setup-check"
 FunctionEnd
 
 !macro REMOVE_INSTALLED_FILES un
@@ -151,6 +161,7 @@ FunctionEnd
 !insertmacro REMOVE_INSTALLED_FILES "un."
 
 Section "BML+"
+    Call CheckWritable
     SetOutPath "$INSTDIR"
     ; Replace the files of an earlier version.
     Call RemoveInstalledFiles

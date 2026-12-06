@@ -5,6 +5,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -130,6 +131,25 @@ class ReleasePackageTest(unittest.TestCase):
         self.assertIn("BallancePlayer 0.3.9", readme)
         self.assertIn("base.cmo", readme)
         self.assertNotIn("modular", readme)
+
+    @unittest.skipUnless(shutil.which("makensis"), "requires NSIS")
+    def test_windows_setup_runs_with_invoker_permissions(self):
+        for runtime, arch, folder in (("sdl", "x64", "Managers"),
+                                      ("virtools", "x86", "BuildingBlocks")):
+            with self.subTest(runtime=runtime):
+                shutil.rmtree(self.output, ignore_errors=True)
+                self.abi.update(runtime=runtime, platform="windows", architecture=arch)
+                self.descriptor()
+                self.mod()
+                loader = self.stage / folder / "BMLPlus.dll"
+                loader.parent.mkdir(exist_ok=True)
+                loader.write_bytes(fixture_helper.make_pe_binary(arch, False))
+                self.manifest(self.abi_path, loader)
+                self.release("--require-setup")
+
+                setup = self.output / f"BMLPlus-0.4.0-{runtime}-windows-{arch}-setup.exe"
+                self.assertEqual([b"asInvoker"], re.findall(
+                    br'<requestedExecutionLevel\s+level="([^"]+)"', setup.read_bytes()))
 
     def test_manifest_requires_descriptor(self):
         self.manifest(self.loader)
