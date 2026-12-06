@@ -116,7 +116,18 @@ class PackageTest(unittest.TestCase):
         plugin.write_bytes(self.pe_dll(32))
         accepted = release()
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
-        self.assertEqual(len(list(self.output.glob("*.zip"))), 3)
+        label = "0.4.0-virtools-windows-x86"
+        self.assertEqual(sorted(path.name for path in self.output.iterdir()),
+                         [f"BMLPlus-{label}.zip", f"BMLPlus-SDK-{label}.zip"])
+        folder = f"BMLPlus-{label}/"
+        with zipfile.ZipFile(self.output / f"BMLPlus-{label}.zip") as archive:
+            names = archive.namelist()
+            listed = archive.read(folder + "ModLoader/installed-files.txt").decode("utf-8").splitlines()
+        self.assertTrue(all(name.startswith(folder) for name in names))
+        self.assertIn(folder + "ModLoader/Mods/Fixture.bmodp", names)
+        self.assertIn(folder + "ModLoader/Licenses/BMLPlus.txt", names)
+        self.assertIn("ModLoader\\Mods\\Fixture.bmodp", listed)
+        self.assertEqual(listed[-1], "ModLoader\\")
 
     def test_stage_version_is_authoritative(self):
         self.invoke(version="0.4.1", error="does not match the stage version")

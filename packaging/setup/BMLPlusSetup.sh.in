@@ -1,0 +1,70 @@
+#!/bin/sh
+# BML+ @VERSION@ setup for Linux (@ARCH@).
+#
+# Adds the BML+ Loader and its bundled Mods to the modular Ballance of the
+# current user, without root. Run it again to update; the Mods, settings and
+# maps that you added stay.
+#
+#   sh @SETUP_NAME@ [--prefix DIR]
+#
+#   --prefix DIR   the Ballance folder, which holds Bin/Player
+#                  (default: ~/.local/share/Ballance, where the Ballance setup installs)
+#
+# The installed ModLoader/uninstall.sh removes BML+ again.
+set -eu
+
+prefix=${XDG_DATA_HOME:-$HOME/.local/share}/Ballance
+
+fail() {
+    echo "BML+ setup: $*" >&2
+    exit 1
+}
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        --prefix) [ $# -ge 2 ] || fail "--prefix needs a folder"; prefix=$2; shift 2 ;;
+        -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
+        *) fail "unknown option $1 (see --help)" ;;
+    esac
+done
+
+case $(uname -m) in
+    @MACHINES@) ;;
+    *) fail "this setup is for @ARCH@ Linux, but this machine is $(uname -m)" ;;
+esac
+command -v tar >/dev/null 2>&1 || fail "tar is required"
+
+case $prefix in
+    /*) ;;
+    *) prefix=$(pwd)/$prefix ;;
+esac
+[ -x "$prefix/Bin/Player" ] ||
+    fail "no Ballance in $prefix; install Ballance first, or pass its folder with --prefix"
+[ -e "$prefix/Bin/libCK2.so" ] || ls "$prefix"/Bin/libCK2.so.* >/dev/null 2>&1 ||
+    fail "the Ballance in $prefix is the static variant; BML+ needs the modular one"
+payload_line=$(awk '/^__BMLPLUS_PAYLOAD__$/ { print NR + 1; exit }' "$0")
+[ -n "$payload_line" ] || fail "the setup file is damaged; download it again"
+
+echo "Installing BML+ @VERSION@ into $prefix"
+staging=$(mktemp -d "$prefix/.bmlplus-setup.XXXXXX")
+trap 'rm -rf "$staging"' EXIT
+tail -n "+$payload_line" "$0" | tar -xzf - -C "$staging" ||
+    fail "the setup file is damaged; download it again"
+
+# Remove the files of an earlier version, which installed-files.txt lists.
+list=$prefix/ModLoader/installed-files.txt
+if [ -f "$list" ]; then
+    while IFS= read -r path; do
+        case $path in
+            */) rmdir "$prefix/${path%/}" 2>/dev/null || : ;;
+            ?*) rm -f "$prefix/$path" ;;
+        esac
+    done < "$list"
+    rm -f "$list"
+fi
+cp -pR "$staging/." "$prefix/"
+
+echo "Done. Start Ballance as usual; BML+ adds a Mods entry to its Options menu."
+echo "To remove BML+, run \"$prefix/ModLoader/uninstall.sh\"."
+exit 0
+__BMLPLUS_PAYLOAD__

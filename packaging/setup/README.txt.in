@@ -1,0 +1,43 @@
+BML+ @VERSION@ (Ballance Mod Loader Plus) for @SYSTEM@
+==========================================================
+
+BML+ loads Mods into Ballance and comes with a set of Mods. It needs the
+modular variant of Ballance@REQUIREMENT@, from
+https://github.com/doyaGu/Ballanced/releases; the static variant cannot load it.
+
+Easiest: install it with the setup
+----------------------------------
+
+Download BMLPlus-@LABEL@-setup@SETUP_EXT@ instead of this archive and run it.
+It adds BML+ to Ballance and updates it when you run a newer one. Your
+Mods, settings and maps stay.
+
+Install by hand
+---------------
+
+@MANUAL@
+
+Then start Ballance. BML+ adds a Mods entry to the Options menu and writes its
+log to ModLoader/ModLoader.log. Put more Mods into ModLoader/Mods.
+
+To remove BML+, @UNINSTALL@
+
+ModLoader/installed-files.txt lists the files of this package. Ballance, and
+the Mods, settings and maps that you add, are not in it.
+
+
+中文说明
+========
+
+BML+ 为 Ballance 加载 Mod，并自带一组 Mod。它需要 modular 版本的 Ballance@REQUIREMENT_ZH@
+（https://github.com/doyaGu/Ballanced/releases）；static 版本无法加载它。
+
+最简单的方式是下载 BMLPlus-@LABEL@-setup@SETUP_EXT@ 并运行。它会为 Ballance
+安装 BML+；运行新版本即可更新，你的 Mod、设置和地图会保留。
+
+手动安装：@MANUAL_ZH@
+
+然后启动 Ballance，在“选项”菜单中会出现 Mods 项。日志位于
+ModLoader/ModLoader.log。更多 Mod 放入 ModLoader/Mods。
+
+卸载：@UNINSTALL_ZH@

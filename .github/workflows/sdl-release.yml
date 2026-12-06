@@ -60,7 +60,7 @@ jobs:
             "-DBML_TEST_RUNTIME_ARCHIVE=$ROOT/unpacked/runtime" \
             "-DBML_TEST_RELEASE_PLAYER=$ROOT/unpacked/player"
           cmake --build "$ROOT/build" --config Release --parallel
-      - name: Stage and archive runtime, SDK, and Mods
+      - name: Package the setup, the player archive, and the SDK
         env:
           ROOT: "${{ steps.paths.outputs.root }}"
         run: |
@@ -69,12 +69,19 @@ jobs:
           cmake --install "$ROOT/build" --config Release --prefix "$ROOT/stage/game" --component BMLRuntime
           python scripts/package_sdl_release.py --stage "$ROOT/stage/game" \
             --install-manifest "$ROOT/build/install_manifest_BMLRuntime.txt" \
-            --sdk "$ROOT/stage/sdk" --output "$ROOT/packages"
+            --sdk "$ROOT/stage/sdk" --output "$ROOT/packages" --require-setup
 
-          cmake -E make_directory "$ROOT/unpacked/sdk" "$ROOT/unpacked/runtime" "$ROOT/unpacked/mods"
+          cmake -E make_directory "$ROOT/unpacked/sdk" "$ROOT/unpacked/package"
           cmake -E chdir "$ROOT/unpacked/sdk" cmake -E tar xf "$ROOT"/packages/BMLPlus-SDK-*.zip
-          cmake -E chdir "$ROOT/unpacked/runtime" cmake -E tar xf "$ROOT"/packages/BMLPlus-Runtime-*.zip
-          cmake -E chdir "$ROOT/unpacked/mods" cmake -E tar xf "$ROOT"/packages/BMLPlus-Mods-*.zip
+          archive=$(find "$ROOT/packages" -maxdepth 1 -name 'BMLPlus-*' ! -name 'BMLPlus-SDK-*' \
+            \( -name '*.zip' -o -name '*.tar.gz' \) -print)
+          cmake -E chdir "$ROOT/unpacked/package" cmake -E tar xf "$archive"
+          package=$(echo "$ROOT"/unpacked/package/BMLPlus-*)
+          # The runtime alone, as the updater tests expect it; the Mods stay apart.
+          cmake -E copy_directory "$package" "$ROOT/unpacked/runtime"
+          cmake -E rm -rf "$ROOT/unpacked/runtime/README.txt" "$ROOT/unpacked/runtime/ModLoader/Mods" \
+            "$ROOT/unpacked/runtime/ModLoader/installed-files.txt" "$ROOT/unpacked/runtime/ModLoader/uninstall.sh"
+          cmake -E copy_directory "$package/ModLoader/Mods" "$ROOT/unpacked/mods/ModLoader/Mods"
           cmake -E copy_directory "$BML_RELEASE_PLAYER" "$ROOT/unpacked/player"
           cmake -E copy_directory "$ROOT/unpacked/runtime" "$ROOT/unpacked/player"
       - name: Check extracted native runtime dependencies
@@ -140,9 +147,63 @@ jobs:
           else
             run_player windows
           fi
-      - name: Upload accepted archives
+      - name: Test the Windows setup
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          ROOT: "${{ steps.paths.outputs.root }}"
+        run: |
+          $setup = Get-Item "$env:ROOT/packages/BMLPlus-*-setup.exe"
+          $target = Join-Path $env:ROOT "setup-test"
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BMLPlus"
+          Copy-Item -Recurse $env:BML_RELEASE_PLAYER $target
+          $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S", "/D=$target" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Setup failed with exit code $($install.ExitCode)" }
+          foreach ($file in "Managers\BMLPlus.dll", "ModLoader\BML.abi.json", "ModLoader\installed-files.txt", "ModLoader\Uninstall BML+.exe") {
+            if (-not (Test-Path (Join-Path $target $file))) { throw "Setup did not install $file" }
+          }
+          if (-not (Get-ChildItem (Join-Path $target "ModLoader\Mods"))) { throw "Setup did not install the bundled Mods" }
+          if (-not (Test-Path $key)) { throw "Setup did not register its uninstaller" }
+          # Updates and uninstalling keep the Mods that players add, and Ballance.
+          $mod = Join-Path $target "ModLoader\Mods\TestMod.bmodp"
+          Set-Content -Path $mod -Value "mod"
+          $update = Start-Process -FilePath $setup.FullName -ArgumentList "/S", "/D=$target" -Wait -PassThru
+          if ($update.ExitCode -ne 0) { throw "Update failed with exit code $($update.ExitCode)" }
+          if (-not (Test-Path $mod)) { throw "Update removed a Mod" }
+          # _?= keeps the uninstaller in place so that it runs to completion here.
+          $uninstaller = Join-Path $target "ModLoader\Uninstall BML+.exe"
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/S", "_?=$(Join-Path $target 'ModLoader')" -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed with exit code $($uninstall.ExitCode)" }
+          if ((Test-Path (Join-Path $target "Managers\BMLPlus.dll")) -or (Test-Path $uninstaller) -or (Test-Path $key)) { throw "Uninstall left BML+ or its registration behind" }
+          if (-not (Test-Path $mod)) { throw "Uninstall removed a Mod" }
+          if (-not (Test-Path (Join-Path $target "Bin\Player.exe"))) { throw "Uninstall removed Ballance" }
+      - name: Test the Linux setup
+        if: runner.os == 'Linux'
+        env:
+          ROOT: "${{ steps.paths.outputs.root }}"
+        run: |
+          set -euo pipefail
+          setup=$(echo "$ROOT"/packages/BMLPlus-*-setup.run)
+          target="$ROOT/setup test"
+          cmake -E copy_directory "$BML_RELEASE_PLAYER" "$target"
+          test -x "$setup"
+          "$setup" --help | grep -- --prefix >/dev/null
+          "$setup" --prefix "$target"
+          for file in Managers/libBMLPlus.so ModLoader/BML.abi.json ModLoader/installed-files.txt ModLoader/uninstall.sh; do
+            test -e "$target/$file" || { echo "Setup did not install $file"; exit 1; }
+          done
+          ls "$target"/ModLoader/Mods/* >/dev/null
+          echo mod > "$target/ModLoader/Mods/TestMod.bmodp"
+          "$setup" --prefix "$target"
+          test -f "$target/ModLoader/Mods/TestMod.bmodp" || { echo "Update removed a Mod"; exit 1; }
+          "$target/ModLoader/uninstall.sh"
+          test ! -e "$target/Managers/libBMLPlus.so" || { echo "Uninstall left the Loader behind"; exit 1; }
+          left=$(cd "$target/ModLoader" && find . -type f)
+          test "$left" = ./Mods/TestMod.bmodp || { echo "Uninstall left other files behind:"; echo "$left"; exit 1; }
+          test -x "$target/Bin/Player" || { echo "Uninstall removed Ballance"; exit 1; }
+      - name: Upload accepted packages
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: bml-sdl-${{ matrix.os }}-x64
-          path: "${{ steps.paths.outputs.root }}/packages/*.zip"
+          path: "${{ steps.paths.outputs.root }}/packages/BMLPlus-*"
           if-no-files-found: error

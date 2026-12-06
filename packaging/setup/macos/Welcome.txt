@@ -1,0 +1,5 @@
+BML+ @VERSION@ adds the Ballance Mod Loader Plus and its bundled Mods to Ballance.
+
+It needs Ballance, the modular variant, installed with its setup or from its disk image, and installs into your Ballance game folder, ~/Library/Application Support/Ballance/Game. Ballance.app itself stays unchanged.
+
+Run this installer again to update BML+. The Mods, settings and maps that you added stay. To remove BML+, run ModLoader/uninstall.sh in that folder.

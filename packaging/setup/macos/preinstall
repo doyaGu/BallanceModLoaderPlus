@@ -1,0 +1,14 @@
+#!/bin/sh
+# Removes the files of an earlier BML+, which installed-files.txt lists, so an
+# update leaves none behind; the Mods, settings and maps that players added stay.
+# $2 is the game folder that the package installs into.
+list=$2/ModLoader/installed-files.txt
+[ -f "$list" ] || exit 0
+while IFS= read -r path; do
+    case $path in
+        */) rmdir "$2/${path%/}" 2>/dev/null || : ;;
+        ?*) rm -f "$2/$path" ;;
+    esac
+done < "$list"
+rm -f "$list"
+exit 0

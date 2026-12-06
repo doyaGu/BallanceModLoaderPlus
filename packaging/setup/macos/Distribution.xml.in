@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The macOS Installer's view of BMLPlus-<label>-setup.pkg;
+     scripts/package_sdl_release.py fills in its variables. It installs into
+     the current user's Ballance game folder, so it needs no administrator. -->
+<installer-gui-script minSpecVersion="2">
+    <title>BML+ @VERSION@</title>
+    <welcome file="Welcome.txt"/>
+    <options customize="never" require-scripts="false" hostArchitectures="@HOST_ARCHITECTURES@"/>
+    <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+    <choices-outline>
+        <line choice="bmlplus"/>
+    </choices-outline>
+    <choice id="bmlplus" title="BML+" visible="false">
+        <pkg-ref id="@IDENTIFIER@"/>
+    </choice>
+    <pkg-ref id="@IDENTIFIER@" version="@VERSION@" onConclusion="none">#bmlplus.pkg</pkg-ref>
+</installer-gui-script>

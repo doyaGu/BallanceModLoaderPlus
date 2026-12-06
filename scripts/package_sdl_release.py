@@ -1,11 +1,33 @@
 #!/usr/bin/env python3
-"""Archive a staged BML runtime, installed SDK, and in-tree Mods separately."""
+"""Package a staged BML runtime, its in-tree Mods and the installed SDK for release.
+
+For the runtime's target, <label> is <version>-<runtime>-<platform>-<architecture>:
+
+  BMLPlus-<label>-setup.exe, .run or .pkg
+      adds the Loader and the bundled Mods to an installed modular Ballance
+      (SDL runtime only).
+      The .exe needs makensis and the .pkg needs macOS; without them the setup
+      is skipped, unless --require-setup is given.
+  BMLPlus-<label>.zip (.tar.gz on Linux)
+      the same files in one folder, with README.txt, to copy in by hand
+  BMLPlus-SDK-<label>.zip
+      the development kit
+
+The payload carries ModLoader/installed-files.txt, which names its files, then
+its folders deepest first and ending in a separator. Setups and the uninstallers
+remove only those, so Ballance and the Mods, settings and maps that players add
+stay.
+"""
 
 import argparse
 import io
 import json
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tarfile
 import tempfile
 import zipfile
 
@@ -13,19 +35,176 @@ from bml import BmlError, check_abi_match, read_mod_abi_bytes
 from package_sdl_update import (allowed_path, installed_files, loader_path, package_source,
                                 valid_update_target, validate_pe)
 
+SOURCE_DIR = Path(__file__).resolve().parents[1]
+SETUP_DIR = SOURCE_DIR / "packaging/setup"
+FILE_LIST = "ModLoader/installed-files.txt"
+SETUP_EXTENSIONS = {"windows": ".exe", "linux": ".run", "macos": ".pkg"}
+SYSTEMS = {"windows": "Windows", "linux": "Linux", "macos": "macOS"}
+LINUX_MACHINES = {"x64": "x86_64|amd64", "arm64": "aarch64|arm64"}
+MACOS_ARCHITECTURES = {"x64": "x86_64", "arm64": "arm64"}
+PKG_IDENTIFIER = "io.github.doyagu.BallanceModLoaderPlus"
+MACOS_GAME_FOLDER = "Library/Application Support/Ballance/Game"
 
-def archive(path: Path, files: dict[str, Path]) -> None:
+# How to install by hand and remove BML+, by platform, for README.txt.
+MANUAL = {
+    "windows": (
+        "Copy the folders Bin, BuildingBlocks, Managers and ModLoader of this\n"
+        "archive into your Ballance folder, the one that holds Bin\\Player.exe.\n"
+        "The Ballance setup installs it into %LOCALAPPDATA%\\Programs\\Ballance.",
+        "将本压缩包中的 Bin、BuildingBlocks、Managers 和 ModLoader 文件夹复制到 Ballance\n"
+        "文件夹（包含 Bin\\Player.exe 的文件夹，Ballance 安装程序默认安装到\n"
+        "%LOCALAPPDATA%\\Programs\\Ballance）。",
+    ),
+    "linux": (
+        "Copy the folders Bin, BuildingBlocks, Managers and ModLoader of this\n"
+        "archive into your Ballance folder, the one that holds Bin/Player. The\n"
+        "Ballance setup installs it into ~/.local/share/Ballance:\n"
+        "\n"
+        "    cp -R Bin BuildingBlocks Managers ModLoader ~/.local/share/Ballance/",
+        "将本压缩包中的 Bin、BuildingBlocks、Managers 和 ModLoader 文件夹复制到 Ballance\n"
+        "文件夹（包含 Bin/Player 的文件夹，Ballance 安装程序默认安装到\n"
+        "~/.local/share/Ballance）。",
+    ),
+    "macos": (
+        "BML+ goes into your Ballance game folder,\n"
+        "~/Library/Application Support/Ballance/Game, not into Ballance.app. In\n"
+        "Terminal, in this folder, clear the download quarantine and copy it:\n"
+        "\n"
+        "    xattr -dr com.apple.quarantine .\n"
+        "    cp -R BuildingBlocks Managers ModLoader ~/Library/Application\\ Support/Ballance/Game/",
+        "BML+ 安装到 Ballance 的游戏文件夹 ~/Library/Application Support/Ballance/Game，\n"
+        "而不是 Ballance.app。在终端中进入本文件夹，先清除下载隔离属性再复制：\n"
+        "xattr -dr com.apple.quarantine . ，然后\n"
+        "cp -R BuildingBlocks Managers ModLoader ~/Library/Application\\ Support/Ballance/Game/",
+    ),
+}
+UNINSTALL = {
+    "windows": (
+        "use BML+ in Settings > Apps if the setup installed it. Otherwise\n"
+        "delete the files that ModLoader\\installed-files.txt lists.",
+        "如果是用安装程序安装的，在“设置 > 应用”中卸载 BML+；否则删除\n"
+        "ModLoader\\installed-files.txt 中列出的文件。",
+    ),
+    "linux": (
+        "run ModLoader/uninstall.sh in your Ballance folder.",
+        "运行 Ballance 文件夹中的 ModLoader/uninstall.sh。",
+    ),
+    "macos": (
+        "run ModLoader/uninstall.sh in your Ballance game folder:\n"
+        "\n"
+        "    sh ~/Library/Application\\ Support/Ballance/Game/ModLoader/uninstall.sh",
+        "运行 sh ~/Library/Application\\ Support/Ballance/Game/ModLoader/uninstall.sh。",
+    ),
+}
+# Ballance.app loads modules from the game folder from the release after 0.2.0.
+REQUIREMENT = {
+    "macos": (" (a release after 0.2.0)", "（0.2.0 之后的版本）"),
+}
+
+
+def fill(template: str, values: dict[str, str]) -> str:
+    for key, value in values.items():
+        template = template.replace(f"@{key}@", value)
+    unfilled = re.search(r"@[A-Z_]+@", template)
+    if unfilled:
+        raise ValueError(f"Unfilled template variable: {unfilled[0]}")
+    return template
+
+
+def write_zip(path: Path, files: dict[str, Path]) -> None:
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as package:
         for name, source in sorted(files.items()):
             package.write(source, name)
 
 
+def tar_entry(info: tarfile.TarInfo) -> tarfile.TarInfo:
+    info.uid = info.gid = 0
+    info.uname = info.gname = ""
+    return info
+
+
+def write_tar(path: Path, files: dict[str, Path]) -> None:
+    with tarfile.open(path, "w:gz", format=tarfile.PAX_FORMAT) as package:
+        for name, source in sorted(files.items()):
+            package.add(source, name, recursive=False, filter=tar_entry)
+
+
+def tree(root: Path, prefix: str = "") -> dict[str, Path]:
+    return {prefix + path.relative_to(root).as_posix(): path
+            for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def write_payload(folder: Path, files: dict[str, Path], separator: str) -> None:
+    """Copies files into folder and lists them in its installed-files.txt."""
+    folders = set()
+    for name, source in files.items():
+        destination = folder / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+        folders.update(parent.as_posix() for parent in Path(name).parents if parent != Path("."))
+    folders.add(Path(FILE_LIST).parent.as_posix())
+    deepest_first = sorted(folders, key=lambda name: (-name.count("/"), name))
+    lines = sorted(files) + [name + "/" for name in deepest_first]
+    text = "".join(line.replace("/", separator) + "\n" for line in lines)
+    (folder / FILE_LIST).write_bytes(text.encode("utf-8"))
+
+
+def file_version(version: str) -> str:
+    numbers = re.match(r"(\d+)\.(\d+)\.(\d+)", version)
+    return ".".join(numbers.groups()) + ".0" if numbers else "0.0.0.0"
+
+
+def windows_setup(payload: Path, output: Path, version: str, makensis: str) -> None:
+    environment = dict(os.environ)
+    if os.name != "nt" and not any(environment.get(name) for name in ("LC_ALL", "LC_CTYPE", "LANG")):
+        environment["LC_ALL"] = "C.UTF-8"  # makensis aborts without a locale
+    subprocess.run([makensis, "-V2", "-WX", "-INPUTCHARSET", "UTF8", f"-DVERSION={version}",
+                    f"-DFILE_VERSION={file_version(version)}", f"-DPAYLOAD={payload}",
+                    f"-DOUTFILE={output}", str(SETUP_DIR / "BMLPlusSetup.nsi")], check=True, env=environment)
+
+
+def linux_setup(payload: Path, output: Path, values: dict[str, str]) -> None:
+    header = fill((SETUP_DIR / "BMLPlusSetup.sh.in").read_text(encoding="utf-8"), values)
+    archive = output.with_name(output.name + ".tar.gz")
+    write_tar(archive, tree(payload))
+    with output.open("wb") as setup:
+        setup.write(header.encode("utf-8"))
+        setup.write(archive.read_bytes())
+    archive.unlink()
+    output.chmod(0o755)
+
+
+def macos_setup(payload: Path, output: Path, work: Path, values: dict[str, str]) -> None:
+    scripts = work / "scripts"
+    resources = work / "resources"
+    packages = work / "packages"
+    for folder in (scripts, resources, packages):
+        folder.mkdir(parents=True)
+    shutil.copy2(SETUP_DIR / "macos/preinstall", scripts / "preinstall")
+    (scripts / "preinstall").chmod(0o755)
+    (resources / "Welcome.txt").write_text(
+        fill((SETUP_DIR / "macos/Welcome.txt").read_text(encoding="utf-8"), values), encoding="utf-8")
+    (work / "Distribution.xml").write_text(
+        fill((SETUP_DIR / "macos/Distribution.xml.in").read_text(encoding="utf-8"), values), encoding="utf-8")
+    # Extended attributes, such as a download quarantine, would install with the files.
+    subprocess.run(["xattr", "-cr", str(payload)], check=True)
+    subprocess.run(["pkgbuild", "--quiet", "--root", str(payload), "--install-location", "/" + MACOS_GAME_FOLDER,
+                    "--scripts", str(scripts), "--identifier", PKG_IDENTIFIER, "--version", values["VERSION"],
+                    str(packages / "bmlplus.pkg")], check=True)
+    subprocess.run(["productbuild", "--quiet", "--distribution", str(work / "Distribution.xml"),
+                    "--resources", str(resources), "--package-path", str(packages), str(output)], check=True)
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--stage", type=Path, required=True)
     parser.add_argument("--install-manifest", type=Path, required=True)
     parser.add_argument("--sdk", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--require-setup", action="store_true",
+                        help="fail when the setup cannot be built on this machine")
+    parser.add_argument("--makensis", default=shutil.which("makensis"),
+                        help="NSIS compiler for the Windows setup (default: makensis on PATH)")
     args = parser.parse_args()
     stage, sdk, output = (path.resolve() for path in (args.stage, args.sdk, args.output))
     if any(output == root or root in output.parents for root in (stage, sdk)):
@@ -57,6 +236,10 @@ def main() -> int:
             if name != updater and not allowed_path(name, abi):
                 raise ValueError(f"Runtime manifest includes an unowned path: {name}")
         runtime = {name: package_source(path, stage, runtime, abi) for name, path in runtime.items()}
+        if platform == "macos":
+            # The Updater expects Player in the game folder, which the macOS
+            # app keeps apart; the setup .pkg updates BML+ there instead.
+            runtime.pop(updater, None)
 
         development = {}
         mods = {}
@@ -96,21 +279,72 @@ def main() -> int:
             else:
                 validate_mod_binary(mods[path].read_bytes(), module)
 
-        label = f"{version}-{abi['runtime']}-{platform}-{architecture}-dynamic"
-        packages = {
-            f"BMLPlus-Runtime-{label}.zip": runtime,
-            f"BMLPlus-SDK-{label}.zip": development,
-            f"BMLPlus-Mods-{label}.zip": mods,
+        label = f"{version}-{abi['runtime']}-{platform}-{architecture}"
+        base = f"BMLPlus-{label}"
+        setup_name = f"{base}-setup{SETUP_EXTENSIONS[platform]}"
+        archive_name = f"{base}.tar.gz" if platform == "linux" else f"{base}.zip"
+        sdk_name = f"BMLPlus-SDK-{label}.zip"
+        files = {**runtime, **mods, "ModLoader/Licenses/BMLPlus.txt": SOURCE_DIR / "LICENSE"}
+        if platform != "windows":
+            files["ModLoader/uninstall.sh"] = SETUP_DIR / "uninstall.sh"
+        manual, manual_zh = MANUAL[platform]
+        uninstall, uninstall_zh = UNINSTALL[platform]
+        requirement, requirement_zh = REQUIREMENT.get(platform, ("", ""))
+        values = {
+            "VERSION": version, "LABEL": label, "SYSTEM": SYSTEMS[platform], "ARCH": architecture,
+            "SETUP_NAME": setup_name, "SETUP_EXT": SETUP_EXTENSIONS[platform],
+            "MACHINES": LINUX_MACHINES.get(architecture, architecture),
+            "HOST_ARCHITECTURES": MACOS_ARCHITECTURES.get(architecture, architecture),
+            "IDENTIFIER": PKG_IDENTIFIER, "MANUAL": manual, "MANUAL_ZH": manual_zh,
+            "UNINSTALL": uninstall, "UNINSTALL_ZH": uninstall_zh,
+            "REQUIREMENT": requirement, "REQUIREMENT_ZH": requirement_zh,
         }
+
+        setup_reason = None
+        if abi["runtime"] != "sdl":
+            setup_reason = "setups install into Ballanced, which runs the SDL runtime"
+        elif platform == "windows" and not args.makensis:
+            setup_reason = "makensis is not installed"
+        elif platform == "macos" and not (shutil.which("pkgbuild") and shutil.which("productbuild")):
+            setup_reason = "pkgbuild and productbuild need macOS"
+        if setup_reason and args.require_setup:
+            raise ValueError(f"Cannot build {setup_name}: {setup_reason}")
+
+        names = [archive_name, sdk_name] + ([] if setup_reason else [setup_name])
         output.mkdir(parents=True, exist_ok=True)
-        if any((output / name).exists() for name in packages):
+        if any((output / name).exists() for name in names):
             raise ValueError("Release archive already exists")
         with tempfile.TemporaryDirectory(prefix=".bml-release-", dir=output) as temporary:
-            for name, contents in packages.items():
-                archive(Path(temporary) / name, contents)
-            for name in packages:
-                (Path(temporary) / name).rename(output / name)
+            work = Path(temporary)
+            payload = work / "payload"
+            write_payload(payload, files, "\\" if platform == "windows" else "/")
+            if platform != "windows":
+                (payload / "ModLoader/uninstall.sh").chmod(0o755)
+
+            folder = work / "archive" / base
+            shutil.copytree(payload, folder)
+            if abi["runtime"] == "sdl":
+                (folder / "README.txt").write_text(
+                    fill((SETUP_DIR / "README.txt.in").read_text(encoding="utf-8"), values),
+                    encoding="utf-8", newline="\r\n" if platform == "windows" else "\n")
+            contents = tree(folder, f"{base}/")
+            (write_tar if platform == "linux" else write_zip)(work / archive_name, contents)
+            write_zip(work / sdk_name, development)
+
+            if not setup_reason:
+                if platform == "windows":
+                    windows_setup(payload, work / setup_name, version, args.makensis)
+                elif platform == "linux":
+                    linux_setup(payload, work / setup_name, values)
+                else:
+                    macos_setup(payload, work / setup_name, work / "pkg", values)
+            for name in names:
+                os.replace(work / name, output / name)
                 print(output / name)
+        if setup_reason:
+            print(f"Skipped {setup_name}: {setup_reason}")
+    except subprocess.CalledProcessError as error:
+        parser.error(f"{Path(str(error.cmd[0])).name} failed with exit code {error.returncode}")
     except (BmlError, OSError, KeyError, ValueError, TypeError, zipfile.BadZipFile) as error:
         parser.error(str(error))
     return 0
