@@ -278,7 +278,7 @@ void LoaderServices::StartFeatures() {
     m_GameplayTweaks.OnLoad(m_Context, m_Logger);
     check(FaultPoint::StartAfterGameplayTweaks);
     m_Feature = Feature::Console;
-    m_Console.OnLoad(m_Context, m_Context.GetCommandContext(), m_Logger);
+    m_Console.OnLoad(m_Context, m_Logger);
     check(FaultPoint::StartAfterConsole);
     m_Feature = Feature::Hud;
     m_HUD.OnLoad(m_Context);

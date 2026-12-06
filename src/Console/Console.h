@@ -13,17 +13,13 @@ class Config;
 class Logger;
 class Property;
 
-namespace BML {
-    class CommandContext;
-}
-
 class Console {
 public:
     void InitConfig(Config &config);
     void ApplyConfig();
     bool OnModifyConfig(const char *category, const char *key, Property *property);
 
-    void OnLoad(ModContext &bml, BML::CommandContext &commands, Logger &logger);
+    void OnLoad(ModContext &bml, Logger &logger);
     void OnUnload();
     void OnUiDraw();
     void CloseCommandBar();
@@ -55,13 +51,10 @@ private:
     void ApplyCommandBarFeatures();
     void ApplyMessageBoardDisplayPolicy();
 
-    static void OnCommandOutput(const char *message, void *userdata);
     void RegisterCommands(ModContext &bml);
 
     ModContext *m_BML = nullptr;
-    BML::CommandContext *m_Commands = nullptr;
     Logger *m_Logger = nullptr;
-    bool m_OutputCallbackInstalled = false;
     BML::Shell::History m_History;
     CommandBar m_CommandBar;
     CommandBarTheme::Settings m_SyntaxThemeSettings;

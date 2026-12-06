@@ -404,44 +404,6 @@ void CommandContext::ClearCommands() {
     m_Commands.clear();
 }
 
-bool CommandContext::SetOutputCallback(CommandOutputCallback callback, void *userdata) {
-    if (!callback || m_OutputCallback)
-        return false;
-
-    m_OutputCallback = callback;
-    m_OutputCallbackData = userdata;
-    return true;
-}
-
-void CommandContext::ClearOutputCallback() {
-    m_OutputCallback = nullptr;
-    m_OutputCallbackData = nullptr;
-}
-
-void CommandContext::Output(const char *message) {
-    if (m_OutputCallback) {
-        m_OutputCallback(message, m_OutputCallbackData);
-    }
-}
-
-void CommandContext::OutputV(const char *format, va_list args) {
-    if (m_OutputCallback) {
-        char *message = AllocPrintfV(format, args);
-        m_OutputCallback(message, m_OutputCallbackData);
-        delete[] message;
-    }
-}
-
-char *CommandContext::AllocPrintfV(const char *format, va_list args) {
-    std::string message;
-    utils::FormatStringV(format, args, message);
-
-    const std::size_t bufferSize = message.size() + 1;
-    auto *string = new char[bufferSize];
-    std::memcpy(string, message.c_str(), bufferSize);
-    return string;
-}
-
 bool CommandContext::IsValidCommandName(const char *name) {
     if (!name || name[0] == '\0')
         return false;

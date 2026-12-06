@@ -172,15 +172,9 @@ void Console::ApplyMessageBoardDisplayPolicy() {
     });
 }
 
-void Console::OnLoad(ModContext &bml, BML::CommandContext &commands, Logger &logger) {
+void Console::OnLoad(ModContext &bml, Logger &logger) {
     m_BML = &bml;
-    m_Commands = &commands;
     m_Logger = &logger;
-
-    m_OutputCallbackInstalled = m_Commands->SetOutputCallback(&OnCommandOutput, this);
-    if (!m_OutputCallbackInstalled) {
-        m_Logger->Warn("Could not register the built-in console output callback");
-    }
 
     RegisterCommands(bml);
     AnsiText::Renderer::DefaultPalette().SaveSampleIfMissing();
@@ -194,15 +188,9 @@ void Console::OnLoad(ModContext &bml, BML::CommandContext &commands, Logger &log
 
 void Console::OnUnload() {
     CloseCommandBar();
-    if (m_OutputCallbackInstalled && m_Commands) {
-        m_Commands->ClearOutputCallback();
-    }
-
     m_History.Save();
     m_CommandBar.SetHistory(nullptr);
-    m_OutputCallbackInstalled = false;
     m_Logger = nullptr;
-    m_Commands = nullptr;
     m_BML = nullptr;
 }
 
@@ -286,13 +274,6 @@ void Console::ClearHistory() {
 
 bool Console::EraseHistory(std::size_t number) {
     return m_History.Erase(number);
-}
-
-void Console::OnCommandOutput(const char *message, void *userdata) {
-    auto *console = static_cast<Console *>(userdata);
-    if (console) {
-        console->AddMessage(message);
-    }
 }
 
 void Console::RegisterCommands(ModContext &bml) {

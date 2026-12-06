@@ -473,41 +473,6 @@ TEST_F(CommandContextTest, CheatPolicyChangesAreIdempotent) {
     EXPECT_FALSE(ctx->SetCheatEnabled(false));
 }
 
-// Output callback
-TEST_F(CommandContextTest, OutputCallback) {
-    std::string captured;
-    auto cb = [](const char *msg, void *ud) {
-        *static_cast<std::string *>(ud) = msg;
-    };
-
-    EXPECT_TRUE(ctx->SetOutputCallback(cb, &captured));
-    ctx->Output("hello world");
-    EXPECT_EQ("hello world", captured);
-
-    // Second set should fail (already set)
-    EXPECT_FALSE(ctx->SetOutputCallback(cb, &captured));
-
-    ctx->ClearOutputCallback();
-
-    // After clear, can set again
-    EXPECT_TRUE(ctx->SetOutputCallback(cb, &captured));
-}
-
-TEST_F(CommandContextTest, OutputCallbackNull) {
-    EXPECT_FALSE(ctx->SetOutputCallback(nullptr, nullptr));
-}
-
-TEST_F(CommandContextTest, OutputFFormatting) {
-    std::string captured;
-    auto cb = [](const char *msg, void *ud) {
-        *static_cast<std::string *>(ud) = msg;
-    };
-    ctx->SetOutputCallback(cb, &captured);
-
-    ctx->OutputF("Hello %s, count=%d", "world", 42);
-    EXPECT_EQ("Hello world, count=42", captured);
-}
-
 TEST(CommandArguments, ParseFloatKeepsNegativeValuesByDefault) {
     EXPECT_FLOAT_EQ(-1.5f, BML::CommandArguments::ParseFloat("-1.5"));
     EXPECT_FLOAT_EQ(-1000.0f, BML::CommandArguments::ParseFloat("-1000"));

@@ -1,7 +1,6 @@
 #ifndef BML_COMMANDCONTEXT_H
 #define BML_COMMANDCONTEXT_H
 
-#include <cstdarg>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -13,8 +12,6 @@
 #include "Console/CommandRecord.h"
 
 namespace BML {
-    typedef void (*CommandOutputCallback)(const char *line, void *userdata);
-
     class CommandContext {
     public:
         using CommandInfo = BML::CommandInfo;
@@ -82,20 +79,6 @@ namespace BML {
 
         void ClearCommands();
 
-        bool SetOutputCallback(CommandOutputCallback callback, void *userdata);
-        void ClearOutputCallback();
-
-        void Output(const char *message);
-        void OutputV(const char *format, va_list args);
-        void OutputF(const char *format, ...) {
-            va_list args;
-            va_start(args, format);
-            OutputV(format, args);
-            va_end(args);
-        }
-
-        static char *AllocPrintfV(const char *format, va_list args);
-
         static bool IsValidCommandAlias(const char *alias);
         static bool IsValidCommandAlias(std::string_view alias);
         static bool IsValidCommandName(const char *name);
@@ -131,8 +114,6 @@ namespace BML {
             CommandMap;
         CommandMap m_CommandMap;
         bool m_CheatEnabled = false;
-        CommandOutputCallback m_OutputCallback = nullptr;
-        void *m_OutputCallbackData = nullptr;
     };
 }
 
