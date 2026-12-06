@@ -44,6 +44,35 @@ void PublishCustomMapResult(ModContext &context, BML_DataShare *share,
     BML_DataShare_Remove(share, CustomMapLoad::NameKey);
 }
 
+#if defined(_WIN32) && BML_RUNTIME_SDL
+class ScopedObjectLoadPath {
+public:
+    explicit ScopedObjectLoadPath(const std::string &filename) : m_Filename(filename) {}
+    ~ScopedObjectLoadPath() {
+        if (m_Parameter)
+            (void) m_Parameter->SetStringValue(m_Filename.c_str());
+    }
+
+    bool Encode(CKBehavior &behavior) {
+        const auto native = BML::CKText::EncodeEnginePath(m_Filename);
+        if (!native.Ok)
+            return false;
+        if (native.EncodedPath == m_Filename)
+            return true;
+        CKParameterIn *input = behavior.GetInputParameter(0);
+        CKParameter *parameter = input ? input->GetRealSource() : nullptr;
+        if (!parameter || parameter->SetStringValue(native.EncodedPath.c_str()) != CK_OK)
+            return false;
+        m_Parameter = parameter;
+        return true;
+    }
+
+private:
+    const std::string &m_Filename;
+    CKParameter *m_Parameter = nullptr;
+};
+#endif
+
 } // namespace
 
 HookLifecycle *HookLifecycle::s_ObjectLoadOwner = nullptr;
@@ -65,7 +94,7 @@ int HookLifecycle::ObjectLoad(const CKBehaviorContext &behcontext) {
     CKBOOL reuseMeshes = FALSE;
     CKBOOL reuseMaterials = FALSE;
     CK_CLASSID cid = CKCID_3DOBJECT;
-    std::string fname;
+    std::string filename;
     std::string mastername;
 
     if (wasLoading) {
@@ -75,10 +104,8 @@ int HookLifecycle::ObjectLoad(const CKBehaviorContext &behcontext) {
         beh->GetInputParameterValue(4, &reuseMeshes);
         beh->GetInputParameterValue(5, &reuseMaterials);
 
-        if (const auto *value = static_cast<const char *>(beh->GetInputParameterReadDataPtr(0))) {
-            std::string storage;
-            fname = std::string(BML::CKText::Utf8Text(value, storage));
-        }
+        if (const auto *value = static_cast<const char *>(beh->GetInputParameterReadDataPtr(0)))
+            filename = value;
         if (const auto *value = static_cast<const char *>(beh->GetInputParameterReadDataPtr(1))) {
             std::string storage;
             mastername = std::string(BML::CKText::Utf8Text(value, storage));
@@ -92,11 +119,22 @@ int HookLifecycle::ObjectLoad(const CKBehaviorContext &behcontext) {
     CustomMapLoad::Request request;
     const bool customMap = wasLoading && isMap && dataShare &&
         CustomMapLoad::ReadRequest(dataShare, request);
-    std::string callbackName = fname;
+    std::string callbackName = BML::CKText::DecodeEnginePath(filename);
     if (wasLoading && isMap && dataShare)
         (void) ReadSharedString(dataShare, CustomMapLoad::NameKey, callbackName);
 
-    const int result = original(behcontext);
+    int result;
+    {
+#if defined(_WIN32) && BML_RUNTIME_SDL
+        // Behavior stores UTF-8 text on SDL, but the Windows CK file APIs use ACP.
+        ScopedObjectLoadPath nativePath(filename);
+        if (customMap && !nativePath.Encode(*beh)) {
+            PublishCustomMapResult(*modContext, dataShare, request, CustomMapLoad::Outcome::Failed);
+            return CKBR_PARAMETERERROR;
+        }
+#endif
+        result = original(behcontext);
+    }
 
     if (!wasLoading)
         return result;

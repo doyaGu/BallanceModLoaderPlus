@@ -124,11 +124,23 @@ TEST(BehaviorText, EncodeEnginePathValidatesAndExercisesFallbackBoundaries) {
     EXPECT_FALSE(badUtf8Res.Ok);
 
     const std::string utf8Path = "C:/Maps/\xe6\xb5\x8b\xe8\xaf\x95/\xe5\x85\xb3\xe5\x8d\xa1.nmo";
-#if BML_RUNTIME_SDL
-    const auto sdlRes = EncodeEnginePath(utf8Path);
-    EXPECT_TRUE(sdlRes.Ok);
-    EXPECT_EQ(sdlRes.Strategy, EnginePathStrategy::Utf8);
-    EXPECT_EQ(sdlRes.EncodedPath, utf8Path);
+#ifdef _WIN32
+    const auto native = EncodeEnginePath("C:/Maps/caf\xc3\xa9.nmo", Western);
+    ASSERT_TRUE(native.Ok);
+    EXPECT_EQ(native.Strategy, EnginePathStrategy::ActiveCodePage);
+    EXPECT_EQ(native.EncodedPath, "C:\\Maps\\caf\xe9.nmo");
+    EXPECT_EQ(DecodeEnginePath(native.EncodedPath, Western), "C:\\Maps\\caf\xc3\xa9.nmo");
+    const auto unicode = EncodeEnginePath(utf8Path, 65001);
+    ASSERT_TRUE(unicode.Ok);
+    EXPECT_EQ(unicode.Strategy, EnginePathStrategy::Utf8);
+    EXPECT_EQ(unicode.EncodedPath,
+              "C:\\Maps\\\xe6\xb5\x8b\xe8\xaf\x95\\\xe5\x85\xb3\xe5\x8d\xa1.nmo");
+#else
+    const auto native = EncodeEnginePath(utf8Path);
+    ASSERT_TRUE(native.Ok);
+    EXPECT_EQ(native.Strategy, EnginePathStrategy::Utf8);
+    EXPECT_EQ(native.EncodedPath, utf8Path);
+    EXPECT_EQ(DecodeEnginePath(native.EncodedPath), utf8Path);
 #endif
 
     auto asciiOnlyAcp = [](std::string_view path, unsigned, std::string &encoded) -> bool {

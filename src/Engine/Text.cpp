@@ -1,10 +1,11 @@
 #include "Engine/Text.h"
 
+#include <algorithm>
 #include <climits>
 #include <vector>
 #include "StringUtils.h"
 
-#if !BML_RUNTIME_SDL
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -34,7 +35,7 @@ bool IsAsciiNoNul(std::string_view text) noexcept {
 thread_local const EnginePathTestHooks *g_EnginePathTestHooks = nullptr;
 #endif
 
-#if !BML_RUNTIME_SDL
+#ifdef _WIN32
 bool Widen(std::string_view text, unsigned codePage, DWORD flags, std::wstring &out) {
     if (text.empty()) {
         out.clear();
@@ -238,6 +239,21 @@ std::string_view Utf8Text(std::string_view native, std::string &storage, unsigne
 }
 #endif
 
+std::string DecodeEnginePath(std::string_view native, unsigned codePage) {
+#ifdef _WIN32
+    if (ContainsNul(native))
+        return {};
+    std::wstring wide;
+    const unsigned page = codePage == ActiveCodePage ? GetACP() : codePage;
+    if (!Widen(native, page, MB_ERR_INVALID_CHARS, wide))
+        return {};
+    return utils::Utf16ToUtf8(wide);
+#else
+    (void) codePage;
+    return utils::IsValidUtf8(native) ? std::string(native) : std::string();
+#endif
+}
+
 EnginePathResult EncodeEnginePath(std::string_view utf8Path, unsigned codePage) {
     if (utf8Path.empty())
         return MakePathFailure(utf8Path, "empty path");
@@ -272,20 +288,23 @@ EnginePathResult EncodeEnginePath(std::string_view utf8Path, unsigned codePage) 
     }
 #endif
 
-#if BML_RUNTIME_SDL
+#ifndef _WIN32
     (void) codePage;
     return {true, EnginePathStrategy::Utf8, std::string(utf8Path), {}};
 #else
+    std::string path(utf8Path);
+    if (path.find("://") == std::string::npos)
+        std::replace(path.begin(), path.end(), '/', '\\');
     const unsigned page = codePage == ActiveCodePage ? GetACP() : codePage;
-    if (page == CP_UTF8 || IsAsciiNoNul(utf8Path)) {
+    if (page == CP_UTF8 || IsAsciiNoNul(path)) {
         return {true,
                 page == CP_UTF8 ? EnginePathStrategy::Utf8 : EnginePathStrategy::ActiveCodePage,
-                std::string(utf8Path),
+                std::move(path),
                 {}};
     }
 
     std::wstring widePath;
-    if (!Widen(utf8Path, CP_UTF8, MB_ERR_INVALID_CHARS, widePath))
+    if (!Widen(path, CP_UTF8, MB_ERR_INVALID_CHARS, widePath))
         return MakePathFailure(utf8Path, "UTF-8 to UTF-16 conversion failed");
 
     std::string encoded;

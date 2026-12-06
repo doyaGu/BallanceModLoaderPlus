@@ -42,6 +42,15 @@ public:
             m_ResultPath = path;
 
         (void)context.Events().OnPostStartMenu([this] { m_MenuReady = true; });
+        m_TestMapFallback = std::getenv("BML_TEST_MAP_FALLBACK") != nullptr;
+        if (m_TestMapFallback) {
+            (void)context.Events().OnLoadObject([this](const BML::Mod::LoadObjectEvent &event) {
+                if (event.IsMap && event.Filename.ends_with("中文地图.nmo"))
+                    m_MapLoaded = !event.Objects.empty();
+            });
+            (void)context.Events().OnStartLevel([this] { m_MapLevelStarted = true; });
+            return;
+        }
         (void)context.Events().OnPreCommand([this](const BML::Mod::CommandEvent &event) {
             if (event.Name != "bml_probe_command")
                 return;
@@ -132,6 +141,10 @@ public:
         if (m_Finished)
             return;
         ++m_Frames;
+        if (m_TestMapFallback) {
+            CheckMapFallback();
+            return;
+        }
         CKContext *context = BML::Engine::BorrowContext(m_Context).Value();
         auto *window = static_cast<SDL_Window *>(context->GetMainWindow());
         const SDL_WindowID windowId = SDL_GetWindowID(window);
@@ -823,6 +836,21 @@ private:
         mouse.button.y = 1;
         return SDL_PushEvent(&key) && SDL_PushEvent(&mouse);
     }
+    void CheckMapFallback() {
+        if (m_MenuReady && !m_MapRequested) {
+            m_MapRequested = true;
+            auto requested = m_Context.Commands().Execute("map load \"中文地图.nmo\"");
+            if (!requested || requested.Value() != 0) {
+                Finish(false, "map-fallback-command");
+                return;
+            }
+        }
+        if (m_MapLoaded && m_MapLevelStarted)
+            Finish(true, "map-fallback-chinese-path");
+        else if (m_Frames > 600)
+            Finish(false, "map-fallback-level-timeout");
+    }
+
     void Finish(bool passed, const std::string &detail) {
         m_Finished = true;
         std::ostringstream result;
@@ -877,6 +905,8 @@ private:
     std::string m_ScriptPath, m_ScriptSource;
     int m_Frames = 0, m_PhysicsFrames = 0, m_Renders = 0, m_Phase = 0, m_Priority = 0;
     bool m_MenuReady = false, m_Finished = false;
+    bool m_TestMapFallback = false, m_MapRequested = false;
+    bool m_MapLoaded = false, m_MapLevelStarted = false;
 };
 } // namespace
 

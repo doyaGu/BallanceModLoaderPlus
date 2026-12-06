@@ -214,10 +214,9 @@ Behavior edits.
 **Custom Map Staging** — The private Custom Maps Module that owns prepared map
 files and their directories in UTF-8. It prioritizes an ASCII relative staging
 path under `BMLPlus.Staging/<session>/` resolved through `CKPathManager`, then
-falls back to `<temp>/Maps/`. On SDL (including Windows SDL), validated UTF-8
-paths pass directly to CK2; on retail Win32 Virtools, paths go through exact
-active-code-page round-trip verification and verified 8.3 short-path fallback,
-returning a UTF-8 diagnostic with the original path and failure boundary if
+falls back to `<temp>/Maps/`. Windows CK filesystem paths use exact
+active-code-page conversion and verified 8.3 short-path fallback. Other hosts
+pass validated UTF-8 to CK2. Staging returns a UTF-8 diagnostic with the original path and failure boundary if
 neither representation works. Cleanup removes only files owned by that staging
 instance and retains failed deletions for a later attempt.
 
@@ -227,7 +226,8 @@ long-lived wide/narrow duplicates). Windows OS file, watcher, and module
 adapters convert UTF-8 to UTF-16 at the Win32 boundary. Every `CKSTRING`
 entry/exit converts explicitly according to runtime (validated UTF-8 on SDL,
 explicit active-code-page transcoding on retail Win32) without guessing UTF-8
-from byte validity. `BML::ModDataPathRegistry` tracks `CKPathManager` search
+from byte validity. CK filesystem paths on Windows use the process code page
+for both runtimes. `BML::ModDataPathRegistry` tracks `CKPathManager` search
 paths by the exact encoded byte spelling registered with CK, refcounts shared
 owners, preserves engine preset paths, renames exclusively owned entries in
 place to preserve search priority, and retains previous registrations on

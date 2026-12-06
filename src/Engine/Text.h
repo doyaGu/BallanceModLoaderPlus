@@ -39,12 +39,12 @@ struct EnginePathResult {
     std::string Diagnostic;
 };
 
-// Encodes a UTF-8 filesystem path for CKPathManager / CKContext APIs.
-// On SDL (including Windows SDL), passes validated UTF-8 directly.
-// On retail Win32 Virtools, requires exact active-code-page round-trip,
-// falling back only to an existing 8.3 short path that passes the same check.
+// CK filesystem paths use the process code page on Windows and UTF-8 elsewhere.
+// Windows encoding falls back to an existing representable 8.3 path when needed.
 EnginePathResult EncodeEnginePath(std::string_view utf8Path,
                                   unsigned codePage = ActiveCodePage);
+std::string DecodeEnginePath(std::string_view native,
+                             unsigned codePage = ActiveCodePage);
 
 #ifdef BML_TEST
 struct EnginePathTestHooks {

@@ -21,22 +21,18 @@ std::string PathToUtf8(const fs::path &path) {
     return std::string(reinterpret_cast<const char *>(u8.data()), u8.size());
 }
 
-fs::path Utf8ToPath(const std::string &path) {
-    return fs::path(std::u8string_view(reinterpret_cast<const char8_t *>(path.data()), path.size()));
-}
-
 void WriteBytes(const fs::path &path, const std::string &content) {
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    ASSERT_TRUE(out.is_open()) << path.string();
+    ASSERT_TRUE(out.is_open()) << PathToUtf8(path);
     out.write(content.data(), static_cast<std::streamsize>(content.size()));
     ASSERT_TRUE(out.good());
 }
 
 std::string ReadBytes(const fs::path &path) {
     std::ifstream in(path, std::ios::binary);
-    EXPECT_TRUE(in.is_open()) << path.string();
+    EXPECT_TRUE(in.is_open()) << PathToUtf8(path);
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
@@ -86,13 +82,18 @@ protected:
         fs::remove_all(m_Root, ec);
         ASSERT_TRUE(fs::create_directories(m_Root, ec)) << ec.message();
 
-        m_SourceMap = m_Root / fs::path(u8"\u6d4b\u8bd5\u5730\u56fe") /
-                      fs::path(u8"\u5173\u5361.nmo");
+        m_SourceMap = m_Root / fs::u8path(u8"\u6d4b\u8bd5\u5730\u56fe") /
+                      fs::u8path(u8"\u5173\u5361.nmo");
         WriteBytes(m_SourceMap, "NMO_TEST_PAYLOAD_1234");
     }
 
     void TearDown() override {
         g_SimulatedShortDirUtf8.clear();
+        if (!m_PreviousDirectory.empty()) {
+            std::error_code error;
+            fs::current_path(m_PreviousDirectory, error);
+            EXPECT_FALSE(error) << error.message();
+        }
         if (m_Context) {
             CKCloseContext(m_Context);
             m_Context = nullptr;
@@ -104,15 +105,15 @@ protected:
     }
 
     void RegisterDataSearchPath(const fs::path &dir) {
-        std::string utf8 = PathToUtf8(dir);
-        if (!utf8.empty() && utf8.back() != '/' && utf8.back() != '\\') {
-#ifdef _WIN32
-            utf8 += '\\';
-#else
-            utf8 += '/';
+#if !BML_RUNTIME_SDL
+        // Retail CK2 resolves paths containing directories against the Player's
+        // working directory. Model a Player launched from its Bin directory.
+        m_PreviousDirectory = fs::current_path();
+        fs::current_path(dir);
 #endif
-        }
-        XString ckPath(utf8.c_str());
+        const auto native = BML::CKText::EncodeEnginePath(PathToUtf8(dir) + "/");
+        ASSERT_TRUE(native.Ok) << native.Diagnostic;
+        XString ckPath(native.EncodedPath.c_str());
         ASSERT_GE(m_PathManager->AddPath(DATA_PATH_IDX, ckPath), 0);
     }
 
@@ -120,6 +121,7 @@ protected:
     CKPathManager *m_PathManager = nullptr;
     fs::path m_Root;
     fs::path m_SourceMap;
+    fs::path m_PreviousDirectory;
 };
 
 TEST_F(MapStagingTest, PrefersRelativeStagingForNonAsciiSourceMap) {
@@ -142,7 +144,7 @@ TEST_F(MapStagingTest, PrefersRelativeStagingForNonAsciiSourceMap) {
     for (char ch : staged.LoadPath)
         EXPECT_LT(static_cast<unsigned char>(ch), 0x80u);
 
-    const fs::path stagedFile = stagingBase / Utf8ToPath(staged.LoadPath);
+    const fs::path stagedFile = stagingBase / std::filesystem::u8path(staged.LoadPath);
     ASSERT_TRUE(fs::exists(stagedFile));
     EXPECT_EQ(ReadBytes(stagedFile), "NMO_TEST_PAYLOAD_1234");
     EXPECT_FALSE(fs::exists(tempDir / "Maps"));
@@ -153,9 +155,9 @@ TEST_F(MapStagingTest, PrefersRelativeStagingForNonAsciiSourceMap) {
     EXPECT_FALSE(fs::exists(stagingBase / "BMLPlus.Staging"));
 }
 
-TEST_F(MapStagingTest, FallsBackToTempMapsAndPreservesUtf8OnSdl) {
+TEST_F(MapStagingTest, FallsBackToTempMapsWithNativePathEncoding) {
     const fs::path unsearchableBase = m_Root / "unregistered-bin";
-    const fs::path tempDir = m_Root / fs::path(u8"\u4e34\u65f6\u76ee\u5f55");
+    const fs::path tempDir = m_Root / fs::u8path(u8"\u4e34\u65f6\u76ee\u5f55");
     ASSERT_TRUE(fs::create_directories(unsearchableBase));
     ASSERT_TRUE(fs::create_directories(tempDir));
 
@@ -168,15 +170,13 @@ TEST_F(MapStagingTest, FallsBackToTempMapsAndPreservesUtf8OnSdl) {
     EXPECT_TRUE(error.empty());
     EXPECT_NE(staged.LoadPath.find("Maps"), std::string::npos);
 
-#if BML_RUNTIME_SDL
-    EXPECT_NE(staged.LoadPath.find("\xE4\xB8\xB4\xE6\x97\xB6\xE7\x9B\xAE\xE5\xBD\x95"),
-              std::string::npos);
-    std::string decodedStorage;
-    EXPECT_EQ(BML::CKText::Utf8Text(staged.LoadPath, decodedStorage), staged.LoadPath);
-#endif
-
-    const fs::path fallbackFile = Utf8ToPath(staged.LoadPath);
-    EXPECT_TRUE(fs::exists(fallbackFile));
+    const fs::path fallbackFile = std::filesystem::u8path(
+        BML::CKText::DecodeEnginePath(staged.LoadPath));
+    ASSERT_TRUE(fs::exists(fallbackFile));
+    EXPECT_EQ(ReadBytes(fallbackFile), "NMO_TEST_PAYLOAD_1234");
+    const fs::path ownedFile = tempDir / "Maps" / fallbackFile.filename();
+    ASSERT_TRUE(fs::exists(ownedFile));
+    EXPECT_TRUE(fs::equivalent(ownedFile, fallbackFile));
 
     EXPECT_TRUE(staging.Complete(2, CustomMap::StagedMapCompletion::Loaded));
     staging.Shutdown();
@@ -185,7 +185,7 @@ TEST_F(MapStagingTest, FallsBackToTempMapsAndPreservesUtf8OnSdl) {
 }
 
 TEST_F(MapStagingTest, SimulatedRetailWin32UsesShortPathAndReportsDualFailureDiagnostics) {
-    const fs::path tempDir = m_Root / fs::path(u8"\u4e34\u65f6\u76ee\u5f55");
+    const fs::path tempDir = m_Root / fs::u8path(u8"\u4e34\u65f6\u76ee\u5f55");
     const fs::path shortDir = m_Root / "SHORT83";
     ASSERT_TRUE(fs::create_directories(tempDir));
     ASSERT_TRUE(fs::create_directories(shortDir));
@@ -248,22 +248,22 @@ TEST_F(MapStagingTest, ShutdownRemovesOnlyManagedFilesAndLeavesUnrelatedFilesUnt
     CustomMap::MapStaging staging;
     staging.InitializeWithStagingBaseForTest(PathToUtf8(stagingBase), {});
 
-    const fs::path rootUnmanaged = Utf8ToPath(staging.RootDirectory()) / "unrelated.txt";
-    const fs::path sessionUnmanaged = Utf8ToPath(staging.SessionDirectory()) / "keep-me.nmo";
+    const fs::path rootUnmanaged = std::filesystem::u8path(staging.RootDirectory()) / "unrelated.txt";
+    const fs::path sessionUnmanaged = std::filesystem::u8path(staging.SessionDirectory()) / "keep-me.nmo";
     WriteBytes(rootUnmanaged, "do not delete root");
     WriteBytes(sessionUnmanaged, "do not delete session");
 
     CustomMap::StagedMap first;
     std::string error;
     ASSERT_TRUE(staging.Prepare(PathToUtf8(m_SourceMap), 10, m_PathManager, first, error)) << error;
-    const fs::path firstFile = stagingBase / Utf8ToPath(first.LoadPath);
+    const fs::path firstFile = stagingBase / std::filesystem::u8path(first.LoadPath);
     ASSERT_TRUE(fs::exists(firstFile));
     ASSERT_TRUE(staging.Complete(10, CustomMap::StagedMapCompletion::Retained));
 
     CustomMap::StagedMap second;
     ASSERT_TRUE(staging.Prepare(PathToUtf8(m_SourceMap), 11, m_PathManager, second, error))
         << error;
-    const fs::path secondFile = stagingBase / Utf8ToPath(second.LoadPath);
+    const fs::path secondFile = stagingBase / std::filesystem::u8path(second.LoadPath);
     ASSERT_TRUE(fs::exists(secondFile));
 
     staging.Shutdown();
@@ -289,7 +289,7 @@ TEST_F(MapStagingTest, LeavesPreexistingFallbackDirectoryAndFileIntact) {
     ASSERT_TRUE(fs::create_directory(maps));
     const auto source = PathToUtf8(m_SourceMap);
     const auto name = CustomMapLoad::MakeTempFileNameUtf8(utils::ResolvePathUtf8(source), ".nmo", 1);
-    const auto existing = maps / Utf8ToPath(name);
+    const auto existing = maps / std::filesystem::u8path(name);
     WriteBytes(existing, "previous file");
     staging.InitializeWithStagingBaseForTest({}, PathToUtf8(temp));
 

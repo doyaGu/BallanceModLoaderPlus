@@ -456,10 +456,7 @@ bool CustomMaps::BeginLoad(const std::string &path, LoadOrigin origin,
             return false;
         }
         stagedAttempt = stagedMap.Attempt;
-        // Decode the engine-encoded staged path according to runtime encoding
-        // (UTF-8 on SDL, active code page on retail Win32) for Behavior values.
-        std::string filenameStorage;
-        std::string filename(BML::CKText::Utf8Text(stagedMap.LoadPath, filenameStorage));
+        const std::string filename = BML::CKText::DecodeEnginePath(stagedMap.LoadPath);
 
         int level = m_LevelNumber->GetInteger();
         if (level < 1 || level > 13) {

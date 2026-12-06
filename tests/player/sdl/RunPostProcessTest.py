@@ -115,6 +115,16 @@ def run(args):
             env["CKAS_SELFTEST_MARKER"] = str(directory / "ckas-self-test.txt")
         if args.benchmark_api:
             env["BML_BENCHMARK_API"] = "1"
+        if args.fallback_map:
+            maps = runtime / "ModLoader" / "Maps"
+            maps.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(args.fallback_map, maps / "\u4e2d\u6587\u5730\u56fe.nmo")
+            (player.parent / "BMLPlus.Staging").write_text("occupied\n", encoding="ascii")
+            temp = directory / "temp-\u00e9"
+            temp.mkdir()
+            env.update(TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp), BML_TEST_MAP_FALLBACK="1")
+        else:
+            env.pop("BML_TEST_MAP_FALLBACK", None)
         with (directory / "player-output.log").open("wb") as log:
             process = subprocess.Popen([str(player)], cwd=player.parent, env=env,
                                        stdout=log, stderr=subprocess.STDOUT)
@@ -186,6 +196,10 @@ def run(args):
         if not (result["passed"] and exit_code == 0 and result["unloaded"] and result["clean_shutdown"]
                 and result["probe_sha256"] == result["staged_sha256"]):
             raise RuntimeError(f"PostProcess regression: {result}")
+        if args.fallback_map and (
+                result.get("detail") != "map-fallback-chinese-path" or
+                "map load: loaded \u4e2d\u6587\u5730\u56fe.nmo" not in log):
+            raise RuntimeError(f"Custom map fallback did not load; logs: {directory}")
         if args.dump_api:
             if not (directory / "bml-script-api.as").is_file():
                 raise RuntimeError("API export missing; rebuild the probe with matching CKAngelScript headers")
@@ -214,6 +228,8 @@ if __name__ == "__main__":
                         help="Exercise extension registration and teardown without script modules")
     parser.add_argument("--ckas-self-test", action="store_true",
                         help="Require CKAngelScript startup self-tests in the same Player")
+    parser.add_argument("--fallback-map", type=lambda p: Path(p).resolve(),
+                        help="A playable map fixture to load through a Unicode temp directory")
     parser.add_argument("--benchmark-api", action="store_true", help="Measure common SDK calls in Player")
     arguments = parser.parse_args()
     if arguments.tutorial_examples:

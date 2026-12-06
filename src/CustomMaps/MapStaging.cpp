@@ -41,11 +41,6 @@ bool IsAsciiPath(std::string_view text) noexcept {
     return true;
 }
 
-std::filesystem::path Utf8ToFsPath(const std::string &path) {
-    return std::filesystem::path(
-        std::u8string_view(reinterpret_cast<const char8_t *>(path.data()), path.size()));
-}
-
 bool DeleteOwnedFile(const std::string &path) {
     if (path.empty())
         return true;
@@ -54,7 +49,7 @@ bool DeleteOwnedFile(const std::string &path) {
 
 bool EnsureStagingDirectory(const std::string &directory, bool &owned) {
     std::error_code error;
-    const auto path = Utf8ToFsPath(directory);
+    const auto path = std::filesystem::u8path(directory);
     if (std::filesystem::create_directories(path, error)) {
         owned = true;
         return true;
@@ -63,11 +58,11 @@ bool EnsureStagingDirectory(const std::string &directory, bool &owned) {
 }
 
 bool CopyNewFile(const std::string &source, const std::string &destination) {
-    std::ifstream input(Utf8ToFsPath(source), std::ios::binary);
+    std::ifstream input(std::filesystem::u8path(source), std::ios::binary);
     if (!input)
         return false;
 #ifdef _WIN32
-    std::FILE *output = ::_wfopen(Utf8ToFsPath(destination).c_str(), L"wbx");
+    std::FILE *output = ::_wfopen(std::filesystem::u8path(destination).c_str(), L"wbx");
 #else
     std::FILE *output = std::fopen(destination.c_str(), "wbx");
 #endif
