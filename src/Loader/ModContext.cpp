@@ -53,7 +53,11 @@ namespace {
     constexpr wchar_t kShellStateFileName[] = L"CommandBar.shell.json";
 
     using BML::Platform::ModuleFromAddress;
-    std::wstring ResolveGameDirectoryFromExecutable(const std::wstring &executablePath) {
+    // The game folder holds ModLoader: the executable's folder in the flat
+    // layout, the parent of Bin, or the Resources of a macOS app that embeds
+    // the game data. An app without game data keeps it in a per-user folder,
+    // which also takes the Loader, in its Managers, outside the signed app.
+    std::wstring ResolveGameDirectory(const std::wstring &executablePath, const std::wstring &loaderPath) {
         if (executablePath.empty())
             return {};
 
@@ -65,7 +69,9 @@ namespace {
         if (utils::GetFileNameW(executableDirectory) == L"MacOS" &&
             utils::FileExistsW(utils::CombinePathW(parentDirectory, L"Info.plist")) &&
             utils::DirectoryExistsW(bundleResources)) {
-            return bundleResources;
+            if (loaderPath.empty() || utils::FileExistsW(utils::CombinePathW(bundleResources, L"base.cmo")))
+                return bundleResources;
+            return utils::GetParentDirectoryW(utils::GetParentDirectoryW(loaderPath));
         }
         return parentDirectory;
     }
@@ -1976,7 +1982,9 @@ void ModContext::OnPostLifeUp() {
 
 void ModContext::InitDirectories() {
     m_WorkingDir = utils::GetCurrentDirectoryUtf8();
-    const std::wstring gameDirW = ResolveGameDirectoryFromExecutable(utils::GetExecutablePathW());
+    const std::wstring gameDirW = ResolveGameDirectory(
+        utils::GetExecutablePathW(),
+        utils::Utf8ToUtf16(BML::Platform::ModulePath(reinterpret_cast<const void *>(&BML_GetModContext))));
     m_GameDir = utils::Utf16ToUtf8(gameDirW);
 
     // Set up loader directory
