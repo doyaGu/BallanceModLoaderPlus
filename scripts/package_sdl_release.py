@@ -211,6 +211,8 @@ def write_zip(path: Path, files: dict[str, Path]) -> None:
 def tar_entry(info: tarfile.TarInfo) -> tarfile.TarInfo:
     info.uid = info.gid = 0
     info.uname = info.gname = ""
+    if info.name.split("/")[-2:] == ["ModLoader", "uninstall.sh"]:
+        info.mode = 0o755
     return info
 
 
