@@ -28,7 +28,21 @@ build this branch against the matching Ballanced `sdl` sources.
 
 ## Runtime and SDK
 
-Extract the **runtime** into the game root. The Loader goes in `Managers` on SDL and `BuildingBlocks` on Virtools,
+Each SDL release has, per platform, a setup and an archive with the Loader and
+the bundled Mods, for the modular Ballance of the
+[Ballanced releases](https://github.com/doyaGu/Ballanced/releases):
+
+| File | Use |
+| --- | --- |
+| `BMLPlus-<version>-sdl-<platform>-<arch>-setup.exe`, `.run`, `.pkg` | Adds BML+ to Ballance and updates it; keeps your Mods, settings and maps |
+| `BMLPlus-<version>-sdl-<platform>-<arch>.zip` (`.tar.gz` on Linux) | The same files to copy in by hand; its `README.txt` has the steps |
+| `BMLPlus-SDK-<version>-sdl-<platform>-<arch>.zip` | The development package for Mod authors |
+
+On Windows and Linux BML+ goes into the Ballance folder; on macOS it goes into
+the game folder `~/Library/Application Support/Ballance/Game`, outside
+Ballance.app. `ModLoader/installed-files.txt` lists the files of the package;
+updates and uninstalling remove only those.
+The Loader goes in `Managers` on SDL and `BuildingBlocks` on Virtools,
 CKAngelScript in `BuildingBlocks`, and Mods in `ModLoader/Mods`. Keep Player's
 CK2, VxMath and SDL libraries. An SDK is a separate development package; do not
 extract it over a game installation.

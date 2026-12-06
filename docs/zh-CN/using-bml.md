@@ -10,10 +10,27 @@ Mod 还需匹配依赖的编译器、运行库和配置 ABI。原版 Player 的�
 使用匹配的完整运行时包；没有配套包时按[参与开发](contributing.md)从对应 Ballanced
 基线构建。[支持与验证](validation.md)区分已验收和未运行的目标。
 
-## 安装到游戏根目录
+## 用安装程序安装
+
+BML+ 需要 modular 版 Ballance，static 版无法加载它。关闭 Ballance 后运行对应平台的安装程序：
+
+- **Windows**：`BMLPlus-<版本>-sdl-windows-<架构>-setup.exe` 会找到 Ballance 安装程序
+  安装的文件夹并把 BML+ 装进去，不需要管理员权限。之后可在“设置 > 应用”中卸载 BML+。
+- **Linux**：`sh BMLPlus-<版本>-sdl-linux-<架构>-setup.run` 安装到
+  `~/.local/share/Ballance`，或 `--prefix` 指定的文件夹。`ModLoader/uninstall.sh` 用于卸载。
+- **macOS**：`BMLPlus-<版本>-sdl-macos-<架构>-setup.pkg` 安装到游戏文件夹
+  `~/Library/Application Support/Ballance/Game`（0.2.0 之后的 Ballance 版本使用该文件夹），
+  不修改 Ballance.app。该文件夹中的 `ModLoader/uninstall.sh` 用于卸载。
+
+运行新版本的安装程序即可更新。每个包在 `ModLoader/installed-files.txt` 中列出自己的文件，
+更新和卸载只删除这些文件，Ballance 以及你添加的 Mod、设置和地图都会保留。
+
+## 手动安装到游戏根目录
 
 关闭 Player 并备份。根目录包含 `base.cmo`、游戏资源和 `Bin/Player` 或根目录的
-`Player`；Windows 使用 `Player.exe`。在这一层解压运行时并保留目录结构：
+`Player`；Windows 使用 `Player.exe`。macOS 应用的根目录是
+`~/Library/Application Support/Ballance/Game`。把发行压缩包中的文件夹复制到这一层并保留目录结构，
+具体命令见压缩包中的 `README.txt`：
 
 | 位置 | 用途 |
 | --- | --- |
@@ -85,9 +102,12 @@ Ctrl+Y 粘贴，Ctrl+L 清除消息板。不完整的引号或尾随 `&&` 会进
 
 按 [Updater 和 doctor](updater-sdl.md)执行更新、诊断、回滚。更新或回滚前关闭 Player。
 通道按目标区分并校验签名，保留用户 Mod 和配置；doctor 不能替代游戏启动验收。
-手动更新也必须使用匹配的完整运行时，不用 SDK 覆盖游戏。
+运行新版本的安装程序也会更新 BML+。手动更新必须使用匹配的完整发行压缩包，不用 SDK 覆盖游戏。
+Updater 暂不支持 macOS 应用的游戏文件夹，请在 macOS 上使用安装程序。
 
-卸载时关闭 Player，移除 Managers 中的 Loader 和它拥有的运行时文件；保留
+卸载时关闭 Player。用安装程序安装的，在 Windows 的“设置 > 应用”中卸载，或在 Linux 和 macOS
+上运行 `ModLoader/uninstall.sh`，它们会保留你的 Mod、设置和地图。否则删除
+`ModLoader/installed-files.txt` 列出的文件，或移除 Managers 中的 Loader 和它拥有的运行时文件；保留
 `ModLoader` 可以保留 Mod/设置。其他游戏内容依赖脚本插件时不要删除它；不要删除
 Player 的 CK2、VxMath 或 SDL。
 

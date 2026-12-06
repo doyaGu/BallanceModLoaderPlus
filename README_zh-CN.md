@@ -25,7 +25,19 @@ BML+ **0.4.0** 为 **Ballanced 的 SDL Player** 和 Win32 **BallancePlayer 0.3.9
 
 ## 运行时与 SDK
 
-**运行时**解压到游戏根目录。SDL Loader 位于 `Managers`，Virtools Loader 位于 `BuildingBlocks`。CKAngelScript 位于
+SDL 版每个平台发布一个安装程序和一个包含 Loader 与自带 Mod 的压缩包，适用于
+[Ballanced 发行版](https://github.com/doyaGu/Ballanced/releases)中的 modular 版 Ballance：
+
+| 文件 | 用途 |
+| --- | --- |
+| `BMLPlus-<版本>-sdl-<平台>-<架构>-setup.exe`、`.run`、`.pkg` | 为 Ballance 安装并更新 BML+，保留你的 Mod、设置和地图 |
+| `BMLPlus-<版本>-sdl-<平台>-<架构>.zip`（Linux 为 `.tar.gz`） | 相同文件，用于手动复制；步骤见其中的 `README.txt` |
+| `BMLPlus-SDK-<版本>-sdl-<平台>-<架构>.zip` | 供 Mod 作者使用的开发包 |
+
+Windows 和 Linux 上 BML+ 安装到 Ballance 文件夹；macOS 上安装到游戏文件夹
+`~/Library/Application Support/Ballance/Game`，不修改 Ballance.app。
+`ModLoader/installed-files.txt` 列出包内文件，更新和卸载只删除这些文件。
+SDL Loader 位于 `Managers`，Virtools Loader 位于 `BuildingBlocks`。CKAngelScript 位于
 `BuildingBlocks`，Mod 位于 `ModLoader/Mods`。保留 Player 自带的 CK2、VxMath 和 SDL。
 SDK 是独立开发包，不要覆盖到游戏目录。
 

@@ -10,7 +10,7 @@ The [build workflow](.github/workflows/build.yml) currently runs standalone SDK,
 CLI and UI framework contracts on Windows, Linux and macOS. The manually
 dispatched [SDL release acceptance workflow](.github/workflows/sdl-release.yml)
 builds Windows x64 and Linux x64 on matching `bml-release` self-hosted runners.
-It uploads runtime, SDK and Mods archives after testing those artifacts.
+It uploads the setup, the player archive and the SDK after testing them.
 The [docs workflow](.github/workflows/docs.yml)
 strictly builds both languages and uploads a site artifact; it reserves `/updates`
 for updater metadata. Release publication and production signing are separate steps.
@@ -18,13 +18,15 @@ for updater metadata. Release publication and production signing are separate st
 Set `BML_RELEASE_PLAYER` on each native runner to a complete matching Player
 fixture. Set `BML_RELEASE_CMAKE_PREFIX_PATH` to the CMake prefixes for its NeMo2
 and SDL3 SDKs and any separately installed libcurl development package. The
-Windows runner needs Git Bash and Visual Studio 2022 with the x64 C++ tools.
+Windows runner needs Git Bash, Visual Studio 2022 with the x64 C++ tools and
+NSIS, with `makensis` on PATH, for the setup.
 The Linux runner needs Ninja and usable X11 and Wayland sessions. Both need
 CMake, Python, a renderer and game data. Set BML_RELEASE_CKANGELSCRIPT_ROOT to
 the reviewed dual-runtime CKAngelScript checkout. The workflow builds it against
 the same engine and runs SDK consumers, signed updater tests and Player probes.
-It uses a dedicated test key for apply and rollback. Only the three BML archives
-are uploaded as workflow artifacts.
+It uses a dedicated test key for apply and rollback, and installs, updates and
+uninstalls the setup in a copy of the Player. Only the BML packages are uploaded
+as workflow artifacts.
 
 ## Freeze the source and acceptance record
 
@@ -57,7 +59,7 @@ workflow profiles. Verify that modules reuse Player's SDL and staging preserves
 module bytes and signatures. Check unload failure, retained callbacks, invalid
 handles, world reset, duplicate IDs and missing/incompatible embedded ABI metadata.
 
-## Stage runtime, SDK and Mods separately
+## Stage and package the release
 
 Build with the selected configuration and `BML_BUILD_MODS=ON`; build updater tools
 with `BML_BUILD_UPDATER=ON`. The SDL updater uses libcurl and the Win32 Virtools
@@ -71,19 +73,33 @@ cmake --install build/sdl-release --config Release \
   --prefix /path/to/disposable-game --component BMLRuntime
 python scripts/package_sdl_release.py --stage /path/to/disposable-game \
   --install-manifest build/sdl-release/install_manifest_BMLRuntime.txt \
-  --sdk /path/to/sdk --output /path/to/review-archives
+  --sdk /path/to/sdk --output /path/to/review-archives --require-setup
 ```
 
-The SDK installation's `Mods` directory contains the enabled in-tree Mod packages
-(each `.bmodp` embeds its ABI metadata). The archiver places them under `ModLoader/Mods` in the
-separate Mods ZIP. The runtime ZIP includes the Updater when it was built.
+For `<label>` = `<version>-<runtime>-<platform>-<architecture>`, it writes:
+
+| Package | Contents |
+| --- | --- |
+| `BMLPlus-<label>-setup.exe`, `.run` or `.pkg` | Adds the payload to an installed modular Ballance: NSIS on Windows, a self-extracting shell script on Linux, a macOS Installer package for the user's game folder |
+| `BMLPlus-<label>.zip` (`.tar.gz` on Linux) | The payload in one folder of the same name, with `README.txt` |
+| `BMLPlus-SDK-<label>.zip` | The SDK installation without its Mods |
+
+The payload is the runtime component, the enabled in-tree Mod packages of the
+SDK installation's `Mods` directory under `ModLoader/Mods` (each `.bmodp` embeds
+its ABI metadata), `ModLoader/Licenses/BMLPlus.txt`, `ModLoader/uninstall.sh` on
+Linux and macOS, and `ModLoader/installed-files.txt`. That list names the
+payload's files, then its folders deepest first, ending in a separator; setups
+and uninstallers remove only those. The payload includes the Updater when it
+was built, except on macOS, whose app keeps Player apart from the game folder.
+`--require-setup` fails when the setup cannot be built: the Windows setup needs
+`makensis`, the macOS one `pkgbuild`. Setups exist only for the SDL runtime.
 
 The runtime prefix is an isolated copy of the **matching complete Player**, with
 host SDL available for macOS fixup. Keep CK2/VxMath/SDL supplied by Player. The
 component manifest selects BML-owned files from that tree; do not make a dynamic
 BML update out of Player, engine libraries or user files.
 
-Keep runtime, SDK and Mods archives distinct. Test SDK relocation; preserve
+Keep the SDK apart from the player packages. Test SDK relocation; preserve
 POSIX executable modes, Linux load paths and macOS install names/signatures.
 Perform distribution signing after build fixups. Launch a fresh unpacked runtime
 on each accepted target. Do not ship user configuration as package defaults.

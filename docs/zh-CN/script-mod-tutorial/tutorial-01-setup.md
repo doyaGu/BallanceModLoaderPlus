@@ -37,10 +37,12 @@ Windows Player 带 `.exe`。目录名、资源名和扩展名须保持大小写�
 ## 安装配套运行时
 
 1. 准备能正常运行的完整 Ballanced SDL 游戏目录，先确认它能加载原有资源。
-2. 选择与 Player 平台、架构、动态链接方式和引擎 ABI 匹配的 BML+ 运行时包。
-   不要把原 Windows 包或另一个架构的文件混进来。
-3. 把包内 `Managers`、`BuildingBlocks`、`ModLoader` 等目录合并到游戏根目录。
-   `BMLPlus-<版本>/Managers` 多套一层时，Player 不会找到它。
+2. 运行与 Player 平台和架构匹配的 BML+ 安装程序
+   `BMLPlus-<版本>-sdl-<平台>-<架构>-setup`，它会把 BML+ 装进游戏目录。
+   手动安装时选择匹配的发行压缩包，不要把原 Windows 包或另一个架构的文件混进来。
+3. 手动安装时，把压缩包中 `BMLPlus-<版本>-…` 文件夹里的 `Managers`、`BuildingBlocks`、
+   `ModLoader` 等目录合并到游戏根目录。多套一层 `BMLPlus-<版本>/Managers` 时，
+   Player 不会找到它。
 4. 保留自己的配置和 Mods。不要另复制 SDK 的 SDL、CK2 或 VxMath 动态库进游戏。
 5. 启动 Player，检查 Loader 界面和 `ModLoader/ModLoader.log`。日志应表明 BML
    启动成功，脚本宿主没有 `ckas-host` 错误。

@@ -12,11 +12,33 @@ Use a complete matching runtime package. If none is available, follow
 [Contributing](contributing.md) to build one against the exact Ballanced baseline.
 See [Support and validation](validation.md) for tested and untested targets.
 
-## Install into the game root
+## Install with the setup
+
+BML+ needs the modular Ballance; the static variant cannot load it. Close
+Ballance and run the setup for your platform:
+
+- **Windows**: `BMLPlus-<version>-sdl-windows-<arch>-setup.exe` finds the folder
+  that the Ballance setup installed and adds BML+ there, without administrator
+  rights. BML+ appears in Settings > Apps, where it can be uninstalled.
+- **Linux**: `sh BMLPlus-<version>-sdl-linux-<arch>-setup.run` installs into
+  `~/.local/share/Ballance`, or into the folder given with `--prefix`.
+  `ModLoader/uninstall.sh` removes it again.
+- **macOS**: `BMLPlus-<version>-sdl-macos-<arch>-setup.pkg` installs into the game
+  folder `~/Library/Application Support/Ballance/Game`, which Ballance.app
+  uses from the Ballance release after 0.2.0. The app itself stays unchanged.
+  `ModLoader/uninstall.sh` in that folder removes it again.
+
+Run a newer setup to update. Each package lists its files in
+`ModLoader/installed-files.txt`; updates and uninstalling remove only those,
+so Ballance and the Mods, settings and maps you added stay.
+
+## Install into the game root by hand
 
 Close Player and keep a backup. The root contains `base.cmo`, game resources and
-either `Bin/Player` or a flat `Player` executable (`Player.exe` on Windows).
-Extract the runtime at that root, preserving its directories:
+either `Bin/Player` or a flat `Player` executable (`Player.exe` on Windows). For
+the macOS app it is `~/Library/Application Support/Ballance/Game`. Copy the
+folders of the release archive into that root, preserving its directories; the
+archive's `README.txt` has the commands:
 
 | Location | Purpose |
 | --- | --- |
@@ -135,12 +157,18 @@ Use [Updater and doctor](updater-sdl.md). Close Player before update or rollback
 Channels are target-specific, signed, and preserve user Mods/configuration.
 Doctor is a diagnostic tool, not a substitute for launching the game.
 
-A manual update also uses the matching complete runtime package. Preserve user
-configuration, keep Player's engine/SDL and do not overlay an unrelated SDK.
+A newer setup also updates BML+. A manual update uses the matching complete
+release archive. Preserve user configuration, keep Player's engine/SDL and do
+not overlay an unrelated SDK. The Updater does not handle the macOS app's game
+folder yet; use the setup there.
 
 ## Uninstall
 
-Close Player. Remove the Loader from Managers and its owned runtime files.
+Close Player. If a setup installed BML+, uninstall it from Settings > Apps on
+Windows or run `ModLoader/uninstall.sh` on Linux and macOS; they keep your Mods,
+settings and maps. Otherwise remove the files that
+`ModLoader/installed-files.txt` lists, or the Loader from Managers and its owned
+runtime files.
 Keep `ModLoader` if you want to retain Mods and settings. Remove the script
 plugin only if it is not needed by other game content. Do not remove Player's
 CK2, VxMath or SDL.
