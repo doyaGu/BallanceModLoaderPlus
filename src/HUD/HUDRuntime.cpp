@@ -6,6 +6,9 @@
 #include "Loader/ModContext.h"
 #include "Config/Config.h"
 #include "BML/Version.h"
+#include "BML/Guids/TT_Toolbox_RT.h"
+
+std::unordered_map<CKContext *, HUDRuntime *> HUDRuntime::s_GameplayTimerOwners;
 
 int HUDRuntime::BitIndexForElement(int elementBit) noexcept {
     switch (elementBit) {
@@ -142,6 +145,7 @@ void HUDRuntime::OnLoad(ModContext &bml) {
 }
 
 void HUDRuntime::OnUnload() {
+    UnbindGameplayTimer();
     ClearAllOverrides();
     m_InLevel = false;
     m_TitleElement = nullptr;
@@ -151,9 +155,64 @@ void HUDRuntime::OnUnload() {
     m_BML = nullptr;
 }
 
-void HUDRuntime::OnTick(uint32_t gameTick, float gameDeltaMilliseconds,
-                        bool hasGameplayTimer) {
-    if (!hasGameplayTimer || m_SRTimer.UsesManualClock())
+void HUDRuntime::OnLoadScript(CKBehavior &script) {
+    if (!m_BML || !script.GetName() || std::strcmp(script.GetName(), "Gameplay_Energy") != 0)
+        return;
+    auto *ckContext = m_BML->GetCKContext();
+    for (int index = 0; index < script.GetSubBehaviorCount(); ++index) {
+        CKBehavior *timer = script.GetSubBehavior(index);
+        if (!timer || timer->GetPrototypeGuid() != TT_TOOLBOX_RT_TT_TIMER)
+            continue;
+        CKBEHAVIORFCT function = timer->GetFunction();
+        if (!function || function == &ExecuteGameplayTimer)
+            return;
+        UnbindGameplayTimer();
+        if (!s_GameplayTimerOwners.try_emplace(ckContext, this).second)
+            return;
+        m_GameplayTimer = m_BML->ObjectRefs().Issue(timer);
+        m_GameplayTimerFunction = function;
+        timer->SetFunction(&ExecuteGameplayTimer);
+        return;
+    }
+}
+
+CKBehavior *HUDRuntime::GetGameplayTimer() const {
+    auto *timer = m_BML ? CKBehavior::Cast(m_BML->ObjectRefs().Resolve(m_GameplayTimer)) : nullptr;
+    return timer && timer->GetFunction() == &ExecuteGameplayTimer ? timer : nullptr;
+}
+
+void HUDRuntime::UnbindGameplayTimer() {
+    if (auto *timer = GetGameplayTimer())
+        timer->SetFunction(m_GameplayTimerFunction);
+    if (m_GameplayTimerFunction && m_BML)
+        s_GameplayTimerOwners.erase(m_BML->GetCKContext());
+    m_GameplayTimer = {};
+    m_GameplayTimerFunction = nullptr;
+}
+
+int HUDRuntime::ExecuteGameplayTimer(const CKBehaviorContext &context) {
+    const auto owner = s_GameplayTimerOwners.find(context.Context);
+    HUDRuntime *hud = owner != s_GameplayTimerOwners.end() ? owner->second : nullptr;
+    if (!hud || hud->GetGameplayTimer() != context.Behavior) {
+        auto *prototype = context.Behavior->GetPrototype();
+        CKBEHAVIORFCT function = prototype ? prototype->GetFunction() : nullptr;
+        return function && function != &ExecuteGameplayTimer ? function(context) : CKBR_OK;
+    }
+
+    // Observe the inputs before TT_Timer consumes them. Running on this node
+    // also preserves the order if the graph invokes it twice in one CK tick.
+    unsigned inputs = 0;
+    for (int index = 0; index < 4; ++index) {
+        if (context.Behavior->IsInputActive(index))
+            inputs |= 1u << index;
+    }
+    const int result = hud->m_GameplayTimerFunction(context);
+    hud->UpdateGameplayTimer(inputs, context.DeltaTime);
+    return result;
+}
+
+void HUDRuntime::OnTick(uint32_t gameTick, float gameDeltaMilliseconds) {
+    if (!GetGameplayTimer() || m_SRTimer.UsesManualClock())
         m_SRTimer.Update(gameTick, gameDeltaMilliseconds);
 
     UpdateCheatState(m_BML && m_BML->IsCheatEnabled());
@@ -175,6 +234,8 @@ void HUDRuntime::OnMenuStart() {
 }
 
 void HUDRuntime::OnLevelStart() {
+    if (!GetGameplayTimer())
+        ResetSRTimer();
     m_InLevel = true;
     ApplySettings(OnLevelInit);
     RefreshEffectiveVisibility();
@@ -311,8 +372,20 @@ void HUDRuntime::RefreshEffectiveVisibility() {
     }
 }
 
-void HUDRuntime::StartSRTimer(uint32_t gameTick) {
-    m_SRTimer.Start(gameTick);
+void HUDRuntime::OnGameplayClockActivity(bool active) {
+    if (!GetGameplayTimer()) {
+        if (active)
+            StartSRTimer();
+        else
+            PauseSRTimer();
+    }
+}
+
+void HUDRuntime::StartSRTimer() {
+    auto *manager = m_BML ? m_BML->GetTimeManager() : nullptr;
+    if (!manager)
+        return;
+    m_SRTimer.Start(manager->GetMainTickCount());
     UpdateSRTimerFade();
 }
 

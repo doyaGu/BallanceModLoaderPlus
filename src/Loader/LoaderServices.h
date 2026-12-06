@@ -122,10 +122,6 @@ private:
 
     void OnUiDraw_Menu();
 
-    void BindGameplayTimer(CKBehavior *script);
-    void UnbindGameplayTimer();
-    CKBehavior *GetGameplayTimer() const;
-    static int ExecuteGameplayTimer(const CKBehaviorContext &context);
 
     ModContext &m_Context;
     Logger m_Logger{"BML"};
@@ -134,9 +130,6 @@ private:
 
     CKContext *m_CKContext = nullptr;
     CKTimeManager *m_TimeManager = nullptr;
-    CK_ID m_GameplayTimer = 0;
-    CKBEHAVIORFCT m_GameplayTimerFunction = nullptr;
-    static std::unordered_map<CKContext *, LoaderServices *> s_GameplayTimerOwners;
 
     HUDRuntime m_HUD;
     CustomMaps m_CustomMaps;

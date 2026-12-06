@@ -13,7 +13,6 @@
 #include "AngelScript/ScriptDevToolsService.h"
 #endif
 #include "Api/BuiltinCapabilities.h"
-#include "BML/Guids/TT_Toolbox_RT.h"
 #include "BML/Version.h"
 #include "CKBehaviorPrototype.h"
 #include "Config/BMLConfigMigration.h"
@@ -103,8 +102,6 @@ void CollectGameFontRoles(const Behavior::Graph &graph,
 }
 
 } // namespace
-
-std::unordered_map<CKContext *, LoaderServices *> LoaderServices::s_GameplayTimerOwners;
 
 LoaderServices::LoaderServices(ModContext &context)
     : m_Context(context),
@@ -311,7 +308,6 @@ bool LoaderServices::StopFeatures() try {
         m_Feature = Feature::Hud;
         [[fallthrough]];
     case Feature::Hud:
-        UnbindGameplayTimer();
         m_HUD.OnUnload();
         m_Feature = Feature::Console;
         [[fallthrough]];
@@ -358,13 +354,11 @@ void LoaderServices::OnLoadScript(CKBehavior *script) {
     if (!script)
         return;
     m_CustomMaps.OnLoadScript(script);
+    m_HUD.OnLoadScript(*script);
 
     const char *name = script->GetName();
     if (!name)
         return;
-
-    if (!std::strcmp(name, "Gameplay_Energy"))
-        BindGameplayTimer(script);
 
     if (!std::strcmp(name, "Menu_Init"))
         OnEditScript_Menu_MenuInit(script);
@@ -373,66 +367,11 @@ void LoaderServices::OnLoadScript(CKBehavior *script) {
         m_ModsMenuEntry.Load(m_Behavior, script, m_Context, m_Logger);
 }
 
-void LoaderServices::BindGameplayTimer(CKBehavior *script) {
-    for (int index = 0; index < script->GetSubBehaviorCount(); ++index) {
-        CKBehavior *timer = script->GetSubBehavior(index);
-        if (!timer || timer->GetPrototypeGuid() != TT_TOOLBOX_RT_TT_TIMER)
-            continue;
-        CKBEHAVIORFCT function = timer->GetFunction();
-        if (!function || function == &ExecuteGameplayTimer)
-            return;
-        UnbindGameplayTimer();
-        if (!s_GameplayTimerOwners.try_emplace(m_CKContext, this).second)
-            return;
-        m_GameplayTimer = timer->GetID();
-        m_GameplayTimerFunction = function;
-        timer->SetFunction(&ExecuteGameplayTimer);
-        return;
-    }
-}
-
-CKBehavior *LoaderServices::GetGameplayTimer() const {
-    if (!m_GameplayTimer || !m_CKContext)
-        return nullptr;
-    auto *timer = CKBehavior::Cast(m_CKContext->GetObject(m_GameplayTimer));
-    return timer && timer->GetFunction() == &ExecuteGameplayTimer ? timer : nullptr;
-}
-
-void LoaderServices::UnbindGameplayTimer() {
-    if (auto *timer = GetGameplayTimer())
-        timer->SetFunction(m_GameplayTimerFunction);
-    if (m_GameplayTimer)
-        s_GameplayTimerOwners.erase(m_CKContext);
-    m_GameplayTimer = 0;
-    m_GameplayTimerFunction = nullptr;
-}
-
-int LoaderServices::ExecuteGameplayTimer(const CKBehaviorContext &context) {
-    const auto owner = s_GameplayTimerOwners.find(context.Context);
-    LoaderServices *services = owner != s_GameplayTimerOwners.end() ? owner->second : nullptr;
-    if (!services || services->m_GameplayTimer != context.Behavior->GetID()) {
-        auto *prototype = context.Behavior->GetPrototype();
-        CKBEHAVIORFCT function = prototype ? prototype->GetFunction() : nullptr;
-        return function && function != &ExecuteGameplayTimer ? function(context) : CKBR_OK;
-    }
-
-    // Observe the inputs before TT_Timer consumes them. Running on this node
-    // also preserves the order if the graph invokes it twice in one CK tick.
-    unsigned inputs = 0;
-    for (int index = 0; index < 4; ++index) {
-        if (context.Behavior->IsInputActive(index))
-            inputs |= 1u << index;
-    }
-    const int result = services->m_GameplayTimerFunction(context);
-    services->m_HUD.UpdateGameplayTimer(inputs, context.DeltaTime);
-    return result;
-}
-
 void LoaderServices::OnProcess() {
     m_ModsMenuEntry.OnProcess();
     if (m_TimeManager) {
         m_HUD.OnTick(m_TimeManager->GetMainTickCount(),
-                     m_TimeManager->GetLastDeltaTime(), GetGameplayTimer() != nullptr);
+                     m_TimeManager->GetLastDeltaTime());
     }
     m_CustomMaps.OnTick();
 }
@@ -521,8 +460,6 @@ void LoaderServices::OnPreLoadLevel() {
 void LoaderServices::OnStartLevel() {
     ApplySettings(OnLevelInit);
 
-    if (!GetGameplayTimer())
-        ResetSRTimer();
     m_HUD.OnLevelStart();
     m_CustomMaps.OnStartLevel();
 #if BML_ENABLE_UI_AUTOMATION
@@ -541,23 +478,19 @@ void LoaderServices::OnBallNavActive() {
 }
 
 void LoaderServices::OnPauseLevel() {
-    if (!GetGameplayTimer())
-        PauseSRTimer();
+    m_HUD.OnGameplayClockActivity(false);
 }
 
 void LoaderServices::OnUnpauseLevel() {
-    if (!GetGameplayTimer())
-        StartSRTimer();
+    m_HUD.OnGameplayClockActivity(true);
 }
 
 void LoaderServices::OnCounterActive() {
-    if (!GetGameplayTimer())
-        StartSRTimer();
+    m_HUD.OnGameplayClockActivity(true);
 }
 
 void LoaderServices::OnCounterInactive() {
-    if (!GetGameplayTimer())
-        PauseSRTimer();
+    m_HUD.OnGameplayClockActivity(false);
 }
 
 void LoaderServices::AddIngameMessage(const char *msg) {
@@ -822,8 +755,7 @@ void LoaderServices::OnUiDraw_Menu() {
 }
 
 void LoaderServices::StartSRTimer() {
-    if (m_TimeManager)
-        m_HUD.StartSRTimer(m_TimeManager->GetMainTickCount());
+    m_HUD.StartSRTimer();
 }
 
 void LoaderServices::PauseSRTimer() {

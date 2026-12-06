@@ -7,8 +7,11 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
+#include "BML/Types.h"
+#include "CKTypes.h"
 #include "HUD/FpsCounter.h"
 #include "HUD/HUD.h"
 #include "HUD/SRTimer.h"
@@ -32,7 +35,8 @@ public:
 
     void OnLoad(ModContext &bml);
     void OnUnload();
-    void OnTick(uint32_t gameTick, float gameDeltaMilliseconds, bool hasGameplayTimer);
+    void OnLoadScript(CKBehavior &script);
+    void OnTick(uint32_t gameTick, float gameDeltaMilliseconds);
     void OnUiDraw();
     void OnRenderFrame();
 
@@ -54,10 +58,10 @@ public:
     void ClearOwnerOverrides(std::string_view ownerId);
     void ClearAllOverrides();
 
-    void StartSRTimer(uint32_t gameTick);
+    void OnGameplayClockActivity(bool active);
+    void StartSRTimer();
     void PauseSRTimer();
     void ResetSRTimer();
-    void UpdateGameplayTimer(unsigned inputs, float deltaTimeMs);
     float GetSRTime() const;
 
 private:
@@ -96,6 +100,10 @@ private:
 
     void UpdateFPSDisplay();
     void UpdateTimerDisplay();
+    void UnbindGameplayTimer();
+    CKBehavior *GetGameplayTimer() const;
+    static int ExecuteGameplayTimer(const CKBehaviorContext &context);
+    void UpdateGameplayTimer(unsigned inputs, float deltaTimeMs);
     void UpdateSRTimerDisplay();
     void UpdateSRTimerFade();
     void UpdateCheatState(bool cheatEnabled);
@@ -104,6 +112,9 @@ private:
     HUD m_Window;
     FpsCounter m_FPSCounter;
     SRTimer m_SRTimer;
+    BML_ObjectRef m_GameplayTimer{};
+    CKBEHAVIORFCT m_GameplayTimerFunction = nullptr;
+    static std::unordered_map<CKContext *, HUDRuntime *> s_GameplayTimerOwners;
     bool m_LastCheatState = false;
     bool m_InLevel = false;
     uint64_t m_NextOverrideSeq = 0;
