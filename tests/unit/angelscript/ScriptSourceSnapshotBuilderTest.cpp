@@ -387,7 +387,8 @@ TEST_F(ScriptSourceSnapshotBuilderTest, SharedLibrarySourceCacheRejectsSymlinkEs
     ScriptDiagnostic diagnostic;
     EXPECT_FALSE(sourceCache.CapturePackage(registry, "com.example.score", "1.2.0", diagnostic));
     EXPECT_NE(std::string::npos, diagnostic.Message.find("escapes package root"));
-    EXPECT_EQ(utils::Utf16ToUtf8(linkedSource), diagnostic.EntryPath);
+    EXPECT_EQ(utils::NormalizePathUtf8(utils::Utf16ToUtf8(linkedSource)),
+              utils::NormalizePathUtf8(diagnostic.EntryPath));
 }
 
 TEST_F(ScriptSourceSnapshotBuilderTest, ScriptLibraryScenarioCanBeConsumedThroughVersionedVirtualInclude) {

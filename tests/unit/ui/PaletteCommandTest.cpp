@@ -34,7 +34,7 @@ protected:
     void SetUp() override {
         g_CapturedMessages.clear();
         m_Root = std::filesystem::temp_directory_path() /
-                 std::filesystem::path(u8"bml-palette-cmd-\u4e2d\u6587-\u30c6\u30b9\u30c8");
+                 std::filesystem::u8path(u8"bml-palette-cmd-\u4e2d\u6587-\u30c6\u30b9\u30c8");
         std::error_code ec;
         std::filesystem::remove_all(m_Root, ec);
         ASSERT_TRUE(std::filesystem::create_directories(m_Root, ec)) << ec.message();
