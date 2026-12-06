@@ -416,6 +416,24 @@ private:
     }
 
     static void CheckObjectRetirement(const BML::Context &ctx, CKContext &engine) {
+        for (const CK_CLASSID classId : {CKCID_3DENTITY, CKCID_3DOBJECT, CKCID_TARGETCAMERA}) {
+            for (int iteration = 0; iteration < 8; ++iteration) {
+                auto *object = engine.CreateObject(classId, nullptr, CK_OBJECTCREATION_DYNAMIC);
+                Require(object && object->GetCKContext() == &engine &&
+                        object->GetCKObject(object->GetID()) == object, "native CK object was not registered");
+                const auto reference = BML::Engine::ReferenceObject(ctx, object).Value();
+                object->SetName("Win32 original name");
+                object->SetName("Win32 renamed object");
+                Require(object->GetName() && std::string_view(object->GetName()) == "Win32 renamed object",
+                        "native CK object could not be renamed");
+                Require(BML::Engine::BorrowObject<CK3dEntity>(ctx, reference).Value() == object,
+                        "rename invalidated a live native CK reference");
+                Require(engine.DestroyObject(object) == CK_OK &&
+                        !BML::Engine::BorrowObject<CK3dEntity>(ctx, reference),
+                        "native CK reference survived object destruction");
+            }
+        }
+        ctx.Log().Info("Win32 native CK objects create, rename and destroy PASS");
         auto *first = engine.CreateObject(CKCID_3DENTITY, const_cast<char *>("Win32 reference test"),
                                           CK_OBJECTCREATION_DYNAMIC);
         Require(first != nullptr, "cannot create object reference fixture");

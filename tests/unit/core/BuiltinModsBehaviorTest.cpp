@@ -5,6 +5,11 @@
 #include "BML/Mod.hpp"
 
 #include "CKAll.h"
+#include "Stub3dClasses.h"
+
+#if !BML_RUNTIME_SDL
+#include <MinHook.h>
+#endif
 
 #include "Api/BehaviorApi.h"
 #include "Behavior/Blocks/HookBlock.h"
@@ -44,191 +49,15 @@ namespace {
 
 std::atomic<std::uint64_t> g_TempCounter{1};
 
-template <class Base>
-class Headless3dEntity : public Base {
-public:
-    Headless3dEntity(CKContext *ctx, CK_CLASSID classId)
-        : m_ClassId(classId),
-          m_World(VxMatrix::Identity()),
-          m_InverseWorld(VxMatrix::Identity()),
-          m_Position(0.0f, 0.0f, 0.0f) {
-        if (this->m_ID == 0 && ctx && ctx->m_ObjectManager) {
-            this->m_Context = ctx;
-            this->m_ID = ctx->m_ObjectManager->RegisterObject(this);
-        }
-    }
-
-    CK_CLASSID GetClassID() override { return m_ClassId; }
-    CKBOOL IsInRenderContext(CKRenderContext *) override { return FALSE; }
-    CKBOOL IsRootObject() override { return FALSE; }
-    CKBOOL IsToBeRendered() override { return FALSE; }
-    void SetZOrder(int) override {}
-    int GetZOrder() override { return 0; }
-    CKBOOL IsToBeRenderedLast() override { return FALSE; }
-    CKBOOL AddPreRenderCallBack(CK_RENDEROBJECT_CALLBACK, void *, CKBOOL) override { return TRUE; }
-    CKBOOL RemovePreRenderCallBack(CK_RENDEROBJECT_CALLBACK, void *) override { return TRUE; }
-    CKBOOL SetRenderCallBack(CK_RENDEROBJECT_CALLBACK, void *) override { return TRUE; }
-    CKBOOL RemoveRenderCallBack() override { return TRUE; }
-    CKBOOL AddPostRenderCallBack(CK_RENDEROBJECT_CALLBACK, void *, CKBOOL) override { return TRUE; }
-    CKBOOL RemovePostRenderCallBack(CK_RENDEROBJECT_CALLBACK, void *) override { return TRUE; }
-    void RemoveAllCallbacks() override {}
-
-    int GetChildrenCount() const override { return 0; }
-    CK3dEntity *GetChild(int) const override { return nullptr; }
-    CKBOOL SetParent(CK3dEntity *, CKBOOL) override { return TRUE; }
-    CK3dEntity *GetParent() const override { return nullptr; }
-    CKBOOL AddChild(CK3dEntity *, CKBOOL) override { return TRUE; }
-    CKBOOL AddChildren(const XObjectPointerArray &, CKBOOL) override { return TRUE; }
-    CKBOOL RemoveChild(CK3dEntity *) override { return TRUE; }
-    CKBOOL CheckIfSameKindOfHierarchy(CK3dEntity *, CKBOOL) const override { return FALSE; }
-    CK3dEntity *HierarchyParser(CK3dEntity *) const override { return nullptr; }
-    CKDWORD GetFlags() const override { return 0; }
-    void SetFlags(CKDWORD) override {}
-    void SetPickable(CKBOOL) override {}
-    CKBOOL IsPickable() const override { return FALSE; }
-    void SetRenderChannels(CKBOOL) override {}
-    CKBOOL AreRenderChannelsVisible() const override { return FALSE; }
-    CKBOOL IsInViewFrustrum(CKRenderContext *, CKDWORD) override { return FALSE; }
-    CKBOOL IsInViewFrustrumHierarchic(CKRenderContext *) override { return FALSE; }
-    void IgnoreAnimations(CKBOOL) override {}
-    CKBOOL AreAnimationIgnored() const override { return FALSE; }
-    CKBOOL IsAllInsideFrustrum() const override { return FALSE; }
-    CKBOOL IsAllOutsideFrustrum() const override { return FALSE; }
-    void SetRenderAsTransparent(CKBOOL) override {}
-    CKDWORD GetMoveableFlags() const override { return 0; }
-    void SetMoveableFlags(CKDWORD) override {}
-    CKDWORD ModifyMoveableFlags(CKDWORD, CKDWORD) override { return 0; }
-    CKMesh *GetCurrentMesh() const override { return nullptr; }
-    CKMesh *SetCurrentMesh(CKMesh *, CKBOOL) override { return nullptr; }
-    int GetMeshCount() const override { return 0; }
-    CKMesh *GetMesh(int) const override { return nullptr; }
-    CKERROR AddMesh(CKMesh *) override { return CK_OK; }
-    CKERROR RemoveMesh(CKMesh *) override { return CK_OK; }
-    void LookAt(const VxVector *, CK3dEntity *, CKBOOL) override {}
-    void Rotate3f(float, float, float, float, CK3dEntity *, CKBOOL) override {}
-    void Rotate(const VxVector *, float, CK3dEntity *, CKBOOL) override {}
-    void Translate3f(float, float, float, CK3dEntity *, CKBOOL) override {}
-    void Translate(const VxVector *, CK3dEntity *, CKBOOL) override {}
-    void AddScale3f(float, float, float, CKBOOL, CKBOOL) override {}
-    void AddScale(const VxVector *, CKBOOL, CKBOOL) override {}
-    void SetPosition3f(float x, float y, float z, CK3dEntity * = nullptr, CKBOOL = FALSE) override {
-        m_Position.Set(x, y, z);
-    }
-    void SetPosition(const VxVector *pos, CK3dEntity * = nullptr, CKBOOL = FALSE) override {
-        if (pos)
-            m_Position = *pos;
-    }
-    void GetPosition(VxVector *pos, CK3dEntity * = nullptr) const override {
-        if (pos)
-            *pos = m_Position;
-    }
-    void SetOrientation(const VxVector *, const VxVector *, const VxVector *, CK3dEntity *,
-                        CKBOOL) override {}
-    void GetOrientation(VxVector *, VxVector *, VxVector *, CK3dEntity *) override {}
-    void SetQuaternion(const VxQuaternion *, CK3dEntity *, CKBOOL, CKBOOL) override {}
-    void GetQuaternion(VxQuaternion *, CK3dEntity *) override {}
-    void SetScale3f(float, float, float, CKBOOL, CKBOOL) override {}
-    void SetScale(const VxVector *, CKBOOL, CKBOOL) override {}
-    void GetScale(VxVector *, CKBOOL) override {}
-    CKBOOL ConstructWorldMatrix(const VxVector *, const VxVector *, const VxQuaternion *) override {
-        return TRUE;
-    }
-    CKBOOL ConstructWorldMatrixEx(const VxVector *, const VxVector *, const VxQuaternion *,
-                                  const VxQuaternion *, float) override {
-        return TRUE;
-    }
-    CKBOOL ConstructLocalMatrix(const VxVector *, const VxVector *, const VxQuaternion *) override {
-        return TRUE;
-    }
-    CKBOOL ConstructLocalMatrixEx(const VxVector *, const VxVector *, const VxQuaternion *,
-                                  const VxQuaternion *, float) override {
-        return TRUE;
-    }
-    CKBOOL Render(CKRenderContext *, CKDWORD) override { return TRUE; }
-    int RayIntersection(const VxVector *, const VxVector *, VxIntersectionDesc *, CK3dEntity *,
-                        CK_RAYINTERSECTION) override {
-        return 0;
-    }
-    void GetRenderExtents(VxRect &) const override {}
-    const VxMatrix &GetLastFrameMatrix() const override { return m_World; }
-    void SetLocalMatrix(const VxMatrix &mat, CKBOOL = FALSE) override { m_World = mat; }
-    const VxMatrix &GetLocalMatrix() const override { return m_World; }
-    void SetWorldMatrix(const VxMatrix &mat, CKBOOL = FALSE) override { m_World = mat; }
-    const VxMatrix &GetWorldMatrix() const override { return m_World; }
-    const VxMatrix &GetInverseWorldMatrix() const override { return m_InverseWorld; }
-    void Transform(VxVector *, const VxVector *, CK3dEntity *) const override {}
-    void InverseTransform(VxVector *, const VxVector *, CK3dEntity *) const override {}
-    void TransformVector(VxVector *, const VxVector *, CK3dEntity *) const override {}
-    void InverseTransformVector(VxVector *, const VxVector *, CK3dEntity *) const override {}
-    void TransformMany(VxVector *, const VxVector *, int, CK3dEntity *) const override {}
-    void InverseTransformMany(VxVector *, const VxVector *, int, CK3dEntity *) const override {}
-    void ChangeReferential(CK3dEntity *) override {}
-    CKPlace *GetReferencePlace() const override { return nullptr; }
-    void AddObjectAnimation(CKObjectAnimation *) override {}
-    void RemoveObjectAnimation(CKObjectAnimation *) override {}
-    CKObjectAnimation *GetObjectAnimation(int) const override { return nullptr; }
-    int GetObjectAnimationCount() const override { return 0; }
-    CKSkin *CreateSkin() override { return nullptr; }
-    CKBOOL DestroySkin() override { return TRUE; }
-    CKBOOL UpdateSkin() override { return TRUE; }
-    CKSkin *GetSkin() const override { return nullptr; }
-    void UpdateBox(CKBOOL) override {}
-    const VxBbox &GetBoundingBox(CKBOOL) override { return m_Box; }
-    CKBOOL SetBoundingBox(const VxBbox *, CKBOOL) override { return TRUE; }
-    const VxBbox &GetHierarchicalBox(CKBOOL) override { return m_Box; }
-    CKBOOL GetBaryCenter(VxVector *) override { return FALSE; }
-    float GetRadius() override { return 0.0f; }
-
-private:
-    CK_CLASSID m_ClassId = CKCID_3DENTITY;
-    VxMatrix m_World{};
-    VxMatrix m_InverseWorld{};
-    VxVector m_Position{};
-    VxBbox m_Box{};
-};
-
-class Headless3dObject final : public Headless3dEntity<CK3dObject> {
-public:
-    using Headless3dEntity<CK3dObject>::Headless3dEntity;
-};
-
-class HeadlessTargetCamera final : public Headless3dEntity<CKTargetCamera> {
-public:
-    using Headless3dEntity<CKTargetCamera>::Headless3dEntity;
-
-    float GetFrontPlane() override { return 1.0f; }
-    void SetFrontPlane(float) override {}
-    float GetBackPlane() override { return 4000.0f; }
-    void SetBackPlane(float) override {}
-    float GetFov() override { return m_Fov; }
-    void SetFov(float fov) override { m_Fov = fov; }
-    int GetProjectionType() override { return CK_PERSPECTIVEPROJECTION; }
-    void SetProjectionType(int) override {}
-    void SetOrthographicZoom(float) override {}
-    float GetOrthographicZoom() override { return 1.0f; }
-    void SetAspectRatio(int, int) override {}
-    void GetAspectRatio(int &w, int &h) override {
-        w = 4;
-        h = 3;
-    }
-    void ComputeProjectionMatrix(VxMatrix &mat) override { mat = VxMatrix::Identity(); }
-    void ResetRoll() override {}
-    void Roll(float) override {}
-    CK3dEntity *GetTarget() override { return m_Target; }
-    void SetTarget(CK3dEntity *target) override { m_Target = target; }
-
-private:
-    float m_Fov = 1.0f;
-    CK3dEntity *m_Target = nullptr;
-};
-
 class HeadlessRenderContext final : public CKRenderContext {
 public:
     HeadlessRenderContext(CKContext *ctx, int width, int height)
-        : CKRenderContext(ctx, const_cast<char *>("HeadlessRenderContext")),
+        : CKRenderContext(ctx, nullptr),
           m_Width(width),
           m_Height(height),
-          m_Identity(VxMatrix::Identity()) {}
+          m_Identity(VxMatrix::Identity()) {
+        SetName("HeadlessRenderContext");
+    }
 
     void AddObject(CKRenderObject *) override {}
     void AddObjectWithHierarchy(CKRenderObject *) override {}
@@ -281,7 +110,9 @@ public:
     CKTexture *GetTexture(int) override { return nullptr; }
 #endif
     CKBOOL SetTextureStageState(CKRST_TEXTURESTAGESTATETYPE, CKDWORD, int) override { return TRUE; }
+#if BML_RUNTIME_SDL
     CKDWORD GetTextureStageState(CKRST_TEXTURESTAGESTATETYPE, int) override { return 0; }
+#endif
     CKRasterizerContext *GetRasterizerContext() override { return nullptr; }
     void SetClearBackground(CKBOOL) override {}
     CKBOOL GetClearBackground() override { return FALSE; }
@@ -348,7 +179,9 @@ public:
     VxDrawPrimitiveData *LockCurrentVB(CKDWORD) override { return nullptr; }
     CKBOOL ReleaseCurrentVB() override { return TRUE; }
     void SetTextureMatrix(const VxMatrix &, int) override {}
+#if BML_RUNTIME_SDL
     const VxMatrix &GetTextureMatrix(int) override { return m_Identity; }
+#endif
     void SetStereoParameters(float, float) override {}
     void GetStereoParameters(float &, float &) override {}
 #if BML_RUNTIME_SDL
@@ -394,37 +227,6 @@ private:
     CKRenderContext *m_RC = nullptr;
     VxEffectDescription m_Effect{};
 };
-
-CKObject *Create3dEntity(CKContext *ctx) { return new Headless3dObject(ctx, CKCID_3DENTITY); }
-CKObject *Create3dObject(CKContext *ctx) { return new Headless3dObject(ctx, CKCID_3DOBJECT); }
-CKObject *CreateCamera(CKContext *ctx) { return new HeadlessTargetCamera(ctx, CKCID_CAMERA); }
-CKObject *CreateTargetCamera(CKContext *ctx) {
-    return new HeadlessTargetCamera(ctx, CKCID_TARGETCAMERA);
-}
-
-CKSTRING RenderObjName() { return const_cast<CKSTRING>("RenderObject"); }
-CKSTRING Entity3dName() { return const_cast<CKSTRING>("3DEntity"); }
-CKSTRING Object3dName() { return const_cast<CKSTRING>("3DObject"); }
-CKSTRING CameraName() { return const_cast<CKSTRING>("Camera"); }
-CKSTRING TargetCameraName() { return const_cast<CKSTRING>("TargetCamera"); }
-
-void RegisterHeadless3dClasses() {
-    CKClassRegister(CKCID_RENDEROBJECT, CKCID_BEOBJECT, nullptr, nullptr, RenderObjName, nullptr,
-                    nullptr);
-    CKClassRegister(CKCID_3DENTITY, CKCID_RENDEROBJECT, nullptr, Create3dEntity, Entity3dName,
-                    nullptr, nullptr);
-    CKClassRegisterAssociatedParameter(CKCID_3DENTITY, CKPGUID_3DENTITY);
-    CKClassRegister(CKCID_3DOBJECT, CKCID_3DENTITY, nullptr, Create3dObject, Object3dName, nullptr,
-                    nullptr);
-    CKClassRegisterAssociatedParameter(CKCID_3DOBJECT, CKPGUID_3DENTITY);
-    CKClassRegister(CKCID_CAMERA, CKCID_3DENTITY, nullptr, CreateCamera, CameraName, nullptr,
-                    nullptr);
-    CKClassRegisterAssociatedParameter(CKCID_CAMERA, CKPGUID_3DENTITY);
-    CKClassRegister(CKCID_TARGETCAMERA, CKCID_CAMERA, nullptr, CreateTargetCamera, TargetCameraName,
-                    nullptr, nullptr);
-    CKClassRegisterAssociatedParameter(CKCID_TARGETCAMERA, CKPGUID_3DENTITY);
-    CKBuildClassHierarchyTable();
-}
 
 int NoOpBehaviorFn(const CKBehaviorContext &) { return CKBR_OK; }
 
@@ -555,24 +357,34 @@ void RegisterHeadlessPrototypes(XObjectDeclarationArray *reg) {
     BML::Behavior::Internal::HookBlock::Register(reg);
 }
 
-class DeclarationLoader : public CKPluginManager {
-public:
-    using CKPluginManager::InitializeBehaviors;
-};
+#ifdef _WIN32
+extern "C" __declspec(dllimport) void BMLTestSetPrototypeDeclarations(CKDLL_OBJECTDECLARATIONFUNCTION);
+#else
+extern "C" void BMLTestSetPrototypeDeclarations(CKDLL_OBJECTDECLARATIONFUNCTION);
+#endif
 
 class HeadlessCkEnvironment final : public ::testing::Environment {
 public:
     void SetUp() override {
         ASSERT_EQ(CK_OK, CKStartUp());
-        RegisterHeadless3dClasses();
-        DeclarationLoader loader;
-        CKPluginEntry entry;
-        entry.m_IndexInCategory = -1;
-        entry.m_BehaviorsInfo = new CKPluginEntryBehaviorsData;
-        loader.InitializeBehaviors(RegisterHeadlessPrototypes, entry);
+#if !BML_RUNTIME_SDL
+        // Headless startup skips the host hooks that normally initialize MinHook.
+        ASSERT_EQ(MH_OK, MH_Initialize());
+#endif
+        BML::Test::RegisterStub3dClasses();
+        BMLTestSetPrototypeDeclarations(RegisterHeadlessPrototypes);
+        CKPluginManager *plugins = CKGetPluginManager();
+        ASSERT_NE(plugins, nullptr);
+        ASSERT_EQ(CK_OK, plugins->RegisterPlugin(const_cast<char *>(BML_TEST_PROTOTYPE_FIXTURE)));
+        ASSERT_NE(CKGetObjectDeclarationFromGuid(VT_LOGICS_KEEPACTIVE), nullptr);
     }
 
-    void TearDown() override { CKShutdown(); }
+    void TearDown() override {
+        CKShutdown();
+#if !BML_RUNTIME_SDL
+        EXPECT_EQ(MH_OK, MH_Uninitialize());
+#endif
+    }
 };
 
 const ::testing::Environment *const g_Env =

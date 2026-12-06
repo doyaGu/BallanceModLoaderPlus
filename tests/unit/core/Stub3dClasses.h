@@ -12,6 +12,19 @@ public:
           m_World(VxMatrix::Identity()),
           m_InverseWorld(VxMatrix::Identity()),
           m_Position(0.0f, 0.0f, 0.0f) {
+#if !BML_RUNTIME_SDL
+        // The Virtools SDK's default CKObject and CKBeObject constructors leave
+        // these fields uninitialized. CK owns the registered object's name.
+        this->m_ID = 0;
+        this->m_Name = nullptr;
+        this->m_ObjectFlags = CK_OBJECT_VISIBLE;
+        this->m_Context = nullptr;
+        this->m_ScriptArray = nullptr;
+        this->m_LastFrameMessages = nullptr;
+        this->m_Waiting = 0;
+        this->m_Priority = 0;
+        this->m_LastExecutionTime = 0.0f;
+#endif
         if (this->m_ID == 0 && ctx && ctx->m_ObjectManager) {
             this->m_Context = ctx;
             this->m_ID = ctx->m_ObjectManager->RegisterObject(this);
@@ -163,8 +176,8 @@ public:
     void SetFrontPlane(float) override {}
     float GetBackPlane() override { return 4000.0f; }
     void SetBackPlane(float) override {}
-    float GetFov() override { return 0.5f; }
-    void SetFov(float) override {}
+    float GetFov() override { return m_Fov; }
+    void SetFov(float fov) override { m_Fov = fov; }
     int GetProjectionType() override { return CK_PERSPECTIVEPROJECTION; }
     void SetProjectionType(int) override {}
     void SetOrthographicZoom(float) override {}
@@ -181,6 +194,7 @@ public:
     void SetTarget(CK3dEntity *target) override { m_Target = target; }
 
 private:
+    float m_Fov = 0.5f;
     CK3dEntity *m_Target = nullptr;
 };
 
@@ -208,8 +222,10 @@ inline void RegisterStub3dClasses() {
                     nullptr, nullptr);
     CKClassRegister(CKCID_3DENTITY, CKCID_RENDEROBJECT, nullptr, CreateStub3dEntity,
                     Stub3dEntityName, nullptr, nullptr);
+    CKClassRegisterAssociatedParameter(CKCID_3DENTITY, CKPGUID_3DENTITY);
     CKClassRegister(CKCID_3DOBJECT, CKCID_3DENTITY, nullptr, CreateStub3dObject, Stub3dObjectName,
                     nullptr, nullptr);
+    CKClassRegisterAssociatedParameter(CKCID_3DOBJECT, CKPGUID_3DENTITY);
     CKClassRegister(CKCID_CAMERA, CKCID_3DENTITY, nullptr, CreateStubCamera, StubCameraName,
                     nullptr, nullptr);
     CKClassRegister(CKCID_TARGETCAMERA, CKCID_CAMERA, nullptr, CreateStubTargetCamera,

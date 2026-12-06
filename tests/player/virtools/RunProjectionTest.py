@@ -37,7 +37,8 @@ def check_projection(args, name, alter_image, expected):
                                 stderr=subprocess.STDOUT, timeout=50)
 
     log = (loader / "ModLoader.log").read_text(encoding="utf-8", errors="replace")
-    markers = [expected, "Win32 menu exit PASS", "Win32 gameplay probe PASS", "Win32 unload PASS", "Goodbye!"]
+    markers = [expected, "Win32 menu exit PASS", "Win32 gameplay probe PASS",
+               "Win32 native CK objects create, rename and destroy PASS", "Win32 unload PASS", "Goodbye!"]
     if scripts:
         markers.append("BML DataArray text smoke: PASS")
     for marker in markers:

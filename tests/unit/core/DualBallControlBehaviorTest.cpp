@@ -637,6 +637,19 @@ int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out)
 
 namespace {
 
+TEST_F(DualBallControlBehaviorTest, SceneFixturesRegisterRenamableObjectsWithCK) {
+    for (CK_CLASSID classId : {CKCID_3DENTITY, CKCID_3DOBJECT, CKCID_TARGETCAMERA}) {
+        CKObject *object = m_CK->CreateObject(classId, nullptr);
+        ASSERT_NE(object, nullptr);
+        ASSERT_EQ(object->GetCKContext(), m_CK);
+        ASSERT_NE(object->GetID(), 0);
+        ASSERT_EQ(m_CK->GetObject(object->GetID()), object);
+        object->SetName("FixtureOriginal");
+        object->SetName("FixtureRenamed");
+        EXPECT_STREQ(object->GetName(), "FixtureRenamed");
+    }
+}
+
 TEST_F(DualBallControlBehaviorTest, FailedAfterTicksDoesNotDeactivateDynamicPosition) {
     auto scene = BuildSwitchScene();
     const auto ctx = Ctx();

@@ -463,6 +463,9 @@ set_source_files_properties("${PROJECT_SOURCE_DIR}/mods/BallSticky/BallSticky.cp
 set_source_files_properties("${PROJECT_SOURCE_DIR}/mods/DebugUtilities/DebugUtilities.cpp"
     PROPERTIES COMPILE_DEFINITIONS "BML_GetModInterface=BML_GetModInterface_DebugUtilities")
 
+add_library(BuiltinModsPrototypeFixture SHARED BuiltinModsPrototypeFixture.cpp)
+target_link_libraries(BuiltinModsPrototypeFixture PRIVATE BML::CK2 BML::VxMath)
+
 add_executable(BuiltinModsBehaviorTest
     ${BML_BUILTIN_MODS_TEST_SOURCES}
     $<TARGET_OBJECTS:BML_Objects>
@@ -489,6 +492,7 @@ if (BML_WITH_ANGELSCRIPT)
     )
 endif ()
 target_link_libraries(BuiltinModsBehaviorTest PRIVATE
+    BuiltinModsPrototypeFixture
     gtest_main
     gmock
     BML::CK2
@@ -505,6 +509,7 @@ if (WIN32)
     target_link_libraries(BuiltinModsBehaviorTest PRIVATE imm32 comctl32 ole32 oleaut32 uuid)
 endif ()
 target_compile_definitions(BuiltinModsBehaviorTest PRIVATE
+    BML_TEST_PROTOTYPE_FIXTURE="$<TARGET_FILE:BuiltinModsPrototypeFixture>"
     BML_RUNTIME_SDL=${BML_RUNTIME_SDL}
     IMGUI_USER_CONFIG="BMLImGuiConfig.h"
     BML_BUILD_CONFIGURATION="$<CONFIG>"
@@ -526,6 +531,13 @@ set_target_properties(BuiltinModsBehaviorTest PROPERTIES
 )
 add_dependencies(BuiltinModsBehaviorTest BML_BuildVersionHeader)
 add_test(NAME BuiltinModsBehaviorTest COMMAND $<TARGET_FILE:BuiltinModsBehaviorTest>)
+
+if (NOT BML_RUNTIME_SDL)
+    # The retail CK2 destructors free storage created by the SDK's inline containers.
+    foreach (fixture IN ITEMS DebugUtilitiesBehaviorTest DualBallControlBehaviorTest BuiltinModsBehaviorTest)
+        target_compile_definitions(${fixture} PRIVATE VX_MALLOC)
+    endforeach ()
+endif ()
 
 if (BML_BUILD_UI_AUTOMATION)
     foreach (_bml_obj_test IN ITEMS
