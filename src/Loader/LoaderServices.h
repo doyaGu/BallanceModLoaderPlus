@@ -152,7 +152,8 @@ private:
     bool m_AnsiProviderSet = false;
     bool m_ConfigLoaded = false;
     bool m_GuiInited = false;
-    bool m_FeaturesStarted = false;
+    enum class Feature { None, Maps, Events, Tweaks, Console, Hud, Commands, Capabilities };
+    Feature m_Feature = Feature::None;
 
 #ifndef NDEBUG
     bool m_ShowImGuiDemo = false;

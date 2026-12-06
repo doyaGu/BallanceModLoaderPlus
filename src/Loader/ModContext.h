@@ -144,6 +144,13 @@ public:
         StartRegisterLoaderOwner,
         StartGameplayTypes,
         StartLoaderServices,
+        StartAfterMaps,
+        StartAfterGameEvents,
+        StartAfterGameplayTweaks,
+        StartAfterConsole,
+        StartAfterHud,
+        StartAfterBuiltinCommands,
+        StartAfterBuiltinCapabilities,
         StartModLoader,
         StopLoaderServices,
         StopGameplayTypes,
@@ -561,6 +568,7 @@ private:
     void ClearManagers() noexcept;
     void Abandon() noexcept;
     bool CloseApiAccess() noexcept;
+    friend class BML::LoaderServices;
     bool ConsumeFaultForTest(LifecycleFaultPoint point) noexcept;
     void InitDirectories();
     void InitLogger();

@@ -194,7 +194,9 @@ void CustomMaps::OnLoad(ModContext &bml, Logger &logger, const std::string &game
         logger.Error("Failed to register the map command.");
 }
 
-void CustomMaps::OnUnload() {
+bool CustomMaps::OnUnload() {
+    if (m_BML && !m_BML->RetireCallbackCommands(this))
+        return false;
     auto restored = RollbackLoad();
     if (!restored && m_Logger) {
         m_Logger->Error(
@@ -210,11 +212,10 @@ void CustomMaps::OnUnload() {
     m_Behavior.Reset();
     m_Staging.Shutdown();
     m_MapsDirectory.clear();
-    if (m_BML)
-        (void) m_BML->RetireCallbackCommands(this);
     m_Logger = nullptr;
     m_CKContext = nullptr;
     m_BML = nullptr;
+    return true;
 }
 
 void CustomMaps::OnLoadObject(const char *filename) {

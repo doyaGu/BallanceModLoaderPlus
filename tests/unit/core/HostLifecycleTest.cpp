@@ -642,6 +642,35 @@ TEST(HostLifecycleTest, IncompleteStartupRollbackKeepsFrameEntriesClosedUntilCle
     EXPECT_NE(tick, host.GetHostTickSequence());
 }
 
+TEST(HostLifecycleTest, FailureAfterAnyBuiltinStartStepRemovesCommandsAndAllowsRestart) {
+    using FaultPoint = ModContext::LifecycleFaultPoint;
+    for (const auto point : {FaultPoint::StartAfterMaps, FaultPoint::StartAfterGameEvents,
+                             FaultPoint::StartAfterGameplayTweaks, FaultPoint::StartAfterConsole,
+                             FaultPoint::StartAfterHud, FaultPoint::StartAfterBuiltinCommands,
+                             FaultPoint::StartAfterBuiltinCapabilities}) {
+        SCOPED_TRACE(static_cast<int>(point));
+        LifecycleHostFixture fixture;
+        fixture.SetUpHeadless(/*startRuntime=*/false);
+        auto &host = fixture.Host();
+        host.SetLifecycleFaultForTest(point);
+
+        EXPECT_FALSE(host.StartRuntime());
+        EXPECT_EQ(nullptr, host.GetLoaderServices());
+        EXPECT_EQ(0u, host.LoaderContextHandle());
+        EXPECT_EQ(0, host.GetCommandCount());
+
+        ASSERT_TRUE(host.StartRuntime());
+        const auto commands = host.GetCommandSnapshot();
+        for (const char *name : {"map", "help", "bml", "hud"}) {
+            SCOPED_TRACE(name);
+            EXPECT_EQ(1, std::count_if(commands.begin(), commands.end(),
+                                      [name](const auto &command) { return command.Name == name; }));
+        }
+        ASSERT_TRUE(host.StopRuntime());
+        EXPECT_EQ(0, host.GetCommandCount());
+    }
+}
+
 TEST(HostLifecycleTest, PendingResetCompletesAtNextTickAndKeepsHostInitialized) {
     LifecycleHostFixture fixture;
     fixture.SetUpHeadless();

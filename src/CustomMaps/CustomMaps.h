@@ -40,7 +40,7 @@ public:
 
     void OnLoad(ModContext &bml, Logger &logger, const std::string &gameDirectory,
                 const std::string &loaderDirectory, const std::string &tempDirectory);
-    void OnUnload();
+    bool OnUnload();
     void OnLoadObject(const char *filename);
     void OnLoadScript(CKBehavior *script);
     void OnTick();

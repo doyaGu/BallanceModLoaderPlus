@@ -5,6 +5,7 @@
 #include <cstring>
 #include <exception>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include "AngelScript/ScriptCommand.h"
@@ -216,11 +217,10 @@ bool LoaderServices::Start() {
         m_Console.ApplyConfig();
         m_CustomMaps.ApplyConfig();
 
-        InitGUI();
         m_GuiInited = true;
+        InitGUI();
 
         StartFeatures();
-        m_FeaturesStarted = true;
         m_Started = true;
         return true;
     } catch (const std::exception &e) {
@@ -228,12 +228,11 @@ bool LoaderServices::Start() {
     } catch (...) {
         m_Logger.Error("Failed to start LoaderServices due to an unknown exception.");
     }
-    (void) Stop();
     return false;
 }
 
 bool LoaderServices::Stop() {
-    if (!m_Started && !m_FeaturesStarted && !m_GuiInited && !m_AnsiProviderSet &&
+    if (!m_Started && m_Feature == Feature::None && !m_GuiInited && !m_AnsiProviderSet &&
         !m_ConfigLoaded && !m_Behavior && !m_CKContext) {
         return true;
     }
@@ -241,18 +240,8 @@ bool LoaderServices::Stop() {
 #if BML_ENABLE_UI_AUTOMATION
     UiAutomation::Shutdown();
 #endif
-    if (m_FeaturesStarted) {
-        if (!StopFeatures())
-            return false;
-        UnbindGameplayTimer();
-        m_Console.OnUnload();
-        m_HUD.OnUnload();
-        m_CustomMaps.OnUnload();
-        m_GameplayTweaks.OnUnload();
-        m_GameEventHooks.OnUnload();
-        m_ModsMenuEntry.Unload();
-        m_FeaturesStarted = false;
-    }
+    if (!StopFeatures())
+        return false;
 
     if (m_AnsiProviderSet) {
         AnsiPalette::SetLoaderDirProvider({});
@@ -287,31 +276,91 @@ bool LoaderServices::Stop() {
 }
 
 void LoaderServices::StartFeatures() {
+    using FaultPoint = ModContext::LifecycleFaultPoint;
+    const auto check = [this](FaultPoint point) {
+        if (m_Context.ConsumeFaultForTest(point))
+            throw std::runtime_error("injected LoaderServices feature start failure");
+    };
     const char *gameDir = m_Context.GetDirectoryUtf8(BML_DIR_GAME);
     const char *loaderDir = m_Context.GetDirectoryUtf8(BML_DIR_LOADER);
     const char *tempDir = m_Context.GetDirectoryUtf8(BML_DIR_TEMP);
+    m_Feature = Feature::Maps;
     m_CustomMaps.OnLoad(m_Context, m_Logger,
                         gameDir ? std::string(gameDir) : std::string(),
                         loaderDir ? std::string(loaderDir) : std::string(),
                         tempDir ? std::string(tempDir) : std::string());
+    check(FaultPoint::StartAfterMaps);
+    m_Feature = Feature::Events;
     m_GameEventHooks.OnLoad(m_Context, m_Logger);
+    check(FaultPoint::StartAfterGameEvents);
+    m_Feature = Feature::Tweaks;
     m_GameplayTweaks.OnLoad(m_Context, m_Logger);
+    check(FaultPoint::StartAfterGameplayTweaks);
+    m_Feature = Feature::Console;
     m_Console.OnLoad(m_Context, m_Context.GetCommandContext(), m_Logger);
+    check(FaultPoint::StartAfterConsole);
+    m_Feature = Feature::Hud;
     m_HUD.OnLoad(m_Context);
+    check(FaultPoint::StartAfterHud);
+    m_Feature = Feature::Commands;
     m_Context.RegisterCommand(std::make_unique<BMLCommand>(&m_Context));
     m_Context.RegisterCommand(std::make_unique<FontCommand>(GetFontCommandContext()));
     m_Context.RegisterCommand(std::make_unique<CheatCommand>());
     m_Context.RegisterCommand(std::make_unique<HUDCommand>(&m_HUD));
     m_Context.RegisterCommand(std::make_unique<PaletteCommand>());
     m_Context.RegisterCommand(std::make_unique<ScriptCommand>());
+    check(FaultPoint::StartAfterBuiltinCommands);
+    m_Feature = Feature::Capabilities;
     RegisterBuiltinCapabilities(m_Context, m_Logger);
+    check(FaultPoint::StartAfterBuiltinCapabilities);
 }
 
-bool LoaderServices::StopFeatures() {
-    if (!m_Context.RetireCallbackCommands(&m_Context))
+bool LoaderServices::StopFeatures() try {
+    // The command set also contains Console callbacks that borrow its state.
+    if (m_Feature >= Feature::Console && !m_Context.RetireCallbackCommands(&m_Context))
         return false;
-    UnregisterBuiltinCapabilities(m_Context);
-    return true;
+
+    switch (m_Feature) {
+    case Feature::Capabilities:
+        UnregisterBuiltinCapabilities(m_Context);
+        m_Feature = Feature::Commands;
+        [[fallthrough]];
+    case Feature::Commands:
+        m_ModsMenuEntry.Unload();
+        m_Feature = Feature::Hud;
+        [[fallthrough]];
+    case Feature::Hud:
+        UnbindGameplayTimer();
+        m_HUD.OnUnload();
+        m_Feature = Feature::Console;
+        [[fallthrough]];
+    case Feature::Console:
+        m_Console.OnUnload();
+        m_Feature = Feature::Tweaks;
+        [[fallthrough]];
+    case Feature::Tweaks:
+        m_GameplayTweaks.OnUnload();
+        m_Feature = Feature::Events;
+        [[fallthrough]];
+    case Feature::Events:
+        m_GameEventHooks.OnUnload();
+        m_Feature = Feature::Maps;
+        [[fallthrough]];
+    case Feature::Maps:
+        if (!m_CustomMaps.OnUnload())
+            return false;
+        m_Feature = Feature::None;
+        [[fallthrough]];
+    case Feature::None:
+        return true;
+    }
+    return false;
+} catch (const std::exception &error) {
+    m_Logger.Error("Could not stop a Loader feature: %s", error.what());
+    return false;
+} catch (...) {
+    m_Logger.Error("Could not stop a Loader feature.");
+    return false;
 }
 
 void LoaderServices::OnLoadObject(const char *filename) {
