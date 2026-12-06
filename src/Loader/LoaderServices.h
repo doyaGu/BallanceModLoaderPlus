@@ -29,9 +29,9 @@ class LoaderServices final {
 public:
     explicit LoaderServices(ModContext &context);
 
-    ::Config &GetConfig() noexcept { return m_Config; }
-    const ::Config &GetConfig() const noexcept { return m_Config; }
-    void FlushConfig(bool saveAll, bool dispatchNotifications);
+    ::Config &GetConfig() noexcept { return *m_Config; }
+    const ::Config &GetConfig() const noexcept { return *m_Config; }
+    bool HasConfig() const noexcept { return m_ConfigLoaded; }
     CustomMaps &Maps() noexcept { return m_CustomMaps; }
 
     bool Start();
@@ -129,7 +129,7 @@ private:
 
     ModContext &m_Context;
     Logger m_Logger{"BML"};
-    ::Config m_Config;
+    std::unique_ptr<::Config> m_Config;
     ModMenu m_Menu;
 
     CKContext *m_CKContext = nullptr;

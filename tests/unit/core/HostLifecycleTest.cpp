@@ -12,6 +12,7 @@
 #include "Behavior/Sessions.h"
 #include "Behavior/Watch.h"
 #include "Config/Config.h"
+#include "Loader/LoaderServices.h"
 #include "Loader/ModContext.h"
 #include "Loader/ModLoader.h"
 #include "Loader/ModManager.h"
@@ -103,14 +104,15 @@ public:
         ASSERT_NE(m_Manager->Context(), nullptr);
     }
 
-    void SetUpHeadless(bool startRuntime = true) {
+    void SetUpHeadless(bool startRuntime = true, bool isolatedLoader = false) {
         SetUpRaw();
         OnigEncoding encodings[3] = {
             ONIG_ENCODING_ASCII, ONIG_ENCODING_UTF8, ONIG_ENCODING_UTF16_LE};
         ASSERT_GE(onig_initialize(encodings, 3), 0);
         m_OnigOwned = true;
 
-        ASSERT_TRUE(m_Manager->Context()->PrepareHeadlessHostForTest());
+        ASSERT_TRUE(m_Manager->Context()->PrepareHeadlessHostForTest(
+            isolatedLoader ? m_WorkDir.wstring() : std::wstring()));
         m_Manager->Context()->SetTimeManagerForTest(m_CK->GetTimeManager());
         ASSERT_NE(Overlay::ImGuiCreateContext(), nullptr);
         if (startRuntime) {
@@ -669,6 +671,25 @@ TEST(HostLifecycleTest, FailureAfterAnyBuiltinStartStepRemovesCommandsAndAllowsR
         ASSERT_TRUE(host.StopRuntime());
         EXPECT_EQ(0, host.GetCommandCount());
     }
+}
+
+TEST(HostLifecycleTest, UnsavedLoaderConfigSurvivesRuntimeStopAndRestart) {
+    LifecycleHostFixture fixture;
+    fixture.SetUpHeadless(/*startRuntime=*/true, /*isolatedLoader=*/true);
+    auto &host = fixture.Host();
+    auto configPath = std::filesystem::u8path(host.GetDirectoryUtf8(BML_DIR_LOADER))
+                    / "Configs" / "BML.cfg";
+    std::filesystem::remove(configPath);
+    ASSERT_TRUE(std::filesystem::create_directory(configPath));
+    auto &config = host.GetLoaderServices()->GetConfig();
+    config.GetProperty("GUI", "FontSize")->SetFloat(29.0f);
+
+    ASSERT_TRUE(host.StopRuntime());
+    ASSERT_TRUE(std::filesystem::remove(configPath));
+    ASSERT_TRUE(host.StartRuntime());
+    EXPECT_FLOAT_EQ(29.0f, host.GetLoaderServices()->GetConfig().GetProperty("GUI", "FontSize")->GetFloat());
+    ASSERT_TRUE(host.StopRuntime());
+    ASSERT_TRUE(std::filesystem::is_regular_file(configPath));
 }
 
 TEST(HostLifecycleTest, PendingResetCompletesAtNextTickAndKeepsHostInitialized) {

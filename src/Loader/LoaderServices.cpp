@@ -108,7 +108,6 @@ std::unordered_map<CKContext *, LoaderServices *> LoaderServices::s_GameplayTime
 
 LoaderServices::LoaderServices(ModContext &context)
     : m_Context(context),
-      m_Config("BML", "Ballance Mod Loader", BML_VERSION),
       m_Menu(context) {}
 
 const LoaderServices::Setting *LoaderServices::GetSettings(std::size_t &count) {
@@ -135,7 +134,7 @@ void LoaderServices::BindSettings() {
     std::size_t count = 0;
     const Setting *settings = GetSettings(count);
     for (std::size_t i = 0; i < count; ++i)
-        this->*settings[i].property = m_Config.GetProperty(settings[i].category, settings[i].key);
+        this->*settings[i].property = m_Config->GetProperty(settings[i].category, settings[i].key);
 }
 
 void LoaderServices::ApplySetting(const Setting &setting, Property *property) {
@@ -154,31 +153,6 @@ void LoaderServices::ApplySettings(ApplyWhen when) {
         if ((settings[i].when & static_cast<unsigned>(when)) == 0)
             continue;
         ApplySetting(settings[i], this->*settings[i].property);
-    }
-}
-
-void LoaderServices::FlushConfig(bool saveAll, bool dispatchNotifications) {
-    const std::vector<::Config::PendingNotification> notifications = m_Config.TakePendingNotifications();
-    if (dispatchNotifications) {
-        for (const auto &notification : notifications) {
-            OnModifyConfig(notification.Category.c_str(),
-                           notification.Key.c_str(),
-                           notification.ChangedProperty);
-        }
-    }
-
-    if (!m_Config.TakeSaveRequest(saveAll))
-        return;
-
-    try {
-        if (!m_Context.SaveConfig(&m_Config, false)) {
-            m_Logger.Error("Failed to save Loader config (error %lu)",
-                           static_cast<unsigned long>(m_Config.GetSaveError()));
-        }
-    } catch (const std::exception &e) {
-        m_Logger.Error("Exception while saving Loader config: %s", e.what());
-    } catch (...) {
-        m_Logger.Error("Unknown exception while saving Loader config");
     }
 }
 
@@ -209,9 +183,14 @@ bool LoaderServices::Start() {
             });
         m_AnsiProviderSet = true;
 
-        (void) m_Context.LoadConfig(&m_Config);
-        InitConfigs();
+        m_Context.m_ConfigStore.ReserveDetached();
+        m_Config = m_Context.m_ConfigStore.TakeDetached("BML");
+        if (!m_Config) {
+            m_Config = std::make_unique<::Config>("BML", "Ballance Mod Loader", BML_VERSION);
+            (void) m_Context.LoadConfig(m_Config.get());
+        }
         m_ConfigLoaded = true;
+        InitConfigs();
         ApplySettings(Startup);
         m_HUD.ApplyConfig();
         m_Console.ApplyConfig();
@@ -268,7 +247,9 @@ bool LoaderServices::Stop() {
     m_TimeManager = nullptr;
     m_CKContext = nullptr;
     if (m_ConfigLoaded) {
-        FlushConfig(false, false);
+        m_Context.FlushConfig(*m_Config, true, false);
+        if (m_Config->IsDirty())
+            m_Context.m_ConfigStore.StoreDetached(std::move(m_Config));
         m_ConfigLoaded = false;
     }
     m_Started = false;
@@ -664,17 +645,17 @@ void LoaderServices::ClearOwnerHUDOverrides(std::string_view ownerId) {
 }
 
 void LoaderServices::InitConfigs() {
-    if (!MigrateBMLConfig(m_Config.GetLoadedValues()))
+    if (!MigrateBMLConfig(m_Config->GetLoadedValues()))
         m_Logger.Warn(
             "Some 0.3.13 font paths need manual selection; use the font command to choose fonts.");
 
     BindSettings();
-    m_HUD.InitConfig(m_Config);
-    m_Console.InitConfig(m_Config);
-    m_CustomMaps.InitConfig(m_Config);
-    m_GameplayTweaks.InitConfig(m_Config);
+    m_HUD.InitConfig(*m_Config);
+    m_Console.InitConfig(*m_Config);
+    m_CustomMaps.InitConfig(*m_Config);
+    m_GameplayTweaks.InitConfig(*m_Config);
 
-    m_Config.SetCategoryComment("GUI", "GUI Settings");
+    m_Config->SetCategoryComment("GUI", "GUI Settings");
 
     m_FontFilename->SetComment(
         "Primary UI font. Add TTF/OTF/TTC files to ModLoader\\Fonts; use the font command for explicit paths.");
@@ -697,7 +678,7 @@ void LoaderServices::InitConfigs() {
     m_EnableIniSettings->SetComment("Enable loading and saving ImGui settings.");
     m_EnableIniSettings->SetDefaultBoolean(true);
 
-    m_Config.SetCategoryComment("Graphics", "Graphics Settings");
+    m_Config->SetCategoryComment("Graphics", "Graphics Settings");
 
     m_UnlockFPS->SetComment("Unlock Frame Rate Limitation");
     m_UnlockFPS->SetDefaultBoolean(false);

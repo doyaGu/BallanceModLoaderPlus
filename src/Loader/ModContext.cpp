@@ -1246,19 +1246,12 @@ void ModContext::SaveShellEnvironment() {
         return nullptr;
 
     const std::string modId = mod->GetID();
-    bool recovered = false;
-    for (auto it = m_DetachedConfigs.begin(); it != m_DetachedConfigs.end(); ++it) {
-        if ((*it)->GetModID() != modId)
-            continue;
-        (*it)->AttachMod(mod);
-        config = std::move(*it);
-        m_DetachedConfigs.erase(it);
-        recovered = true;
-        break;
+    if (auto recovered = m_ConfigStore.TakeDetached(modId)) {
+        recovered->AttachMod(mod);
+        config = std::move(recovered);
+    } else {
+        LoadConfig(config.get());
     }
-    ::Config *rawConfig = config.get();
-    if (!recovered)
-        LoadConfig(rawConfig);
 
     std::lock_guard<std::mutex> lock(m_ConfigMutex);
     if (m_ConfigStore.Contains(modId)) {
@@ -1278,7 +1271,7 @@ bool ModContext::RemoveConfig(::Config *config) {
         return false;
 
     const std::string modId = mod->GetID();
-    m_DetachedConfigs.reserve(m_DetachedConfigs.size() + 1);
+    m_ConfigStore.ReserveDetached();
     std::unique_ptr<::Config> removed;
     {
         std::lock_guard<std::mutex> lock(m_ConfigMutex);
@@ -1308,7 +1301,7 @@ bool ModContext::RemoveConfig(::Config *config) {
         // All data is host-owned. Keep unsaved values without keeping a Mod's
         // code or callbacks alive, and retry only at an explicit save point.
         removed->DetachMod();
-        m_DetachedConfigs.push_back(std::move(removed));
+        m_ConfigStore.StoreDetached(std::move(removed));
     }
     return true;
 }
@@ -1383,20 +1376,45 @@ void ModContext::SnapshotConfigMetadata() {
     }
 }
 
+void ModContext::FlushConfig(::Config &config, bool saveAll, bool dispatchNotifications,
+                             BML::LoaderServices *settings) {
+    auto notifications = config.TakePendingNotifications();
+    if (dispatchNotifications) {
+        ModRecord *mod = config.GetMod();
+        for (const auto &notification : notifications) {
+            if (settings) {
+                settings->OnModifyConfig(notification.Category.c_str(), notification.Key.c_str(),
+                                         notification.ChangedProperty);
+            } else if (mod) {
+                m_EventApi->DispatchConfig(mod, notification.Category.c_str(), notification.Key.c_str(),
+                                           notification.ChangedProperty);
+            }
+        }
+    }
+    if (!config.TakeSaveRequest(saveAll))
+        return;
+    const char *id = config.GetModID().empty() ? "<unknown>" : config.GetModID().c_str();
+    try {
+        if (!SaveConfig(&config, dispatchNotifications && !settings) && m_Logger) {
+            m_Logger->Error("Failed to save config for %s (error %lu)", id,
+                            static_cast<unsigned long>(config.GetSaveError()));
+        }
+    } catch (const std::exception &e) {
+        if (m_Logger)
+            m_Logger->Error("Exception while saving config for %s: %s", id, e.what());
+    } catch (...) {
+        if (m_Logger)
+            m_Logger->Error("Unknown exception while saving config for %s", id);
+    }
+}
+
 void ModContext::FlushConfigChanges(bool saveAll, bool dispatchNotifications) {
     auto invocationLock = m_Loader.EnterModCall();
     if (saveAll) {
-        for (auto it = m_DetachedConfigs.begin(); it != m_DetachedConfigs.end();) {
-            bool saved = false;
-            try {
-                saved = (*it)->CanSave() && SaveConfig(it->get(), false);
-            } catch (...) {
-            }
-            if (saved)
-                it = m_DetachedConfigs.erase(it);
-            else
-                ++it;
-        }
+        m_ConfigStore.SaveDetached([this](::Config &config) {
+            FlushConfig(config, true, false);
+            return !config.IsDirty();
+        });
     }
     std::vector<::Config *> configs;
     {
@@ -1404,42 +1422,11 @@ void ModContext::FlushConfigChanges(bool saveAll, bool dispatchNotifications) {
         configs = m_ConfigStore.Snapshot();
     }
 
-    for (::Config *config : configs) {
-        if (!config)
-            continue;
+    for (::Config *config : configs)
+        FlushConfig(*config, saveAll, dispatchNotifications);
 
-        ModRecord *mod = config->GetMod();
-        std::vector<::Config::PendingNotification> notifications = config->TakePendingNotifications();
-        if (dispatchNotifications && mod) {
-            for (const auto &notification : notifications) {
-                m_EventApi->DispatchConfig(mod, notification.Category.c_str(),
-                                           notification.Key.c_str(), notification.ChangedProperty);
-            }
-        }
-
-        if (config->TakeSaveRequest(saveAll)) {
-            const char *modId = config->GetModID().empty() ? "<unknown>" : config->GetModID().c_str();
-            try {
-                if (!SaveConfig(config, dispatchNotifications) && m_Logger) {
-                    m_Logger->Error("Failed to save config for mod %s (error %lu)",
-                                    modId, static_cast<unsigned long>(config->GetSaveError()));
-                }
-            } catch (const std::exception &e) {
-                if (m_Logger) {
-                    m_Logger->Error("Exception while saving config for mod %s: %s",
-                                    modId, e.what());
-                }
-            } catch (...) {
-                if (m_Logger) {
-                    m_Logger->Error("Unknown exception while saving config for mod %s",
-                                    modId);
-                }
-            }
-        }
-    }
-
-    if (m_Services)
-        m_Services->FlushConfig(saveAll, dispatchNotifications);
+    if (m_Services && m_Services->HasConfig())
+        FlushConfig(m_Services->GetConfig(), saveAll, dispatchNotifications, m_Services.get());
 }
 
 const char *ModContext::GetDirectoryUtf8(DirectoryType type) {
@@ -1980,11 +1967,12 @@ void ModContext::OnPostLifeUp() {
     m_EventApi->DispatchGame(BML_GAME_EVENT_POST_LIFE_UP, "PostLifeUp");
 }
 
-void ModContext::InitDirectories() {
+void ModContext::InitDirectories(std::wstring_view gameOverride) {
     m_WorkingDir = utils::GetCurrentDirectoryUtf8();
-    const std::wstring gameDirW = ResolveGameDirectory(
+    const std::wstring gameDirW = gameOverride.empty() ? ResolveGameDirectory(
         utils::GetExecutablePathW(),
-        utils::Utf8ToUtf16(BML::Platform::ModulePath(reinterpret_cast<const void *>(&BML_GetModContext))));
+        utils::Utf8ToUtf16(BML::Platform::ModulePath(reinterpret_cast<const void *>(&BML_GetModContext))))
+        : std::wstring(gameOverride);
     m_GameDir = utils::Utf16ToUtf8(gameDirW);
 
     // Set up loader directory

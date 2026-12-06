@@ -2,6 +2,7 @@
 #define BML_CONFIGSTORE_H
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -21,9 +22,14 @@ class ConfigStore {
     Config *Find(const std::string &modId, const ModRecord *owner) const;
     Config *Find(const ModRecord *owner) const noexcept;
     std::vector<Config *> Snapshot() const;
+    void ReserveDetached();
+    void StoreDetached(std::unique_ptr<Config> config);
+    std::unique_ptr<Config> TakeDetached(const std::string &id);
+    void SaveDetached(const std::function<bool(Config &)> &save);
 
   private:
     std::vector<std::unique_ptr<Config>> m_Configs;
+    std::vector<std::unique_ptr<Config>> m_Detached;
     std::unordered_map<std::string, std::size_t> m_Index;
     std::unordered_map<const ModRecord *, Config *> m_Owners;
 };

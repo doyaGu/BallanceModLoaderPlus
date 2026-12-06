@@ -168,8 +168,8 @@ public:
     bool HasManagersForTest() const noexcept { return m_TimeManager != nullptr; }
     bool IsApiAccessClosedForTest() const noexcept { return m_ApiAccessClosed; }
 
-    bool PrepareHeadlessHostForTest() {
-        InitDirectories();
+    bool PrepareHeadlessHostForTest(std::wstring_view gameDirectory = {}) {
+        InitDirectories(gameDirectory);
         m_InitStages.Directories = true;
         InitLogger();
         m_InitStages.Logger = true;
@@ -570,7 +570,7 @@ private:
     bool CloseApiAccess() noexcept;
     friend class BML::LoaderServices;
     bool ConsumeFaultForTest(LifecycleFaultPoint point) noexcept;
-    void InitDirectories();
+    void InitDirectories(std::wstring_view gameOverride = {});
     void InitLogger();
     void ShutdownLogger();
     bool InitHooks();
@@ -671,7 +671,8 @@ private:
 
     BML::ImcRuntime m_ImcRuntime;
     ConfigStore m_ConfigStore;
-    std::vector<std::unique_ptr<Config>> m_DetachedConfigs;
+    void FlushConfig(Config &config, bool saveAll, bool dispatchNotifications,
+                     BML::LoaderServices *settings = nullptr);
 
     const std::thread::id m_MainThreadId = std::this_thread::get_id();
 
