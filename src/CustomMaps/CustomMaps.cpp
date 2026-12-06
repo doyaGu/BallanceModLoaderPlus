@@ -57,7 +57,12 @@ struct CustomMaps::LoadAttempt {
     bool LevelStarted = false;
     LoadOrigin Origin = LoadOrigin::Menu;
     std::string SourcePath;
+    CustomMapLoad::ObjectLoadProgress ObjectLoad;
     LevelLoader::Transaction Runtime;
+
+    LoadAttempt(std::uint64_t id, std::string filename)
+        : Id(id), ObjectLoad(id, std::move(filename)) {}
+
     std::chrono::steady_clock::time_point Started;
 
     Behavior::Result<void> StartLevel() {
@@ -67,7 +72,7 @@ struct CustomMaps::LoadAttempt {
         return result;
     }
 
-    PollResult Poll(BML_DataShare *share, std::chrono::steady_clock::time_point now) {
+    PollResult Poll(std::chrono::steady_clock::time_point now) {
         const auto elapsed = now - Started;
         if (ObjectLoaded) {
             if (!LevelStarted && elapsed > LoadTimeout)
@@ -75,22 +80,14 @@ struct CustomMaps::LoadAttempt {
             return {};
         }
 
-        CustomMapLoad::Result result;
-        if (!CustomMapLoad::ReadResult(share, result)) {
-            if (BML_DataShare_Has(share, CustomMapLoad::ResultKey))
-                return {PollState::Failed, "the loader returned malformed completion data"};
+        using State = CustomMapLoad::ObjectLoadProgress::State;
+        if (ObjectLoad.GetState() == State::Failed)
+            return {PollState::Failed, "Virtools Object Load failed"};
+        if (ObjectLoad.GetState() != State::Loaded) {
             if (elapsed > LoadTimeout)
                 return {PollState::Failed, "timed out waiting for Virtools Object Load"};
             return {};
         }
-
-        BML_DataShare_Remove(share, CustomMapLoad::ResultKey);
-        if (result.Attempt != Id)
-            return {PollState::Failed, "the loader returned a mismatched completion id"};
-        if (result.Value == CustomMapLoad::Outcome::Failed)
-            return {PollState::Failed, "Virtools Object Load failed"};
-        if (result.Value != CustomMapLoad::Outcome::Loaded)
-            return {PollState::Failed, "the loader returned an unknown completion state"};
 
         ObjectLoaded = true;
         return {PollState::ObjectLoaded};
@@ -205,10 +202,11 @@ bool CustomMaps::OnUnload() {
                 ? "the Behavior transaction rollback failed"
                 : restored.GetStatus().Message.c_str());
     }
+    if (!ResetScriptBindings())
+        return false;
+
     m_Menu.Shutdown();
     ReleaseDataShare();
-
-    ResetScriptBindings();
     m_Behavior.Reset();
     m_Staging.Shutdown();
     m_MapsDirectory.clear();
@@ -331,9 +329,9 @@ void CustomMaps::OnExitGame() {
                 ? "the Behavior transaction rollback failed"
                 : restored.GetStatus().Message.c_str());
     }
-    m_Staging.ReleaseLoaded();
+    if (ResetScriptBindings())
+        m_Staging.ReleaseLoaded();
     m_Menu.ResetLoad();
-    ResetScriptBindings();
 }
 
 bool CustomMaps::Open() {
@@ -497,7 +495,7 @@ bool CustomMaps::BeginLoad(const std::string &path, LoadOrigin origin,
                         ? "the level-loader transaction was rejected"
                         : staged.GetStatus().Message.c_str());
             }
-        } else if (!PublishLoadMetadata(path, attemptId)) {
+        } else if (!PublishLoadName(path)) {
             error = "could not publish custom map load metadata";
             if (m_Logger)
                 m_Logger->Error("Failed to publish custom map load metadata");
@@ -520,8 +518,7 @@ bool CustomMaps::BeginLoad(const std::string &path, LoadOrigin origin,
             return false;
         }
 
-        auto attempt = std::make_unique<LoadAttempt>();
-        attempt->Id = attemptId;
+        auto attempt = std::make_unique<LoadAttempt>(attemptId, filename);
         attempt->Level = level;
         attempt->Origin = origin;
         attempt->SourcePath = path;
@@ -589,29 +586,34 @@ bool CustomMaps::IsRuntimeReady() const {
            m_LevelButton && m_ExitStart;
 }
 
-bool CustomMaps::PublishLoadMetadata(const std::string &path,
-                                     std::uint64_t attempt) {
-    if (!m_DataShare || attempt == 0)
-        return false;
+bool CustomMaps::PublishLoadName(const std::string &path) {
+    return m_DataShare &&
+           BML_DataShare_Set(m_DataShare, CustomMapLoad::NameKey, path.c_str(), path.size() + 1);
+}
 
-    ClearLoadMetadata();
-    if (!BML_DataShare_Set(m_DataShare, CustomMapLoad::NameKey,
-                           path.c_str(), path.size() + 1)) {
-        return false;
-    }
-    if (!CustomMapLoad::WriteRequest(m_DataShare, attempt)) {
-        BML_DataShare_Remove(m_DataShare, CustomMapLoad::NameKey);
-        return false;
-    }
-    return true;
+std::optional<CustomMapLoad::ObjectLoadTicket> CustomMaps::ClaimObjectLoad(
+    const CKBehavior &node, std::string_view filename) {
+    if (!m_LoadAttempt || !m_BML ||
+        m_BML->ObjectRefs().Resolve(m_LoadAttempt->Runtime.LoadNode()) != &node)
+        return std::nullopt;
+
+    CustomMapLoad::ObjectLoadTicket ticket{m_LoadAttempt->Id, m_LoadAttempt->SourcePath};
+    if (!m_LoadAttempt->ObjectLoad.Claim(filename))
+        return std::nullopt;
+    return ticket;
+}
+
+void CustomMaps::CompleteObjectLoad(std::uint64_t attempt, bool loaded) noexcept {
+    if (m_LoadAttempt)
+        m_LoadAttempt->ObjectLoad.Complete(attempt, loaded);
 }
 
 void CustomMaps::PollLoadResult() {
-    if (!m_LoadAttempt || !m_DataShare)
+    if (!m_LoadAttempt)
         return;
 
-    const LoadAttempt::PollResult result = m_LoadAttempt->Poll(
-        m_DataShare, std::chrono::steady_clock::now());
+    const LoadAttempt::PollResult result =
+        m_LoadAttempt->Poll(std::chrono::steady_clock::now());
     if (result.State == LoadAttempt::PollState::Waiting)
         return;
     if (result.State == LoadAttempt::PollState::Failed) {
@@ -756,9 +758,9 @@ void CustomMaps::RefreshLevelLoader() {
     ResetLevelLoader();
 }
 
-void CustomMaps::ResetLevelLoader() {
+bool CustomMaps::ResetLevelLoader() {
     if (!m_LevelLoader)
-        return;
+        return true;
 
     auto closed = m_LevelLoader->Close();
     if (!closed && closed.Code() != BML_ERROR_BUSY && m_Logger) {
@@ -768,14 +770,13 @@ void CustomMaps::ResetLevelLoader() {
                 ? "Behavior Plan close failed"
                 : closed.GetStatus().Message.c_str());
     }
+    return closed && closed.Value() == Behavior::CloseState::Closed;
 }
 
 void CustomMaps::ClearLoadMetadata() {
     if (!m_DataShare)
         return;
     BML_DataShare_Remove(m_DataShare, CustomMapLoad::NameKey);
-    BML_DataShare_Remove(m_DataShare, CustomMapLoad::RequestKey);
-    BML_DataShare_Remove(m_DataShare, CustomMapLoad::ResultKey);
 }
 
 void CustomMaps::ReleaseDataShare() {
@@ -787,9 +788,11 @@ void CustomMaps::ReleaseDataShare() {
     m_DataShare = nullptr;
 }
 
-void CustomMaps::ResetScriptBindings() {
-    ResetLevelLoader();
+bool CustomMaps::ResetScriptBindings() {
+    if (!ResetLevelLoader())
+        return false;
     m_LevelButton = nullptr;
     m_ExitStart = nullptr;
     m_CurrentLevel = nullptr;
+    return true;
 }

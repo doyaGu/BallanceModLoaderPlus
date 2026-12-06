@@ -3,11 +3,13 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "BML/Behavior.hpp"
+#include "CustomMaps/CustomMapLoad.h"
 #include "CustomMaps/MapMenu.h"
 #include "CustomMaps/MapStaging.h"
 
@@ -49,6 +51,10 @@ public:
     void OnStartLevel();
     void OnExitGame();
 
+    std::optional<CustomMapLoad::ObjectLoadTicket> ClaimObjectLoad(
+        const CKBehavior &node, std::string_view filename);
+    void CompleteObjectLoad(std::uint64_t attempt, bool loaded) noexcept;
+
     bool Open();
     bool Close();
     bool LoadFromCommand(std::string_view relativePath, std::string &error);
@@ -65,7 +71,7 @@ private:
     bool BeginLoad(const std::string &path, LoadOrigin origin, std::string &error);
     bool IsRuntimeReady() const;
     void BindMenuEntry();
-    bool PublishLoadMetadata(const std::string &path, std::uint64_t attempt);
+    bool PublishLoadName(const std::string &path);
     void PollLoadResult();
     void TryCompleteLoad();
     void CompleteLoadSuccess();
@@ -74,10 +80,10 @@ private:
     void ReactivateStartMenu();
     void InstallLevelLoader();
     void RefreshLevelLoader();
-    void ResetLevelLoader();
+    bool ResetLevelLoader();
     void ClearLoadMetadata();
     void ReleaseDataShare();
-    void ResetScriptBindings();
+    bool ResetScriptBindings();
 
     ModContext *m_BML = nullptr;
     CKContext *m_CKContext = nullptr;

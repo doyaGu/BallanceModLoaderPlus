@@ -16,11 +16,12 @@ namespace CustomMap {
 LevelLoader::Transaction::Transaction(
     Behavior::Submission::Installation instance, Behavior::Edit::Port mapFile,
     Behavior::Edit::Port levelRow, Behavior::Edit::Port loadCustom,
-    Snapshot previous)
+    Behavior::ObjectRef loadNode, Snapshot previous)
     : m_Instance(std::move(instance)),
       m_MapFile(std::move(mapFile)),
       m_LevelRow(std::move(levelRow)),
       m_LoadCustom(std::move(loadCustom)),
+      m_LoadNode(loadNode),
       m_Previous(std::move(previous)) {}
 
 LevelLoader::Transaction::operator bool() const noexcept {
@@ -135,6 +136,7 @@ Behavior::Result<void> LevelLoader::Install(Behavior::Session &behavior) {
                                                submitted.GetStatus());
     }
 
+    m_LoadNode = loader;
     m_MapFile = mapFile;
     m_LevelRow = levelRow;
     m_LoadCustom = loadCustom;
@@ -184,6 +186,10 @@ Behavior::Result<LevelLoader::Transaction> LevelLoader::Begin(
             "The custom map level-loader instance is not ready.");
     }
 
+    auto node = m_Instance->Resolve(m_LoadNode);
+    if (!node)
+        return Behavior::Result<Transaction>::Failure(node.Code(), node.GetStatus());
+
     auto mapFile = Read<std::string>(m_Instance.value(), m_MapFile,
                                      "Object Load.File");
     if (!mapFile) {
@@ -218,7 +224,7 @@ Behavior::Result<LevelLoader::Transaction> LevelLoader::Begin(
 
     return Behavior::Result<Transaction>::Success(Transaction(
         m_Instance.value(), m_MapFile, m_LevelRow, m_LoadCustom,
-        std::move(snapshot)));
+        node.Value(), std::move(snapshot)));
 }
 
 Behavior::Result<Behavior::CloseState> LevelLoader::Close() {
@@ -314,6 +320,7 @@ void LevelLoader::RememberFirstFailure(
 }
 
 void LevelLoader::ClearPorts() {
+    m_LoadNode = {};
     m_MapFile = {};
     m_LevelRow = {};
     m_LoadCustom = {};

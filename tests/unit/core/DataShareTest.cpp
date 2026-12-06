@@ -562,22 +562,18 @@ TEST_F(DataShareTest, CallerThreadBlockedUnloadReturnsBusyThenRetriesOrAbandons)
     BML_DataShare_Release(share);
 }
 
-TEST_F(DataShareTest, CustomMapLoadProtocolRoundTripsAttemptIdentityAndOutcome) {
-    BML_DataShare *share = BML_GetDataShare("custom-map-load-protocol");
+TEST_F(DataShareTest, CustomMapNameRemainsAvailableOnDefaultShare) {
+    BML_DataShare *share = BML_GetDataShare(nullptr);
     ASSERT_NE(nullptr, share);
+    const char name[] = "Maps/Example.nmo";
+    char copy[sizeof(name)]{};
+    std::size_t size = 0;
 
-    ASSERT_TRUE(CustomMapLoad::WriteRequest(share, 42));
-    CustomMapLoad::Request request;
-    ASSERT_TRUE(CustomMapLoad::ReadRequest(share, request));
-    EXPECT_EQ(request.Attempt, 42u);
-
-    ASSERT_TRUE(CustomMapLoad::WriteResult(
-        share, request.Attempt, CustomMapLoad::Outcome::Failed));
-    CustomMapLoad::Result result;
-    ASSERT_TRUE(CustomMapLoad::ReadResult(share, result));
-    EXPECT_EQ(result.Attempt, request.Attempt);
-    EXPECT_EQ(result.Value, CustomMapLoad::Outcome::Failed);
-
+    ASSERT_EQ(1, BML_DataShare_Set(share, CustomMapLoad::NameKey, name, sizeof(name)));
+    EXPECT_EQ(1, BML_DataShare_CopyEx(share, "CustomMapName", copy, sizeof(copy), &size));
+    EXPECT_EQ(sizeof(name), size);
+    EXPECT_STREQ(name, copy);
+    BML_DataShare_Remove(share, CustomMapLoad::NameKey);
     BML_DataShare_Release(share);
 }
 

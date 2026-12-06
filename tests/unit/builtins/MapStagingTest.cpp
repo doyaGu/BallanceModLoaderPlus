@@ -303,3 +303,19 @@ TEST_F(MapStagingTest, LeavesPreexistingFallbackDirectoryAndFileIntact) {
 }
 
 } // namespace
+
+TEST_F(MapStagingTest, ObjectLoadOnlyAcceptsOneMatchingClaimAndCompletion) {
+    using State = CustomMapLoad::ObjectLoadProgress::State;
+    CustomMapLoad::ObjectLoadProgress progress(42, "staged/map.nmo");
+
+    EXPECT_FALSE(progress.Claim("some-other-map.nmo"));
+    progress.Complete(42, true);
+    EXPECT_EQ(State::Waiting, progress.GetState());
+    EXPECT_TRUE(progress.Claim("staged/map.nmo"));
+    EXPECT_FALSE(progress.Claim("staged/map.nmo"));
+    progress.Complete(41, false);
+    EXPECT_EQ(State::Claimed, progress.GetState());
+    progress.Complete(42, true);
+    progress.Complete(42, false);
+    EXPECT_EQ(State::Loaded, progress.GetState());
+}

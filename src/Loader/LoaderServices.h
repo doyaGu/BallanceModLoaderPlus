@@ -32,6 +32,7 @@ public:
     ::Config &GetConfig() noexcept { return m_Config; }
     const ::Config &GetConfig() const noexcept { return m_Config; }
     void FlushConfig(bool saveAll, bool dispatchNotifications);
+    CustomMaps &Maps() noexcept { return m_CustomMaps; }
 
     bool Start();
     bool Stop();

@@ -5,68 +5,43 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <type_traits>
-
-#include "BML/DataShare.h"
+#include <utility>
 
 namespace CustomMapLoad {
 
-constexpr std::uint32_t ProtocolVersion = 1;
-constexpr char RequestKey[] = "BML.CustomMapLoad.Request";
-constexpr char ResultKey[] = "BML.CustomMapLoad.Result";
 constexpr char NameKey[] = "CustomMapName";
 
-enum class Outcome : std::uint32_t {
-    Loaded = 1,
-    Failed = 2,
+struct ObjectLoadTicket {
+    std::uint64_t Attempt;
+    std::string SourcePath;
 };
 
-struct Request {
-    std::uint32_t Version = ProtocolVersion;
-    std::uint32_t Reserved = 0;
-    std::uint64_t Attempt = 0;
+class ObjectLoadProgress {
+public:
+    enum class State { Waiting, Claimed, Loaded, Failed };
+
+    ObjectLoadProgress(std::uint64_t attempt, std::string path)
+        : m_Attempt(attempt), m_Path(std::move(path)) {}
+
+    bool Claim(std::string_view path) noexcept {
+        if (m_State != State::Waiting || path != m_Path)
+            return false;
+        m_State = State::Claimed;
+        return true;
+    }
+
+    void Complete(std::uint64_t attempt, bool loaded) noexcept {
+        if (attempt == m_Attempt && m_State == State::Claimed)
+            m_State = loaded ? State::Loaded : State::Failed;
+    }
+
+    State GetState() const noexcept { return m_State; }
+
+private:
+    std::uint64_t m_Attempt;
+    std::string m_Path;
+    State m_State = State::Waiting;
 };
-
-struct Result {
-    std::uint32_t Version = ProtocolVersion;
-    Outcome Value = Outcome::Failed;
-    std::uint64_t Attempt = 0;
-};
-
-static_assert(std::is_trivially_copyable_v<Request> && sizeof(Request) == 16);
-static_assert(std::is_trivially_copyable_v<Result> && sizeof(Result) == 16);
-
-inline bool ReadRequest(const BML_DataShare *share, Request &request) {
-    std::size_t size = 0;
-    const int copied = BML_DataShare_CopyEx(
-        share, RequestKey, &request, sizeof(request), &size);
-    return copied == 1 && size == sizeof(request) &&
-           request.Version == ProtocolVersion && request.Attempt != 0;
-}
-
-inline bool WriteRequest(BML_DataShare *share, std::uint64_t attempt) {
-    Request request;
-    request.Attempt = attempt;
-    return BML_DataShare_Set(
-        share, RequestKey, &request, sizeof(request)) != 0;
-}
-
-inline bool ReadResult(const BML_DataShare *share, Result &result) {
-    std::size_t size = 0;
-    const int copied = BML_DataShare_CopyEx(
-        share, ResultKey, &result, sizeof(result), &size);
-    return copied == 1 && size == sizeof(result) &&
-           result.Version == ProtocolVersion && result.Attempt != 0;
-}
-
-inline bool WriteResult(BML_DataShare *share, std::uint64_t attempt,
-                        Outcome outcome) {
-    Result result;
-    result.Value = outcome;
-    result.Attempt = attempt;
-    return BML_DataShare_Set(
-        share, ResultKey, &result, sizeof(result)) != 0;
-}
 
 inline std::uint64_t HashPathUtf8(std::string_view path) {
     std::uint64_t hash = 14695981039346656037ull;
