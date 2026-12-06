@@ -944,15 +944,10 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
         if (path.empty() || !IsValidUtf8(path))
             return "";
         const std::wstring widePath = Utf8ToUtf16(path);
-        if (!FileExistsW(widePath))
-            return "";
-        std::ifstream file(widePath.c_str());
-        if (!file.is_open())
-            return "";
-        return std::string(
-            std::istreambuf_iterator<char>(file),
-            std::istreambuf_iterator<char>()
-        );
+        std::string bytes;
+        if (!ReadFileBytesW(widePath, bytes))
+            return {};
+        return bytes;
     }
 
     bool WriteTextFileA(const std::string &path, const std::string &content) {
@@ -994,10 +989,11 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
             if (!CreateFileTreeW(dir))
                 return false;
         }
-        std::ofstream file(widePath.c_str());
+        std::ofstream file(widePath.c_str(), std::ios::binary);
         if (!file.is_open())
             return false;
         file.write(content.data(), static_cast<std::streamsize>(content.size()));
+        file.close();
         return file.good();
     }
 

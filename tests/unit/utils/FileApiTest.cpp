@@ -75,7 +75,7 @@ TEST(FileApiTest, ReadWriteTextAndBytesWithUtf8AndEdgeCases) {
     EXPECT_FALSE(BML::File::IsFile(subDir));
 
     const std::string textPath = BML::Path::Combine(subDir, "note.txt");
-    const std::string textContent = "hello 世界\nline2";
+    const std::string textContent = "hello 世界\nline2\r\nline3";
     ASSERT_TRUE(BML::File::WriteText(textPath, textContent));
     EXPECT_TRUE(BML::File::IsFile(textPath));
     auto textSize = BML::File::Size(textPath);
