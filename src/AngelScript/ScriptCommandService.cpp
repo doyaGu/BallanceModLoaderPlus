@@ -98,31 +98,6 @@ static bool IsCommandCompleteSignature(asIScriptFunction *callback) {
     return ScriptFunctionHasSignature(callback, asTYPEID_INT32, params, 3);
 }
 
-static bool ValidateCommandNames(ScriptMod *owner, const ScriptCommandEntry &entry) {
-    if (entry.Name.empty()) {
-        if (owner) {
-            owner->RecordScriptDiagnostic(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
-                                                               "Command name cannot be empty."));
-        }
-        return false;
-    }
-    if (!CommandContext::IsValidCommandName(entry.Name)) {
-        if (owner) {
-            owner->RecordScriptDiagnostic(MakeScriptDiagnostic(
-                ScriptDiagnosticPhase::Runtime, "Command name is invalid: " + entry.Name));
-        }
-        return false;
-    }
-    if (!entry.Alias.empty() && !CommandContext::IsValidCommandAlias(entry.Alias)) {
-        if (owner) {
-            owner->RecordScriptDiagnostic(MakeScriptDiagnostic(
-                ScriptDiagnosticPhase::Runtime, "Command alias is invalid: " + entry.Alias));
-        }
-        return false;
-    }
-    return true;
-}
-
 static ScriptDiagnostic MakeAngelScriptDiagnostic(ScriptDiagnosticPhase phase, int code,
                                                   asIScriptContext *context,
                                                   const std::string &prefix) {
@@ -470,7 +445,10 @@ RegisterCommandEntry(const std::shared_ptr<ScriptCommandServiceState> &state,
 
     // The host retains the entry for acquired Execute/Complete callbacks.
     // Keep rollback active through host allocation, rejection and exceptions.
-    if (!registerHost(stored, std::move(info))) {
+    const int hostStatus = registerHost(stored, std::move(info));
+    if (hostStatus != BML_OK) {
+        if (status)
+            *status = hostStatus;
         if (state->Owner)
             state->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(
                 ScriptDiagnosticPhase::Runtime, "Command registration failed: " + stored->Name));
@@ -836,7 +814,7 @@ void ScriptCommandService::PublishStaged() {
         return;
     m_State->Staged = false;
     if (m_State->Context)
-        m_State->Context->GetCommandContext().PublishCommands(m_State.get());
+        m_State->Context->PublishCallbackCommands(m_State.get());
 }
 
 void ScriptCommandService::Freeze() {
@@ -880,27 +858,7 @@ int ScriptCommandService::Register(const ScriptCommandDefinition &definition,
     entry.Enabled = definition.Enabled;
     entry.ReturnsInt = returnsInt;
 
-    if (!ValidateCommandNames(m_State->Owner, entry))
-        return BML_ERROR_INVALID_PARAMETER;
-
     const std::string key = CommandContext::NormalizeCommandName(entry.Name.c_str());
-    if (m_State->Commands.find(key) != m_State->Commands.end()) {
-        m_State->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(
-            ScriptDiagnosticPhase::Runtime,
-            "Command name is already registered by this script mod: " + entry.Name));
-        return BML_ERROR_INVALID_PARAMETER;
-    }
-    if (m_State->Context->GetCommandContext().HasCommand(entry.Name.c_str())) {
-        m_State->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(
-            ScriptDiagnosticPhase::Runtime, "Command name is already registered: " + entry.Name));
-        return BML_ERROR_INVALID_PARAMETER;
-    }
-    if (!entry.Alias.empty() &&
-        m_State->Context->GetCommandContext().HasCommand(entry.Alias.c_str())) {
-        m_State->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(
-            ScriptDiagnosticPhase::Runtime, "Command alias is already registered: " + entry.Alias));
-        return BML_ERROR_INVALID_PARAMETER;
-    }
 
     execute->AddRef();
     if (complete)
@@ -914,8 +872,9 @@ int ScriptCommandService::Register(const ScriptCommandDefinition &definition,
     out = RegisterCommandEntry(
         m_State, key, std::move(entry),
         [&](const auto &stored, CommandInfo info) {
-            return m_State->Context->GetCommandContext().RegisterCommand(
-                m_State.get(), stored->Command.get(), std::move(info), stored, m_State->Staged);
+            return m_State->Context->RegisterCallbackCommand(
+                m_State.get(), MakeCommandRecord(stored->Command.get(), std::move(info), stored),
+                m_State->Staged);
         },
         &code);
     return code;
@@ -933,7 +892,7 @@ bool ScriptCommandService::Unregister(const std::string &name) {
     if (it == m_State->Commands.end())
         return false;
 
-    const auto result = m_State->Context->GetCommandContext().UnregisterCommand(
+    const auto result = m_State->Context->UnregisterCallbackCommand(
         m_State.get(), it->second->Name.c_str());
     if (result != CommandContext::UnregisterResult::Success &&
         result != CommandContext::UnregisterResult::NotFound) {
@@ -974,7 +933,7 @@ bool ScriptCommandService::Release(ScriptDiagnostic *diagnostic, bool *outRetrya
             continue;
         }
         if (releasedState->Context) {
-            const auto result = releasedState->Context->GetCommandContext().UnregisterCommand(
+            const auto result = releasedState->Context->UnregisterCallbackCommand(
                 releasedState.get(), entry->Name.c_str());
             if (result != CommandContext::UnregisterResult::Success &&
                 result != CommandContext::UnregisterResult::NotFound) {
@@ -1035,7 +994,7 @@ ScriptCommandRef *ScriptCommandService::AddTestCommandForRelease(
 
     const std::string key = CommandContext::NormalizeCommandName(entry.Name.c_str());
     return RegisterCommandEntry(m_State, key, std::move(entry), [&](const auto &, CommandInfo) {
-        return !registerHost || registerHost();
+        return !registerHost || registerHost() ? BML_OK : BML_ERROR_FAIL;
     });
 }
 

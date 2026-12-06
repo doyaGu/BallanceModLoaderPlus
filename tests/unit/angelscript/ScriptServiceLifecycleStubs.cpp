@@ -29,40 +29,24 @@ bool ModContext::SetCommandEnabled(const void *, bool) {
     return true;
 }
 
+int ModContext::RegisterCallbackCommand(const void *, std::shared_ptr<BML::CommandRecord>, bool) {
+    return BML_ERROR_UNAVAILABLE;
+}
+
+void ModContext::PublishCallbackCommands(const void *) {}
+
+BML::CommandContext::UnregisterResult ModContext::UnregisterCallbackCommand(const void *, const char *) {
+    return BML::CommandContext::UnregisterResult::NotFound;
+}
+
 const char *CKAngelScriptAdapter::StatusName(CKAS_STATUS) {
     return "CKAS_TEST";
 }
 
 namespace BML {
 
-bool CommandContext::RegisterCommand(const void *, std::shared_ptr<CommandRecord>, bool) {
-    return false;
-}
-
-void CommandContext::PublishCommands(const void *) {}
-
-bool CommandContext::HasCommand(const char *) const {
-    return false;
-}
-
 CommandRecord *CommandContext::FindCommandByImplementation(const void *) const {
     return nullptr;
-}
-
-bool CommandContext::IsValidCommandAlias(const char *alias) {
-    return alias && alias[0] != '\0';
-}
-
-bool CommandContext::IsValidCommandAlias(std::string_view alias) {
-    return !alias.empty() && alias.find('\0') == std::string_view::npos;
-}
-
-bool CommandContext::IsValidCommandName(const char *name) {
-    return name && name[0] != '\0';
-}
-
-bool CommandContext::IsValidCommandName(std::string_view name) {
-    return !name.empty() && name.find('\0') == std::string_view::npos;
 }
 
 std::string CommandContext::NormalizeCommandName(const char *name) {
@@ -73,12 +57,6 @@ std::string CommandContext::NormalizeCommandName(const char *name) {
     }
     return normalized;
 }
-
-CommandContext::UnregisterResult CommandContext::UnregisterCommand(const void *, const char *) {
-    return UnregisterResult::NotFound;
-}
-
-void CommandContext::UnregisterCommands(const void *) {}
 
 ScriptCurrentModScope::ScriptCurrentModScope(ScriptMod *) {}
 

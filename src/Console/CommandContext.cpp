@@ -9,7 +9,6 @@
 
 #include "BML/Command.h"
 #include "HashUtils.h"
-#include "Logging/Logger.h"
 #include "StringUtils.h"
 
 using namespace BML;
@@ -159,59 +158,30 @@ bool CommandContext::CommandKeyEqual::operator()(const char *lhs, const std::str
 
 bool CommandContext::RegisterCommand(const void *registrar, std::shared_ptr<CommandRecord> cmd,
                                      bool staged) {
+    return ReserveCommand(registrar, std::move(cmd), staged) == BML_OK;
+}
+
+int CommandContext::ReserveCommand(const void *registrar, std::shared_ptr<CommandRecord> cmd,
+                                   bool staged) {
     if (!registrar || !cmd || !cmd->ExecuteCallback)
-        return false;
-    auto &info = cmd->Info;
+        return BML_ERROR_INVALID_PARAMETER;
+    const auto &info = cmd->Info;
+    if (!IsValidCommandName(info.Name) ||
+        (!info.Alias.empty() && !IsValidCommandAlias(info.Alias)))
+        return BML_ERROR_INVALID_PARAMETER;
 
-    const std::string name = info.Name;
-    if (!IsValidCommandName(name)) {
-        Logger::GetDefault()->Error("Command name %s is invalid.", name.c_str());
-        return false;
-    }
+    const auto nameKey = NormalizeCommandName(info.Name.c_str());
+    const auto aliasKey = NormalizeCommandName(info.Alias.c_str());
+    if (m_CommandMap.contains(nameKey) ||
+        (!aliasKey.empty() && (aliasKey == nameKey || m_CommandMap.contains(aliasKey))))
+        return BML_ERROR_ALREADY_EXISTS;
 
-    std::string nameKey = NormalizeCommandName(name.c_str());
-    if (m_CommandMap.find(nameKey) != m_CommandMap.end()) {
-        Logger::GetDefault()->Error("Command %s has already been registered.", name.c_str());
-        return false;
-    }
-
-    std::string aliasKey;
-    const std::string alias = info.Alias;
-    if (!alias.empty()) {
-        if (!IsValidCommandAlias(alias)) {
-            Logger::GetDefault()->Error("Command alias %s is invalid.", alias.c_str());
-            return false;
-        }
-
-        aliasKey = NormalizeCommandName(alias.c_str());
-        if (aliasKey == nameKey || m_CommandMap.find(aliasKey) != m_CommandMap.end()) {
-            Logger::GetDefault()->Warn("Command Alias Conflict: %s is redefined.", alias.c_str());
-            aliasKey.clear();
-            info.Alias.clear();
-        }
-    }
-
-    Entry entry;
-    entry.Command = cmd;
-    entry.Registrar = registrar;
-    entry.NameKey = nameKey;
-    entry.AliasKey = aliasKey;
-    entry.Staged = staged;
-
+    Entry entry{cmd, registrar, nameKey, aliasKey, staged};
     try {
-        const auto [nameIt, nameInserted] = m_CommandMap.emplace(nameKey, cmd.get());
-        if (!nameInserted)
-            return false;
-
-        if (!aliasKey.empty()) {
-            const bool aliasInserted = m_CommandMap.emplace(aliasKey, cmd.get()).second;
-            if (!aliasInserted) {
-                m_CommandMap.erase(nameIt);
-                return false;
-            }
-        }
-
-        const auto position = std::lower_bound(m_Commands.begin(), m_Commands.end(), name,
+        m_CommandMap.emplace(nameKey, cmd.get());
+        if (!aliasKey.empty())
+            m_CommandMap.emplace(aliasKey, cmd.get());
+        const auto position = std::lower_bound(m_Commands.begin(), m_Commands.end(), info.Name,
                                                [](const Entry &item, const std::string &value) {
                                                    return item.Command->Info.Name < value;
                                                });
@@ -220,10 +190,9 @@ bool CommandContext::RegisterCommand(const void *registrar, std::shared_ptr<Comm
         m_CommandMap.erase(nameKey);
         if (!aliasKey.empty())
             m_CommandMap.erase(aliasKey);
-        return false;
+        return BML_ERROR_OUT_OF_MEMORY;
     }
-
-    return true;
+    return BML_OK;
 }
 
 std::string CommandContext::NormalizeCommandName(const char *name) {

@@ -2,6 +2,7 @@
 
 #include <memory>
 
+#include "BML/Defines.h"
 #include "Console/CommandContext.h"
 #include "Logging/Logger.h"
 
@@ -188,15 +189,15 @@ TEST_F(CommandContextTest, ExtendedMetadataAndEnabledStateLiveInRegistry) {
     EXPECT_TRUE(info.Enabled);
 }
 
-TEST_F(CommandContextTest, DroppedConflictingAliasIsNotReportedAsActive) {
+TEST_F(CommandContextTest, PublishedAliasConflictRejectsTheWholeCommand) {
     auto *first = MakeCommand("first", "shared");
     auto *second = MakeCommand("second", "shared");
     ASSERT_TRUE(Register(first));
-    ASSERT_TRUE(Register(second));
+    EXPECT_FALSE(Register(second));
 
     BML::CommandContext::CommandInfo info;
-    ASSERT_TRUE(ctx->GetCommandInfoByName("second", info));
-    EXPECT_TRUE(info.Alias.empty());
+    EXPECT_FALSE(ctx->GetCommandInfoByName("second", info));
+    ASSERT_NE(nullptr, ctx->GetCommandByName("shared"));
     EXPECT_EQ(first, ctx->GetCommandByName("shared")->UserData);
 }
 
@@ -255,15 +256,23 @@ TEST_F(CommandContextTest, RegisterRejectsCaseInsensitiveDuplicateName) {
     EXPECT_FALSE(Register(cmd2));
 }
 
-TEST_F(CommandContextTest, AliasConflictKeepsCommandRegisteredByName) {
+TEST_F(CommandContextTest, StagedNameAndAliasAreReservedWithoutBeingVisible) {
     auto *first = MakeCommand("teleport", "tp");
-    auto *second = MakeCommand("teleport-home", "tp");
+    auto *aliasConflict = MakeCommand("teleport-home", "TP");
+    auto *nameConflict = MakeCommand("TP");
+    ASSERT_EQ(BML_OK, ctx->ReserveCommand(this, BML::MakeCommandRecord(first), true));
+    EXPECT_EQ(0u, ctx->GetCommandCount());
+    EXPECT_EQ(nullptr, ctx->GetCommandByName("tp"));
 
-    ASSERT_TRUE(Register(first));
-    ASSERT_TRUE(Register(second));
-
+    EXPECT_EQ(BML_ERROR_ALREADY_EXISTS,
+              ctx->ReserveCommand(this, BML::MakeCommandRecord(aliasConflict)));
+    EXPECT_EQ(BML_ERROR_ALREADY_EXISTS,
+              ctx->ReserveCommand(this, BML::MakeCommandRecord(nameConflict)));
+    EXPECT_EQ(nullptr, ctx->GetCommandByName("teleport-home"));
+    ctx->PublishCommands(this);
+    ASSERT_NE(nullptr, ctx->GetCommandByName("tp"));
     EXPECT_EQ(first, ctx->GetCommandByName("tp")->UserData);
-    EXPECT_EQ(second, ctx->GetCommandByName("teleport-home")->UserData);
+    EXPECT_EQ(1u, ctx->GetCommandCount());
 }
 
 // Name validation

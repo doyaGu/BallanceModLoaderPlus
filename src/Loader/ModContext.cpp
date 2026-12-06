@@ -1029,29 +1029,18 @@ BML::Behavior::Internal::Status ModContext::RetireBehaviorOwner(
 }
 
 int ModContext::RegisterCallbackCommand(const void *registrar,
-                                        std::shared_ptr<BML::CommandRecord> command) {
+                                        std::shared_ptr<BML::CommandRecord> command, bool staged) {
     if (!IsMainThread())
         return BML_ERROR_WRONG_THREAD;
-    if (!registrar || !command)
-        return BML_ERROR_INVALID_PARAMETER;
-
-    auto &info = command->Info;
     std::lock_guard<std::mutex> lock(m_CommandMutex);
-    if (m_CommandContext.GetCommandByName(info.Name.c_str()) ||
-        (!info.Alias.empty() &&
-         (m_CommandContext.GetCommandByName(info.Alias.c_str()) ||
-          BML::CommandContext::NormalizeCommandName(info.Name.c_str()) ==
-              BML::CommandContext::NormalizeCommandName(info.Alias.c_str()))))
-        return BML_ERROR_ALREADY_EXISTS;
+    return m_CommandContext.ReserveCommand(registrar, std::move(command), staged);
+}
 
-    const std::string name = info.Name;
-    try {
-        return m_CommandContext.RegisterCommand(registrar, std::move(command)) ? BML_OK
-                                                                               : BML_ERROR_FAIL;
-    } catch (...) {
-        (void) m_CommandContext.UnregisterCommand(registrar, name.c_str());
-        throw;
-    }
+void ModContext::PublishCallbackCommands(const void *registrar) {
+    if (!IsMainThread())
+        return;
+    std::lock_guard<std::mutex> lock(m_CommandMutex);
+    m_CommandContext.PublishCommands(registrar);
 }
 
 BML::CommandContext::UnregisterResult ModContext::UnregisterCallbackCommand(

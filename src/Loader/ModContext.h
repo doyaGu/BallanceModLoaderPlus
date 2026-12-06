@@ -242,7 +242,8 @@ public:
 
     // Retained callback commands may remove lookup during their own invocation;
     // the registry's lifetime token keeps the active callback alive.
-    int RegisterCallbackCommand(const void *registrar, std::shared_ptr<BML::CommandRecord> command);
+    int RegisterCallbackCommand(const void *registrar, std::shared_ptr<BML::CommandRecord> command, bool staged = false);
+    void PublishCallbackCommands(const void *registrar);
     BML::CommandContext::UnregisterResult UnregisterCallbackCommand(
         const void *registrar, const char *name);
     bool RetireCallbackCommands(const void *registrar) noexcept;

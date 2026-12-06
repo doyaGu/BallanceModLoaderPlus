@@ -47,6 +47,8 @@ namespace BML {
         CommandContext &operator=(const CommandContext &rhs) = delete;
         CommandContext &operator=(CommandContext &&rhs) noexcept = delete;
 
+        int ReserveCommand(const void *registrar, std::shared_ptr<CommandRecord> command,
+                           bool staged = false);
         bool RegisterCommand(const void *registrar, std::shared_ptr<CommandRecord> command,
                              bool staged = false);
 

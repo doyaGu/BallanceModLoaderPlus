@@ -51,10 +51,6 @@ public:
             !utils::IsValidUtf8(definition.Description) || !utils::IsValidUtf8(definition.Usage) ||
             !utils::IsValidUtf8(definition.Category))
             return BML_ERROR_INVALID_PARAMETER;
-        if (access.Context().GetCommandContext().HasCommand(definition.Name.c_str()) ||
-            (!definition.Alias.empty() &&
-             access.Context().GetCommandContext().HasCommand(definition.Alias.c_str())))
-            return BML_ERROR_ALREADY_EXISTS;
         return access.Owner().CommandsForAuthoring().Register(definition, execute, complete, out);
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
