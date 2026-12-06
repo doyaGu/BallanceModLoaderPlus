@@ -5,7 +5,7 @@
 ; the account has them.
 ;
 ;   makensis -INPUTCHARSET UTF8 -DVERSION=<version> -DFILE_VERSION=<a.b.c.d>
-;            -DRUNTIME=<sdl|virtools> -DPAYLOAD=<payload folder>
+;            -DRUNTIME=<sdl|virtools> -DPAYLOAD_FILES=<payload wildcard>
 ;            -DOUTFILE=<setup.exe> BMLPlusSetup.nsi
 ;
 ; The payload holds ModLoader\installed-files.txt, which names its files, then
@@ -13,8 +13,8 @@
 ; uninstaller remove exactly these, so the Mods, settings and maps that players
 ; add stay, and so does Ballance.
 
-!ifndef VERSION | FILE_VERSION | RUNTIME | PAYLOAD | OUTFILE
-    !error "VERSION, FILE_VERSION, RUNTIME, PAYLOAD and OUTFILE are required"
+!ifndef VERSION | FILE_VERSION | RUNTIME | PAYLOAD_FILES | OUTFILE
+    !error "VERSION, FILE_VERSION, RUNTIME, PAYLOAD_FILES and OUTFILE are required"
 !endif
 
 Unicode true
@@ -160,7 +160,7 @@ Section "BML+"
     Delete "$INSTDIR\Bin\Updater-README.txt"
     RMDir /r "$INSTDIR\ModLoader\Updater"
 !endif
-    File /r "${PAYLOAD}/*"
+    File /r "${PAYLOAD_FILES}"
     WriteUninstaller "$INSTDIR\${UNINSTALLER}"
 
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${DISPLAY_NAME}"

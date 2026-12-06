@@ -250,7 +250,7 @@ def windows_setup(payload: Path, output: Path, version: str, runtime: str, maken
     if os.name != "nt" and not any(environment.get(name) for name in ("LC_ALL", "LC_CTYPE", "LANG")):
         environment["LC_ALL"] = "C.UTF-8"  # makensis aborts without a locale
     subprocess.run([makensis, "-V2", "-WX", "-INPUTCHARSET", "UTF8", f"-DVERSION={version}",
-                    f"-DFILE_VERSION={file_version(version)}", f"-DRUNTIME={runtime}", f"-DPAYLOAD={payload}",
+                    f"-DFILE_VERSION={file_version(version)}", f"-DRUNTIME={runtime}", f"-DPAYLOAD_FILES={payload / '*'}",
                     f"-DOUTFILE={output}", str(SETUP_DIR / "BMLPlusSetup.nsi")], check=True, env=environment)
 
 
