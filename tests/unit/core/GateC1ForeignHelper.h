@@ -5,6 +5,7 @@
 #include "BML/DataShare.h"
 #include "BML/Events.h"
 #include "BML/Imc.h"
+#include "BML/ImGui.h"
 #include "BML/Interface.h"
 #include "BML/ModMenu.h"
 
@@ -56,6 +57,7 @@ GATE_C1_FOREIGN_API BML_CommandExecute ForeignCommandExecute();
 GATE_C1_FOREIGN_API BML_ModMenuPageDraw ForeignModMenuDraw();
 GATE_C1_FOREIGN_API BML_GameEventCallback ForeignGameEventCallback();
 GATE_C1_FOREIGN_API BML_EventReleaseCallback ForeignEventReleaseCallback();
+GATE_C1_FOREIGN_API BML_ImGuiDeferredDrawCallback ForeignDeferredDrawCallback();
 GATE_C1_FOREIGN_API const void *ForeignInterfaceHeader();
 
 } // namespace GateC1Test

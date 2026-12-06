@@ -404,6 +404,7 @@ if (BML_WITH_ANGELSCRIPT)
     endif ()
 endif ()
 target_link_libraries(UiFrameProtocolTest PRIVATE
+    GateC1ForeignHelper
     gtest_main
     gmock
     BML::CK2

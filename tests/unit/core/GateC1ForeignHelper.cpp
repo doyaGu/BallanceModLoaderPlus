@@ -19,6 +19,8 @@ int BML_CDECL ForeignGameEventImpl(void *, BML_ModContextHandle, const BML_GameE
 
 void BML_CDECL ForeignEventReleaseImpl(void *) {}
 
+void BML_CDECL ForeignDeferredDrawImpl(void *, const void *, const void *) {}
+
 const char kForeignInterfaceId[] = "test.gate_c1.foreign";
 const BML_InterfaceHeader kForeignInterfaceHeader =
     BML_IFACE_HEADER(BML_InterfaceHeader, kForeignInterfaceId, 1, 0);
@@ -68,6 +70,10 @@ BML_GameEventCallback ForeignGameEventCallback() {
 
 BML_EventReleaseCallback ForeignEventReleaseCallback() {
     return &ForeignEventReleaseImpl;
+}
+
+BML_ImGuiDeferredDrawCallback ForeignDeferredDrawCallback() {
+    return &ForeignDeferredDrawImpl;
 }
 
 const void *ForeignInterfaceHeader() {

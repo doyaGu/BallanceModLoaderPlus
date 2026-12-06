@@ -12,6 +12,7 @@
 #include "BML/UI.h"
 
 #include "CKAll.h"
+#include "GateC1ForeignHelper.h"
 
 #include "Api/EventApi.h"
 #include "Loader/LoaderServices.h"
@@ -672,7 +673,7 @@ TEST(UiFrameProtocolTest, DeferredDrawCommandsEnforceLifetimeMultiRenderAndCallb
         } else if (s.CurrentMode == Mode::ForeignCallback) {
             BML_ImGuiDeferredDrawCommand cmd = BML_IMGUI_DEFERRED_DRAW_COMMAND_INIT;
             cmd.UserData = &s;
-            cmd.Callback = reinterpret_cast<BML_ImGuiDeferredDrawCallback>(&CKStartUp);
+            cmd.Callback = GateC1Test::ForeignDeferredDrawCallback();
             s.LastAddStatus = s.ImGuiApi->AddDeferredDrawCommand(ctx, ev->Frame, dl, &cmd);
         } else if (s.CurrentMode == Mode::UnregisteredRaw) {
             dl->AddCallback(&RawUnregisteredImGuiCallback, nullptr);
@@ -748,6 +749,10 @@ TEST(UiFrameProtocolTest, DeferredDrawCommandsEnforceLifetimeMultiRenderAndCallb
     harness.DispatchUiDraw();
     EXPECT_EQ(BML_ERROR_ACCESS_DENIED, state.LastAddStatus);
     EXPECT_TRUE(Overlay::RenderHeadlessFrameForTest());
+
+    // Rejecting a foreign callback must leave nothing to render or release.
+    EXPECT_EQ(2, state.DrawCalls);
+    EXPECT_EQ(1, state.ReleaseCalls);
 
     // 4. Unregistered raw ImDrawList::AddCallback causes frame submission rejection and discard.
     state.CurrentMode = Mode::UnregisteredRaw;
