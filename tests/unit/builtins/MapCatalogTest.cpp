@@ -22,11 +22,6 @@ std::string FsPathToUtf8(const std::filesystem::path &path) {
     return std::string(reinterpret_cast<const char *>(u8.data()), u8.size());
 }
 
-std::filesystem::path Utf8ToFsPath(const std::string &path) {
-    return std::filesystem::path(
-        std::u8string_view(reinterpret_cast<const char8_t *>(path.data()), path.size()));
-}
-
 class TemporaryMapDirectory {
 public:
     TemporaryMapDirectory() {
@@ -116,7 +111,7 @@ TEST(MapCatalogTest, ResolvesNestedUtf8MapPathWithSpaces) {
     TemporaryMapDirectory maps;
     const auto nested = maps.Path() / "sub folder";
     std::filesystem::create_directory(nested);
-    const auto mapPath = nested / Utf8ToFsPath("\xE5\x9C\xB0\xE5\x9B\xBE.cmo");
+    const auto mapPath = nested / std::filesystem::u8path("\xE5\x9C\xB0\xE5\x9B\xBE.cmo");
     std::ofstream(mapPath, std::ios::binary).put('\0');
 
     std::string resolved;
@@ -129,7 +124,7 @@ TEST(MapCatalogTest, ResolvesNestedUtf8MapPathWithSpaces) {
 
 TEST(MapCatalogTest, RejectsPathsOutsideMapsAndUnsupportedFiles) {
     TemporaryMapDirectory maps;
-    const auto outside = Utf8ToFsPath(maps.Utf8() + "-outside.nmo");
+    const auto outside = std::filesystem::u8path(maps.Utf8() + "-outside.nmo");
     std::ofstream(maps.Path() / "notes.txt", std::ios::binary).put('\0');
     std::ofstream(outside, std::ios::binary).put('\0');
 
@@ -148,7 +143,7 @@ TEST(MapCatalogTest, RejectsPathsOutsideMapsAndUnsupportedFiles) {
 
 TEST(MapCatalogTest, RejectsMapSymlinkEscapingDirectory) {
     TemporaryMapDirectory maps;
-    const auto outside = Utf8ToFsPath(maps.Utf8() + "-outside-link-target.nmo");
+    const auto outside = std::filesystem::u8path(maps.Utf8() + "-outside-link-target.nmo");
     std::ofstream(outside, std::ios::binary).put('\0');
     std::error_code linkError;
     std::filesystem::create_symlink(outside, maps.Path() / "linked.nmo", linkError);
@@ -182,21 +177,22 @@ TEST(MapCatalogTest, ListsOnlyLoadableRelativePathsAtConfiguredDepth) {
 
     MapCatalog catalog;
     ASSERT_TRUE(catalog.Refresh(maps.Utf8(), 2, nullptr));
-#ifdef _WIN32
-    const std::string nestedExpected = "folder\\second.cmo";
-#else
     const std::string nestedExpected = "folder/second.cmo";
-#endif
     EXPECT_EQ(catalog.ListFiles({}, 10),
               (std::vector<std::string>{nestedExpected, "first.nmo"}));
     EXPECT_EQ(catalog.ListFiles("SECOND", 10),
               (std::vector<std::string>{nestedExpected}));
-    EXPECT_EQ(catalog.ListFiles({}, 1), (std::vector<std::string>{nestedExpected}));
+    const auto firstMatch = catalog.ListFiles({}, 1);
+    ASSERT_EQ(firstMatch, (std::vector<std::string>{nestedExpected}));
+    std::string resolved;
+    std::string error;
+    ASSERT_TRUE(MapCatalog::ResolveFile(maps.Utf8(), firstMatch.front(), resolved, error)) << error;
+    EXPECT_EQ(std::filesystem::u8path(resolved), std::filesystem::canonical(nested / "second.cmo"));
 }
 
 TEST(MapCatalogTest, ListFilterFoldsUtf8Case) {
     TemporaryMapDirectory maps;
-    std::ofstream(maps.Path() / Utf8ToFsPath("\xc3\x84pfel.nmo"), std::ios::binary).put('\0');
+    std::ofstream(maps.Path() / std::filesystem::u8path("\xc3\x84pfel.nmo"), std::ios::binary).put('\0');
 
     MapCatalog catalog;
     ASSERT_TRUE(catalog.Refresh(maps.Utf8(), 1, nullptr));

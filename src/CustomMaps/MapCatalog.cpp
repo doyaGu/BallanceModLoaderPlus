@@ -12,15 +12,6 @@
 #include "PathUtils.h"
 #include "StringUtils.h"
 
-namespace {
-
-std::filesystem::path Utf8ToFsPath(const std::string &path) {
-    return std::filesystem::path(
-        std::u8string_view(reinterpret_cast<const char8_t *>(path.data()), path.size()));
-}
-
-} // namespace
-
 MapEntry::~MapEntry() {
     if (m_BeingDeleted)
         return;
@@ -131,7 +122,7 @@ bool MapCatalog::Refresh(const std::string &path, int maxDepth, Logger *logger) 
     newRoot->path = path;
 
     std::error_code error;
-    const auto status = std::filesystem::status(Utf8ToFsPath(path), error);
+    const auto status = std::filesystem::status(std::filesystem::u8path(path), error);
     if (status.type() != std::filesystem::file_type::not_found) {
         if (error) {
             if (logger)
@@ -227,7 +218,7 @@ MapCatalog::ScanResult MapCatalog::ExploreMaps(MapEntry *maps, int depth, Logger
     }, &scanEntry);
 #else
     std::error_code error;
-    std::filesystem::directory_iterator it(Utf8ToFsPath(maps->path), error), end;
+    std::filesystem::directory_iterator it(std::filesystem::u8path(maps->path), error), end;
     for (; !error && it != end; it.increment(error)) {
         if (!scanEntry(utils::Utf16ToUtf8(it->path().filename().wstring())))
             return ScanResult::Failure;
