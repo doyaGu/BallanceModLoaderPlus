@@ -513,6 +513,16 @@ TEST_F(StringUtilsTest, StripAnsiCodes) {
         EXPECT_EQ("I  J", utils::StripAnsiCodes(s.c_str()));
     }
 
+    // UTF-8 continuation bytes may have the same values as 8-bit C1 controls.
+    {
+        const std::string filename = "中文地图.nmo";
+        EXPECT_EQ(filename, utils::StripAnsiCodes(filename.c_str()));
+        const std::string colored = "\x1b[32m" + filename + "\x9b" "0m";
+        EXPECT_EQ(filename, utils::StripAnsiCodes(colored.c_str()));
+        const std::string title = "label \x1b]0;" + filename + " rest of title\x9c" "text";
+        EXPECT_EQ("label text", utils::StripAnsiCodes(title.c_str()));
+    }
+
     // 8-bit CSI (C1) form
     {
         // Split hex escapes from hex digits to avoid MSVC \x... greediness
