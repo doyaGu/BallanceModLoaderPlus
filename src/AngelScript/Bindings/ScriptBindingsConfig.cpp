@@ -229,21 +229,21 @@ struct PropertyInfo {
 
 void ConstructPropertyDefinition(asIScriptGeneric *gen) {
     ScriptStringInterop::InvokeGenericBinding("ConfigPropertyDefinition constructor", [&] {
-        new (gen->GetObject()) PropertyDefinition(
+        new (ScriptStringInterop::GenericObject(gen)) PropertyDefinition(
             ScriptExtensionState::SharedFromEngine(gen->GetEngine()));
     });
 }
 
 void ConstructPropertyInfo(asIScriptGeneric *gen) {
     ScriptStringInterop::InvokeGenericBinding("ConfigPropertyInfo constructor", [&] {
-        new (gen->GetObject()) PropertyInfo(
+        new (ScriptStringInterop::GenericObject(gen)) PropertyInfo(
             ScriptExtensionState::SharedFromEngine(gen->GetEngine()));
     });
 }
 
 void SetPropertyDefinitionChoices(asIScriptGeneric *gen) {
     ScriptStringInterop::InvokeGenericBinding("ConfigPropertyDefinition::set_Choices", [&] {
-        auto *self = static_cast<PropertyDefinition *>(gen->GetObject());
+        auto *self = static_cast<PropertyDefinition *>(ScriptStringInterop::GenericObject(gen));
         void *array = gen->GetArgObject(0);
         if (self)
             self->SetChoices(gen->GetEngine(), array);
@@ -712,7 +712,7 @@ int RegisterScriptConfigMembers(ScriptRegistrationContext &reg) try {
                     ScriptStringInterop::GenericArg<const std::string &> arg(gen, 0, ok);
                     if (!ok)
                         throw std::invalid_argument("ConfigValue argument");
-                    new (gen->GetObject()) ConfigValue(arg.Get());
+                    new (ScriptStringInterop::GenericObject(gen)) ConfigValue(arg.Get());
                 });
             })),
             asCALL_GENERIC),
@@ -727,7 +727,7 @@ int RegisterScriptConfigMembers(ScriptRegistrationContext &reg) try {
                     ScriptStringInterop::GenericArg<bool> arg(gen, 0, ok);
                     if (!ok)
                         throw std::invalid_argument("ConfigValue argument");
-                    new (gen->GetObject()) ConfigValue(arg.Get());
+                    new (ScriptStringInterop::GenericObject(gen)) ConfigValue(arg.Get());
                 });
             })),
             asCALL_GENERIC),
@@ -742,7 +742,7 @@ int RegisterScriptConfigMembers(ScriptRegistrationContext &reg) try {
                     ScriptStringInterop::GenericArg<int> arg(gen, 0, ok);
                     if (!ok)
                         throw std::invalid_argument("ConfigValue argument");
-                    new (gen->GetObject()) ConfigValue(arg.Get());
+                    new (ScriptStringInterop::GenericObject(gen)) ConfigValue(arg.Get());
                 });
             })),
             asCALL_GENERIC),
@@ -757,7 +757,7 @@ int RegisterScriptConfigMembers(ScriptRegistrationContext &reg) try {
                     ScriptStringInterop::GenericArg<float> arg(gen, 0, ok);
                     if (!ok)
                         throw std::invalid_argument("ConfigValue argument");
-                    new (gen->GetObject()) ConfigValue(arg.Get());
+                    new (ScriptStringInterop::GenericObject(gen)) ConfigValue(arg.Get());
                 });
             })),
             asCALL_GENERIC),
@@ -772,7 +772,7 @@ int RegisterScriptConfigMembers(ScriptRegistrationContext &reg) try {
                     ScriptStringInterop::GenericArg<CKKEYBOARD> arg(gen, 0, ok);
                     if (!ok)
                         throw std::invalid_argument("ConfigValue argument");
-                    new (gen->GetObject()) ConfigValue(arg.Get());
+                    new (ScriptStringInterop::GenericObject(gen)) ConfigValue(arg.Get());
                 });
             })),
             asCALL_GENERIC),

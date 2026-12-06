@@ -31,25 +31,25 @@ inline int PublishResult(Result<T> result, T &out) {
 template <class T>
 inline void ConstructGenericValue(asIScriptGeneric *gen) {
     ScriptStringInterop::InvokeGenericBinding("value constructor",
-                                              [&] { new (gen->GetObject()) T(); });
+                                              [&] { new (ScriptStringInterop::GenericObject(gen)) T(); });
 }
 
 template <class T>
 inline void CopyGenericValue(asIScriptGeneric *gen) {
     ScriptStringInterop::InvokeGenericBinding("value copy", [&] {
-        new (gen->GetObject()) T(*static_cast<const T *>(gen->GetArgAddress(0)));
+        new (ScriptStringInterop::GenericObject(gen)) T(*static_cast<const T *>(gen->GetArgAddress(0)));
     });
 }
 
 template <class T>
 inline void DestroyGenericValue(asIScriptGeneric *gen) {
-    static_cast<T *>(gen->GetObject())->~T();
+    static_cast<T *>(ScriptStringInterop::GenericObject(gen))->~T();
 }
 
 template <class T>
 inline void AssignGenericValue(asIScriptGeneric *gen) {
     ScriptStringInterop::InvokeGenericBinding("value assignment", [&] {
-        auto *self = static_cast<T *>(gen->GetObject());
+        auto *self = static_cast<T *>(ScriptStringInterop::GenericObject(gen));
         *self = *static_cast<const T *>(gen->GetArgAddress(0));
         gen->SetReturnAddress(self);
     });

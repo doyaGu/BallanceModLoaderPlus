@@ -25,9 +25,6 @@
 #include "Loader/ModContext.h"
 #include "UI/GameFontCatalog.h"
 
-// CK headers define GetObject as a Win32 alias.
-#undef GetObject
-
 namespace BML {
 namespace {
 

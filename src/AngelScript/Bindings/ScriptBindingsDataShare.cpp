@@ -30,7 +30,7 @@ using Bindings::RegisterValueType;
 void DataShareEventReadBytes(asIScriptGeneric *gen) {
     if (!gen)
         return;
-    auto *self = static_cast<const ScriptDataShareEventView *>(gen->GetObject());
+    auto *self = static_cast<const ScriptDataShareEventView *>(ScriptStringInterop::GenericObject(gen));
     void *array = gen->GetArgObject(0);
     if (!array)
         array = gen->GetArgAddress(0);
