@@ -17,6 +17,30 @@ void ReportError(const ModDataPathRegistry::ErrorCallback &onError, std::string 
         onError(message);
 }
 
+std::string PathKey(std::string_view native) {
+    const std::string utf8 = CKText::DecodeEnginePath(native);
+    if (utf8.empty())
+        return {};
+    return utils::NormalizePathUtf8(utf8);
+}
+
+int FindPath(CKPathManager &manager, int category, XString &path) {
+    const int exact = manager.GetPathIndex(category, path);
+    if (exact >= 0)
+        return exact;
+
+    const std::string wanted = PathKey(path.CStr());
+    if (wanted.empty())
+        return -1;
+    const int count = manager.GetPathCount(category);
+    for (int index = 0; index < count; ++index) {
+        XString entry;
+        if (manager.GetPathName(category, index, entry) == CK_OK && PathKey(entry.CStr()) == wanted)
+            return index;
+    }
+    return -1;
+}
+
 } // namespace
 
 #ifdef BML_TEST
@@ -72,7 +96,7 @@ void ModDataPathRegistry::Set(CKPathManager *pathManager, const ModRecord *mod,
             // Use the engine's spelling for an existing path so aliases share
             // the same registration and cannot remove each other's entry.
             XString name = path.c_str();
-            const int index = pathManager->GetPathIndex(categories[i], name);
+            const int index = FindPath(*pathManager, categories[i], name);
             if (index >= 0 && pathManager->GetPathName(categories[i], index, name) == CK_OK)
                 desired[i].second = name.CStr();
             intents[i] = SlotIntent::Register;

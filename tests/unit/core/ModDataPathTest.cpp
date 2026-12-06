@@ -9,6 +9,7 @@
 
 #include "Engine/Text.h"
 #include "Loader/ModDataPathRegistry.h"
+#include "PathUtils.h"
 
 namespace {
 
@@ -42,8 +43,13 @@ std::vector<std::string> ListCategoryPaths(CKPathManager *pm, int category) {
 }
 
 int FindPath(CKPathManager *pm, int category, const std::string &path) {
-    XString query(path.c_str());
-    return pm->GetPathIndex(category, query);
+    const std::string key = utils::NormalizePathUtf8(path);
+    const auto paths = ListCategoryPaths(pm, category);
+    for (std::size_t index = 0; index < paths.size(); ++index) {
+        if (utils::NormalizePathUtf8(BML::CKText::DecodeEnginePath(paths[index])) == key)
+            return static_cast<int>(index);
+    }
+    return -1;
 }
 
 bool RejectNonAsciiAcp(std::string_view utf8Path, unsigned, std::string &encoded) {
@@ -113,10 +119,12 @@ TEST_F(ModDataPathTest, SharedOwnersRefcountAndPresetEnginePathsArePreserved) {
     const fs::path presetDir = MakeModTree("preset");
     const fs::path sharedDir = MakeModTree("shared");
 
-    // Pre-register presetDir directly in CKPathManager as an engine preset path.
-    const std::string presetData = TrailingSlash(PathToUtf8(fs::weakly_canonical(presetDir)));
-    const std::string presetTex =
-        TrailingSlash(PathToUtf8(fs::weakly_canonical(presetDir / "Textures")));
+    // Use the engine's spelling with a different terminal separator on Windows.
+    auto presetPath = [](const fs::path &path) {
+        return BML::CKText::EncodeEnginePath(PathToUtf8(path)).EncodedPath + '/';
+    };
+    const std::string presetData = presetPath(presetDir);
+    const std::string presetTex = presetPath(presetDir / "Textures");
     {
         XString pData(presetData.c_str());
         XString pTex(presetTex.c_str());
@@ -128,11 +136,14 @@ TEST_F(ModDataPathTest, SharedOwnersRefcountAndPresetEnginePathsArePreserved) {
     const ModRecord *modA = FakeMod(0x100);
     const ModRecord *modB = FakeMod(0x200);
 
-    // Mod A registers presetDir -> must NOT delete preset paths when Mod A exits.
+    const auto presetDataPaths = ListCategoryPaths(m_PathManager, DATA_PATH_IDX);
+    const auto presetTexturePaths = ListCategoryPaths(m_PathManager, BITMAP_PATH_IDX);
     registry.Set(m_PathManager, modA, PathToUtf8(presetDir));
+    EXPECT_EQ(presetDataPaths, ListCategoryPaths(m_PathManager, DATA_PATH_IDX));
+    EXPECT_EQ(presetTexturePaths, ListCategoryPaths(m_PathManager, BITMAP_PATH_IDX));
     registry.Remove(m_PathManager, modA);
-    EXPECT_GE(FindPath(m_PathManager, DATA_PATH_IDX, presetData), 0);
-    EXPECT_GE(FindPath(m_PathManager, BITMAP_PATH_IDX, presetTex), 0);
+    EXPECT_EQ(presetDataPaths, ListCategoryPaths(m_PathManager, DATA_PATH_IDX));
+    EXPECT_EQ(presetTexturePaths, ListCategoryPaths(m_PathManager, BITMAP_PATH_IDX));
 
     // Both Mod A and Mod B share sharedDir -> removed only when last owner exits.
     const std::string sharedData = TrailingSlash(PathToUtf8(fs::weakly_canonical(sharedDir)));
@@ -157,7 +168,7 @@ TEST_F(ModDataPathTest, ExclusiveReplacementPreservesSearchPriorityAndRetainsOnF
     const fs::path firstDir = MakeModTree("mod-v1");
     const fs::path secondDir = MakeModTree("mod-v2");
     const fs::path otherDir = MakeModTree("other-mod");
-    const fs::path unicodeDir = MakeModTree(fs::path(u8"mod-\u4e2d\u6587"));
+    const fs::path unicodeDir = MakeModTree(fs::u8path(u8"mod-\u4e2d\u6587"));
 
     BML::ModDataPathRegistry registry;
     const ModRecord *modA = FakeMod(0x300);
