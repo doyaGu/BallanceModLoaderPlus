@@ -568,27 +568,29 @@ void LoaderServices::ClearIngameMessages() {
     m_Console.ClearMessages();
 }
 
-void LoaderServices::OpenModsMenu() {
+int LoaderServices::OpenModsMenu() {
     if (!m_Menu.IsOpen())
         RefreshFontChoices();
-    if (!m_Menu.Open())
-        m_Logger.Error("Cannot open the Mods menu route");
+    if (m_Menu.Open())
+        return BML_OK;
+    m_Logger.Error("Cannot open the Mods menu route");
+    return BML_ERROR_FAIL;
 }
 
-void LoaderServices::CloseModsMenu() {
-    m_Menu.Close();
+int LoaderServices::CloseModsMenu() {
+    return m_Menu.Close() ? BML_OK : BML_ERROR_FAIL;
 }
 
 bool LoaderServices::CloseModsMenuForShutdown() noexcept {
     return m_Menu.CloseForShutdown();
 }
 
-void LoaderServices::OpenMapMenu() {
-    m_CustomMaps.Open();
+int LoaderServices::OpenMapMenu() {
+    return m_CustomMaps.Open();
 }
 
-void LoaderServices::CloseMapMenu() {
-    m_CustomMaps.Close();
+int LoaderServices::CloseMapMenu() {
+    return m_CustomMaps.Close();
 }
 
 void LoaderServices::ApplyFrameRateSettings() {

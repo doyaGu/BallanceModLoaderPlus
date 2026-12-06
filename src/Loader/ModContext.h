@@ -436,10 +436,10 @@ public:
 
     bool IsPlaying() { return m_GamePhase == GamePhase::ActiveLevel; }
 
-    void OpenModsMenu();
-    void CloseModsMenu();
-    void OpenMapMenu();
-    void CloseMapMenu();
+    int OpenModsMenu();
+    int CloseModsMenu();
+    int OpenMapMenu();
+    int CloseMapMenu();
 
     bool IsCheatEnabled() { return m_CommandContext.IsCheatEnabled(); }
 

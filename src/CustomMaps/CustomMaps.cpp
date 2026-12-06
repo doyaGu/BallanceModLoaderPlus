@@ -334,24 +334,21 @@ void CustomMaps::OnExitGame() {
     m_Menu.ResetLoad();
 }
 
-bool CustomMaps::Open() {
-    if (m_LoadAttempt) {
-        if (m_Logger)
-            m_Logger->Warn("A custom map load is already in progress");
-        return false;
-    }
+int CustomMaps::Open() {
+    if (m_LoadAttempt)
+        return BML_ERROR_BUSY;
     if (!IsRuntimeReady()) {
         if (m_Logger)
             m_Logger->Error("Custom map loading is unavailable because its runtime bindings are incomplete");
-        return false;
+        return BML_ERROR_UNAVAILABLE;
     }
-    return m_Menu.Open("Custom Maps");
+    return m_Menu.Open("Custom Maps") ? BML_OK : BML_ERROR_FAIL;
 }
 
-bool CustomMaps::Close() {
+int CustomMaps::Close() {
     if (m_LoadAttempt)
-        return false;
-    return m_Menu.Close();
+        return BML_ERROR_BUSY;
+    return !m_Menu.IsOpen() || m_Menu.Close() ? BML_OK : BML_ERROR_FAIL;
 }
 
 bool CustomMaps::LoadFromCommand(std::string_view relativePath, std::string &error) {

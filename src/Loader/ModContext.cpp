@@ -1560,25 +1560,20 @@ void ModContext::ExitGame() {
     });
 }
 
-void ModContext::OpenModsMenu() {
-    m_Logger->Info("Open Mods Menu");
-    if (m_Services)
-        m_Services->OpenModsMenu();
+int ModContext::OpenModsMenu() {
+    return m_Services ? m_Services->OpenModsMenu() : BML_ERROR_UNAVAILABLE;
 }
 
-void ModContext::CloseModsMenu() {
-    if (m_Services)
-        m_Services->CloseModsMenu();
+int ModContext::CloseModsMenu() {
+    return m_Services ? m_Services->CloseModsMenu() : BML_ERROR_UNAVAILABLE;
 }
 
-void ModContext::OpenMapMenu() {
-    if (m_Services)
-        m_Services->OpenMapMenu();
+int ModContext::OpenMapMenu() {
+    return m_Services ? m_Services->OpenMapMenu() : BML_ERROR_UNAVAILABLE;
 }
 
-void ModContext::CloseMapMenu() {
-    if (m_Services)
-        m_Services->CloseMapMenu();
+int ModContext::CloseMapMenu() {
+    return m_Services ? m_Services->CloseMapMenu() : BML_ERROR_UNAVAILABLE;
 }
 
 void ModContext::EnableCheat(bool enable) {

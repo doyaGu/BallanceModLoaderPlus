@@ -430,37 +430,25 @@ int BML_CDECL ModMenuUnregisterPage(BML_ModContextHandle ctx, const char *pageId
 
 int BML_CDECL ModMenuOpenModsMenu(BML_ModContextHandle ctx) {
     return BML::Api::WithModContext(ctx, [](ModContext &context, ModRecord &) {
-        if (!context.GetLoaderServices())
-            return BML_ERROR_UNAVAILABLE;
-        context.OpenModsMenu();
-        return BML_OK;
+        return context.OpenModsMenu();
     });
 }
 
 int BML_CDECL ModMenuCloseModsMenu(BML_ModContextHandle ctx) {
     return BML::Api::WithModContext(ctx, [](ModContext &context, ModRecord &) {
-        if (!context.GetLoaderServices())
-            return BML_ERROR_UNAVAILABLE;
-        context.CloseModsMenu();
-        return BML_OK;
+        return context.CloseModsMenu();
     });
 }
 
 int BML_CDECL ModMenuOpenMapMenu(BML_ModContextHandle ctx) {
     return BML::Api::WithModContext(ctx, [](ModContext &context, ModRecord &) {
-        if (!context.GetLoaderServices())
-            return BML_ERROR_UNAVAILABLE;
-        context.OpenMapMenu();
-        return BML_OK;
+        return context.OpenMapMenu();
     });
 }
 
 int BML_CDECL ModMenuCloseMapMenu(BML_ModContextHandle ctx) {
     return BML::Api::WithModContext(ctx, [](ModContext &context, ModRecord &) {
-        if (!context.GetLoaderServices())
-            return BML_ERROR_UNAVAILABLE;
-        context.CloseMapMenu();
-        return BML_OK;
+        return context.CloseMapMenu();
     });
 }
 

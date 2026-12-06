@@ -59,12 +59,12 @@ public:
     void AddIngameMessage(const char *msg);
     void ClearIngameMessages();
 
-    void OpenModsMenu();
-    void CloseModsMenu();
+    int OpenModsMenu();
+    int CloseModsMenu();
     bool CloseModsMenuForShutdown() noexcept;
 
-    void OpenMapMenu();
-    void CloseMapMenu();
+    int OpenMapMenu();
+    int CloseMapMenu();
 
     void ApplyFrameRateSettings();
     void AdjustFrameRate(bool sync = false, float limit = 60.0f);

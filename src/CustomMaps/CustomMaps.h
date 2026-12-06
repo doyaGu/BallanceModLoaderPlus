@@ -55,8 +55,8 @@ public:
         const CKBehavior &node, std::string_view filename);
     void CompleteObjectLoad(std::uint64_t attempt, bool loaded) noexcept;
 
-    bool Open();
-    bool Close();
+    int Open();
+    int Close();
     bool LoadFromCommand(std::string_view relativePath, std::string &error);
     std::vector<std::string> ListMaps(std::string_view fragment, std::string &error) const;
 

@@ -922,7 +922,7 @@ TEST(UiFrameProtocolTest, HudOverridesAndMenuSceneResponsibilitiesFollowContract
     // 8. Menu open/close lives on bml.mod-menu.v2 and defers opening to the next host tick.
     EXPECT_EQ(BML_OK, menu->OpenModsMenu(modB.Context));
     EXPECT_EQ(BML_OK, menu->CloseModsMenu(modB.Context));
-    EXPECT_EQ(BML_OK, menu->OpenMapMenu(modB.Context));
+    EXPECT_EQ(BML_ERROR_UNAVAILABLE, menu->OpenMapMenu(modB.Context));
     EXPECT_EQ(BML_OK, menu->CloseMapMenu(modB.Context));
     EXPECT_EQ(BML_ERROR_INVALID_HANDLE, menu->OpenModsMenu(0));
 
