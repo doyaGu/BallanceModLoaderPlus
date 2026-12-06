@@ -41,14 +41,6 @@ jobs:
       - name: Build Simplified Chinese documentation
         run: mkdocs build --strict --config-file mkdocs.zh-CN.yml
 
-      - name: Protect updater namespace
-        shell: bash
-        run: |
-          if [ -e site/updates ]; then
-            echo "Documentation output must not claim the reserved /updates namespace."
-            exit 1
-          fi
-
       - name: Upload documentation site
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/sdl')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

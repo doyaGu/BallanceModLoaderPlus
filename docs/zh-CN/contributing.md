@@ -78,7 +78,7 @@ Render 独立调度，待处理跳帧在下一次 Render 消费；Player 不依�
 | 输入拦截与 Render 请求 | `src/Hooks/` | 输入阶段、借用、Process/Render 分离 |
 | 命令、配置、定时器、IMC、DataShare | `src/` 对应目录 | 模块契约、回调和清理 |
 | 字体、控制台、菜单、HUD | `src/UI/`、`Console/`、`ModMenu/`、`HUD/` | 无窗口测试及实机画面/输入 |
-| SDK、CLI、更新工具 | `scripts/`、`tools/`、`tests/sdk`、`tests/updater/sdl` | 包、ABI、进程及签名事务样例 |
+| SDK、CLI、打包工具 | `scripts/`、`tools/`、`tests/sdk` | 包、ABI 及进程样例 |
 
 `ScriptEngineCalls` 仅在启用脚本时编译，在 Loader 的 Behavior Session 中执行便捷
 引擎操作；每 Mod 的 Behavior 作者接口保留独立归属。RefCount 仅属于 DataShare 私有
@@ -99,7 +99,7 @@ ctest --test-dir build/ui-framework -C Release --output-on-failure
 无窗口 Bui 测试和带测试代码的 Loader 另需 `BML_BUILD_UI_AUTOMATION=ON`。
 使用已安装的引擎包时，完整测试还会用同一组 CK2、VxMath 和 SDL3 包构建移动后的
 BML SDK 消费者。
-无脚本配置另行构建测试。进程管理与更新器测试会检查 Player 进程，使用串行调度。
+无脚本配置另行构建测试。进程管理测试会检查 Player 进程，使用串行调度。
 
 [Player 验收](https://github.com/doyaGu/BallanceModLoaderPlus/tree/sdl/tests/player/sdl)
 需要桌面和匹配的游戏资源。运行器使用临时副本并比较 Mod 原始/部署后哈希，不能靠修改

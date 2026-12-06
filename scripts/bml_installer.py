@@ -74,7 +74,6 @@ PRESERVED_USER_DIRS = (
     "ModLoader/Mods",
     "ModLoader/Themes",
     "ModLoader/Trails",
-    "ModLoader/Updater",
 )
 MACHO_MAGICS = {
     0xFEEDFACE,
@@ -406,10 +405,6 @@ def angelscript_relative_path(abi: dict[str, Any]) -> str:
     return f"BuildingBlocks/{prefix}AngelScript{suffix}"
 
 
-def updater_relative_path(abi: dict[str, Any]) -> str:
-    return "Bin/Updater.exe" if abi["platform"] == "windows" else "Bin/Updater"
-
-
 def is_protected_host_path(rel_posix: str) -> bool:
     lower = rel_posix.lower()
     if lower in PROTECTED_HOST_EXACT:
@@ -436,7 +431,6 @@ def is_allowed_runtime_path(rel_posix: str, abi: dict[str, Any]) -> bool:
     if rel_posix in {
         loader_relative_path(abi),
         angelscript_relative_path(abi),
-        updater_relative_path(abi),
     }:
         return True
     if rel_posix.startswith("Bin/") and "/" not in rel_posix[4:]:
@@ -1242,8 +1236,7 @@ def execute_install(
                     created.append(dst)
 
                 is_exec = (
-                    rel == updater_relative_path(payload.abi)
-                    or rel.endswith((".dylib", ".so", ".bmodp"))
+                    rel.endswith((".dylib", ".so", ".bmodp"))
                     or ".so." in Path(rel).name
                     or (os.name != "nt" and bool(src.stat().st_mode & 0o111))
                 )
@@ -1373,6 +1366,7 @@ def execute_uninstall(
             "BuildingBlocks/AngelScript.dll",
             "BuildingBlocks/libAngelScript.so",
             "BuildingBlocks/libAngelScript.dylib",
+            # Earlier releases installed the Updater.
             "Bin/Updater",
             "Bin/Updater.exe",
             ABI_DESCRIPTOR_REL,
@@ -1446,7 +1440,7 @@ def inspect_macos_signature(target: TargetInstallation) -> str:
         for entry in folder.iterdir():
             if entry.is_symlink() or not entry.is_file():
                 continue
-            if entry.suffix.lower() in (".dylib", ".bmodp") or entry.name == "Updater":
+            if entry.suffix.lower() in (".dylib", ".bmodp"):
                 if is_macho_file(entry):
                     macho_checks.append(entry)
 
@@ -1601,19 +1595,6 @@ def run_doctor(target: TargetInstallation) -> tuple[bool, dict[str, Any]]:
             else sig
         )
         add_check("macos.codesign", sig in ("valid", "binaries-valid"), detail)
-
-    # Run native Bin/Updater doctor if present and compatible with the current host.
-    host_plat, _ = host_platform_and_arch()
-    updater_path = target.game_root / updater_relative_path(abi)
-    if updater_path.is_file() and abi["platform"] == host_plat and (os.name == "nt" or os.access(updater_path, os.X_OK)):
-        res = subprocess.run(
-            [str(updater_path), "--game-root", str(target.bundle_root or target.game_root), "doctor"],
-            capture_output=True,
-            check=False,
-        )
-        out = decode_output(res.stdout).strip()
-        last_line = out.splitlines()[-1] if out else f"exit code {res.returncode}"
-        add_check("updater.doctor", res.returncode == 0, last_line)
 
     overall_ok = all(item["ok"] for item in checks)
     return overall_ok, {"status": status, "checks": checks}

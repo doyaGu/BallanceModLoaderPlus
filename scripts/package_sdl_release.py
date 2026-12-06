@@ -26,14 +26,13 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import tarfile
 import tempfile
 import zipfile
 
 from bml import BmlError, check_abi_match, read_mod_abi_bytes
-from package_sdl_update import (allowed_path, installed_files, loader_path, package_source,
-                                valid_update_target, validate_pe)
 
 SOURCE_DIR = Path(__file__).resolve().parents[1]
 SETUP_DIR = SOURCE_DIR / "packaging/setup"
@@ -98,6 +97,89 @@ UNINSTALL = {
 REQUIREMENT = {
     "macos": (" (a release after 0.2.0)", "（0.2.0 之后的版本）"),
 }
+
+
+def valid_target(target: dict) -> bool:
+    platform = target["platform"]
+    architecture = target["architecture"]
+    if target["runtime"] == "virtools":
+        return (platform, architecture) == ("windows", "x86")
+    return (target["runtime"] == "sdl" and platform in {"windows", "linux", "macos"}
+            and architecture in {"x86", "x64", "arm64"}
+            and (architecture != "x86" or platform == "windows"))
+
+
+def loader_path(target: dict) -> str:
+    if target["runtime"] == "virtools":
+        return "BuildingBlocks/BMLPlus.dll"
+    return {"windows": "Managers/BMLPlus.dll", "linux": "Managers/libBMLPlus.so",
+            "macos": "Managers/libBMLPlus.dylib"}[target["platform"]]
+
+
+def runtime_path(path: str, target: dict) -> bool:
+    """Whether the runtime may own path: never Player, its engine or SDL."""
+    if path == "ModLoader/BML.abi.json" or path.startswith(("ModLoader/Fonts/", "ModLoader/Licenses/")):
+        return True
+    prefix, suffix = {"windows": ("", ".dll"), "linux": ("lib", ".so"), "macos": ("lib", ".dylib")}[target["platform"]]
+    if path in {loader_path(target), f"BuildingBlocks/{prefix}AngelScript{suffix}"}:
+        return True
+    if not path.startswith("Bin/") or "/" in path[4:]:
+        return False
+    name = path[4:].lower()
+    return not name.startswith(("ck2", "libck2", "vxmath", "libvxmath", "sdl3", "libsdl3", "player")) and (
+        name.endswith((".dll", ".dylib", ".so")) or ".so." in name)
+
+
+def validate_pe(stream, architecture: str, executable: bool, name: str) -> None:
+    dos = stream.read(64)
+    if len(dos) != 64 or dos[:2] != b"MZ":
+        raise ValueError(f"Invalid PE binary: {name}")
+    offset, = struct.unpack_from("<I", dos, 0x3c)
+    if offset < len(dos):
+        raise ValueError(f"Invalid PE binary: {name}")
+    stream.seek(offset)
+    header = stream.read(26)
+    if len(header) != 26 or header[:4] != b"PE\0\0":
+        raise ValueError(f"Invalid PE binary: {name}")
+    machine, = struct.unpack_from("<H", header, 4)
+    flags, magic = struct.unpack_from("<HH", header, 22)
+    expected = {"x86": (0x14c, 0x10b), "x64": (0x8664, 0x20b), "arm64": (0xaa64, 0x20b)}
+    if (machine, magic) != expected[architecture] or bool(flags & 0x2000) == executable:
+        raise ValueError(f"PE binary does not match {architecture} target: {name}")
+
+
+def package_source(path: Path, stage: Path, selected: dict, target: dict) -> Path:
+    """Returns the file to package for path, the library a Linux SONAME link names."""
+    if not path.is_symlink():
+        suffix = path.suffix.lower()
+        if target["platform"] == "windows" and suffix in {".dll", ".exe"}:
+            with path.open("rb") as binary:
+                validate_pe(binary, target["architecture"], suffix == ".exe", path.name)
+        return path
+    if (target["platform"] != "linux" or path.parent != stage / "Bin"
+            or not re.fullmatch(r"[^/]+\.so(?:\.[0-9]+)*", path.name)):
+        raise ValueError(f"Stage contains an unsupported symlink: {path}")
+    try:
+        source = path.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        raise ValueError(f"SONAME link does not resolve to a packaged library: {path}") from error
+    if (source.parent != path.parent or selected.get(f"Bin/{source.name}") != source
+            or not re.fullmatch(r"[^/]+\.so(?:\.[0-9]+)*", source.name)):
+        raise ValueError(f"SONAME link does not resolve to a packaged library: {path}")
+    return source
+
+
+def installed_files(stage: Path, manifest: Path) -> list[Path]:
+    paths = set()
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        entry = Path(line)
+        path = entry.parent.resolve() / entry.name
+        if stage not in path.parents or not (path.is_symlink() or path.is_file()):
+            raise ValueError(f"Install manifest references a missing or external file: {line}")
+        paths.add(path)
+    return sorted(paths)
 
 
 def fill(template: str, values: dict[str, str]) -> str:
@@ -219,7 +301,7 @@ def main() -> int:
                           "macos": ("lib", ".dylib")}[platform]
         version = abi["version"]
         architecture = abi["architecture"]
-        if (not valid_update_target(abi) or abi["host_linkage"] != "dynamic"
+        if (not valid_target(abi) or abi["host_linkage"] != "dynamic"
                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}", version)):
             raise ValueError("Expected a versioned dynamic BML runtime stage")
         runtime = {path.relative_to(stage).as_posix(): path
@@ -230,7 +312,7 @@ def main() -> int:
         if required - runtime.keys():
             raise ValueError(f"Runtime manifest is missing {', '.join(sorted(required - runtime.keys()))}")
         for name in runtime:
-            if not allowed_path(name, abi):
+            if not runtime_path(name, abi):
                 raise ValueError(f"Runtime manifest includes an unowned path: {name}")
         runtime = {name: package_source(path, stage, runtime, abi) for name, path in runtime.items()}
 

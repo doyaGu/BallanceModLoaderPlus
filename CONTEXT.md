@@ -257,8 +257,7 @@ Physicalize use CK Behavior prototypes; retail Win32 keeps the original
 widescreen adjustment use CK2 render options. Failed teardown retains the
 Runtime Context while callbacks still refer to it.
 
-**Runtime Diagnostics** — `Updater.exe doctor` reports installation and process
-requirements before BML+ loads. The private `bml system` command reports live
+**Runtime Diagnostics** — The private `bml system` command reports live
 CK, renderer, font, IME, Hook, Mod, and AngelScript state without publishing a
 new Mod API or exposing full user paths. Immutable runtime hashes and path
 compatibility form a cached install fingerprint; live state is captured into a

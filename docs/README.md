@@ -16,10 +16,9 @@ are separate context, not the current authoring contract.
 | Script declarations | `src/AngelScript/AngelScriptBindings.cpp`, `src/AngelScript/Bindings/*`, `src/AngelScript/ScriptBehaviorBindings.inc`, `tools/generate_script_api.py` |
 | ImGui bindings | `tools/asgen`, generated binding report and `docs/api/bml-imgui-api.as` |
 | Project commands and packaging | `scripts/bml.py`, template CMake files and workflow tests |
-| Updater behavior | `tools/updater`, `scripts/package_sdl_update.py`, signed transaction tests |
 | Actual platform coverage | Dated `en/validation.md` / `zh-CN/validation.md` and test artifacts |
 
-Do not turn an old proposal, existing target tag, cross-compile, doctor result or
+Do not turn an old proposal, existing target tag, cross-compile or
 headless UI catalog check into a claim of completed real-game acceptance.
 Original Windows IMod/IBML entry points are removed from this branch, including
 private implementations. Dynamic SDL is implemented; static Loader integration
@@ -40,8 +39,7 @@ python -m mkdocs build --strict --config-file mkdocs.zh-CN.yml
 The English build cleans `site`; build it first, then Chinese into `site/zh-CN`.
 The configurations check links and anchors. Both languages copy the three API
 assets through `hooks/copy_api_assets.py`. Confirm their contents match `docs/api`
-and that `site/updates` does not exist. The docs CI uploads an artifact; it does
-not publish Pages or update channels.
+The docs CI uploads an artifact; it does not publish Pages.
 
 Keep site links within each language’s `docs_dir`. Link to the repository URL
 for files outside it. Check README/SDK/template links separately because MkDocs

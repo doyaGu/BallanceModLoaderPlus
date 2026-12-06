@@ -6,7 +6,6 @@ AngelScript。旧 IMod/IBML 体系已从本分支彻底移除，也不再作为�
 | 任务 | 入口 |
 | --- | --- |
 | 安装 Loader 或 Mod | [使用 BML+](using-bml.md) |
-| 构建 Updater，检查安装、执行签名更新 | [Updater 和 doctor](updater-sdl.md) |
 | 查看目标支持和待验收内容 | [支持与验证](validation.md) |
 | 新建 Mod | [选择开发路线](modding.md) |
 | 使用 C 或 C++ | [原生 Mod API](native-mod-api.md) |

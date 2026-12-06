@@ -5,7 +5,6 @@
 | `tests/sdk` | Standalone SDK/CLI/ABI contracts and, in a full build, installed SDK consumers |
 | `tests/ck2/sdl` | Real CK2, input and renderer component fixtures with SDL dummy video |
 | `tests/platform` | SDL filesystem, module identity, ABI and script watching |
-| `tests/updater/sdl` | doctor, signatures, HTTPS, transactions, rollback and recovery |
 | `tests/player/sdl` | Installed-SDK Mod in disposable real Player runtimes |
 | `tests/ui` | Default scenario/Session contracts; optional headless ImGui checks |
 
@@ -26,6 +25,6 @@ are included by default and can also run standalone with
 See [Player tests](player/README.md), [component tests](ck2/README.md),
 [UI infrastructure](ui/README.md), and the [dated validation record](../docs/en/validation.md).
 Native Player tests need a desktop and matching assets. Respect serial test
-properties; do not start several Player or updater fixtures concurrently.
+properties; do not start several Player fixtures concurrently.
 Unexecuted platforms remain unverified. Original Windows backend regressions
 belong to its separate release branch.

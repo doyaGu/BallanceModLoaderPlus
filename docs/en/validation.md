@@ -8,8 +8,7 @@ arbitrary release archive or future commit.
 
 - This branch accepts `BML_RUNTIME=sdl` only and uses Ballanced SDL CK2/VxMath.
 - Dynamic hosts are implemented. `BML_HOST_LINKAGE=static` is rejected at
-  configure time; updater support for static-package metadata is not static
-  Loader integration.
+  configure time.
 - Native Mods use `bml.mod` major 2 and embedded schema-2 ABI metadata. Earlier
   major-1 and SDL C++ entry binaries must be rebuilt. The original Windows backend is separate.
 - Script support is enabled by default; a script-free build is also tested.
@@ -88,7 +87,7 @@ counts above include these two additional default tests.
 | Full native platform matrix | CI runs standalone SDK/CLI/UI contracts, not complete Loader/CKAngelScript/Mods builds. Supply matching dependency packages, then build and run native targets; x86 layout goldens do not run x86 code. |
 | Static Player | Configuration explicitly rejects it and source integration selects shared CK2/VxMath. Host entry/export work needs a separately approved Ballanced integration; it is outside this BML+-only audit. |
 | Input and each Mod’s gameplay | Virtual-gamepad/input component checks exist. Actual IME, focus, controllers, DPI/fullscreen, X11/Wayland and complete level/reset/map/per-Mod journeys remain unaccepted. |
-| Distribution and update packages | Signed fixtures pass; unpacked target packages, production channel/restart/rollback and platform signing/dependency deployment still need target-machine acceptance. |
+| Distribution packages | Packager fixtures pass; unpacked target packages, setup install/update/uninstall and platform signing/dependency deployment still need target-machine acceptance. |
 | Reference regeneration | Full ImGui regeneration lacks the cimgui input catalog; CKAS editor aliases still reflect a recorded macOS ARM64 host. Supply matching inputs and generate/check target-specific references. |
 
 Default engine physics scheduling is retained and is not an unresolved
@@ -192,9 +191,9 @@ pending as listed below.
 
 Real Windows/Linux/macOS x64 runs; all static integration; X11/Wayland and full
 IME/focus/controller/DPI/fullscreen coverage; complete level/death/reset/map/UI
-journeys and per-Mod gameplay acceptance; production channel/update acceptance;
+journeys and per-Mod gameplay acceptance; setup update acceptance on each target;
 and platform distribution signing/dependency-deployment checks beyond local
-fixtures. A successful build or doctor report cannot substitute for these runs.
+fixtures. A successful build cannot substitute for these runs.
 
 See [Contributing](contributing.md) for build commands and the repository
 [Player probe](https://github.com/doyaGu/BallanceModLoaderPlus/tree/sdl/tests/player/sdl)

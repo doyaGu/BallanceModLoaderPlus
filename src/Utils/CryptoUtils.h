@@ -18,10 +18,6 @@ namespace utils {
     [[nodiscard]] std::string Sha256Hex(const uint8_t *data, size_t dataLength);
     [[nodiscard]] std::string Sha256Hex(std::string_view data);
     [[nodiscard]] std::string Sha256FileHex(const std::wstring &path);
-    [[nodiscard]] bool VerifyEcdsaP256Sha256RawSignature(const uint8_t publicKeyX[32],
-                                                         const uint8_t publicKeyY[32],
-                                                         const uint8_t digest[32],
-                                                         const uint8_t signature[64]);
     [[nodiscard]] bool HkdfSha256(const uint8_t *ikm, size_t ikmLength,
                                   const uint8_t *salt, size_t saltLength,
                                   const uint8_t *info, size_t infoLength,

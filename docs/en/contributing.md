@@ -86,7 +86,7 @@ registration, not a replacement inherited Mod interface. Public C++
 | Input interception and render requests | `src/Hooks/` | Input phases, borrowing, Process/Render separation |
 | Commands, config, timers, IMC, DataShare | Their named directories under `src/` | Module contracts and callback cleanup |
 | Fonts, console, menu and HUD | `src/UI/`, `Console/`, `ModMenu/`, `HUD/` | Headless tests plus real visual/input acceptance |
-| SDK/CLI/update tools | `scripts/`, `tools/`, `tests/sdk`, `tests/updater/sdl` | CLI/package/ABI and signed transaction fixtures |
+| SDK/CLI/packaging tools | `scripts/`, `tools/`, `tests/sdk` | CLI/package/ABI fixtures |
 
 `ScriptEngineCalls` is private and compiled only with scripting. It runs existing
 engine convenience operations in the Loader's Behavior Session; per-Mod
@@ -109,8 +109,8 @@ always includes the UI scenario/Session contracts; headless Bui and the
 test-instrumented Loader additionally require `BML_BUILD_UI_AUTOMATION=ON`.
 With installed engine packages the full suite also builds relocated BML SDK
 consumers against the same CK2, VxMath and SDL3 packages. Run the script-free
-configuration separately. Process-management and updater tests are serialized
-because they inspect running Player processes.
+configuration separately. Process-management tests are serialized because they
+inspect running Player processes.
 
 Real [Player acceptance](https://github.com/doyaGu/BallanceModLoaderPlus/tree/sdl/tests/player/sdl)
 requires a desktop and matching game assets. Its runner uses copies and compares

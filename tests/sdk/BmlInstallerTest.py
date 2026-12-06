@@ -91,7 +91,7 @@ def create_zip(path: Path, entries: dict[str, bytes]) -> Path:
         for name, data in sorted(entries.items()):
             info = zipfile.ZipInfo(name)
             info.create_system = 3
-            mode = 0o755 if name.endswith((".dylib", ".so", ".bmodp", "Updater")) else 0o644
+            mode = 0o755 if name.endswith((".dylib", ".so", ".bmodp")) else 0o644
             info.external_attr = (stat.S_IFREG | mode) << 16
             zf.writestr(info, data)
     return path
@@ -156,7 +156,6 @@ class BmlInstallerTest(unittest.TestCase):
             "ModLoader/BML.abi.json": (json.dumps(abi, indent=2) + "\n").encode("utf-8"),
             installer.loader_relative_path(abi): fake_binary(plat, arch, False),
             installer.angelscript_relative_path(abi): fake_binary(plat, arch, False),
-            installer.updater_relative_path(abi): fake_binary(plat, arch, True),
             "ModLoader/Fonts/Core.ttf": b"font-v-" + version.encode("ascii"),
             "ModLoader/Licenses/CRYPTO-NOTICES.txt": b"license",
         }
@@ -261,7 +260,6 @@ class BmlInstallerTest(unittest.TestCase):
 
             self.assertTrue((game / "Managers/libBMLPlus.so").is_file())
             self.assertTrue((game / "BuildingBlocks/libAngelScript.so").is_file())
-            self.assertTrue((game / "Bin/Updater").is_file())
             self.assertTrue((game / "ModLoader/Fonts/OldFont.ttf").is_file())
             self.assertTrue((game / "ModLoader/Mods/BMLModuls.zip").is_file())
             self.assertTrue((game / "ModLoader/Mods/TASSupport.bmodp").is_file())
@@ -279,26 +277,14 @@ class BmlInstallerTest(unittest.TestCase):
             self.assertEqual((game / "ModLoader/Configs/user.cfg").read_text(encoding="utf-8"), "keep-me=1\n")
             self.assertTrue((game / "ModLoader/Mods/UserCustom.bmodp").is_file())
 
-            # The fixture Updater has an ELF header for ABI checks and cannot be launched.
-            doctor_command = [str(game / "Bin/Updater"), "--game-root", str(game), "doctor"]
-            with (
-                patch.object(installer, "host_platform_and_arch", return_value=("linux", "x64")),
-                patch.object(installer.subprocess, "run", autospec=True) as run,
-            ):
-                run.return_value = subprocess.CompletedProcess(
-                    doctor_command, 0, stdout=b"Updater ready\n", stderr=b""
-                )
-                ok, report = installer.run_doctor(installer.inspect_target(game))
-            run.assert_called_once_with(doctor_command, capture_output=True, check=False)
-            self.assertTrue(ok)
-            self.assertIn({"name": "updater.doctor", "ok": True, "detail": "Updater ready"}, report["checks"])
+            ok, report = installer.run_doctor(installer.inspect_target(game))
+            self.assertTrue(ok, report)
 
             # Uninstall preserves user configs, maps, and user mods; --remove-managed-mods removes only managed mods
             rc = installer.main(["uninstall", str(game), "--remove-managed-mods", "--sign-identity", "none"])
             self.assertEqual(rc, 0)
             self.assertFalse((game / "Managers/libBMLPlus.so").exists())
             self.assertFalse((game / "BuildingBlocks/libAngelScript.so").exists())
-            self.assertFalse((game / "Bin/Updater").exists())
             self.assertFalse((game / "ModLoader/BML.abi.json").exists())
             self.assertFalse((game / "ModLoader/Mods/BMLModuls.zip").exists())
             self.assertFalse((game / "ModLoader/Mods/TASSupport.bmodp").exists())

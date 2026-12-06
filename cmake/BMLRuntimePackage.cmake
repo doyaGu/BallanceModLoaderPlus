@@ -37,21 +37,14 @@ elseif(BML_WITH_ANGELSCRIPT)
     install(FILES "${CKANGELSCRIPT_RUNTIME_DLL}"
         DESTINATION BuildingBlocks COMPONENT BMLRuntime EXCLUDE_FROM_ALL)
 endif()
-# Installs the libraries that a component's binaries need into Bin, except the
-# host's engine and SDL and the system's own.
-function(bml_install_runtime_dependencies set component)
-    install(RUNTIME_DEPENDENCY_SET ${set}
-        # CMake matches the Windows dependency names in lowercase.
-        PRE_EXCLUDE_REGEXES "api-ms-.*" "ext-ms-.*" "[Cc][Kk]2" "[Vv]x[Mm]ath" "[Ss][Dd][Ll]3"
-        POST_EXCLUDE_REGEXES "^/System/Library/" "^/usr/lib(64)?/" "^/lib(64)?/" "[Ww]indows[/\\\\][Ss]ystem32/"
-        LIBRARY DESTINATION Bin COMPONENT ${component} EXCLUDE_FROM_ALL
-        RUNTIME DESTINATION Bin COMPONENT ${component} EXCLUDE_FROM_ALL)
-endfunction()
-bml_install_runtime_dependencies(BMLRuntimeDependencies BMLRuntime)
+install(RUNTIME_DEPENDENCY_SET BMLRuntimeDependencies
+    # CMake matches the Windows dependency names in lowercase.
+    PRE_EXCLUDE_REGEXES "api-ms-.*" "ext-ms-.*" "[Cc][Kk]2" "[Vv]x[Mm]ath" "[Ss][Dd][Ll]3"
+    POST_EXCLUDE_REGEXES "^/System/Library/" "^/usr/lib(64)?/" "^/lib(64)?/" "[Ww]indows[/\\\\][Ss]ystem32/"
+    LIBRARY DESTINATION Bin COMPONENT BMLRuntime EXCLUDE_FROM_ALL
+    RUNTIME DESTINATION Bin COMPONENT BMLRuntime EXCLUDE_FROM_ALL)
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/packaging/runtime/ModLoader/Fonts"
     DESTINATION ModLoader COMPONENT BMLRuntime EXCLUDE_FROM_ALL)
-install(FILES "${PROJECT_SOURCE_DIR}/deps/p256-m/apache-2.0.txt"
-    DESTINATION ModLoader/Licenses RENAME p256-m.txt COMPONENT BMLRuntime EXCLUDE_FROM_ALL)
 install(FILES "${PROJECT_SOURCE_DIR}/deps/rhash-sha256/COPYING"
     DESTINATION ModLoader/Licenses RENAME rhash-sha256.txt COMPONENT BMLRuntime EXCLUDE_FROM_ALL)
 install(FILES "${PROJECT_SOURCE_DIR}/deps/CRYPTO-NOTICES.txt"

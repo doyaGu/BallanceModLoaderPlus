@@ -17,7 +17,7 @@ uses the Virtools 2.1 engine and an x86 build.
 | Create a Native or Script Mod | [Mod development](docs/en/modding.md) |
 | Port an existing Native Mod | [Migration](docs/en/native-mod-migration.md) |
 | Build or change BML+ | [Contributing](docs/en/contributing.md) |
-| Update BML+ | [Use BML+](docs/en/using-bml.md#updates-and-recovery) |
+| Update BML+ | [Use BML+](docs/en/using-bml.md#updates) |
 | Check what has actually been validated | [Support and validation](docs/en/validation.md) |
 | Prepare a release | [Release runbook](RELEASING.md) |
 

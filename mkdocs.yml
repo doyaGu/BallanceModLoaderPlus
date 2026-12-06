@@ -53,7 +53,6 @@ nav:
   - Home: index.md
   - Use BML+:
       - Install and use: using-bml.md
-      - Updater and doctor: updater-sdl.md
       - Support and validation: validation.md
   - Create mods:
       - Choose a route: modding.md

@@ -33,10 +33,10 @@ add_test(
 )
 set_tests_properties(BmlInstallerTest PROPERTIES LABELS "sdk;workflow;installer" TIMEOUT 90)
 
-add_test(NAME SdlUpdatePackageTest
-        COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/tests/updater/sdl/UpdatePackageTest.py"
-                --packager "${PROJECT_SOURCE_DIR}/scripts/package_sdl_update.py" --cmake "${CMAKE_COMMAND}")
-set_tests_properties(SdlUpdatePackageTest PROPERTIES LABELS "sdl;packaging;updater" TIMEOUT 90)
+add_test(NAME ReleasePackageTest
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/ReleasePackageTest.py"
+                --packager "${PROJECT_SOURCE_DIR}/scripts/package_sdl_release.py" --cmake "${CMAKE_COMMAND}")
+set_tests_properties(ReleasePackageTest PROPERTIES LABELS "sdl;packaging" TIMEOUT 90)
 
 if(TARGET CK2 AND CK2_DIR AND VxMath_DIR AND SDL3_DIR)
     set(BML_TEST_INSTALLED_SDK "" CACHE PATH "Use the extracted SDK archive in consumer tests")

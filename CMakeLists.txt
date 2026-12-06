@@ -77,7 +77,6 @@ cmake_dependent_option(
         "BML_BUILD_TESTS"
         OFF
 )
-option(BML_BUILD_UPDATER "Build the standalone BML updater" ON)
 option(BML_BUILD_MODS "Build the in-tree native Mods" OFF)
 option(BML_ENABLE_ANGELSCRIPT "Build AngelScript support (disable for the script-free build)" ON)
 set(CKANGELSCRIPT_ROOT "" CACHE PATH "Path to the dual-runtime CKAngelScript sources or matching installed SDK")
@@ -204,19 +203,11 @@ if (BML_BUILD_MODS)
     include("${PROJECT_SOURCE_DIR}/cmake/BMLMod.cmake")
     add_subdirectory(mods)
 endif ()
-if (BML_BUILD_UPDATER)
-    add_subdirectory(tools/updater)
-endif ()
 
-# Relocate and sign installed copies after all runtime targets, and the
-# standalone Updater of its own component, have been installed.
+# Relocate and sign installed copies after all runtime targets have been installed.
 if(APPLE)
     install(SCRIPT "${PROJECT_SOURCE_DIR}/cmake/RelocateBMLRuntime.cmake"
         COMPONENT BMLRuntime EXCLUDE_FROM_ALL)
-    if (BML_BUILD_UPDATER)
-        install(SCRIPT "${PROJECT_SOURCE_DIR}/cmake/RelocateBMLRuntime.cmake"
-            COMPONENT BMLUpdater EXCLUDE_FROM_ALL)
-    endif ()
 endif()
 if (BML_BUILD_BENCHMARKS)
     add_subdirectory(tools/benchmarks)

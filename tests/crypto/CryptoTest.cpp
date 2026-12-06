@@ -17,11 +17,6 @@ std::vector<uint8_t> Hex(std::string_view text) {
     for (size_t i = 0; i < text.size(); i += 2) bytes.push_back(static_cast<uint8_t>((nibble(text[i]) << 4) | nibble(text[i + 1])));
     return bytes;
 }
-// RFC 6979, Appendix A.2.5, SHA-256("sample").
-const auto Public = Hex("60fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6"
-                        "7903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299");
-const auto Signature = Hex("efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716"
-                           "f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8");
 }
 
 TEST(CryptoTest, Sha256KnownVectorsAndBlockBoundaries) {
@@ -55,28 +50,6 @@ TEST(CryptoTest, Rfc5869HkdfAndOutputLimit) {
     EXPECT_FALSE(utils::HkdfSha256(nullptr, 0, nullptr, 0, nullptr, 0, out.data(), 255 * 32 + 1));
 }
 
-TEST(CryptoTest, Rfc6979P256SignatureAndTampering) {
-    const auto hash = utils::Sha256Bytes(reinterpret_cast<const uint8_t *>("sample"), 6);
-    ASSERT_TRUE(utils::VerifyEcdsaP256Sha256RawSignature(Public.data(), Public.data() + 32, hash.data(), Signature.data()));
-    for (size_t byte = 0; byte < Signature.size(); ++byte) {
-        auto changed = Signature; changed[byte] ^= 1;
-        EXPECT_FALSE(utils::VerifyEcdsaP256Sha256RawSignature(Public.data(), Public.data() + 32, hash.data(), changed.data()));
-    }
-    auto changedHash = hash; changedHash[0] ^= 1;
-    EXPECT_FALSE(utils::VerifyEcdsaP256Sha256RawSignature(Public.data(), Public.data() + 32, changedHash.data(), Signature.data()));
-}
-
-TEST(CryptoTest, RejectsInvalidPointsAndScalars) {
-    const auto hash = utils::Sha256Bytes(reinterpret_cast<const uint8_t *>("sample"), 6);
-    for (const uint8_t fill : {uint8_t{0}, uint8_t{0xff}}) {
-        std::array<uint8_t, 64> invalid; invalid.fill(fill);
-        EXPECT_FALSE(utils::VerifyEcdsaP256Sha256RawSignature(invalid.data(), invalid.data() + 32, hash.data(), Signature.data()));
-        EXPECT_FALSE(utils::VerifyEcdsaP256Sha256RawSignature(Public.data(), Public.data() + 32, hash.data(), invalid.data()));
-    }
-    auto invalid = Public; invalid[63] ^= 1;
-    EXPECT_FALSE(utils::VerifyEcdsaP256Sha256RawSignature(invalid.data(), invalid.data() + 32, hash.data(), Signature.data()));
-}
-
 TEST(CryptoTest, NullArgumentsFailWithoutWriting) {
     std::array<uint8_t, 32> out; out.fill(0xa5);
     EXPECT_FALSE(utils::Sha256(nullptr, 1, out.data()));
@@ -84,7 +57,6 @@ TEST(CryptoTest, NullArgumentsFailWithoutWriting) {
     EXPECT_FALSE(utils::Sha256(nullptr, 0, nullptr));
     EXPECT_FALSE(utils::HmacSha256(nullptr, 1, nullptr, 0, out.data()));
     EXPECT_FALSE(utils::HmacSha256(nullptr, 0, nullptr, 1, out.data()));
-    EXPECT_FALSE(utils::VerifyEcdsaP256Sha256RawSignature(nullptr, nullptr, nullptr, nullptr));
 }
 
 TEST(CryptoTest, SdlFileHashHandlesUnicodeEmptyAndMultipleBlocks) {

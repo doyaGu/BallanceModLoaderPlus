@@ -1,4 +1,4 @@
-"""Shared synthetic binary and ABI record builders for SDK/updater/installer tests."""
+"""Shared synthetic binary and ABI record builders for SDK and installer tests."""
 
 from __future__ import annotations
 

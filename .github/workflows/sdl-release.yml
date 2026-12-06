@@ -37,7 +37,7 @@ jobs:
           fi
           root="$root/build/release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "root=$root" >> "$GITHUB_OUTPUT"
-      - name: Build Loader, Updater, Mods, and tests
+      - name: Build Loader, Mods, and tests
         env:
           ROOT: "${{ steps.paths.outputs.root }}"
         run: |
@@ -54,11 +54,9 @@ jobs:
             "-DCMAKE_PREFIX_PATH=$BML_RELEASE_CMAKE_PREFIX_PATH" -DCMAKE_BUILD_TYPE=Release \
             "-DCKANGELSCRIPT_ROOT=$BML_RELEASE_CKANGELSCRIPT_ROOT" \
             -DCKAS_ANGELSCRIPT_VERSION=2.39.0 \
-            -DBML_BUILD_TESTS=ON -DBML_BUILD_MODS=ON -DBML_BUILD_UPDATER=ON \
+            -DBML_BUILD_TESTS=ON -DBML_BUILD_MODS=ON \
             "${sdk_test_args[@]}" \
-            "-DBML_TEST_INSTALLED_SDK=$ROOT/unpacked/sdk" \
-            "-DBML_TEST_RUNTIME_ARCHIVE=$ROOT/unpacked/runtime" \
-            "-DBML_TEST_RELEASE_PLAYER=$ROOT/unpacked/player"
+            "-DBML_TEST_INSTALLED_SDK=$ROOT/unpacked/sdk"
           cmake --build "$ROOT/build" --config Release --parallel
       - name: Package the setup, the player archive, and the SDK
         env:
@@ -77,39 +75,32 @@ jobs:
             \( -name '*.zip' -o -name '*.tar.gz' \) -print)
           cmake -E chdir "$ROOT/unpacked/package" cmake -E tar xf "$archive"
           package=$(echo "$ROOT"/unpacked/package/BMLPlus-*)
-          # The runtime alone, as the updater tests expect it; the Mods stay apart.
+          # The runtime alone over the Player; the Player test adds the Mods itself.
           cmake -E copy_directory "$package" "$ROOT/unpacked/runtime"
           cmake -E rm -rf "$ROOT/unpacked/runtime/README.txt" "$ROOT/unpacked/runtime/ModLoader/Mods" \
             "$ROOT/unpacked/runtime/ModLoader/installed-files.txt" "$ROOT/unpacked/runtime/ModLoader/uninstall.sh"
           cmake -E copy_directory "$package/ModLoader/Mods" "$ROOT/unpacked/mods/ModLoader/Mods"
           cmake -E copy_directory "$BML_RELEASE_PLAYER" "$ROOT/unpacked/player"
           cmake -E copy_directory "$ROOT/unpacked/runtime" "$ROOT/unpacked/player"
-          # The packages leave out the Updater; the updater tests run it from this Player.
-          cmake --install "$ROOT/build" --config Release --prefix "$ROOT/unpacked/player" --component BMLUpdater
       - name: Check extracted native runtime dependencies
+        if: runner.os == 'Linux'
         env:
           ROOT: "${{ steps.paths.outputs.root }}"
         run: |
           game="$ROOT/unpacked/player"
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            test -x "$game/Bin/Updater"
-            unset LD_LIBRARY_PATH
-            for binary in "$game/Bin/Updater" "$game/Managers/libBMLPlus.so" "$game/BuildingBlocks/libAngelScript.so"; do
-              ldd "$binary" | tee "$ROOT/$(basename "$binary").ldd"
-              if grep -q 'not found' "$ROOT/$(basename "$binary").ldd"; then
-                exit 1
-              fi
-            done
-            "$game/Bin/Updater" doctor --game-root "$game"
-          else
-            "$game/Bin/Updater.exe" doctor --game-root "$game"
-          fi
-      - name: Exercise installed SDK, signed package update, and rollback
+          unset LD_LIBRARY_PATH
+          for binary in "$game/Managers/libBMLPlus.so" "$game/BuildingBlocks/libAngelScript.so"; do
+            ldd "$binary" | tee "$ROOT/$(basename "$binary").ldd"
+            if grep -q 'not found' "$ROOT/$(basename "$binary").ldd"; then
+              exit 1
+            fi
+          done
+      - name: Exercise the installed SDK and the release packager
         env:
           ROOT: "${{ steps.paths.outputs.root }}"
         run: |
           ctest --test-dir "$ROOT/build" -C Release --output-on-failure \
-            -R '^(BmlExportAbiTest|NativeAbiGateTest|ScriptApiZeroDriftTest|ScriptExtensionLifecycleTest|ScriptReloadTransactionTest|BuiltinModsBehaviorTest|SdlSdkConsumerTest|SdlUpdatePackageTest|BMLUpdaterSdlTest|BMLUpdaterSdlIntegrationTest)$'
+            -R '^(BmlExportAbiTest|NativeAbiGateTest|ScriptApiZeroDriftTest|ScriptExtensionLifecycleTest|ScriptReloadTransactionTest|BuiltinModsBehaviorTest|SdlSdkConsumerTest|ReleasePackageTest)$'
       - name: Start unpacked Player with packed Mods
         env:
           ROOT: "${{ steps.paths.outputs.root }}"

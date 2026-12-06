@@ -7,7 +7,6 @@ system has been removed from this branch, including private implementations.
 | Task | Start here |
 | --- | --- |
 | Install the Loader or a Mod | [Use BML+](using-bml.md) |
-| Build the Updater to check an installation or apply a signed update | [Updater and doctor](updater-sdl.md) |
 | Check target support and remaining acceptance | [Validation status](validation.md) |
 | Create a Mod | [Choose a development route](modding.md) |
 | Use C or C++ | [Native Mod API](native-mod-api.md) |

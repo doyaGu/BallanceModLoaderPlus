@@ -204,56 +204,6 @@ namespace utils {
         return BytesToLowerHex(digest.data(), digest.size());
     }
 
-    bool VerifyEcdsaP256Sha256RawSignature(const uint8_t publicKeyX[32],
-                                           const uint8_t publicKeyY[32],
-                                           const uint8_t digest[32],
-                                           const uint8_t signature[64]) {
-        if (!publicKeyX || !publicKeyY || !digest || !signature) {
-            return false;
-        }
-
-        BCRYPT_ALG_HANDLE algorithm = nullptr;
-        BCRYPT_KEY_HANDLE key = nullptr;
-        if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_ECDSA_P256_ALGORITHM, nullptr, 0) != 0) {
-            return false;
-        }
-
-        struct PublicBlob {
-            BCRYPT_ECCKEY_BLOB header;
-            uint8_t x[32];
-            uint8_t y[32];
-        } blob{};
-        blob.header.dwMagic = BCRYPT_ECDSA_PUBLIC_P256_MAGIC;
-        blob.header.cbKey = 32;
-        std::memcpy(blob.x, publicKeyX, 32);
-        std::memcpy(blob.y, publicKeyY, 32);
-
-        NTSTATUS status = BCryptImportKeyPair(
-            algorithm,
-            nullptr,
-            BCRYPT_ECCPUBLIC_BLOB,
-            &key,
-            reinterpret_cast<PUCHAR>(&blob),
-            sizeof(blob),
-            0);
-        if (status == 0) {
-            status = BCryptVerifySignature(
-                key,
-                nullptr,
-                const_cast<PUCHAR>(digest),
-                static_cast<ULONG>(kSha256Length),
-                const_cast<PUCHAR>(signature),
-                64,
-                0);
-        }
-
-        if (key) {
-            BCryptDestroyKey(key);
-        }
-        BCryptCloseAlgorithmProvider(algorithm, 0);
-        return status == 0;
-    }
-
     bool HkdfSha256(const uint8_t *ikm, size_t ikmLength,
                     const uint8_t *salt, size_t saltLength,
                     const uint8_t *info, size_t infoLength,
