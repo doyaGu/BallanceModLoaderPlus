@@ -43,15 +43,11 @@ struct SDL_IOStream;
 #include "Imc/ImcRuntime.h"
 #include "UI/GameFontCatalog.h"
 #include "ModMenu/ModMenuPages.h"
-#include "Behavior/Runtime.h"
-#include "Behavior/Script.h"
-#include "Behavior/Sessions.h"
-#include "Behavior/Install/Installations.h"
+#include "Behavior/World.h"
 #include "Behavior/PrototypeCatalog.h"
 #if BML_ENABLE_ANGELSCRIPT
 #include "AngelScript/ScriptEngineCalls.h"
 #endif
-#include "Behavior/Blocks/PhysicsForce.h"
 #include "Hooks/HookLifecycle.h"
 
 // Use the same directory ids as the public Mod Context table.
@@ -397,22 +393,22 @@ public:
 
     BML::ObjectRefs &ObjectRefs() noexcept { return m_ObjectRefs; }
     BML::Behavior::Internal::Sessions &BehaviorSessions() noexcept {
-        return m_BehaviorSessions;
+        return m_BehaviorWorld.AuthoringSessions();
     }
     BML::Behavior::Internal::Scripts &BehaviorScripts() noexcept {
-        return m_BehaviorScripts;
+        return m_BehaviorWorld.AuthoredScripts();
     }
     BML::Behavior::Internal::Installations &BehaviorInstallations() noexcept {
-        return m_BehaviorInstallations;
+        return m_BehaviorWorld.GraphInstallations();
     }
     BML::Behavior::Internal::PrototypeCatalog &BehaviorPrototypes() noexcept {
-        return m_BehaviorPrototypes;
+        return m_BehaviorWorld.Prototypes();
     }
 #if BML_ENABLE_ANGELSCRIPT
     BML::ScriptEngineCalls &EngineCalls() noexcept { return m_ScriptEngineCalls; }
 #endif
     BML::Behavior::Internal::PhysicsForce::Sessions &PhysicsForce() noexcept {
-        return m_PhysicsForce;
+        return m_BehaviorWorld.Physics();
     }
     void VirtoolsObjectsToBeDeleted(const CK_ID *ids, int count);
     void BehaviorScriptLoaded(CKBehavior *script);
@@ -582,17 +578,6 @@ private:
     std::wstring GetShellEnvironmentPath() const;
     void LoadShellEnvironment();
 
-    enum class BehaviorRetirement {
-        // Runs every step and reports the first failure to the caller.
-        Report,
-        // Runs every step and logs each failure for the Mod.
-        Log,
-        // Logs the first failed step and stops there, so the owner stays
-        // registered and its unload can be retried.
-        Unload,
-    };
-    BML::Behavior::Internal::Status RetireBehaviorState(
-        const std::string &ownerId, BehaviorRetirement mode) noexcept;
     bool CleanupModRegistrations(const std::string &ownerId) noexcept;
     bool CanScheduleTimer() const;
     BML::ModDataPathRegistry m_ModDataPathRegistry;
@@ -615,13 +600,9 @@ private:
     void RetireCameraFovOverrides(std::string_view ownerId) noexcept;
     std::vector<CameraFovOverride> m_CameraFovOverrides;
 
+    Logger *m_Logger = nullptr;
     BML::ObjectRefs m_ObjectRefs;
-    BML::Behavior::Internal::PrototypeCatalog m_BehaviorPrototypes;
-    BML::Behavior::Internal::Runtime m_Behaviors;
-    BML::Behavior::Internal::Sessions m_BehaviorSessions;
-    BML::Behavior::Internal::Installations m_BehaviorInstallations;
-    BML::Behavior::Internal::Scripts m_BehaviorScripts;
-    BML::Behavior::Internal::PhysicsForce::Sessions m_PhysicsForce;
+    BML::Behavior::Internal::World m_BehaviorWorld;
 #if BML_ENABLE_ANGELSCRIPT
     BML::ScriptEngineCalls m_ScriptEngineCalls;
 #endif
@@ -651,7 +632,6 @@ private:
 #else
     std::FILE *m_LogStream = nullptr;
 #endif
-    Logger *m_Logger = nullptr;
 
     CKContext *m_CKContext = nullptr;
 

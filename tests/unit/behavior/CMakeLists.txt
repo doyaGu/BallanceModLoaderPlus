@@ -145,7 +145,7 @@ add_bml_test(BehaviorTextTest
 # supplies the EDITED callback so it can change graph ownership during Apply.
 get_target_property(behavior_sources BML_Objects SOURCES)
 list(FILTER behavior_sources INCLUDE REGEX "^Behavior/.*[.]cpp$")
-list(FILTER behavior_sources EXCLUDE REGEX "/(CKPrototypeSource|Message|Sessions|Script|Text2DView|PhysicsForce)[.]cpp$")
+list(FILTER behavior_sources EXCLUDE REGEX "/(CKPrototypeSource|Message|Sessions|Script|Text2DView|PhysicsForce|World)[.]cpp$")
 list(TRANSFORM behavior_sources PREPEND "${BML_SOURCE_DIR}/")
 add_bml_test(BehaviorTransactionFailureTest
         SOURCES BehaviorTransactionFailureTest.cpp ${behavior_sources} ${BML_SOURCE_DIR}/Engine/Text.cpp

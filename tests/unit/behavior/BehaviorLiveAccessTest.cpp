@@ -693,7 +693,7 @@ TEST_F(BehaviorLiveAccessTest, ScopedLoadWindowSupportsNestedScopeAndHandlesDest
     {
         auto window = edits.EnterLoadWindow(doomedNotified);
         CK_ID doomedId = doomedNotified->GetID();
-        edits.ObjectsToBeDeleted(&doomedId, 1);
+        edits.ObjectsToBeDeleted(&doomedId, 1, Issue(doomedNotified).Domain);
         ASSERT_EQ(context->DestroyObject(doomedNotified), CK_OK);
 
         auto prog = std::make_shared<Program>();

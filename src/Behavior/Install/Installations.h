@@ -222,7 +222,7 @@ public:
         return m_Edit.EnterLoadWindow(script);
     }
     void RemoveObject(std::uint32_t domain, std::uint32_t slot);
-    void ObjectsToBeDeleted(const CK_ID *ids, int count);
+    void ObjectsToBeDeleted(const CK_ID *ids, int count, std::uint32_t domain);
     // A world reset leaves the Plan world first, before Scripts reset, and
     // closes every Patch afterwards.
     Status LeaveWorld();

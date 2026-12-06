@@ -470,6 +470,7 @@ set(BML_BEHAVIOR_PRIVATE_HEADERS
         Behavior/PrototypeCatalog.h
         Behavior/Relations.h
         Behavior/Runtime.h
+        Behavior/World.h
         Behavior/Script.h
         Behavior/Sessions.h
         Behavior/Topology.h
@@ -517,6 +518,7 @@ set(BML_BEHAVIOR_SOURCES
         Behavior/PrototypeCatalog.cpp
         Behavior/Relations.cpp
         Behavior/Runtime.cpp
+        Behavior/World.cpp
         Behavior/Script.cpp
         Behavior/Sessions.cpp
         Behavior/Topology.cpp

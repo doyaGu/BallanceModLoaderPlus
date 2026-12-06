@@ -2575,7 +2575,7 @@ void Installations::RemoveObject(std::uint32_t domain, std::uint32_t slot) {
     m_Selections.RemoveObject(domain, slot);
 }
 
-void Installations::ObjectsToBeDeleted(const CK_ID *ids, int count) {
+void Installations::ObjectsToBeDeleted(const CK_ID *ids, int count, std::uint32_t domain) {
     if (!ids || count <= 0 || std::this_thread::get_id() != m_Thread)
         return;
     const std::set<CK_ID> deleting(ids, ids + count);
@@ -2620,6 +2620,11 @@ void Installations::ObjectsToBeDeleted(const CK_ID *ids, int count) {
         m_Selections.InvalidateInstallation(patch.Id);
     }
     m_Edit.ObjectsToBeDeleted(ids, count);
+
+    // Mark selection dirty only after closing admission to doomed installations.
+    // Reconciliation waits for the next frame, outside the CK deletion callback.
+    for (CK_ID id : deleting)
+        RemoveObject(domain, static_cast<std::uint32_t>(id));
 }
 
 Status Installations::LeaveWorld() {

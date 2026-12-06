@@ -126,13 +126,6 @@ namespace {
         return {};
     }
 
-    BML::Behavior::Internal::GraphSource &RequireBehaviorGraph(
-        BML::Behavior::Internal::Sessions &sessions) {
-        BML::Behavior::Internal::GraphSource *graph = sessions.Graph();
-        if (!graph)
-            throw std::runtime_error("Behavior graph adapter is unavailable.");
-        return *graph;
-    }
 
 }
 
@@ -198,65 +191,17 @@ ModContextLease::~ModContextLease() {
 
 ModContext::ModContext(CKContext *context)
     : m_ObjectRefs(context),
-      m_BehaviorPrototypes(BML::Behavior::Internal::MakeCKPrototypeSource(context)),
-      m_Behaviors(context, [this](const void *object) {
-          if (!object)
-              return BML::Behavior::Internal::ObjectRef{};
-          const BML_ObjectRef reference = m_ObjectRefs.Issue(
-              const_cast<CKObject *>(static_cast<const CKObject *>(object)));
-          return BML::Behavior::Internal::ObjectRef{
-              reference.Domain, reference.Slot, reference.Generation};
-      }, &m_BehaviorPrototypes),
-      m_BehaviorSessions(
-          m_Behaviors, &m_BehaviorPrototypes,
-          BML::Behavior::Internal::MakeCKGraphSource(
-              context, m_Behaviors, [this](const void *object) {
-                  if (!object)
-                      return BML::Behavior::Internal::ObjectRef{};
-                  const BML_ObjectRef reference = m_ObjectRefs.Issue(
-                      const_cast<CKObject *>(
-                          static_cast<const CKObject *>(object)));
-                  return BML::Behavior::Internal::ObjectRef{
-                      reference.Domain, reference.Slot,
-                      reference.Generation};
-              })),
-      m_BehaviorInstallations(
-          context, m_Behaviors, &m_BehaviorPrototypes,
-          RequireBehaviorGraph(m_BehaviorSessions),
-          [this](const BML::Behavior::Internal::ObjectRef &reference) {
-              return m_ObjectRefs.Resolve({
-                  reference.Domain, reference.Slot, reference.Generation});
+      m_BehaviorWorld(context,
+          [this](const void *object) {
+              const auto ref = m_ObjectRefs.Issue(
+                  const_cast<CKObject *>(static_cast<const CKObject *>(object)));
+              return BML::Behavior::Internal::ObjectRef{ref.Domain, ref.Slot, ref.Generation};
           },
-          [this](CKObject *object) {
-              const BML_ObjectRef issued = m_ObjectRefs.Issue(object);
-              return BML::Behavior::Internal::ObjectRef{
-                  issued.Domain, issued.Slot, issued.Generation};
-          }),
-      m_BehaviorScripts(
-          BML::Behavior::Internal::MakeCKScriptWorld(
-              context, m_BehaviorInstallations, [this](const void *object) {
-                  if (!object)
-                      return BML::Behavior::Internal::ObjectRef{};
-                  const BML_ObjectRef reference = m_ObjectRefs.Issue(
-                      const_cast<CKObject *>(
-                          static_cast<const CKObject *>(object)));
-                  return BML::Behavior::Internal::ObjectRef{
-                      reference.Domain, reference.Slot,
-                      reference.Generation};
-              }),
-          [this](std::string_view name,
-                 const BML::Behavior::Internal::ObjectRef &script) {
-              const BML::Behavior::Internal::Status status =
-                  m_BehaviorInstallations.LoadScript(std::string(name),
-                                                     script);
-              if (!status && m_Logger)
-                  m_Logger->Error(
-                      "Failed to publish an authored Behavior Script: %s",
-                      status.Message.c_str());
-          }),
-      m_PhysicsForce(context, m_Behaviors),
+          [this](const BML::Behavior::Internal::ObjectRef &ref) {
+              return m_ObjectRefs.Resolve({ref.Domain, ref.Slot, ref.Generation});
+          }, m_Logger),
 #if BML_ENABLE_ANGELSCRIPT
-      m_ScriptEngineCalls(m_BehaviorSessions),
+      m_ScriptEngineCalls(m_BehaviorWorld.AuthoringSessions()),
 #endif
       m_Loader(*this) {
     assert(context != nullptr);
@@ -888,15 +833,7 @@ void ModContext::ResetVirtoolsWorld() {
 #if BML_ENABLE_ANGELSCRIPT
     m_ScriptEngineCalls.Reset();
 #endif
-    m_PhysicsForce.Reset();
-    const BML::Behavior::Internal::Status plans =
-        m_BehaviorInstallations.LeaveWorld();
-    if (!plans && m_Logger)
-        m_Logger->Error("Failed to leave the current Behavior Plan world: %s",
-                        plans.Message.c_str());
-    m_BehaviorScripts.ResetWorld();
-    m_BehaviorInstallations.ResetWorld();
-    m_BehaviorSessions.ResetWorld();
+    m_BehaviorWorld.Reset();
     m_BuiApi.Reset();
     // Release callbacks from native teardown have already run or been queued.
     // Resolve only the old world's checked references, immediately before reset.
@@ -910,27 +847,7 @@ void ModContext::VirtoolsObjectsToBeDeleted(const CK_ID *ids, int count) {
     BML::Behavior::Internal::ReleaseScope releases;
     // Runtime owners observe the deletion first; public references are the
     // final observer because they do not participate in native teardown.
-    m_PhysicsForce.ObjectsToBeDeleted(ids, count);
-    if (ids && count > 0) {
-        for (int index = 0; index < count; ++index)
-            m_BehaviorScripts.ObjectToBeDeleted(
-                static_cast<std::uint32_t>(ids[index]));
-    }
-    m_BehaviorInstallations.ObjectsToBeDeleted(ids, count);
-    // Dropping the target only marks the world dirty. Reconciliation waits for
-    // the next Loader frame: Virtools is still inside DeleteObjects here, so a
-    // Plan that installed onto the doomed script must not try to reach it, and
-    // Installations::Close already succeeds for an installation this pass
-    // erased.
-    if (ids && count > 0) {
-        for (int index = 0; index < count; ++index) {
-            m_BehaviorInstallations.RemoveObject(
-                BML_OBJECT_DOMAIN_VIRTOOLS,
-                static_cast<std::uint32_t>(ids[index]));
-        }
-    }
-    m_BehaviorSessions.ObjectsToBeDeleted(ids, count);
-    m_Behaviors.ObjectsToBeDeleted(ids, count);
+    m_BehaviorWorld.ObjectsToBeDeleted(ids, count, BML_OBJECT_DOMAIN_VIRTOOLS);
     if (ids && count > 0) {
         std::erase_if(m_CameraFovOverrides, [&](const CameraFovOverride &entry) {
             return std::find(ids, ids + count, static_cast<CK_ID>(entry.Camera.Slot)) != ids + count;
@@ -943,77 +860,15 @@ void ModContext::BehaviorScriptLoaded(CKBehavior *script) {
     if (!script)
         return;
     BML::Behavior::Internal::ReleaseScope releases;
-    const BML_ObjectRef reference = m_ObjectRefs.Issue(script);
-    const char *name = script->GetName();
-    const BML::Behavior::Internal::Status status =
-        m_BehaviorInstallations.LoadScript(
-            name ? name : "",
-            {reference.Domain, reference.Slot, reference.Generation});
-    if (!status && m_Logger)
-        m_Logger->Error("Failed to retain a live Behavior script: %s",
-                        status.Message.c_str());
+    m_BehaviorWorld.ScriptLoaded(*script);
 }
 
 void ModContext::ProcessVirtoolsFrame() {
     BML::Behavior::Internal::ReleaseScope releases;
-    m_BehaviorPrototypes.ProcessFrame();
-    m_PhysicsForce.ProcessFrame();
-    m_Behaviors.ProcessFrame();
-    m_BehaviorSessions.ProcessFrame();
-    const BML::Behavior::Internal::Status plans =
-        m_BehaviorInstallations.ProcessFrame();
-    if (!plans && m_Logger)
-        m_Logger->Error("Failed to reconcile Behavior Plans: %s",
-                        plans.Message.c_str());
-    m_BehaviorScripts.ProcessFrame();
+    m_BehaviorWorld.ProcessFrame();
 #if BML_ENABLE_ANGELSCRIPT
     m_ScriptEngineCalls.ProcessFrame();
 #endif
-}
-
-BML::Behavior::Internal::Status ModContext::RetireBehaviorState(
-    const std::string &ownerId, BehaviorRetirement mode) noexcept {
-    using BML::Behavior::Internal::Error;
-    using BML::Behavior::Internal::Status;
-    // Every Behavior owner retires through this one sequence. Graph
-    // installations go first because Script bodies are installations too,
-    // then the Scripts, then the owner's Sessions with their Runs and Watches.
-    // Unless a Behavior call encloses this one, the owner's author Releases
-    // run before it returns, and the Mod can be unloaded right after. Mod
-    // unloading is refused inside a Mod call.
-    BML::Behavior::Internal::ReleaseScope releases;
-    Status first;
-    const auto retire = [&](const char *step, auto &&action) noexcept {
-        if (!first && mode == BehaviorRetirement::Unload)
-            return;
-        Status status;
-        bool thrown = false;
-        try {
-            status = action();
-        } catch (...) {
-            thrown = true;
-            status = Status(Error::InvalidState, CKERR_INVALIDPARAMETER,
-                            CKBR_OK, {});
-        }
-        if (status)
-            return;
-        if (mode != BehaviorRetirement::Report && m_Logger) {
-            if (thrown)
-                m_Logger->Error("Failed to retire Behavior %s for Mod %s.",
-                                step, ownerId.c_str());
-            else
-                m_Logger->Error("Failed to retire Behavior %s for Mod %s: %s",
-                                step, ownerId.c_str(), status.Message.c_str());
-        }
-        if (first)
-            first = std::move(status);
-    };
-    retire("edits", [&] {
-        return m_BehaviorInstallations.RetireOwner(ownerId);
-    });
-    retire("Scripts", [&] { return m_BehaviorScripts.RetireOwner(ownerId); });
-    retire("sessions", [&] { return m_BehaviorSessions.RetireOwner(ownerId); });
-    return first;
 }
 
 BML::Behavior::Internal::Status ModContext::RetireBehaviorOwner(
@@ -1025,7 +880,7 @@ BML::Behavior::Internal::Status ModContext::RetireBehaviorOwner(
                       "Behavior owners can only retire on the game thread.");
     }
 
-    return RetireBehaviorState(ownerId, BehaviorRetirement::Report);
+    return m_BehaviorWorld.RetireOwner(ownerId, BML::Behavior::Internal::BehaviorRetirement::Report);
 }
 
 int ModContext::RegisterCallbackCommand(const void *registrar,
@@ -1776,7 +1631,7 @@ void ModContext::DispatchLoadObject(const char *filename, CKBOOL isMap, const ch
 
 void ModContext::DispatchLoadScript(const char *filename, CKBehavior *behavior) {
     BehaviorScriptLoaded(behavior);
-    auto loadWindow = m_BehaviorInstallations.EnterLoadWindow(behavior);
+    auto loadWindow = m_BehaviorWorld.GraphInstallations().EnterLoadWindow(behavior);
     if (m_Services)
         m_Services->OnLoadScript(behavior);
     if (m_GameplayTypes)
@@ -2213,7 +2068,7 @@ bool ModContext::RetireLoaderOwner() noexcept {
 #if BML_ENABLE_ANGELSCRIPT
     m_ScriptEngineCalls.Reset();
 #endif
-    if (!RetireBehaviorState("BML", BehaviorRetirement::Unload))
+    if (!m_BehaviorWorld.RetireOwner("BML", BML::Behavior::Internal::BehaviorRetirement::Unload))
         return false;
     if (m_EventApi && !m_EventApi->CleanupOwner("BML"))
         return false;
@@ -2229,7 +2084,7 @@ bool ModContext::RetireLoaderOwner() noexcept {
 
 bool ModContext::RegisterModOwner(const std::string &ownerId) noexcept {
     try {
-        if (m_BehaviorSessions.RegisterOwner(ownerId) == 0) {
+        if (m_BehaviorWorld.AuthoringSessions().RegisterOwner(ownerId) == 0) {
             if (m_Logger)
                 m_Logger->Error("Mod registration failed: cannot register Behavior owner %s.", ownerId.c_str());
             return false;
@@ -2246,7 +2101,7 @@ bool ModContext::RegisterModOwner(const std::string &ownerId) noexcept {
 void ModContext::StopModWork(ModRecord *owner) noexcept {
     try {
         if (owner) {
-            m_BehaviorSessions.StopOwnerAdmission(owner->GetID());
+            m_BehaviorWorld.AuthoringSessions().StopOwnerAdmission(owner->GetID());
             m_Loader.Resources().FreezeOwnerById(owner->GetID());
             if (IsMainThread())
                 RetireCameraFovOverrides(owner->GetID());
@@ -2260,13 +2115,13 @@ void ModContext::RetireFailedModOwner(const std::string &ownerId) noexcept {
     if (m_EventApi)
         (void)m_EventApi->CleanupOwner(ownerId);
     BML::DataShareStore::RetireOwnerById(ownerId);
-    (void) RetireBehaviorState(ownerId, BehaviorRetirement::Report);
+    (void) m_BehaviorWorld.RetireOwner(ownerId, BML::Behavior::Internal::BehaviorRetirement::Report);
 }
 
 bool ModContext::PrepareModUnload(const std::string &ownerId) {
     RetireCameraFovOverrides(ownerId);
     // 1. Retire Behavior state first: Installations -> Scripts -> Sessions/Runs/Watches.
-    if (!RetireBehaviorState(ownerId, BehaviorRetirement::Unload))
+    if (!m_BehaviorWorld.RetireOwner(ownerId, BML::Behavior::Internal::BehaviorRetirement::Unload))
         return false;
 
     // 2. Drain Command, Event, IMC, UI/ModMenu, GameplayTypes, DataShare, Interfaces, Timer, Input, Bui.
