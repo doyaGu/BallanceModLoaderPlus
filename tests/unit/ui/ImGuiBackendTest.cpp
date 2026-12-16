@@ -2,6 +2,17 @@
 
 #include <gtest/gtest.h>
 
+ImVec2 ImGui_ImplCK2_TestPixelCenter(ImVec2 pos, ImVec2 offset, ImVec2 scale);
+
+TEST(ImGuiBackendTest, AlignsPixelCentersAfterDisplayOffsetAndFramebufferScaling) {
+    const auto origin = ImGui_ImplCK2_TestPixelCenter({0.5f, 0.5f}, {0, 0}, {1, 1});
+    EXPECT_FLOAT_EQ(origin.x, 0);
+    EXPECT_FLOAT_EQ(origin.y, 0);
+    const auto scaled = ImGui_ImplCK2_TestPixelCenter({15, 23}, {10, 20}, {2, 1.5f});
+    EXPECT_FLOAT_EQ(scaled.x, 9.5f);
+    EXPECT_FLOAT_EQ(scaled.y, 4.0f);
+}
+
 bool ImGui_ImplCK2_TestSelectTextureLimits(unsigned int reported_width,
                                            unsigned int reported_height,
                                            int *width, int *height, bool *used_fallback);

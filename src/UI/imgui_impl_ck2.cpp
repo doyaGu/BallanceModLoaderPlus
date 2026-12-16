@@ -372,7 +372,18 @@ static void ImGui_ImplCK2_CopyTextureRegion(bool tex_use_colors, const ImU32 *sr
     }
 }
 
+static inline ImVec2 ImGui_ImplCK2_PixelCenter(ImVec2 pos, ImVec2 offset, ImVec2 scale)
+{
+    // ImGui uses pixel boundaries. CK2's XYZRHW pixel centers are at integer coordinates.
+    return ImVec2((pos.x - offset.x) * scale.x - 0.5f, (pos.y - offset.y) * scale.y - 0.5f);
+}
+
 #if defined(BML_TEST)
+ImVec2 ImGui_ImplCK2_TestPixelCenter(ImVec2 pos, ImVec2 offset, ImVec2 scale)
+{
+    return ImGui_ImplCK2_PixelCenter(pos, offset, scale);
+}
+
 bool ImGui_ImplCK2_TestSelectTextureLimits(unsigned int reported_width,
                                            unsigned int reported_height,
                                            int *width, int *height, bool *used_fallback)
@@ -671,7 +682,8 @@ static void ImGui_ImplCK2_SetupRenderState(ImDrawData *draw_data)
     CKRenderContext *dev = bd->RenderContext;
 
     // Setup viewport
-    VxRect viewport(0, 0, draw_data->DisplaySize.x, draw_data->DisplaySize.y);
+    VxRect viewport(0, 0, draw_data->DisplaySize.x * draw_data->FramebufferScale.x,
+                        draw_data->DisplaySize.y * draw_data->FramebufferScale.y);
     dev->SetViewRect(viewport);
 
     // Setup render state: alpha-blending, no face culling, no depth testing, shade mode
@@ -701,6 +713,7 @@ static void ImGui_ImplCK2_SetupRenderState(ImDrawData *draw_data)
 }
 
 static VxDrawPrimitiveData *ImGui_ImplCK2_UploadVertices(CKRenderContext *dev,
+                                                         const ImDrawData *draw_data,
                                                          const ImDrawVert *vertices,
                                                          int vertex_count,
                                                          ImGui_ImplCK2_FrameMetrics *metrics,
@@ -735,10 +748,13 @@ static VxDrawPrimitiveData *ImGui_ImplCK2_UploadVertices(CKRenderContext *dev,
         XPtrStrided<VxVector4> positions(data->PositionPtr, data->PositionStride);
         XPtrStrided<CKDWORD> colors(data->ColorPtr, data->ColorStride);
         XPtrStrided<VxUV> uvs(data->TexCoordPtr, data->TexCoordStride);
+        const ImVec2 offset = draw_data->DisplayPos;
+        const ImVec2 scale = draw_data->FramebufferScale;
 
         for (int i = 0; i < vertex_count; ++i)
         {
-            positions->Set(vertices[i].pos.x, vertices[i].pos.y, 0.0f, 1.0f);
+            const ImVec2 pos = ImGui_ImplCK2_PixelCenter(vertices[i].pos, offset, scale);
+            positions->Set(pos.x, pos.y, 0.0f, 1.0f);
             *colors = IMGUI_COL_TO_ARGB(vertices[i].col);
             uvs->u = vertices[i].uv.x;
             uvs->v = vertices[i].uv.y;
@@ -1039,7 +1055,7 @@ static void ImGui_ImplCK2_RenderDrawDataInternal(ImDrawData *draw_data, ImGui_Im
                 if (!segment_upload_attempted)
                 {
                     segment_data = ImGui_ImplCK2_UploadVertices(
-                        dev, vtx_buffer + segment.VertexOffset, (int)segment.VertexCount,
+                        dev, draw_data, vtx_buffer + segment.VertexOffset, (int)segment.VertexCount,
                         metrics, &abort_render);
                     segment_upload_attempted = true;
                 }
@@ -1065,7 +1081,7 @@ static void ImGui_ImplCK2_RenderDrawDataInternal(ImDrawData *draw_data, ImGui_Im
                     segment_data = NULL;
                 }
                 data = ImGui_ImplCK2_UploadVertices(
-                    dev, vtx_buffer + draw_slice->VertexOffset, (int)draw_slice->VertexCount,
+                    dev, draw_data, vtx_buffer + draw_slice->VertexOffset, (int)draw_slice->VertexCount,
                     metrics, &abort_render);
                 if (abort_render)
                     return;
