@@ -95,6 +95,7 @@ private:
     std::map<std::string, float> m_Forces;
 
     IProperty *m_ResetBall = nullptr;
+    void UpdateBallForceKey(int index, bool enabled);
     CKParameterLocal *m_BallForce[2] = {};
     CKBehavior *m_SetNewBall = nullptr;
 

@@ -163,9 +163,9 @@ void DebugUtilities::OnLoad() {
 void DebugUtilities::OnModifyConfig(const char *category, const char *key, IProperty *prop) {
     if (m_BML->IsCheatEnabled()) {
         if (prop == m_BallCheat[0])
-            SetParamValue(m_BallForce[0], m_BallCheat[0]->GetKey());
+            UpdateBallForceKey(0, true);
         if (prop == m_BallCheat[1])
-            SetParamValue(m_BallForce[1], m_BallCheat[1]->GetKey());
+            UpdateBallForceKey(1, true);
     }
 }
 
@@ -203,17 +203,16 @@ void DebugUtilities::OnProcess() {
     }
 }
 
-void DebugUtilities::OnCheatEnabled(bool enable) {
-    if (enable) {
-        SetParamValue(m_BallForce[0], m_BallCheat[0]->GetKey());
-        SetParamValue(m_BallForce[1], m_BallCheat[1]->GetKey());
-    } else {
-        if (abs(m_SpeedTimes - 1.0f) > EPSILON)
-            ChangeBallSpeed(1.0f);
+void DebugUtilities::UpdateBallForceKey(int index, bool enabled) {
+    if (m_BallForce[index] && m_BallCheat[index])
+        SetParamValue(m_BallForce[index], enabled ? m_BallCheat[index]->GetKey() : CKKEYBOARD(0));
+}
 
-        SetParamValue(m_BallForce[0], CKKEYBOARD(0));
-        SetParamValue(m_BallForce[1], CKKEYBOARD(0));
-    }
+void DebugUtilities::OnCheatEnabled(bool enable) {
+    if (!enable && abs(m_SpeedTimes - 1.0f) > EPSILON)
+        ChangeBallSpeed(1.0f);
+    UpdateBallForceKey(0, enable);
+    UpdateBallForceKey(1, enable);
 }
 
 void DebugUtilities::OnStartLevel() {
@@ -441,6 +440,8 @@ void DebugUtilities::OnEditScript_Gameplay_Ingame(CKBehavior *script) {
     CKBehavior *keyevent[2] = {CreateBB(ballNav, VT_CONTROLLERS_KEYEVENT), CreateBB(ballNav, VT_CONTROLLERS_KEYEVENT)};
     m_BallForce[0] = CreateParamValue(ballNav, "Up", CKPGUID_KEY, CKKEYBOARD(0));
     m_BallForce[1] = CreateParamValue(ballNav, "Down", CKPGUID_KEY, CKKEYBOARD(0));
+    UpdateBallForceKey(0, m_BML->IsCheatEnabled());
+    UpdateBallForceKey(1, m_BML->IsCheatEnabled());
     CKBehavior *phyforce[2] = {CreateBB(ballNav, PHYSICS_RT_PHYSICSFORCE, true),
                                CreateBB(ballNav, PHYSICS_RT_PHYSICSFORCE, true)};
     CKBehavior *op = FindFirstBB(ballNav, "Op");

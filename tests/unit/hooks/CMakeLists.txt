@@ -16,6 +16,7 @@ if (WIN32)
             DEPENDENCIES
             minhook
             BML_HookUtils
+            BML_CryptoUtils
             VirtoolsSDK::CK2
             VirtoolsSDK::VxMath
     )

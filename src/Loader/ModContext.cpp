@@ -1910,6 +1910,25 @@ void ModContext::ClearLegacyCommands() {
     m_CommandContext.ClearCommands();
 }
 
+static int FindModPath(CKPathManager &manager, int category, XString &path) {
+    const int exact = manager.GetPathIndex(category, path);
+    if (exact >= 0)
+        return exact;
+
+    // Convert before normalizing so a DBCS trail byte cannot become a separator.
+    const auto wanted = utils::NormalizePathW(utils::AnsiToUtf16(path.CStr()));
+    if (wanted.empty())
+        return -1;
+    const int count = manager.GetPathCount(category);
+    for (int i = 0; i < count; ++i) {
+        XString entry;
+        if (manager.GetPathName(category, i, entry) == CK_OK &&
+            utils::NormalizePathW(utils::AnsiToUtf16(entry.CStr())) == wanted)
+            return i;
+    }
+    return -1;
+}
+
 void ModContext::SetModDataPath(const IMod *mod, const std::wstring &root) {
     if (!mod || !m_PathManager)
         return;
@@ -1930,7 +1949,7 @@ void ModContext::SetModDataPath(const IMod *mod, const std::wstring &root) {
             // Use the engine's spelling for an existing path so aliases share
             // the same registration and cannot remove each other's entry.
             XString name = path.c_str();
-            const int index = m_PathManager->GetPathIndex(categories[i], name);
+            const int index = FindModPath(*m_PathManager, categories[i], name);
             if (index >= 0 && m_PathManager->GetPathName(categories[i], index, name) == CK_OK)
                 desired[i].second = name.CStr();
         }
@@ -1950,9 +1969,9 @@ void ModContext::SetModDataPath(const IMod *mod, const std::wstring &root) {
         // or pre-existing engine paths stay in place for their other users.
         if (old != m_ModDataPathRegistrations.end() && old->second.Added &&
             old->second.Owners == 1 && !m_ModDataPathRegistrations.contains(desired[i]) &&
-            m_PathManager->GetPathIndex(desired[i].first, next) < 0) {
+            FindModPath(*m_PathManager, desired[i].first, next) < 0) {
             XString previous = current[i].second.c_str();
-            const int index = m_PathManager->GetPathIndex(current[i].first, previous);
+            const int index = FindModPath(*m_PathManager, current[i].first, previous);
             if (index >= 0) {
                 m_ModDataPathRegistrations.emplace(desired[i], old->second);
                 if (m_PathManager->RenamePath(desired[i].first, index, next) == CK_OK) {
@@ -1964,7 +1983,7 @@ void ModContext::SetModDataPath(const IMod *mod, const std::wstring &root) {
             }
         }
         auto [registration, inserted] = m_ModDataPathRegistrations.try_emplace(desired[i]);
-        if (inserted && m_PathManager->GetPathIndex(desired[i].first, next) < 0) {
+        if (inserted && FindModPath(*m_PathManager, desired[i].first, next) < 0) {
             if (m_PathManager->AddPath(desired[i].first, next) < 0) {
                 m_ModDataPathRegistrations.erase(registration);
                 if (m_Logger)
@@ -1985,7 +2004,7 @@ void ModContext::ReleaseModDataPath(const ModDataPathKey &path) {
         return;
     if (registration->second.Added && m_PathManager) {
         XString name = path.second.c_str();
-        const int index = m_PathManager->GetPathIndex(path.first, name);
+        const int index = FindModPath(*m_PathManager, path.first, name);
         if (index >= 0)
             (void) m_PathManager->RemovePath(path.first, index);
     }

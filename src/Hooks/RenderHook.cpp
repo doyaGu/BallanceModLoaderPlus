@@ -14,6 +14,7 @@
 #include "Hooks/VTablePatch.h"
 #include "Hooks/VTables.h"
 #include "HookUtils.h"
+#include "CryptoUtils.h"
 
 using RenderContextVTable = CP_CLASS_VTABLE_NAME(CKRenderContext)<CKRenderContext>;
 
@@ -113,6 +114,18 @@ void *FindProjectionUpdate(void **vtable) {
     HMODULE module = ::GetModuleHandleW(L"CK2_3D.dll");
     MEMORY_BASIC_INFORMATION memory{};
     if (!module || !::VirtualQuery(vtable, &memory, sizeof(memory)) || memory.AllocationBase != module)
+        return nullptr;
+    std::wstring path(32768, L'\0');
+    const DWORD length = ::GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
+    if (length == 0 || length >= path.size())
+        return nullptr;
+    path.resize(length);
+
+    // The RVA and CKRenderContext layout below belong to the retail Ballance
+    // renderer. A same-name DLL, even with the same PE machine, can differ.
+    constexpr auto retailRendererSha256 =
+        "5c8fc5c5c491ef347df24d98813584865bef240e66dbd325b26eb576cfecc590";
+    if (utils::Sha256FileHex(path) != retailRendererSha256)
         return nullptr;
     return reinterpret_cast<unsigned char *>(module) + 0x6c68d;
 }
