@@ -2,6 +2,7 @@
 #define BML_SCRIPTFILEWATCHERWIN32_H
 
 #include <cstdint>
+#include <future>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -39,6 +40,7 @@ public:
     std::vector<Event> DrainEvents();
     uint64_t GetDroppedEventCount() const;
 #ifdef BML_TEST
+    bool InterruptReadForTest(const std::wstring &root);
     void PushOverflowEventForTest(const std::wstring &root, bool recursive = true);
 #endif
 
@@ -46,8 +48,10 @@ private:
     struct WatchState {
         std::wstring Root;
         bool Recursive = true;
-        HANDLE Directory = INVALID_HANDLE_VALUE;
         HANDLE StopEvent = nullptr;
+#ifdef BML_TEST
+        HANDLE InterruptEvent = nullptr;
+#endif
         std::thread Worker;
     };
 
@@ -59,7 +63,7 @@ private:
     static bool SameRoot(const std::wstring &left, const std::wstring &right);
     static void StopWatches(std::vector<WatchState *> &watches);
 
-    void WorkerLoop(WatchState *state);
+    void WorkerLoop(WatchState *state, std::promise<bool> ready);
     void PushEvent(const Event &event);
     bool HasOverflowEventLocked(const std::wstring &root, bool recursive) const;
     void ForgetOverflowEventLocked(const Event &event);

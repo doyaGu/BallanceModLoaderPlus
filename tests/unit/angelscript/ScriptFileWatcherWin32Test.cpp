@@ -71,6 +71,23 @@ void WriteText(const std::filesystem::path &path, const char *text) {
 
 } // namespace
 
+TEST(ScriptFileWatcherWin32Test, RescansAndResumesAfterInterruptedRead) {
+    const TempWatchRoot root;
+    ScriptFileWatcherWin32 watcher;
+    ASSERT_TRUE(watcher.Watch(root.Path().wstring()));
+    ASSERT_TRUE(watcher.InterruptReadForTest(root.Path().wstring()));
+    const auto rescan = DrainUntil(watcher, [](const auto &seen) {
+        return !seen.empty() && seen.front().Overflow;
+    });
+    ASSERT_FALSE(rescan.empty());
+    ASSERT_TRUE(rescan.front().Overflow);
+    WriteText(root.Path() / "recovered.as", "class Recovered {}");
+    const auto events = DrainUntil(watcher, [](const auto &seen) {
+        return HasPathEvent(seen, L"recovered.as");
+    });
+    EXPECT_TRUE(HasPathEvent(events, L"recovered.as"));
+}
+
 TEST(ScriptFileWatcherWin32Test, ReportsCreateWriteRenameAndDelete) {
     const TempWatchRoot root;
     ScriptFileWatcherWin32 watcher;

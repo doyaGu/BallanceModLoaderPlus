@@ -105,6 +105,20 @@ TEST_F(ScriptServiceLifecycleTest, TimerReleaseSuppressesOldCallbacksAndRunsNewC
         ref->Release();
 }
 
+TEST_F(ScriptServiceLifecycleTest, FailedHostRegistrationLeavesCommandNameReusable) {
+    ScriptCommandService service;
+    EXPECT_EQ(nullptr, service.AddTestCommandForRelease("retry", "", {}, [] { return false; }));
+    EXPECT_EQ(0u, service.GetActiveCount());
+    EXPECT_THROW(service.AddTestCommandForRelease("retry", "", {}, []() -> bool {
+        throw std::bad_alloc();
+    }), std::bad_alloc);
+    EXPECT_EQ(0u, service.GetActiveCount());
+    auto *ref = service.AddTestCommandForRelease("retry");
+    ASSERT_NE(nullptr, ref);
+    EXPECT_TRUE(ref->IsValid());
+    ref->Release();
+}
+
 TEST_F(ScriptServiceLifecycleTest, CommandReleaseInvalidatesOldRef) {
     ScriptCommandService service;
     ScriptCommandRef *ref = service.AddTestCommandForRelease("script-service-old-command", "ssoc");

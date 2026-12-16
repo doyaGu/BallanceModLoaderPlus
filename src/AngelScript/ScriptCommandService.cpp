@@ -340,51 +340,16 @@ static std::shared_ptr<ICommand> CreateScriptCommand(
     const std::shared_ptr<ScriptCommandServiceState> &state,
     const std::shared_ptr<ScriptCommandEntry> &entry);
 
-static ScriptCommandRef *RegisterCommandEntry(
+template<class RegisterHost>
+static ScriptCommandRef *PublishCommand(
     const std::shared_ptr<ScriptCommandServiceState> &state,
-    const std::string &key,
-    ScriptCommandEntry &&entry) {
-    const unsigned int generation = entry.Generation;
-    std::shared_ptr<ScriptCommandEntry> stored;
-    try {
-        stored = std::make_shared<ScriptCommandEntry>(std::move(entry));
-    } catch (const std::bad_alloc &) {
-        state->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
-            "Unable to retain registered command."));
-        return nullptr;
-    }
+    const std::string &key, ScriptCommandEntry &&entry,
+    RegisterHost registerHost) {
+    auto stored = std::make_shared<ScriptCommandEntry>(std::move(entry));
+    stored->Command = CreateScriptCommand(state, stored);
+    auto ref = std::make_unique<ScriptCommandRef>(state, key, stored->Generation);
 
-    try {
-        stored->Command = CreateScriptCommand(state, stored);
-    } catch (const std::bad_alloc &) {
-        state->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
-            "Unable to create command wrapper."));
-        return nullptr;
-    }
-
-    ScriptCommandRef *ref = new (std::nothrow) ScriptCommandRef(state, key, generation);
-    if (!ref) {
-        state->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
-            "Unable to create command reference."));
-        return nullptr;
-    }
-
-    try {
-        auto [position, inserted] = state->Commands.emplace(key, stored);
-        if (!inserted) {
-            ref->Release();
-            return nullptr;
-        }
-    } catch (const std::bad_alloc &) {
-        ref->Release();
-        state->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
-            "Unable to retain registered command."));
-        return nullptr;
-    }
-
-    // The registry retains the complete script entry for every acquired call,
-    // so removal can stop new lookup without invalidating an in-progress
-    // Execute or Complete callback.
+    // Finish all metadata copies before either registry can see the command.
     CommandContext::CommandInfo info;
     info.Name = stored->Name;
     info.Alias = stored->Alias;
@@ -394,17 +359,39 @@ static ScriptCommandRef *RegisterCommandEntry(
     info.Cheat = stored->Cheat;
     info.Hidden = stored->Hidden;
     info.Enabled = stored->Enabled;
-    if (!state->Context->GetCommandContext().RegisterCommand(
-            state.get(), stored->Command.get(), std::move(info), stored)) {
-        const std::string commandName = stored->Name;
+
+    if (!state->Commands.emplace(key, stored).second)
+        return nullptr;
+    try {
+        if (registerHost(stored, std::move(info)))
+            return ref.release();
+    } catch (...) {
         state->Commands.erase(key);
-        ref->Release();
+        throw;
+    }
+    state->Commands.erase(key);
+    return nullptr;
+}
+
+static ScriptCommandRef *RegisterCommandEntry(
+    const std::shared_ptr<ScriptCommandServiceState> &state,
+    const std::string &key,
+    ScriptCommandEntry &&entry) {
+    try {
+        auto *ref = PublishCommand(state, key, std::move(entry),
+            [&state](const auto &stored, CommandContext::CommandInfo &&info) {
+                return state->Context->GetCommandContext().RegisterCommand(
+                    state.get(), stored->Command.get(), std::move(info), stored);
+            });
+        if (!ref)
+            state->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
+                "Command registration failed: " + key));
+        return ref;
+    } catch (const std::bad_alloc &) {
         state->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
-            "Command registration failed: " + commandName));
+            "Unable to retain registered command."));
         return nullptr;
     }
-
-    return ref;
 }
 
 #ifdef BML_TEST
@@ -802,7 +789,8 @@ size_t ScriptCommandService::GetActiveCount() const {
 #ifdef BML_TEST
 ScriptCommandRef *ScriptCommandService::AddTestCommandForRelease(const std::string &name,
                                                                  const std::string &alias,
-                                                                 std::function<void(const std::vector<std::string> &)> execute) {
+                                                                 std::function<void(const std::vector<std::string> &)> execute,
+                                                                 std::function<bool()> registerHost) {
     if (!m_State || name.empty())
         return nullptr;
     m_State->Active = true;
@@ -815,18 +803,8 @@ ScriptCommandRef *ScriptCommandService::AddTestCommandForRelease(const std::stri
     entry.TestExecute = std::move(execute);
 
     const std::string key = CommandContext::NormalizeCommandName(entry.Name.c_str());
-    const unsigned int generation = entry.Generation;
-    ScriptCommandRef *ref = new (std::nothrow) ScriptCommandRef(m_State, key, generation);
-    if (!ref)
-        return nullptr;
-    try {
-        m_State->Commands.emplace(
-            key, std::make_shared<ScriptCommandEntry>(std::move(entry)));
-    } catch (const std::bad_alloc &) {
-        ref->Release();
-        return nullptr;
-    }
-    return ref;
+    return PublishCommand(m_State, key, std::move(entry),
+        [&registerHost](const auto &, auto &&) { return !registerHost || registerHost(); });
 }
 
 bool ScriptCommandService::InvokeTestCommandForRelease(const std::string &name,

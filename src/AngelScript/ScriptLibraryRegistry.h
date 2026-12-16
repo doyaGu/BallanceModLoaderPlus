@@ -43,6 +43,7 @@ public:
 
     static bool IsValidLibraryId(const std::string &id);
     static bool IsValidLibraryVersion(const std::string &version);
+    static bool CompareVersionLess(const std::string &left, const std::string &right);
     static bool TryParseVirtualInclude(const std::string &include,
                                        ScriptLibraryInclude &parsed,
                                        std::string &diagnostic);
