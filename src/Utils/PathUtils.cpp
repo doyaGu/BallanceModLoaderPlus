@@ -1027,7 +1027,12 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
     }
 
     std::string ReadTextFileUtf8(const std::string &path) {
-        return ReadTextFileA(path);
+        if (path.empty() || !IsValidUtf8(path))
+            return {};
+        std::string bytes;
+        if (!ReadFileBytesW(Utf8ToUtf16(path), bytes))
+            return {};
+        return bytes;
     }
 
     bool WriteTextFileA(const std::string &path, const std::string &content) {
@@ -1061,7 +1066,18 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
     }
 
     bool WriteTextFileUtf8(const std::string &path, const std::string &content) {
-        return WriteTextFileA(path, content);
+        if (path.empty() || !IsValidUtf8(path))
+            return false;
+        const auto widePath = Utf8ToUtf16(path);
+        const auto dir = GetDirectoryW(widePath);
+        if (!dir.empty() && !DirectoryExistsW(dir) && !CreateFileTreeW(dir))
+            return false;
+        std::ofstream file(widePath.c_str(), std::ios::binary);
+        if (!file)
+            return false;
+        file.write(content.data(), static_cast<std::streamsize>(content.size()));
+        file.close();
+        return file.good();
     }
 
     std::vector<uint8_t> ReadBinaryFileA(const std::string &path) {
@@ -1227,13 +1243,22 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
         // Do not copy/delete or move the original aside. The sibling is on the
         // same volume, so publication is one rename, including replacement.
         const DWORD flags = MOVEFILE_WRITE_THROUGH | (replaceExisting ? MOVEFILE_REPLACE_EXISTING : 0);
-        if (!::MoveFileExW(replacement.Path.c_str(), destination.c_str(), flags)) {
+        constexpr unsigned attempts = 12;
+        for (unsigned attempt = 0; attempt < attempts; ++attempt) {
+            if (::MoveFileExW(replacement.Path.c_str(), destination.c_str(), flags)) {
+                replacement.Owned = false;
+                error = ERROR_SUCCESS;
+                return true;
+            }
             error = ::GetLastError();
-            return false;
+            // A reader without FILE_SHARE_DELETE can also cause ACCESS_DENIED.
+            if (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION &&
+                error != ERROR_LOCK_VIOLATION)
+                break;
+            if (attempt + 1 < attempts)
+                ::Sleep(10);
         }
-        replacement.Owned = false;
-        error = ERROR_SUCCESS;
-        return true;
+        return false;
     }
 
     bool WriteBinaryFileA(const std::string &path, const std::vector<uint8_t> &data) {

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <thread>
 #include <vector>
 #include <cstdio>
 #include <algorithm>
@@ -586,6 +587,37 @@ TEST_F(PathUtilsTest, AtomicWriteCreatesAndReplacesUnicodeFileWithoutTemporaryRe
     ASSERT_TRUE(utils::ReadFileBytesW(path, read, error));
     EXPECT_EQ(read, "replacement");
     EXPECT_EQ(utils::ListFilesW(testDirW).size(), 1u);
+}
+
+TEST_F(PathUtilsTest, Utf8TextPreservesMixedLineEndingsOnUnicodePaths) {
+    const auto path = utils::CombinePathW(testDirW, L"\u5730\u56fe-\u03a9.txt");
+    const auto utf8 = utils::Utf16ToUtf8(path);
+    const std::string content = "one\ntwo\r\nthree\r";
+    ASSERT_TRUE(utils::WriteTextFileUtf8(utf8, content));
+    std::string bytes;
+    ASSERT_TRUE(utils::ReadFileBytesW(path, bytes));
+    EXPECT_EQ(bytes, content);
+    EXPECT_EQ(utils::ReadTextFileUtf8(utf8), content);
+}
+
+TEST_F(PathUtilsTest, AtomicReplacementRetriesShortSharingConflict) {
+    const auto path = utils::CombinePathW(testDirW, L"settings.cfg");
+    std::uint32_t error;
+    ASSERT_TRUE(utils::WriteFileBytesAtomicW(path, "old", error));
+    HANDLE reader = ::CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(reader, INVALID_HANDLE_VALUE);
+    std::thread release([reader] {
+        ::Sleep(30);
+        ::CloseHandle(reader);
+    });
+    const bool published = utils::WriteFileBytesAtomicW(path, "new", error);
+    release.join();
+    ASSERT_TRUE(published) << error;
+    EXPECT_EQ(error, ERROR_SUCCESS);
+    std::string bytes;
+    ASSERT_TRUE(utils::ReadFileBytesW(path, bytes));
+    EXPECT_EQ(bytes, "new");
 }
 
 TEST_F(PathUtilsTest, AtomicCreateDoesNotReplaceAnExistingFile) {

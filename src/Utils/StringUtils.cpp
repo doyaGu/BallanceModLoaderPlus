@@ -189,10 +189,37 @@ namespace utils {
 #endif
 
     bool IsValidUtf8(std::string_view text) noexcept {
-        if (text.find('\0') != std::string_view::npos)
-            return false;
-        return utf8nvalid(reinterpret_cast<const utf8_int8_t *>(text.data()),
-                          text.size()) == nullptr;
+        for (std::size_t i = 0; i < text.size();) {
+            const auto lead = static_cast<unsigned char>(text[i++]);
+            if (lead < 0x80) {
+                if (lead == 0)
+                    return false;
+                continue;
+            }
+
+            unsigned following;
+            if (lead >= 0xC2 && lead <= 0xDF)
+                following = 1;
+            else if (lead >= 0xE0 && lead <= 0xEF)
+                following = 2;
+            else if (lead >= 0xF0 && lead <= 0xF4)
+                following = 3;
+            else
+                return false;
+            if (text.size() - i < following)
+                return false;
+
+            // Exclude overlong encodings, surrogate code points and values above U+10FFFF.
+            const auto second = static_cast<unsigned char>(text[i]);
+            if ((lead == 0xE0 && second < 0xA0) || (lead == 0xED && second >= 0xA0) ||
+                (lead == 0xF0 && second < 0x90) || (lead == 0xF4 && second > 0x8F))
+                return false;
+            for (unsigned j = 0; j < following; ++j) {
+                if ((static_cast<unsigned char>(text[i++]) & 0xC0) != 0x80)
+                    return false;
+            }
+        }
+        return true;
     }
 
     bool TryUtf8ToUtf16(std::string_view text, std::wstring &result) {
@@ -497,9 +524,21 @@ namespace utils {
         auto isCsiInter = [](unsigned char c){ return c >= 0x21 && c <= 0x2F; }; // exclude SP to avoid eating text
 
         std::string out;
-        out.reserve(std::strlen(str));
+        const std::string_view input(str);
+        out.reserve(input.size());
 
-        const auto *p = reinterpret_cast<const unsigned char *>(str);
+        const auto *p = reinterpret_cast<const unsigned char *>(input.data());
+        const auto *end = p + input.size();
+        auto utf8Bytes = [end](const unsigned char *position) -> size_t {
+            if (*position < 0xC2u || *position > 0xF4u)
+                return 1;
+            const size_t length = utf8codepointcalcsize(
+                reinterpret_cast<const utf8_int8_t *>(position));
+            if (length > static_cast<size_t>(end - position))
+                return 1;
+            const std::string_view scalar(reinterpret_cast<const char *>(position), length);
+            return IsValidUtf8(scalar) ? length : 1;
+        };
 
         auto consumeCsi = [&](size_t lead) {
             const unsigned char *seq = p + lead;
@@ -520,7 +559,7 @@ namespace utils {
                 if (*seq == 0x07) { p = seq + 1; return; } // BEL terminator
                 if (*seq == 0x1B && seq[1] == '\\') { p = seq + 2; return; } // ESC \ (ST)
                 if (*seq == 0x9C) { p = seq + 1; return; } // 8-bit ST
-                ++seq;
+                seq += utf8Bytes(seq);
             }
             p = seq; // ran off end, drop the sequence
         };
@@ -530,7 +569,7 @@ namespace utils {
             while (*seq) {
                 if (*seq == 0x1B && seq[1] == '\\') { p = seq + 2; return; }
                 if (*seq == 0x9C) { p = seq + 1; return; }
-                ++seq;
+                seq += utf8Bytes(seq);
             }
             p = seq;
         };
@@ -564,7 +603,7 @@ namespace utils {
                 ++p; // after ESC
                 while (*p && isInter(*p)) ++p; // intermediates
                 if (*p && isFinal(*p)) ++p; // optional final
-                else if (*p) ++p; // malformed: drop one byte
+                else if (*p) p += utf8Bytes(p); // malformed escape
                 continue;
             }
 
@@ -577,8 +616,9 @@ namespace utils {
             }
             if (c == 0x9C) { ++p; continue; }                      // ST terminator
 
-            out.push_back(static_cast<char>(c));
-            ++p;
+            const size_t bytes = utf8Bytes(p);
+            out.append(reinterpret_cast<const char *>(p), bytes);
+            p += bytes;
         }
         return out;
     }
