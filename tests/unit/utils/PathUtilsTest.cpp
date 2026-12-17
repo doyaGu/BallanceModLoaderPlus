@@ -690,3 +690,17 @@ int main(int argc, char **argv) {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
+
+TEST_F(PathUtilsTest, ListingDistinguishesEmptyMissingAndInvalidDirectories) {
+    std::uint32_t error = ERROR_ACCESS_DENIED;
+    EXPECT_TRUE(utils::ListEntriesW(testDirW, L"*.none", false, error).empty());
+    EXPECT_EQ(error, ERROR_SUCCESS);
+    EXPECT_TRUE(utils::ListEntriesW(testDirW, L"*", true, error).empty());
+    EXPECT_EQ(error, ERROR_SUCCESS);
+    EXPECT_TRUE(utils::ListEntriesW(testDirW + L"\\missing", L"*", false, error).empty());
+    EXPECT_NE(error, ERROR_SUCCESS);
+    EXPECT_TRUE(utils::ListEntriesW(CreateTestFileW(L"regular"), L"*", true, error).empty());
+    EXPECT_EQ(error, ERROR_DIRECTORY);
+    EXPECT_TRUE(utils::ListEntries("\xff", "*", false, true, error).empty());
+    EXPECT_EQ(error, ERROR_NO_UNICODE_TRANSLATION);
+}

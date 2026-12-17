@@ -1345,47 +1345,100 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
     // Directory listing (W-primary)
     // ========================================================================
 
-    std::vector<std::string> ListFilesA(const std::string &dir, const std::string &pattern) {
-        auto wideFiles = ListFilesW(AnsiToUtf16(dir), AnsiToUtf16(pattern));
-        std::vector<std::string> files;
-        files.reserve(wideFiles.size());
-        for (const auto &wf : wideFiles) {
-            files.push_back(Utf16ToAnsi(wf));
+    std::vector<std::wstring> ListEntriesW(const std::wstring &dir, const std::wstring &pattern,
+                                           bool directories, std::uint32_t &error) {
+        error = ERROR_SUCCESS;
+        const DWORD attributes = ::GetFileAttributesW(dir.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES) {
+            error = ::GetLastError();
+            return {};
         }
-        return files;
+        if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+            error = ERROR_DIRECTORY;
+            return {};
+        }
+
+        WIN32_FIND_DATAW data{};
+        const auto path = CombinePathW(dir, pattern);
+        HANDLE handle = ::FindFirstFileW(path.c_str(), &data);
+        if (handle == INVALID_HANDLE_VALUE) {
+            const DWORD failure = ::GetLastError();
+            if (failure != ERROR_FILE_NOT_FOUND && failure != ERROR_NO_MORE_FILES)
+                error = failure;
+            return {};
+        }
+        struct CloseSearch {
+            HANDLE Handle;
+            ~CloseSearch() { ::FindClose(Handle); }
+        } close{handle};
+        std::vector<std::wstring> entries;
+        do {
+            if (((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) == directories &&
+                wcscmp(data.cFileName, L".") && wcscmp(data.cFileName, L".."))
+                entries.emplace_back(data.cFileName);
+        } while (::FindNextFileW(handle, &data));
+        const DWORD failure = ::GetLastError();
+        if (failure != ERROR_NO_MORE_FILES) {
+            error = failure;
+            return {};
+        }
+        return entries;
+    }
+
+    std::vector<std::string> ListEntries(const std::string &dir, const std::string &pattern,
+                                         bool directories, bool utf8, std::uint32_t &error) {
+        std::wstring folder, filter;
+        if (utf8) {
+            if (!TryUtf8ToUtf16(dir, folder) || !TryUtf8ToUtf16(pattern, filter)) {
+                error = ERROR_NO_UNICODE_TRANSLATION;
+                return {};
+            }
+        } else {
+            folder = AnsiToUtf16(dir);
+            filter = AnsiToUtf16(pattern);
+        }
+        auto names = ListEntriesW(folder, filter, directories, error);
+        std::vector<std::string> result;
+        result.reserve(names.size());
+        for (const auto &name : names) {
+            auto text = utf8 ? Utf16ToUtf8(name) : Utf16ToAnsi(name);
+            if (text.empty()) {
+                error = ERROR_NO_UNICODE_TRANSLATION;
+                return {};
+            }
+            result.push_back(std::move(text));
+        }
+        return result;
+    }
+
+    std::vector<std::string> ListFilesA(const std::string &dir, const std::string &pattern) {
+        std::uint32_t error;
+        return ListEntries(dir, pattern, false, false, error);
     }
 
     std::vector<std::wstring> ListFilesW(const std::wstring &dir, const std::wstring &pattern) {
-        std::vector<std::wstring> files;
-
-        if (!DirectoryExistsW(dir))
-            return files;
-
-        std::wstring searchPath = CombinePathW(dir, pattern);
-        WIN32_FIND_DATAW findData;
-        HANDLE hFind = FindFirstFileW(searchPath.c_str(), &findData);
-
-        if (hFind == INVALID_HANDLE_VALUE)
-            return files;
-
-        do {
-            if ((findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
-                files.push_back(findData.cFileName);
-            }
-        } while (FindNextFileW(hFind, &findData));
-
-        FindClose(hFind);
-        return files;
+        std::uint32_t error;
+        return ListEntriesW(dir, pattern, false, error);
     }
 
     std::vector<std::string> ListFilesUtf8(const std::string &dir, const std::string &pattern) {
-        std::vector<std::wstring> wideFiles = ListFilesW(Utf8ToUtf16(dir), Utf8ToUtf16(pattern));
-        std::vector<std::string> files;
-        files.reserve(wideFiles.size());
-        for (const auto &wideFile : wideFiles) {
-            files.push_back(Utf16ToUtf8(wideFile));
-        }
-        return files;
+        std::uint32_t error;
+        return ListEntries(dir, pattern, false, true, error);
+    }
+
+    std::vector<std::string> ListDirectoriesA(const std::string &dir, const std::string &pattern) {
+        std::uint32_t error;
+        return ListEntries(dir, pattern, true, false, error);
+    }
+
+    std::vector<std::wstring> ListDirectoriesW(const std::wstring &dir, const std::wstring &pattern) {
+        std::uint32_t error;
+        return ListEntriesW(dir, pattern, true, error);
+    }
+
+    std::vector<std::string> ListDirectoriesUtf8(const std::string &dir, const std::string &pattern) {
+        std::uint32_t error;
+        return ListEntries(dir, pattern, true, true, error);
     }
 
     bool ListFilePathsRecursiveW(const std::wstring &dir, std::vector<std::wstring> &files) {
@@ -1408,48 +1461,4 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
         return false;
     }
 
-    std::vector<std::string> ListDirectoriesA(const std::string &dir, const std::string &pattern) {
-        auto wideDirs = ListDirectoriesW(AnsiToUtf16(dir), AnsiToUtf16(pattern));
-        std::vector<std::string> directories;
-        directories.reserve(wideDirs.size());
-        for (const auto &wd : wideDirs) {
-            directories.push_back(Utf16ToAnsi(wd));
-        }
-        return directories;
-    }
-
-    std::vector<std::wstring> ListDirectoriesW(const std::wstring &dir, const std::wstring &pattern) {
-        std::vector<std::wstring> directories;
-
-        if (!DirectoryExistsW(dir))
-            return directories;
-
-        std::wstring searchPath = CombinePathW(dir, pattern);
-        WIN32_FIND_DATAW findData;
-        HANDLE hFind = FindFirstFileW(searchPath.c_str(), &findData);
-
-        if (hFind == INVALID_HANDLE_VALUE)
-            return directories;
-
-        do {
-            if ((findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
-                wcscmp(findData.cFileName, L".") != 0 &&
-                wcscmp(findData.cFileName, L"..") != 0) {
-                directories.push_back(findData.cFileName);
-            }
-        } while (FindNextFileW(hFind, &findData));
-
-        FindClose(hFind);
-        return directories;
-    }
-
-    std::vector<std::string> ListDirectoriesUtf8(const std::string &dir, const std::string &pattern) {
-        std::vector<std::wstring> wideDirs = ListDirectoriesW(Utf8ToUtf16(dir), Utf8ToUtf16(pattern));
-        std::vector<std::string> directories;
-        directories.reserve(wideDirs.size());
-        for (const auto &wideDir : wideDirs) {
-            directories.push_back(Utf16ToUtf8(wideDir));
-        }
-        return directories;
-    }
 }

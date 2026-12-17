@@ -243,6 +243,11 @@ namespace utils {
     std::string CreateTempFileUtf8(const std::string &prefix = "");
 
     // Directory listing
+    std::vector<std::wstring> ListEntriesW(const std::wstring &dir, const std::wstring &pattern,
+                                           bool directories, std::uint32_t &error);
+    std::vector<std::string> ListEntries(const std::string &dir, const std::string &pattern,
+                                         bool directories, bool utf8, std::uint32_t &error);
+
     std::vector<std::string> ListFilesA(const std::string &dir, const std::string &pattern = "*");
     std::vector<std::wstring> ListFilesW(const std::wstring &dir, const std::wstring &pattern = L"*");
     std::vector<std::string> ListFilesUtf8(const std::string &dir, const std::string &pattern = "*");

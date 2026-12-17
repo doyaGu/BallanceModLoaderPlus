@@ -361,9 +361,9 @@ BML_EXPORT char *BML_CDECL BML_CreateTempFileUtf8(const char *prefix);
 
 // Directory listing. The names are returned as an array to be released with
 // BML_FreeStringArray, and count is always written, including on failure. A null
-// return with count 0 is what an empty or unreadable directory gives, so these two
-// cases are not told apart. A null pattern means every entry, and the pattern is a
-// Windows wildcard matched by the file system, not a regular expression. The entries
+// return with count 0 means no matches when GetLastError() is ERROR_SUCCESS.
+// On failure GetLastError() supplies the Win32 error. A null pattern matches all.
+// The file system matches Windows wildcards in the pattern. The entries
 // are bare names rather than paths, so combine each with dir before opening it, and
 // the listing does not recurse.
 BML_EXPORT char **BML_CDECL BML_ListFilesA(const char *dir, const char *pattern, size_t *count);
