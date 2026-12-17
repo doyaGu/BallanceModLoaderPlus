@@ -29,6 +29,7 @@ public:
         [[nodiscard]] BML::Behavior::Result<void> Rollback(
             CKDataArray *currentLevel) const;
         [[nodiscard]] BML::Behavior::Result<void> ClearRoute() const;
+        [[nodiscard]] BML::Behavior::ObjectRef LoadNode() const noexcept { return m_LoadNode; }
 
     private:
         struct Snapshot {
@@ -42,12 +43,13 @@ public:
                     BML::Behavior::Edit::Port mapFile,
                     BML::Behavior::Edit::Port levelRow,
                     BML::Behavior::Edit::Port loadCustom,
-                    Snapshot previous);
+                    BML::Behavior::ObjectRef loadNode, Snapshot previous);
 
         BML::Behavior::Plan::Instance m_Instance;
         BML::Behavior::Edit::Port m_MapFile;
         BML::Behavior::Edit::Port m_LevelRow;
         BML::Behavior::Edit::Port m_LoadCustom;
+        BML::Behavior::ObjectRef m_LoadNode{};
         Snapshot m_Previous;
 
         friend class LevelLoader;
@@ -85,6 +87,7 @@ private:
     void ClearPorts();
 
     BML::Behavior::Plan m_Plan;
+    BML::Behavior::Edit::Node m_LoadNode;
     std::optional<BML::Behavior::Plan::Instance> m_Instance;
     BML::Behavior::Edit::Port m_MapFile;
     BML::Behavior::Edit::Port m_LevelRow;

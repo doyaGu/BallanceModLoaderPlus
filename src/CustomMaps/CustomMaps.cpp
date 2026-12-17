@@ -57,6 +57,7 @@ struct CustomMaps::LoadAttempt {
     bool LevelStarted = false;
     LoadOrigin Origin = LoadOrigin::Menu;
     std::wstring SourcePath;
+    std::shared_ptr<CustomMapLoad::ObjectLoadProgress> ObjectLoad;
     LevelLoader::Transaction Runtime;
     std::chrono::steady_clock::time_point Started;
 
@@ -67,7 +68,7 @@ struct CustomMaps::LoadAttempt {
         return result;
     }
 
-    PollResult Poll(BML_DataShare *share, std::chrono::steady_clock::time_point now) {
+    PollResult Poll(std::chrono::steady_clock::time_point now) {
         const auto elapsed = now - Started;
         if (ObjectLoaded) {
             if (!LevelStarted && elapsed > LoadTimeout)
@@ -75,22 +76,14 @@ struct CustomMaps::LoadAttempt {
             return {};
         }
 
-        CustomMapLoad::Result result;
-        if (!CustomMapLoad::ReadResult(share, result)) {
-            if (BML_DataShare_Has(share, CustomMapLoad::ResultKey))
-                return {PollState::Failed, "the loader returned malformed completion data"};
+        using State = CustomMapLoad::ObjectLoadProgress::State;
+        if (ObjectLoad->GetState() == State::Failed)
+            return {PollState::Failed, "Virtools Object Load failed"};
+        if (ObjectLoad->GetState() != State::Loaded) {
             if (elapsed > LoadTimeout)
                 return {PollState::Failed, "timed out waiting for Virtools Object Load"};
             return {};
         }
-
-        BML_DataShare_Remove(share, CustomMapLoad::ResultKey);
-        if (result.Attempt != Id)
-            return {PollState::Failed, "the loader returned a mismatched completion id"};
-        if (result.Value == CustomMapLoad::Outcome::Failed)
-            return {PollState::Failed, "Virtools Object Load failed"};
-        if (result.Value != CustomMapLoad::Outcome::Loaded)
-            return {PollState::Failed, "the loader returned an unknown completion state"};
 
         ObjectLoaded = true;
         return {PollState::ObjectLoaded};
@@ -457,6 +450,11 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
         std::string filename =
             utils::Utf16ToUtf8(utils::AnsiToUtf16(stagedMap.LoadPath));
 
+        // Compare the hook's raw CK input with the staged Win32 path, not
+        // with the UTF-8 source name exposed to Mods.
+        auto progress = std::make_shared<CustomMapLoad::ObjectLoadProgress>(
+            stagedMap.LoadPath, utils::Utf16ToUtf8(path));
+
         int level = m_LevelNumber->GetInteger();
         if (level < 1 || level > 13) {
             static std::mt19937 rng(std::random_device{}());
@@ -495,7 +493,7 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
                         ? "the level-loader transaction was rejected"
                         : staged.GetStatus().Message.c_str());
             }
-        } else if (!PublishLoadMetadata(path, attemptId)) {
+        } else if (!PublishLoadMetadata(progress->SourcePath())) {
             error = "could not publish custom map load metadata";
             if (m_Logger)
                 m_Logger->Error("Failed to publish custom map load metadata");
@@ -523,6 +521,7 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
         attempt->Level = level;
         attempt->Origin = origin;
         attempt->SourcePath = path;
+        attempt->ObjectLoad = std::move(progress);
         attempt->Runtime = std::move(transaction);
         attempt->Started = std::chrono::steady_clock::now();
         m_LoadAttempt = std::move(attempt);
@@ -587,30 +586,27 @@ bool CustomMaps::IsRuntimeReady() const {
            m_LevelButton && m_ExitStart;
 }
 
-bool CustomMaps::PublishLoadMetadata(const std::wstring &path,
-                                     std::uint64_t attempt) {
-    if (!m_DataShare || attempt == 0)
-        return false;
-
+bool CustomMaps::PublishLoadMetadata(const std::string &sourcePath) {
     ClearLoadMetadata();
-    const std::string mapPath = utils::Utf16ToUtf8(path);
-    if (!BML_DataShare_Set(m_DataShare, CustomMapLoad::NameKey,
-                           mapPath.c_str(), mapPath.size() + 1)) {
-        return false;
-    }
-    if (!CustomMapLoad::WriteRequest(m_DataShare, attempt)) {
-        BML_DataShare_Remove(m_DataShare, CustomMapLoad::NameKey);
-        return false;
-    }
-    return true;
+    return m_DataShare && BML_DataShare_Set(m_DataShare, CustomMapLoad::NameKey,
+                                            sourcePath.c_str(), sourcePath.size() + 1);
+}
+
+std::shared_ptr<CustomMapLoad::ObjectLoadProgress> CustomMaps::ClaimObjectLoad(
+    CKBehavior &node, std::string_view filename) {
+    if (!m_LoadAttempt)
+        return {};
+    auto *expected = Resolve<CKBehavior>(dynamic_cast<ModContext *>(m_BML),
+                                         m_LoadAttempt->Runtime.LoadNode());
+    auto progress = m_LoadAttempt->ObjectLoad;
+    return progress->Claim(expected == &node, filename) ? progress : nullptr;
 }
 
 void CustomMaps::PollLoadResult() {
-    if (!m_LoadAttempt || !m_DataShare)
+    if (!m_LoadAttempt)
         return;
 
-    const LoadAttempt::PollResult result = m_LoadAttempt->Poll(
-        m_DataShare, std::chrono::steady_clock::now());
+    const auto result = m_LoadAttempt->Poll(std::chrono::steady_clock::now());
     if (result.State == LoadAttempt::PollState::Waiting)
         return;
     if (result.State == LoadAttempt::PollState::Failed) {
@@ -774,8 +770,6 @@ void CustomMaps::ClearLoadMetadata() {
     if (!m_DataShare)
         return;
     BML_DataShare_Remove(m_DataShare, CustomMapLoad::NameKey);
-    BML_DataShare_Remove(m_DataShare, CustomMapLoad::RequestKey);
-    BML_DataShare_Remove(m_DataShare, CustomMapLoad::ResultKey);
 }
 
 void CustomMaps::ReleaseDataShare() {

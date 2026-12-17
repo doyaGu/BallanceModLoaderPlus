@@ -21,6 +21,10 @@ class ILogger;
 class IProperty;
 struct BML_DataShare;
 
+namespace CustomMapLoad {
+class ObjectLoadProgress;
+}
+
 namespace CustomMap {
 class LevelLoader;
 class MapCommand;
@@ -51,6 +55,8 @@ public:
 
     bool Open();
     bool Close();
+    std::shared_ptr<CustomMapLoad::ObjectLoadProgress> ClaimObjectLoad(
+        CKBehavior &node, std::string_view filename);
     bool LoadFromCommand(std::string_view relativePath, std::string &error);
     std::vector<std::string> ListMaps(std::string_view fragment, std::string &error) const;
 
@@ -65,7 +71,7 @@ private:
     bool BeginLoad(const std::wstring &path, LoadOrigin origin, std::string &error);
     bool IsRuntimeReady() const;
     void BindMenuEntry();
-    bool PublishLoadMetadata(const std::wstring &path, std::uint64_t attempt);
+    bool PublishLoadMetadata(const std::string &sourcePath);
     void PollLoadResult();
     void TryCompleteLoad();
     void CompleteLoadSuccess();

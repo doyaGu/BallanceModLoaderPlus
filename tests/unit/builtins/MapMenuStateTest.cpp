@@ -1,3 +1,4 @@
+#include <memory>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -110,6 +111,35 @@ TEST(MapMenuStateTest, SynchronousCompletionIsNotOverwrittenByRequestReturn) {
     EXPECT_FALSE(state.IsLoading());
     EXPECT_TRUE(state.TakeCloseRequest());
     EXPECT_TRUE(state.TakeMapLoaded());
+}
+
+TEST(CustomMapLoadTest, OnlyMatchingNodeAndStagedFileCanClaimOnce) {
+    using Progress = CustomMapLoad::ObjectLoadProgress;
+    Progress load("stage.nmo", "Maps/original.nmo");
+    load.Complete(true);
+    EXPECT_FALSE(load.Claim(false, "stage.nmo"));
+    EXPECT_FALSE(load.Claim(true, "Maps/original.nmo"));
+    EXPECT_EQ(Progress::State::Waiting, load.GetState());
+    ASSERT_TRUE(load.Claim(true, "stage.nmo"));
+    EXPECT_FALSE(load.Claim(true, "stage.nmo"));
+    load.Complete(true);
+    load.Complete(false);
+    EXPECT_EQ(Progress::State::Loaded, load.GetState());
+    EXPECT_FALSE(load.Claim(true, "stage.nmo"));
+}
+
+TEST(CustomMapLoadTest, LateCompletionCannotSettleRetryOfSamePath) {
+    using Progress = CustomMapLoad::ObjectLoadProgress;
+    auto current = std::make_shared<Progress>("stage.nmo", "Maps/original.nmo");
+    auto late = current;
+    ASSERT_TRUE(late->Claim(true, "stage.nmo"));
+    current = std::make_shared<Progress>("stage.nmo", "Maps/original.nmo");
+    ASSERT_TRUE(current->Claim(true, "stage.nmo"));
+    late->Complete(true);
+    EXPECT_EQ(Progress::State::Claimed, current->GetState());
+    current->Complete(false);
+    current->Complete(true);
+    EXPECT_EQ(Progress::State::Failed, current->GetState());
 }
 
 TEST(CustomMapLoadPathTest, DistinguishesFullSourcePathAndAttempt) {

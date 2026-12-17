@@ -472,22 +472,20 @@ TEST_F(DataShareTest, EmptyExplicitOwnerInvokesValidatedCleanup) {
     BML_DataShare_Release(share);
 }
 
-TEST_F(DataShareTest, CustomMapLoadProtocolRoundTripsAttemptIdentityAndOutcome) {
-    BML_DataShare *share = BML_GetDataShare("custom-map-load-protocol");
+TEST_F(DataShareTest, SharedMapMetadataCannotCompleteThePrivateLoad) {
+    auto *share = BML_GetDataShare(nullptr);
     ASSERT_NE(nullptr, share);
-
-    ASSERT_TRUE(CustomMapLoad::WriteRequest(share, 42));
-    CustomMapLoad::Request request;
-    ASSERT_TRUE(CustomMapLoad::ReadRequest(share, request));
-    EXPECT_EQ(request.Attempt, 42u);
-
-    ASSERT_TRUE(CustomMapLoad::WriteResult(
-        share, request.Attempt, CustomMapLoad::Outcome::Failed));
-    CustomMapLoad::Result result;
-    ASSERT_TRUE(CustomMapLoad::ReadResult(share, result));
-    EXPECT_EQ(result.Attempt, request.Attempt);
-    EXPECT_EQ(result.Value, CustomMapLoad::Outcome::Failed);
-
+    using Progress = CustomMapLoad::ObjectLoadProgress;
+    Progress load("stage.nmo", "Maps/original.nmo");
+    ASSERT_TRUE(load.Claim(true, "stage.nmo"));
+    const char replacement[] = "unrelated.nmo";
+    ASSERT_TRUE(BML_DataShare_Set(share, CustomMapLoad::NameKey, replacement, sizeof(replacement)));
+    const std::uint32_t oldResult[] = {1, 1, 42, 0};
+    ASSERT_TRUE(BML_DataShare_Set(share, "BML.CustomMapLoad.Result", oldResult, sizeof(oldResult)));
+    EXPECT_EQ(Progress::State::Claimed, load.GetState());
+    EXPECT_EQ("Maps/original.nmo", load.SourcePath());
+    load.Complete(false);
+    EXPECT_EQ(Progress::State::Failed, load.GetState());
     BML_DataShare_Release(share);
 }
 

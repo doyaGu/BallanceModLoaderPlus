@@ -2,46 +2,18 @@
 
 #include <cstring>
 #include <string>
-#include <vector>
+#include <memory>
 
 #include "BML/ILogger.h"
 #include "CustomMaps/CustomMapLoad.h"
 #include "Hooks/BehaviorFunctionPatch.h"
 #include "Hooks/HookLifecycle.h"
 #include "Loader/ModContext.h"
+#include "Mods/BMLMod.h"
 
 namespace {
 
 BehaviorFunctionPatch g_ObjectLoadPatch;
-
-bool ReadSharedString(const BML_DataShare *share, const char *key,
-                      std::string &value) {
-    std::size_t size = 0;
-    (void) BML_DataShare_CopyEx(share, key, nullptr, 0, &size);
-    for (int retry = 0; retry != 3 && size != 0; ++retry) {
-        std::vector<char> buffer(size, '\0');
-        std::size_t fullSize = 0;
-        const int copied = BML_DataShare_CopyEx(
-            share, key, buffer.data(), buffer.size(), &fullSize);
-        if (copied == 1 && fullSize == buffer.size() && buffer.back() == '\0') {
-            value.assign(buffer.data(), buffer.size() - 1u);
-            return true;
-        }
-        size = fullSize;
-    }
-    return false;
-}
-
-void PublishCustomMapResult(ModContext &context, BML_DataShare *share,
-                            const CustomMapLoad::Request &request,
-                            CustomMapLoad::Outcome outcome) {
-    if (!CustomMapLoad::WriteResult(share, request.Attempt, outcome)) {
-        if (ILogger *logger = context.GetLogger())
-            logger->Error("Failed to publish custom map Object Load result");
-    }
-    BML_DataShare_Remove(share, CustomMapLoad::RequestKey);
-    BML_DataShare_Remove(share, CustomMapLoad::NameKey);
-}
 
 } // namespace
 
@@ -83,13 +55,12 @@ int HookLifecycle::ObjectLoad(const CKBehaviorContext &behcontext) {
     CKBehavior *ownerScript = beh->GetOwnerScript();
     const bool isMap = ownerScript && ownerScript->GetName() &&
         std::strcmp(ownerScript->GetName(), "Levelinit_build") == 0;
-    BML_DataShare *dataShare = modContext ? modContext->GetDataShare(nullptr) : nullptr;
-    CustomMapLoad::Request request;
-    const bool customMap = wasLoading && isMap && dataShare &&
-        CustomMapLoad::ReadRequest(dataShare, request);
-    std::string callbackName = fname;
-    if (wasLoading && isMap && dataShare)
-        (void) ReadSharedString(dataShare, CustomMapLoad::NameKey, callbackName);
+    std::shared_ptr<CustomMapLoad::ObjectLoadProgress> customMap;
+    if (wasLoading && isMap) {
+        if (auto *builtin = modContext->GetModLoader().GetBuiltinMod())
+            customMap = builtin->Maps().ClaimObjectLoad(*beh, fname);
+    }
+    const std::string &callbackName = customMap ? customMap->SourcePath() : fname;
 
     const int result = original(behcontext);
 
@@ -102,10 +73,8 @@ int HookLifecycle::ObjectLoad(const CKBehaviorContext &behcontext) {
     const bool loaded = oarray && beh->IsOutputActive(0) != FALSE &&
         beh->IsOutputActive(2) == FALSE;
     if (!loaded) {
-        if (customMap) {
-            PublishCustomMapResult(
-                *modContext, dataShare, request, CustomMapLoad::Outcome::Failed);
-        }
+        if (customMap)
+            customMap->Complete(false);
         return result;
     }
 
@@ -129,12 +98,8 @@ int HookLifecycle::ObjectLoad(const CKBehaviorContext &behcontext) {
         }
     }
 
-    if (customMap) {
-        PublishCustomMapResult(
-            *modContext, dataShare, request, CustomMapLoad::Outcome::Loaded);
-    } else if (isMap && dataShare) {
-        BML_DataShare_Remove(dataShare, CustomMapLoad::NameKey);
-    }
+    if (customMap)
+        customMap->Complete(true);
 
     return result;
 }

@@ -66,6 +66,7 @@ public:
     void CloseModsMenu();
     bool CloseModsMenuForShutdown() noexcept;
 
+    CustomMaps &Maps() { return m_CustomMaps; }
     void OpenMapMenu();
     void CloseMapMenu();
 
