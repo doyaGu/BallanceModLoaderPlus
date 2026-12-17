@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include "BML/IMod.h"
+#include "Mods/BuiltinStartup.h"
 #include "BML/IBML.h"
 #include "BML/Behavior.hpp"
 
@@ -89,6 +90,9 @@ public:
     float GetSRTime() const;
 
 private:
+    BML::BuiltinStartup m_Startup;
+    void UnwindStartup(bool saveSettings);
+
     enum ApplyWhen : unsigned {
         OnDemand = 0,
         Startup = 1U << 0,

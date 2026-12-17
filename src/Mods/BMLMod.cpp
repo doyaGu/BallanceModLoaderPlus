@@ -155,7 +155,9 @@ void BMLMod::ApplySettings(ApplyWhen when) {
     }
 }
 
-void BMLMod::OnLoad() {
+void BMLMod::OnLoad() try {
+    using Stage = BML::BuiltinStartup::Stage;
+    m_Startup.Enter(Stage::Behavior);
     m_CKContext = m_BML->GetCKContext();
     m_TimeManager = m_BML->GetTimeManager();
 
@@ -178,7 +180,9 @@ void BMLMod::OnLoad() {
     m_HUD.ApplyConfig();
     m_Console.ApplyConfig();
     m_CustomMaps.ApplyConfig();
+    m_Startup.Enter(Stage::Gui);
     InitGUI();
+    m_Startup.Enter(Stage::Maps);
     if (ModContext *context = GetRuntimeContext()) {
         m_CustomMaps.OnLoad(*m_BML, *GetLogger(),
                             context->GetDirectory(BML_DIR_GAME),
@@ -187,9 +191,13 @@ void BMLMod::OnLoad() {
     } else {
         GetLogger()->Error("Built-in Custom Maps requires the loader runtime context");
     }
+    m_Startup.Enter(Stage::Events);
     m_GameEventHooks.OnLoad(*m_BML, *GetLogger());
+    m_Startup.Enter(Stage::Tweaks);
     m_GameplayTweaks.OnLoad(*m_BML, *GetLogger());
+    m_Startup.Enter(Stage::Console);
     m_Console.OnLoad(*m_BML, BML_GetModContext()->GetCommandContext(), *GetLogger());
+    m_Startup.Enter(Stage::Hud);
     m_HUD.OnLoad(*m_BML);
     m_BML->RegisterCommand(new BMLCommand(GetRuntimeContext()));
     m_BML->RegisterCommand(new FontCommand(GetFontCommandContext()));
@@ -198,33 +206,49 @@ void BMLMod::OnLoad() {
     m_BML->RegisterCommand(new PaletteCommand());
     m_BML->RegisterCommand(new ScriptCommand());
 
+    m_Startup.Enter(Stage::Capabilities);
     if (ModContext *context = GetRuntimeContext())
         RegisterBuiltinCapabilities(*this, context->ObjectRefs(), GetLogger());
+} catch (...) {
+    // The loader only calls OnUnload on Mods whose OnLoad returned.
+    UnwindStartup(false);
+    throw;
 }
 
 void BMLMod::OnUnload() {
 #if BML_ENABLE_UI_AUTOMATION
     UiAutomation::Shutdown();
 #endif
-    UnregisterBuiltinCapabilities(*this);
+    UnwindStartup(true);
+}
 
-    m_Console.OnUnload();
-    m_HUD.OnUnload();
-    m_CustomMaps.OnUnload();
-    m_GameplayTweaks.OnUnload();
-    m_GameEventHooks.OnUnload();
-    m_ModsMenuEntry.Unload();
-    m_Behavior.Reset();
-
-    Bui::CleanupResources(m_CKContext);
-
-    if (m_EnableIniSettings->GetBoolean()) {
-        ImGui::SaveIniSettingsToDisk(m_ImGuiIniFilename.c_str());
-    }
-
-
-    // Reset pointers to prevent use-after-free
+void BMLMod::UnwindStartup(bool saveSettings) {
+    using Stage = BML::BuiltinStartup::Stage;
+    const bool ok = m_Startup.Unwind([&](Stage stage) {
+        switch (stage) {
+        case Stage::Capabilities: UnregisterBuiltinCapabilities(*this); break;
+        case Stage::Hud: m_HUD.OnUnload(); break;
+        case Stage::Console: m_Console.OnUnload(); break;
+        case Stage::Tweaks: m_GameplayTweaks.OnUnload(); break;
+        case Stage::Events: m_GameEventHooks.OnUnload(); break;
+        case Stage::Maps: m_CustomMaps.OnUnload(); break;
+        case Stage::Gui:
+            if (ImGui::GetCurrentContext() && ImGui::GetIO().LogFilename == m_ImGuiLogFilename.c_str())
+                ImGui::GetIO().LogFilename = nullptr;
+            Bui::CleanupResources(m_CKContext);
+            if (saveSettings && m_EnableIniSettings && m_EnableIniSettings->GetBoolean())
+                ImGui::SaveIniSettingsToDisk(m_ImGuiIniFilename.c_str());
+            break;
+        case Stage::Behavior:
+            m_ModsMenuEntry.Unload();
+            m_Behavior.Reset();
+            break;
+        case Stage::None: break;
+        }
+    });
     m_TimeManager = nullptr;
+    if (!ok && GetLogger())
+        GetLogger()->Error("One or more built-in startup stages failed to shut down.");
 }
 
 void BMLMod::OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName, CK_CLASSID filterClass,

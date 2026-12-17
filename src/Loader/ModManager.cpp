@@ -37,13 +37,13 @@ CKERROR ModManager::OnCKInit() {
 
 CKERROR ModManager::OnCKEnd() {
     const bool stopped = StopRuntime();
-    const bool shutdown = m_ModContext->Shutdown();
+    const bool shutdown = stopped && m_ModContext->Shutdown();
     return stopped && shutdown ? CK_OK : CKERR_NOTINITIALIZED;
 }
 
 CKERROR ModManager::OnCKPlay() {
     if (m_Context->IsReseted() && m_Context->GetCurrentLevel() != nullptr &&
-        !m_RenderContext && !StartRuntime())
+        !IsRuntimeRunning() && !StartRuntime())
         return CKERR_NOTINITIALIZED;
 
     return CK_OK;
@@ -51,7 +51,7 @@ CKERROR ModManager::OnCKPlay() {
 
 CKERROR ModManager::OnCKReset() {
     const bool stopped = StopRuntime();
-    if (m_ModContext)
+    if (stopped && m_ModContext)
         m_ModContext->ResetVirtoolsWorld();
 
     return stopped ? CK_OK : CKERR_NOTINITIALIZED;
@@ -70,7 +70,7 @@ CKERROR ModManager::SequenceToBeDeleted(CK_ID *objids, int count) {
 }
 
 CKERROR ModManager::PreProcess() {
-    if (!m_ModContext || !m_ModContext->IsInited() || !m_RenderContext)
+    if (!IsRuntimeRunning())
         return CK_OK;
 
     Overlay::ImGuiContextScope scope;
@@ -107,15 +107,23 @@ void ModManager::SynchronizeUiFonts() {
         m_ModContext->GetLogger()->Warn("UI font: %s", diagnostic.c_str());
 }
 
-bool ModManager::StartRuntime() {
-    if (!m_ModContext || m_RenderContext)
-        return m_RenderContext != nullptr;
+bool ModManager::IsRuntimeRunning() const {
+    return m_Runtime.Running() && m_ModContext && m_ModContext->IsInited() && m_RenderContext;
+}
 
+bool ModManager::StartRuntime() {
+    if (!m_ModContext || !m_ModContext->IsInited())
+        return false;
+    return m_Runtime.Start([this] { return InitializeRuntime(); }, [this] { return ReleaseRuntime(); });
+}
+
+bool ModManager::InitializeRuntime() {
     CKRenderContext *renderContext = m_Context->GetPlayerRenderContext();
     if (!renderContext)
         return false;
 
-    if (!m_ModContext->AttachRenderHook(renderContext)) {
+    m_RenderHookAttached = m_ModContext->AttachRenderHook(renderContext);
+    if (!m_RenderHookAttached) {
         if (RenderHook::IsSkipRenderAvailable()) {
             m_ModContext->GetLogger()->Error("A render hook from an earlier context is still installed");
             return false;
@@ -126,19 +134,14 @@ bool ModManager::StartRuntime() {
         m_ModContext->GetLogger()->Warn("Widescreen projection correction is unavailable for this CK2_3D implementation");
 
     if (!Overlay::ImGuiInitRenderer(m_Context)) {
-        m_ModContext->DetachRenderHook();
         m_ModContext->GetLogger()->Error("Failed to initialize the ImGui renderer backend");
         return false;
     }
 
     m_RenderContext = renderContext;
     Overlay::ImGuiContextScope scope;
-    if (!m_ModContext->GetModLoader().Start()) {
-        Overlay::ImGuiShutdownRenderer(m_Context);
-        m_ModContext->DetachRenderHook();
-        m_RenderContext = nullptr;
+    if (!m_ModContext->GetModLoader().Start())
         return false;
-    }
 
     SynchronizeUiFonts();
     Overlay::ImGuiNewFrame();
@@ -146,29 +149,32 @@ bool ModManager::StartRuntime() {
 }
 
 bool ModManager::StopRuntime() {
-    if (!m_ModContext)
-        return true;
+    return m_Runtime.Stop([this] { return ReleaseRuntime(); });
+}
 
-    bool stopped = true;
+bool ModManager::ReleaseRuntime() {
     if (m_RenderContext) {
         Overlay::ImGuiContextScope scope;
         Overlay::ImGuiEndFrame();
         SetOverlayCursorVisible(false);
-        stopped = m_ModContext->GetModLoader().Stop();
+        if (!m_ModContext->GetModLoader().Stop())
+            return false;
         Overlay::ImGuiShutdownRenderer(m_Context);
         m_RenderContext = nullptr;
-    } else {
-        stopped = m_ModContext->GetModLoader().Stop();
     }
-
-    const bool detached = m_ModContext->DetachRenderHook();
-    if (!detached && m_ModContext->GetLogger())
-        m_ModContext->GetLogger()->Warn("Render skip hook could not be detached cleanly");
-    return stopped && detached;
+    if (m_RenderHookAttached && !m_ModContext->DetachRenderHook()) {
+        if (m_ModContext->GetLogger())
+            m_ModContext->GetLogger()->Warn("Render skip hook could not be detached cleanly");
+        return false;
+    }
+    m_RenderHookAttached = false;
+    return true;
 }
 
 CKERROR ModManager::PostProcess() {
-    if (!m_ModContext || !m_ModContext->IsInited() || !m_RenderContext)
+    if (m_Runtime.CleanupPending())
+        return StopRuntime() ? CK_OK : CKERR_NOTINITIALIZED;
+    if (!IsRuntimeRunning())
         return CK_OK;
 
     // The scope covers the whole frame so that whatever a mod draws goes to the loader's
@@ -204,7 +210,7 @@ CKERROR ModManager::PostProcess() {
 }
 
 CKERROR ModManager::OnPostRender(CKRenderContext *dev) {
-    if (!m_ModContext || !m_ModContext->IsInited() || !m_RenderContext)
+    if (!IsRuntimeRunning())
         return CK_OK;
 
     m_ModContext->OnRender(dev);
@@ -213,7 +219,7 @@ CKERROR ModManager::OnPostRender(CKRenderContext *dev) {
 }
 
 CKERROR ModManager::OnPostSpriteRender(CKRenderContext *dev) {
-    if (!m_ModContext || !m_ModContext->IsInited() || !m_RenderContext)
+    if (!IsRuntimeRunning())
         return CK_OK;
 
     Overlay::ImGuiOnRender();

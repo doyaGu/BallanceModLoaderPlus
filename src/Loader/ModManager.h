@@ -2,6 +2,7 @@
 #define BML_MODMANAGER_H
 
 #include <cstdint>
+#include "Loader/RuntimeLifecycle.h"
 #include "CKBaseManager.h"
 #include "CKContext.h"
 
@@ -59,6 +60,11 @@ public:
 protected:
     bool StartRuntime();
     bool StopRuntime();
+    bool InitializeRuntime();
+    bool ReleaseRuntime();
+    bool IsRuntimeRunning() const;
+    BML::RuntimeLifecycle m_Runtime;
+    bool m_RenderHookAttached = false;
     void SynchronizeUiFonts();
 
     ModContext *m_ModContext;
