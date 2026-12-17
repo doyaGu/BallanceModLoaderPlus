@@ -318,6 +318,7 @@ set(BML_CUSTOM_MAPS_PRIVATE_HEADERS
         CustomMaps/MapCommand.h
         CustomMaps/MapMenu.h
         CustomMaps/MapMenuState.h
+        UI/MenuOperations.h
         CustomMaps/MapStaging.h
 )
 

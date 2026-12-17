@@ -62,13 +62,13 @@ public:
     void AddIngameMessage(const char *msg);
     void ClearIngameMessages();
 
-    void OpenModsMenu();
-    void CloseModsMenu();
+    int OpenModsMenu();
+    int CloseModsMenu();
     bool CloseModsMenuForShutdown() noexcept;
 
     CustomMaps &Maps() { return m_CustomMaps; }
-    void OpenMapMenu();
-    void CloseMapMenu();
+    int OpenMapMenu();
+    int CloseMapMenu();
 
     int GetHSScore();
 

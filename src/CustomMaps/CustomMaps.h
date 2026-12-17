@@ -53,8 +53,8 @@ public:
     void OnStartLevel();
     void OnExitGame();
 
-    bool Open();
-    bool Close();
+    int Open();
+    int Close();
     std::shared_ptr<CustomMapLoad::ObjectLoadProgress> ClaimObjectLoad(
         CKBehavior &node, std::string_view filename);
     bool LoadFromCommand(std::string_view relativePath, std::string &error);

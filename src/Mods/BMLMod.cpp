@@ -19,6 +19,7 @@
 #include "UI/FontRuntime.h"
 #include "UI/GameFontCatalog.h"
 #include "UI/PaletteCommand.h"
+#include "UI/MenuOperations.h"
 #include "AngelScript/ScriptCommand.h"
 #if BML_ENABLE_UI_AUTOMATION
 #include "player/UiAutomation.h"
@@ -395,27 +396,29 @@ void BMLMod::ClearIngameMessages() {
     m_Console.ClearMessages();
 }
 
-void BMLMod::OpenModsMenu() {
+int BMLMod::OpenModsMenu() {
     if (!m_ModMenu.IsOpen())
         RefreshFontChoices();
-    if (!m_ModMenu.Open())
-        GetLogger()->Error("Cannot open the Mods menu route");
+    if (m_ModMenu.Open())
+        return BML_OK;
+    GetLogger()->Error("Cannot open the Mods menu route");
+    return BML_ERROR_FAIL;
 }
 
-void BMLMod::CloseModsMenu() {
-    m_ModMenu.Close();
+int BMLMod::CloseModsMenu() {
+    return Ui::MenuOperations::Close(m_ModMenu);
 }
 
 bool BMLMod::CloseModsMenuForShutdown() noexcept {
     return m_ModMenu.CloseForShutdown();
 }
 
-void BMLMod::OpenMapMenu() {
-    m_CustomMaps.Open();
+int BMLMod::OpenMapMenu() {
+    return m_CustomMaps.Open();
 }
 
-void BMLMod::CloseMapMenu() {
-    m_CustomMaps.Close();
+int BMLMod::CloseMapMenu() {
+    return m_CustomMaps.Close();
 }
 
 int BMLMod::GetHSScore() {

@@ -22,6 +22,7 @@
 #include "CustomMaps/MapCatalog.h"
 #include "CustomMaps/MapCommand.h"
 #include "Loader/ModContext.h"
+#include "UI/MenuOperations.h"
 #include "PathUtils.h"
 #include "StringUtils.h"
 
@@ -324,24 +325,17 @@ void CustomMaps::OnExitGame() {
     ResetScriptBindings();
 }
 
-bool CustomMaps::Open() {
-    if (m_LoadAttempt) {
-        if (m_Logger)
-            m_Logger->Warn("A custom map load is already in progress");
-        return false;
-    }
-    if (!IsRuntimeReady()) {
-        if (m_Logger)
-            m_Logger->Error("Custom map loading is unavailable because its runtime bindings are incomplete");
-        return false;
-    }
-    return m_Menu.Open("Custom Maps");
+int CustomMaps::Open() {
+    const int result = BML::UI::MenuOperations::OpenMap(m_Menu, m_LoadAttempt != nullptr, IsRuntimeReady());
+    if (m_Logger && result == BML_ERROR_UNAVAILABLE)
+        m_Logger->Error("Custom map loading is unavailable because its runtime bindings are incomplete");
+    if (m_Logger && result == BML_ERROR_BUSY)
+        m_Logger->Warn("A custom map load is already in progress");
+    return result;
 }
 
-bool CustomMaps::Close() {
-    if (m_LoadAttempt)
-        return false;
-    return m_Menu.Close();
+int CustomMaps::Close() {
+    return BML::UI::MenuOperations::Close(m_Menu, m_LoadAttempt != nullptr);
 }
 
 bool CustomMaps::LoadFromCommand(std::string_view relativePath, std::string &error) {

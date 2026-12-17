@@ -5,8 +5,49 @@
 
 #include "CustomMaps/CustomMapLoad.h"
 #include "CustomMaps/MapMenuState.h"
+#include "UI/MenuOperations.h"
 
 namespace {
+
+struct MenuProbe {
+    bool open = false;
+    bool accept = false;
+    int calls = 0;
+
+    bool IsOpen() const { return open; }
+    bool Open(const char *route) {
+        EXPECT_STREQ("Custom Maps", route);
+        ++calls;
+        return accept;
+    }
+    bool Close() {
+        ++calls;
+        return accept;
+    }
+};
+
+TEST(MenuOperationTest, LoadingTakesPrecedenceAndUnavailableMapDoesNotQueueRoute) {
+    MenuProbe menu;
+    EXPECT_EQ(BML_ERROR_BUSY, BML::UI::MenuOperations::OpenMap(menu, true, false));
+    EXPECT_EQ(BML_ERROR_BUSY, BML::UI::MenuOperations::Close(menu, true));
+    EXPECT_EQ(BML_ERROR_UNAVAILABLE, BML::UI::MenuOperations::OpenMap(menu, false, false));
+    EXPECT_EQ(0, menu.calls);
+}
+
+TEST(MenuOperationTest, ReportsRejectedAndDeferredRequestsAndIdempotentClose) {
+    MenuProbe menu;
+    EXPECT_EQ(BML_OK, BML::UI::MenuOperations::Close(menu));
+    EXPECT_EQ(0, menu.calls);
+    EXPECT_EQ(BML_ERROR_FAIL, BML::UI::MenuOperations::OpenMap(menu, false, true));
+    menu.accept = true;
+    EXPECT_EQ(BML_OK, BML::UI::MenuOperations::OpenMap(menu, false, true));
+    menu.open = true;
+    menu.accept = false;
+    EXPECT_EQ(BML_ERROR_FAIL, BML::UI::MenuOperations::Close(menu));
+    menu.accept = true;
+    EXPECT_EQ(BML_OK, BML::UI::MenuOperations::Close(menu));
+    EXPECT_EQ(4, menu.calls);
+}
 
 TEST(MapMenuStateTest, FailedSelectionKeepsDirectoryAndMenuOpen) {
     bool called = false;

@@ -259,29 +259,25 @@ int BML_CDECL UIClearMessages() {
 
 int BML_CDECL UIOpenModsMenu() {
     return ServeOnMainThread([](ModContext &context) {
-        context.OpenModsMenu();
-        return BML_OK;
+        return context.OpenModsMenu();
     });
 }
 
 int BML_CDECL UICloseModsMenu() {
     return ServeOnMainThread([](ModContext &context) {
-        context.CloseModsMenu();
-        return BML_OK;
+        return context.CloseModsMenu();
     });
 }
 
 int BML_CDECL UIOpenMapMenu() {
     return ServeOnMainThread([](ModContext &context) {
-        context.OpenMapMenu();
-        return BML_OK;
+        return context.OpenMapMenu();
     });
 }
 
 int BML_CDECL UICloseMapMenu() {
     return ServeOnMainThread([](ModContext &context) {
-        context.CloseMapMenu();
-        return BML_OK;
+        return context.CloseMapMenu();
     });
 }
 

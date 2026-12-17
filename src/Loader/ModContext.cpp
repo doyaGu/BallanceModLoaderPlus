@@ -1303,25 +1303,25 @@ void ModContext::ExitGame() {
     });
 }
 
-void ModContext::OpenModsMenu() {
+int ModContext::OpenModsMenu() {
     m_Logger->Info("Open Mods Menu");
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->OpenModsMenu();
+    auto *builtin = m_Loader.GetBuiltinMod();
+    return builtin ? builtin->OpenModsMenu() : BML_ERROR_UNAVAILABLE;
 }
 
-void ModContext::CloseModsMenu() {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->CloseModsMenu();
+int ModContext::CloseModsMenu() {
+    auto *builtin = m_Loader.GetBuiltinMod();
+    return builtin ? builtin->CloseModsMenu() : BML_ERROR_UNAVAILABLE;
 }
 
-void ModContext::OpenMapMenu() {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->OpenMapMenu();
+int ModContext::OpenMapMenu() {
+    auto *builtin = m_Loader.GetBuiltinMod();
+    return builtin ? builtin->OpenMapMenu() : BML_ERROR_UNAVAILABLE;
 }
 
-void ModContext::CloseMapMenu() {
-    if (m_Loader.GetBuiltinMod())
-        m_Loader.GetBuiltinMod()->CloseMapMenu();
+int ModContext::CloseMapMenu() {
+    auto *builtin = m_Loader.GetBuiltinMod();
+    return builtin ? builtin->CloseMapMenu() : BML_ERROR_UNAVAILABLE;
 }
 
 void ModContext::EnableCheat(bool enable) {

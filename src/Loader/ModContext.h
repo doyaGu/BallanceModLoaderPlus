@@ -357,10 +357,10 @@ public:
     bool IsPaused() override { return m_GamePhase == GamePhase::PausedLevel; }
     bool IsPlaying() override { return m_GamePhase == GamePhase::ActiveLevel; }
 
-    void OpenModsMenu();
-    void CloseModsMenu();
-    void OpenMapMenu();
-    void CloseMapMenu();
+    int OpenModsMenu();
+    int CloseModsMenu();
+    int OpenMapMenu();
+    int CloseMapMenu();
 
     bool IsCheatEnabled() override { return m_CommandContext.IsCheatEnabled(); }
     void EnableCheat(bool enable) override;
