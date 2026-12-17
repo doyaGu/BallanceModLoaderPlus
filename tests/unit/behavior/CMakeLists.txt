@@ -166,4 +166,12 @@ if(EXISTS "${behavior_sdk_root}/Bin/CK2.dll")
     )
     set_tests_properties(BehaviorTransactionFailureTest PROPERTIES
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${behavior_sdk_root}/Bin")
+    add_bml_test(BehaviorLiveAccessTest
+            SOURCES BehaviorLiveAccessTest.cpp ${behavior_sources}
+            ${BML_SOURCE_DIR}/Behavior/Engine/Message.cpp
+            ${BML_SOURCE_DIR}/Behavior/Sessions.cpp
+            DEPENDENCIES VirtoolsSDK::CK2 VirtoolsSDK::VxMath
+    )
+    set_tests_properties(BehaviorLiveAccessTest PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${behavior_sdk_root}/Bin")
 endif()
