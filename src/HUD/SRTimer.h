@@ -19,8 +19,8 @@ public:
     const char *GetFormattedTime() const;
 
     bool IsRunning() const;
+    // Only formatting clears this flag, so hidden HUD frames keep pending changes.
     bool IsDirty() const { return m_Dirty; }
-    void ClearDirty() { m_Dirty = false; }
 
 private:
     // Accumulate milliseconds in double to limit frame-rate-dependent drift.

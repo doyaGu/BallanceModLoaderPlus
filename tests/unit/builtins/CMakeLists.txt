@@ -102,6 +102,28 @@ add_bml_test(SRTimerTest
         ${BML_SOURCE_DIR}/HUD/SRTimer.cpp
 )
 
+add_bml_test(HUDRuntimeTest
+        SOURCES
+        HUDRuntimeTest.cpp
+        ${BML_SOURCE_DIR}/HUD/HUDRuntime.cpp
+        ${BML_SOURCE_DIR}/HUD/HUD.cpp
+        ${BML_SOURCE_DIR}/HUD/HUDAnimation.cpp
+        ${BML_SOURCE_DIR}/HUD/FpsCounter.cpp
+        ${BML_SOURCE_DIR}/HUD/SRTimer.cpp
+        ${BML_SOURCE_DIR}/UI/AnsiText.cpp
+        ${BML_SOURCE_DIR}/UI/AnsiPalette.cpp
+        ${IMGUI_SOURCE_DIR}/imgui.cpp
+        ${IMGUI_SOURCE_DIR}/imgui_draw.cpp
+        ${IMGUI_SOURCE_DIR}/imgui_tables.cpp
+        ${IMGUI_SOURCE_DIR}/imgui_widgets.cpp
+        DEPENDENCIES BMLUtils
+)
+target_include_directories(HUDRuntimeTest BEFORE PRIVATE
+        ${IMGUI_SOURCE_DIR}
+        ${VIRTOOLS_SDK_INCLUDE_DIR}
+)
+target_compile_definitions(HUDRuntimeTest PRIVATE IMGUI_EXPORT)
+
 add_bml_test(CommandContextTest
         SOURCES
         CommandContextTest.cpp

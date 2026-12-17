@@ -145,7 +145,6 @@ void HUDRuntime::OnProcess(float frameDeltaSeconds, float gameDeltaMilliseconds)
     UpdateTimerDisplay();
 
     if (m_FPSCounter.IsDirty()) m_FPSCounter.ClearDirty();
-    if (m_SRTimer.IsDirty()) m_SRTimer.ClearDirty();
 
     m_Window.OnProcess();
     m_Window.Render();

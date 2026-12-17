@@ -48,6 +48,9 @@ public:
 
 private:
     friend class HUDCommand;
+#ifdef BML_TEST
+    friend class HUDRuntimeTest;
+#endif
 
     HUD &GetWindow() { return m_Window; }
     void SetFPSUpdateFrequency(uint32_t frames);
