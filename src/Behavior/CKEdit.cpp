@@ -391,9 +391,7 @@ Status CKEdit::WriteValue(const Patch &patch, Port port,
     return Parameter::Write(m_Context, parameter, value);
 }
 
-Status CKEdit::WriteLocals(
-    const std::vector<std::pair<const Patch *, Port>> &writes,
-    const Parameter::Binding &value) const {
+Status CKEdit::WriteLocals(const std::vector<LocalWrite> &writes) const {
     struct Snapshot {
         CKParameterLocal *Destination;
         CKParameterLocal *Previous;
@@ -409,10 +407,10 @@ Status CKEdit::WriteLocals(
         }
     } cleanup{m_Context, snapshots};
 
-    for (const auto &[patch, port] : writes) {
+    for (const auto &write : writes) {
         CKBehavior *behavior = nullptr;
         SlotInfo slot;
-        Status status = ResolvePort(*patch, port, behavior, slot);
+        Status status = ResolvePort(*write.Installation, write.Local, behavior, slot);
         if (!status)
             return status;
         auto *local = slot.Kind == SlotKind::Local
@@ -427,7 +425,7 @@ Status CKEdit::WriteLocals(
     }
 
     for (std::size_t i = 0; i < snapshots.size(); ++i) {
-        Status status = Parameter::Write(m_Context, snapshots[i].Destination, value);
+        Status status = Parameter::Write(m_Context, snapshots[i].Destination, writes[i].Value);
         if (status)
             continue;
         CKERROR recovery = CK_OK;
