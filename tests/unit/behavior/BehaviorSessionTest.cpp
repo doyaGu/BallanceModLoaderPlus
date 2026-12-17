@@ -719,6 +719,36 @@ TEST(BehaviorSessions, QueuedRunCloseCompletesBeforeWatchCallbacks) {
     EXPECT_EQ(LiveBehaviorSessionInstances(), 0u);
 }
 
+TEST(BehaviorSessions, RetiringOwnerWaitsForExecutingWatch) {
+    Runtime runtime(nullptr);
+    auto source = std::make_unique<FakeGraphSource>();
+    FakeGraphSource *graph = source.get();
+    Sessions sessions(runtime, nullptr, std::move(source));
+    ASSERT_NE(sessions.RegisterOwner("mod"), 0u);
+    std::uintptr_t session = 0;
+    ASSERT_TRUE(sessions.OpenSession("mod", session));
+
+    int callbacks = 0;
+    std::uintptr_t watch = 0;
+    ASSERT_TRUE(sessions.OpenWatch(
+        session, reinterpret_cast<void *>(1), nullptr, GraphWatchSpec(),
+        PlanCallbackState::Static(),
+        [&](const WatchEvent &) {
+            ++callbacks;
+            EXPECT_EQ(sessions.RetireOwner("mod").Code, Error::Busy);
+            return Status{};
+        }, watch));
+
+    graph->GraphFingerprintValue = 8;
+    sessions.ProcessFrame();
+
+    EXPECT_EQ(callbacks, 1);
+    EXPECT_TRUE(sessions.RetireOwner("mod"));
+    ASSERT_NE(sessions.RegisterOwner("mod"), 0u);
+    SessionOwner stale;
+    EXPECT_FALSE(sessions.ReadOwner(session, stale));
+}
+
 TEST(BehaviorSessions, WatchCallbackCannotReenterFrameProcessing) {
     Runtime runtime(nullptr);
     auto source = std::make_unique<FakeGraphSource>();
