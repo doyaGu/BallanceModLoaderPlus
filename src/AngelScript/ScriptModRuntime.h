@@ -12,6 +12,7 @@
 namespace BML {
 
 class ScriptMod;
+class ScriptPreflightScope;
 
 class ScriptCurrentModScope {
 public:
@@ -107,6 +108,9 @@ public:
     bool HasObject() const { return m_Object != nullptr; }
 
     bool Refresh(CKContext *context, ScriptDiagnostic &diagnostic);
+    bool BeginPreflight(CKContext *context, ScriptPreflightScope &scope, ScriptDiagnostic &diagnostic);
+    void CommitPreflight() { m_Preflight = false; }
+    asIScriptEngine *BorrowEngine(ScriptDiagnostic &diagnostic) const;
     bool LoadModule(CKContext *context, const std::string &entryPathUtf8, ScriptDiagnostic &diagnostic);
     bool LoadModuleFromCode(CKContext *context,
                             const std::string &sourceCode,
@@ -154,7 +158,8 @@ public:
         m_AngelScript = reinterpret_cast<CKAngelScript *>(1);
         m_Api = &m_Adapter.GetApi();
     }
-    void TestInstallRuntime(const ::CKAngelScriptAdapter::Api &api) {
+    void TestInstallRuntime(const ::CKAngelScriptAdapter::Api &api, bool preflight = false) {
+        m_Preflight = preflight;
         const_cast<::CKAngelScriptAdapter::Api &>(m_Adapter.GetApi()) = api;
         TestSetActiveCachedApi();
         m_Object = reinterpret_cast<CKAngelScriptObject *>(2);
@@ -175,6 +180,8 @@ private:
     const ::CKAngelScriptAdapter::Api *m_Api = nullptr;
     CKAngelScriptObject *m_Object = nullptr;
     bool m_ModuleLoaded = false;
+    bool m_Preflight = false;
+    bool m_GlobalsPending = false;
     ScriptMod *m_Owner = nullptr;
 };
 

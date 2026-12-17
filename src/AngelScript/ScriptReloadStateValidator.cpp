@@ -76,18 +76,7 @@ bool ScriptReloadStateValidator::ValidateDeclarations(ScriptReloadStateValidatio
             failure);
     }
 
-    bool candidateCanRestore = false;
-    if (!ScriptStateMigration::HasRestoreHook(m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
-                                              m_State.CandidateRuntime,
-                                              candidateCanRestore,
-                                              stateDiagnostic)) {
-        return FailWithDiagnostic(
-            stateDiagnostic,
-            BuildStateMigrationFailureFields("RestoreState|MigrateState", "lookup_candidate_restore", false, false, true),
-            failure,
-            true);
-    }
-    if (!candidateCanRestore) {
+    if (!m_State.CandidateCanRestore) {
         const ScriptDiagnostic diagnostic = MakeScriptDiagnostic(
             ScriptDiagnosticPhase::Runtime,
             "Script hot reload state migration is unsafe: current runtime declares SaveState(StateBag@), "
@@ -139,6 +128,12 @@ bool ScriptReloadStateValidator::ExecuteDryRunHooks(ScriptReloadStateValidation 
 
     if (!stateSaved)
         return true;
+
+    // Only the explicit --check-state mode executes candidate code before commit.
+    if (!m_State.CandidateRuntime.CreateObject(m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
+                                               m_State.CandidateDefinition.ClassNamespace,
+                                               m_State.CandidateDefinition.ClassName, stateDiagnostic))
+        return FailWithDiagnostic(stateDiagnostic, {}, failure, true);
 
     bool migrated = false;
     {

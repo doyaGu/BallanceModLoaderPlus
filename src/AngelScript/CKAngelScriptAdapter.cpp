@@ -358,8 +358,14 @@ bool CKAngelScriptAdapter::ResolveRequiredExports(void *moduleHandle) {
         Resolve(module, "CKAngelScriptArrayRemoveLast", m_Api.ArrayRemoveLast, missing) &&
         Resolve(module, "CKAngelScriptArrayClear", m_Api.ArrayClear, missing);
 
-    if (ok)
+    if (ok) {
+        // Older hosts still support normal loading. Only preflight needs both exports.
+        m_Api.BeginGarbageCollectionSuppression = reinterpret_cast<GarbageCollectionSuppressionFn>(
+            ::GetProcAddress(module, "CKAngelScriptBeginGarbageCollectionSuppression"));
+        m_Api.EndGarbageCollectionSuppression = reinterpret_cast<GarbageCollectionSuppressionFn>(
+            ::GetProcAddress(module, "CKAngelScriptEndGarbageCollectionSuppression"));
         return true;
+    }
 
     SetUnavailable(State::MissingExport, std::string("AngelScript.dll is missing required export ") + missing + ".");
     return false;

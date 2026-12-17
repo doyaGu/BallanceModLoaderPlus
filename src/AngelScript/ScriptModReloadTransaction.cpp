@@ -171,6 +171,7 @@ void ScriptModReloadTransaction::InstallPreparedRuntime() {
             ? m_Mod.m_Entry.RootDirectory : m_Mod.m_Entry.ResourceRootDirectory);
     }
     m_Mod.m_Runtime = std::move(m_State.CandidateRuntime);
+    m_Mod.m_Runtime.CommitPreflight();
     m_Mod.m_Runtime.SetOwner(&m_Mod);
     m_Mod.SetRuntimeDiagnosticPathRewrite(m_State.Snapshot.DiagnosticStagedRootUtf8,
                                           m_State.Snapshot.DiagnosticDisplayRootUtf8);

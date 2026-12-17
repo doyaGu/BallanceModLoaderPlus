@@ -10,6 +10,7 @@
 #include "ScriptLibraryServices.h"
 #include "ScriptModDefinitionBuilder.h"
 #include "ScriptSourceSnapshotBuilder.h"
+#include "ScriptStateMigration.h"
 #include "Utils/PathUtils.h"
 #include "Utils/StringUtils.h"
 
@@ -436,12 +437,7 @@ bool ScriptReloadCandidateBuilder::FailWithMessage(const std::string &message,
     return false;
 }
 
-void ScriptReloadCandidateBuilder::ReleasePreparedHandles() {
-    m_CandidateCallbacks.Release(nullptr);
-}
-
 void ScriptReloadCandidateBuilder::DiscardPreparedCandidate() {
-    ReleasePreparedHandles();
     if (m_RuntimeOwned) {
         m_Mod.RetireRuntime(m_State.CandidateRuntime);
         m_RuntimeOwned = false;
@@ -449,8 +445,51 @@ void ScriptReloadCandidateBuilder::DiscardPreparedCandidate() {
 }
 
 void ScriptReloadCandidateBuilder::KeepPreparedRuntime() {
-    ReleasePreparedHandles();
     m_RuntimeOwned = false;
+}
+
+static bool ValidateCandidateEntryType(bool &canRestore,
+                                       ScriptModRuntime &runtime,
+                                       const std::string &classNamespace,
+                                       const std::string &className,
+                                       ScriptDiagnostic &diagnostic) {
+    asIScriptEngine *engine = runtime.BorrowEngine(diagnostic);
+    if (!engine) {
+        diagnostic = MakeScriptDiagnostic(
+            ScriptDiagnosticPhase::CreateObject,
+            "AngelScript engine is unavailable while inspecting candidate entry class.");
+        return false;
+    }
+    asIScriptModule *module = engine->GetModule(runtime.GetModuleName().c_str(), asGM_ONLY_IF_EXISTS);
+    if (!module) {
+        diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::CreateObject,
+                                          "Prepared candidate module is not loaded.");
+        return false;
+    }
+    const std::string fullDecl =
+        classNamespace.empty() ? className : (classNamespace + "::" + className);
+    auto *entryType = FindCandidateType(module, classNamespace, className);
+    if (!entryType) {
+        diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::CreateObject,
+                                          "Script mod entry class was not found: " + fullDecl);
+        return false;
+    }
+    const asQWORD flags = entryType->GetFlags();
+    if ((flags & asOBJ_SCRIPT_OBJECT) == 0 || (flags & asOBJ_VALUE) != 0) {
+        diagnostic = MakeScriptDiagnostic(
+            ScriptDiagnosticPhase::CreateObject,
+            "Script mod entry type must be a reference script class: " + fullDecl);
+        return false;
+    }
+    if (!HasPublicDefaultFactory(entryType)) {
+        diagnostic = MakeScriptDiagnostic(
+            ScriptDiagnosticPhase::CreateObject,
+            "Script mod entry class requires a public zero-argument constructor: " + fullDecl);
+        return false;
+    }
+    canRestore = entryType->GetMethodByDecl(ScriptStateMigration::RestoreStateDecl) ||
+                 entryType->GetMethodByDecl(ScriptStateMigration::MigrateStateDecl);
+    return true;
 }
 
 bool ScriptReloadCandidateBuilder::Build(ScriptModReloadResult &result, Failure &failure) {
@@ -467,7 +506,10 @@ bool ScriptReloadCandidateBuilder::Build(ScriptModReloadResult &result, Failure 
 
     m_State.CandidateRuntime = ScriptModRuntime(MakeReloadModuleName(m_Mod.m_Runtime));
     m_RuntimeOwned = true;
-    if (!m_State.CandidateRuntime.LoadModuleFromSections(m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
+    CKContext *context = m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr;
+    if (!m_State.CandidateRuntime.BeginPreflight(context, m_Preflight, diagnostic))
+        return FailWithDiagnostic(diagnostic, failure);
+    if (!m_State.CandidateRuntime.LoadModuleFromSections(context,
                                                          m_State.Snapshot.SourceSections,
                                                          m_State.Snapshot.EntrySectionNameUtf8,
                                                          diagnostic)) {
@@ -487,17 +529,9 @@ bool ScriptReloadCandidateBuilder::Build(ScriptModReloadResult &result, Failure 
     m_State.CandidateDefinition.SourceIncludeEdges = m_State.Snapshot.SourceIncludeEdges;
 
     m_State.CandidateRuntime.SetOwner(&m_Mod);
-    if (!m_State.CandidateRuntime.CreateObject(m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
-                                               m_State.CandidateDefinition.ClassNamespace,
-                                               m_State.CandidateDefinition.ClassName,
-                                               diagnostic)) {
-        return FailWithDiagnostic(diagnostic, failure);
-    }
-
-    m_CandidateCallbacks.Bind(m_Mod.m_Context ? m_Mod.m_Context->GetCKContext() : nullptr,
-                              m_State.CandidateRuntime,
-                              m_Mod.m_ContextView);
-    if (!m_CandidateCallbacks.Cache(diagnostic))
+    if (!ValidateCandidateEntryType(m_State.CandidateCanRestore, m_State.CandidateRuntime,
+                                    m_State.CandidateDefinition.ClassNamespace,
+                                    m_State.CandidateDefinition.ClassName, diagnostic))
         return FailWithDiagnostic(diagnostic, failure);
 
     std::string validationDiagnostic;

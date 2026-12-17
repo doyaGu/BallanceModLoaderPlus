@@ -95,11 +95,15 @@ manual reload. A compile or metadata failure keeps the previous runtime active
 when possible.
 
 `--dry-run` checks compilation, metadata, compatibility, and required state
-hook declarations without calling lifecycle or state hooks. Adding
-`--check-state` calls the old `SaveState` and the candidate's migration/restore
-hooks, then discards the candidate without calling its `OnLoad`. State hooks
-used by this mode should therefore be pure and repeatable: the calls are real,
-and BML+ cannot roll back their external side effects.
+hook declarations. It defers candidate global initialization and entry class
+construction until commit. Reload preflight and library checks require both GC
+suppression exports from CKAngelScript. Older hosts can still load mods at startup.
+
+Adding `--check-state` calls the old `SaveState` and the candidate's migration/restore
+hooks. When migration is needed, this also runs candidate initializers and the
+constructor. The loader then discards the candidate without calling its `OnLoad`.
+Keep this code pure and repeatable because BML+ cannot roll back its external
+side effects.
 
 Reload has these limits:
 

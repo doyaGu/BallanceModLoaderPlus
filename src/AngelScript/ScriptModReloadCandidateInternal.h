@@ -61,6 +61,7 @@ struct ScriptModReloadCandidate::State {
     ScriptModReloadSourceSnapshot Snapshot;
     ScriptModDefinition CandidateDefinition;
     ScriptModRuntime CandidateRuntime;
+    bool CandidateCanRestore = false;
     bool Prepared = false;
     bool Committed = false;
     bool RolledBack = false;

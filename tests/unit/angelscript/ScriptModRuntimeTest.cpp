@@ -1,5 +1,6 @@
 #include "AngelScript/ScriptAvailabilityLogLimiter.h"
 #include "AngelScript/ScriptModRuntime.h"
+#include "AngelScript/ScriptPreflight.h"
 
 #include <gtest/gtest.h>
 
@@ -151,6 +152,108 @@ TEST(ScriptModRuntimeTest, FailedReleaseCannotOverwriteLiveRuntime) {
     EXPECT_TRUE(candidate.HasObject());
     EXPECT_EQ(0, ReleaseProbe::ModuleCalls);
     ReleaseProbe::ObjectStatus = CKAS_OK;
+}
+
+TEST(ScriptPreflight, RequiresAPairAndBalancesScopesEvenWhenAbandoned) {
+    static int depth;
+    depth = 0;
+    auto api = ReleaseProbe::MakeApi();
+    auto *host = reinterpret_cast<CKAngelScript *>(1);
+    CKAngelScriptResult result{};
+    api.BeginGarbageCollectionSuppression = [](CKAngelScript *, CKAngelScriptResult *) {
+        ++depth;
+        return CKAS_OK;
+    };
+    ScriptPreflightScope unsupported;
+    EXPECT_EQ(CKAS_UNSUPPORTED, unsupported.Begin(api, host, result));
+    EXPECT_EQ(0, depth);
+    api.EndGarbageCollectionSuppression = [](CKAngelScript *, CKAngelScriptResult *) {
+        --depth;
+        return CKAS_OK;
+    };
+    {
+        ScriptPreflightScope outer;
+        EXPECT_EQ(CKAS_OK, outer.Begin(api, host, result));
+        EXPECT_EQ(CKAS_INVALIDSTATE, outer.Begin(api, host, result));
+        EXPECT_EQ(1, depth);
+        ScriptPreflightScope discard;
+        EXPECT_EQ(CKAS_OK, discard.Begin(api, host, result));
+        EXPECT_EQ(2, depth);
+    }
+    EXPECT_EQ(0, depth);
+    api.BeginGarbageCollectionSuppression = [](CKAngelScript *, CKAngelScriptResult *) {
+        return CKAS_INUSE;
+    };
+    {
+        ScriptPreflightScope busy;
+        EXPECT_EQ(CKAS_INUSE, busy.Begin(api, host, result));
+    }
+    EXPECT_EQ(0, depth);
+}
+
+TEST(ScriptPreflight, MovedCandidateSuppressesGcOnDiscardAndRetriesWithoutLosingOwnership) {
+    static int depth;
+    static bool busy;
+    depth = 0;
+    busy = true;
+    auto api = ReleaseProbe::MakeApi();
+    api.BeginGarbageCollectionSuppression = [](CKAngelScript *, CKAngelScriptResult *) {
+        if (busy)
+            return CKAS_INUSE;
+        ++depth;
+        return CKAS_OK;
+    };
+    api.EndGarbageCollectionSuppression = [](CKAngelScript *, CKAngelScriptResult *) {
+        --depth;
+        return CKAS_OK;
+    };
+    api.ReleaseObject = [](CKAngelScript *, CKAngelScriptObject *, CKAngelScriptResult *) {
+        EXPECT_EQ(1, depth);
+        return CKAS_OK;
+    };
+    api.UnloadModule = [](CKAngelScript *, const char *, CKAngelScriptResult *) {
+        EXPECT_EQ(1, depth);
+        ++ReleaseProbe::ModuleCalls;
+        return CKAS_OK;
+    };
+    ScriptModRuntime candidate("candidate");
+    candidate.TestInstallRuntime(api, true);
+    ScriptModRuntime discarded(std::move(candidate));
+    EXPECT_FALSE(discarded.Release(nullptr));
+    EXPECT_TRUE(discarded.HasObject());
+    EXPECT_TRUE(discarded.IsModuleLoaded());
+    EXPECT_EQ(0, ReleaseProbe::ModuleCalls);
+    busy = false;
+    EXPECT_TRUE(discarded.Release(nullptr));
+    EXPECT_EQ(0, depth);
+    EXPECT_EQ(1, ReleaseProbe::ModuleCalls);
+}
+
+TEST(ScriptPreflight, RestoresPreviousEngineSettingOnAllBuildExits) {
+    struct Engine {
+        asPWORD Setting = 1;
+        bool Reject = false;
+        asPWORD GetEngineProperty(asEEngineProp) { return Setting; }
+        int SetEngineProperty(asEEngineProp name, asPWORD value) {
+            EXPECT_EQ(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, name);
+            if (Reject)
+                return -1;
+            Setting = value;
+            return 0;
+        }
+    } engine;
+    for (unsigned previous : {0u, 1u}) {
+        engine.Setting = previous;
+        EXPECT_EQ(CKAS_COMPILEERROR, CompileWithoutGlobals(engine, [&] {
+            EXPECT_EQ(0u, engine.Setting);
+            return CKAS_COMPILEERROR;
+        }));
+        EXPECT_EQ(previous, engine.Setting);
+        EXPECT_THROW(CompileWithoutGlobals(engine, []() -> CKAS_STATUS { throw 1; }), int);
+        EXPECT_EQ(previous, engine.Setting);
+    }
+    engine.Reject = true;
+    EXPECT_EQ(CKAS_INVALIDSTATE, CompileWithoutGlobals(engine, [] { ADD_FAILURE(); return CKAS_OK; }));
 }
 
 } // namespace

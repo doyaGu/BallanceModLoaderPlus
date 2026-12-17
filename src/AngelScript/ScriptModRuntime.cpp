@@ -1,4 +1,5 @@
 #include "ScriptModRuntime.h"
+#include "ScriptPreflight.h"
 
 #include <utility>
 
@@ -144,6 +145,8 @@ ScriptModRuntime::ScriptModRuntime(ScriptModRuntime &&other) noexcept
       m_Api(nullptr),
       m_Object(other.m_Object),
       m_ModuleLoaded(other.m_ModuleLoaded),
+      m_Preflight(other.m_Preflight),
+      m_GlobalsPending(other.m_GlobalsPending),
       m_Owner(other.m_Owner) {
     RebindCachedPointersAfterMove();
     other.ResetMovedFrom();
@@ -163,6 +166,8 @@ ScriptModRuntime &ScriptModRuntime::operator=(ScriptModRuntime &&other) noexcept
     m_Api = nullptr;
     m_Object = other.m_Object;
     m_ModuleLoaded = other.m_ModuleLoaded;
+    m_Preflight = other.m_Preflight;
+    m_GlobalsPending = other.m_GlobalsPending;
     m_Owner = other.m_Owner;
 
     RebindCachedPointersAfterMove();
@@ -180,6 +185,8 @@ void ScriptModRuntime::ResetMovedFrom() noexcept {
     m_Api = nullptr;
     m_Object = nullptr;
     m_ModuleLoaded = false;
+    m_Preflight = false;
+    m_GlobalsPending = false;
     m_Owner = nullptr;
 }
 
@@ -192,6 +199,37 @@ bool ScriptModRuntime::Refresh(CKContext *context, ScriptDiagnostic &diagnostic)
         return true;
     diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::CkasHost, m_Adapter.GetDiagnostic());
     return false;
+}
+
+bool ScriptModRuntime::BeginPreflight(CKContext *context, ScriptPreflightScope &scope,
+                                      ScriptDiagnostic &diagnostic) {
+    if (!Refresh(context, diagnostic))
+        return false;
+    const auto &api = m_Adapter.GetApi();
+    CKAngelScriptResult result{};
+    const auto status = scope.Begin(api, m_Adapter.GetAngelScript(), result);
+    if (status != CKAS_OK) {
+        diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::CkasHost, status, result,
+                                          "Cannot safely prepare an AngelScript candidate");
+        return false;
+    }
+    m_Api = &api;
+    m_AngelScript = m_Adapter.GetAngelScript();
+    m_Preflight = true;
+    return true;
+}
+
+asIScriptEngine *ScriptModRuntime::BorrowEngine(ScriptDiagnostic &diagnostic) const {
+    asIScriptEngine *engine = nullptr;
+    CKAngelScriptResult result{};
+    if (m_Api)
+        m_Api->InitResult(&result);
+    if (!m_Api || !m_AngelScript || !m_Api->BorrowEngine ||
+        m_Api->BorrowEngine(m_AngelScript, &engine, &result) != CKAS_OK || !engine) {
+        diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::CkasHost, "Cannot borrow the AngelScript engine.");
+        return nullptr;
+    }
+    return engine;
 }
 
 bool ScriptModRuntime::LoadModule(CKContext *context, const std::string &entryPathUtf8, ScriptDiagnostic &diagnostic) {
@@ -301,7 +339,11 @@ bool ScriptModRuntime::LoadModuleFromSections(CKContext *context,
     loadOptions.SectionCount = sourceSections.size();
     loadOptions.Flags = CKAS_LOAD_REPLACEEXISTING;
 
-    const CKAS_STATUS status = api.LoadModule(angelScript, &loadOptions, &result);
+    auto load = [&] { return api.LoadModule(angelScript, &loadOptions, &result); };
+    auto *engine = m_Preflight ? BorrowEngine(diagnostic) : nullptr;
+    if (m_Preflight && !engine)
+        return false;
+    const auto status = engine ? CompileWithoutGlobals(*engine, load) : load();
     if (status != CKAS_OK) {
         diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Compile, status, result, "Compile failed");
         diagnostic.EntryPath = entryPathUtf8;
@@ -310,6 +352,7 @@ bool ScriptModRuntime::LoadModuleFromSections(CKContext *context,
         return false;
     }
 
+    m_GlobalsPending = m_Preflight;
     m_ModuleLoaded = true;
     m_AngelScript = angelScript;
     m_Api = &api;
@@ -436,6 +479,19 @@ bool ScriptModRuntime::CreateObject(CKContext *context,
         return true;
     if (!Refresh(context, diagnostic))
         return false;
+
+    if (m_GlobalsPending) {
+        auto *engine = BorrowEngine(diagnostic);
+        if (!engine)
+            return false;
+        auto *module = engine->GetModule(m_ModuleName.c_str(), asGM_ONLY_IF_EXISTS);
+        if (!module || module->ResetGlobalVars(nullptr) < 0) {
+            diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::CreateObject,
+                                              "Candidate global initialization failed.");
+            return false;
+        }
+        m_GlobalsPending = false;
+    }
 
     const ::CKAngelScriptAdapter::Api &api = m_Adapter.GetApi();
     CKAngelScriptObjectOptions objectOptions = {};
@@ -637,6 +693,18 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic)
 
     CKAngelScriptResult result = {};
     api->InitResult(&result);
+    // Discard can occur after the builder and its suppression scope are gone.
+    ScriptPreflightScope discard;
+    if (m_Preflight) {
+        const auto status = discard.Begin(*api, angelScript, result);
+        if (status != CKAS_OK) {
+            if (diagnostic)
+                *diagnostic = MakeScriptDiagnostic(ScriptDiagnosticPhase::Unload, status, result,
+                                                   "Cannot safely discard the prepared module");
+            return false;
+        }
+        api->InitResult(&result);
+    }
     bool ok = true;
 
     if (m_Object) {
@@ -670,6 +738,8 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic)
     }
 
     if (ok) {
+        m_Preflight = false;
+        m_GlobalsPending = false;
         m_ModuleLoaded = false;
         m_AngelScript = nullptr;
         m_Api = nullptr;

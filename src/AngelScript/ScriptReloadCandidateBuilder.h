@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "ScriptCallbackDispatcher.h"
+#include "ScriptPreflight.h"
 #include "ScriptModReloadCandidateInternal.h"
 
 namespace BML {
@@ -35,13 +35,12 @@ private:
                          const ScriptDiagnostic &diagnostic,
                          const std::vector<ScriptModReloadDiagnosticField> &fields,
                          Failure &failure);
-    void ReleasePreparedHandles();
     void DiscardPreparedCandidate();
 
     ScriptMod &m_Mod;
     ScriptModReloadCandidate::State &m_State;
     const ScriptModReloadOptions &m_Options;
-    ScriptCallbackDispatcher m_CandidateCallbacks;
+    ScriptPreflightScope m_Preflight;
     bool m_RuntimeOwned = false;
 };
 

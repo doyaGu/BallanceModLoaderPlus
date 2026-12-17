@@ -66,6 +66,15 @@ if (BML_WITH_ANGELSCRIPT)
     )
     target_compile_definitions(ScriptModRuntimeTest PRIVATE BML_SCRIPT_RUNTIME_TEST_ACCESS)
 
+    # An optional matching AngelScript library exercises real module initialization.
+    set(BML_TEST_ANGELSCRIPT_LIBRARY "" CACHE FILEPATH "AngelScript library for preflight engine tests")
+    if (BML_TEST_ANGELSCRIPT_LIBRARY)
+        add_bml_test(ScriptPreflightEngineTest
+                SOURCES ScriptPreflightEngineTest.cpp
+                DEPENDENCIES "${BML_TEST_ANGELSCRIPT_LIBRARY}"
+        )
+    endif ()
+
     add_bml_test(ScriptLibraryRegistryTest
             SOURCES
             ScriptLibraryRegistryTest.cpp

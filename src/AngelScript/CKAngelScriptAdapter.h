@@ -100,6 +100,7 @@ public:
                                                      CKAngelScriptMethod **,
                                                      CKAngelScriptResult *);
     typedef CKAS_STATUS(__cdecl *ReleaseMethodFn)(CKAngelScript *, CKAngelScriptMethod *, CKAngelScriptResult *);
+    typedef CKAS_STATUS(__cdecl *GarbageCollectionSuppressionFn)(CKAngelScript *, CKAngelScriptResult *);
     typedef CKAS_STATUS(__cdecl *BorrowEngineFn)(CKAngelScript *, asIScriptEngine **, CKAngelScriptResult *);
     typedef CKAS_STATUS(__cdecl *BorrowActiveContextFn)(CKAngelScript *, asIScriptContext **, CKAngelScriptResult *);
     typedef CKAS_STATUS(__cdecl *SetActiveContextExceptionFn)(CKAngelScript *, const char *, CKAngelScriptResult *);
@@ -182,6 +183,8 @@ public:
         FindObjectMethodFn FindObjectMethod = nullptr;
         ReleaseMethodFn ReleaseMethod = nullptr;
         BorrowEngineFn BorrowEngine = nullptr;
+        GarbageCollectionSuppressionFn BeginGarbageCollectionSuppression = nullptr;
+        GarbageCollectionSuppressionFn EndGarbageCollectionSuppression = nullptr;
         BorrowActiveContextFn BorrowActiveContext = nullptr;
         SetActiveContextExceptionFn SetActiveContextException = nullptr;
         AssignObjectHandleFn AssignObjectHandle = nullptr;
