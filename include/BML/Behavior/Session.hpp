@@ -3,6 +3,7 @@
 
 #include "BML/Behavior/Script.hpp"
 
+
 #include <memory>
 #include <new>
 #include <string_view>
@@ -26,13 +27,13 @@ public:
         return *this;
     }
 
-    [[nodiscard]] static Result<Session> Open(std::string_view ownerId = {}) {
+    [[nodiscard]] static Result<Session> Open(BML_ModContextHandle ctx = 0) {
         const void *found = nullptr;
         int code = BML_GetInterface(BML_BEHAVIOR_INTERFACE_ID,
                                     BML_BEHAVIOR_INTERFACE_MAJOR, &found);
         if (code != BML_OK)
             return Result<Session>::Failure(code);
-        const auto *api = static_cast<const BML_BehaviorInterface *>(found);
+        const auto *api = static_cast<const BML_BehaviorInterfaceV2 *>(found);
         // The facade needs the complete 1.0 interface. Later minor members are
         // probed at their call sites instead of rejecting an older loader here.
         if (!api || !BML_BEHAVIOR_HAS_1_0(api))
@@ -40,7 +41,7 @@ public:
 
         BML_BehaviorSession handle = nullptr;
         BML_BehaviorStatus status = Detail::EmptyStatus();
-        code = api->OpenSession(Detail::Text(ownerId), &handle, &status);
+        code = api->OpenSession(ctx, &handle, &status);
         code = Detail::WireCode(code, status);
         if (code != BML_OK || !handle) {
             if (handle)
@@ -51,12 +52,13 @@ public:
         }
         return Adopt(api, handle, status);
     }
+
     // Takes ownership of a Session handle opened through api by other means,
     // such as a host that opens Sessions for the Mods it runs. The handle is
     // closed when the last value built from this Session drops it, or at once
     // when Adopt fails.
     [[nodiscard]] static Result<Session> Adopt(
-        const BML_BehaviorInterface *api, BML_BehaviorSession handle) {
+        const BML_BehaviorInterfaceV2 *api, BML_BehaviorSession handle) {
         return Adopt(api, handle, Detail::EmptyStatus());
     }
 
@@ -86,7 +88,7 @@ public:
     [[nodiscard]] Result<ObjectRef> Reference(CK_ID object) const {
         if (!*this)
             return Result<ObjectRef>::Failure(BML_ERROR_INVALID_HANDLE);
-        if (!BML_IFACE_HAS(m_State->Api, BML_BehaviorInterface, Reference))
+        if (!BML_IFACE_HAS(m_State->Api, BML_BehaviorInterfaceV2, Reference))
             return Result<ObjectRef>::Failure(BML_ERROR_VERSION_MISMATCH);
         ObjectRef reference{};
         BML_BehaviorStatus status = Detail::EmptyStatus();
@@ -146,6 +148,13 @@ public:
             : Result<Behavior::Script>::Failure(
                   reference.Code(), reference.GetStatus());
     }
+    // Applies an immutable Edit to live Graphs or to a Script selection.
+    template <class First, class... More>
+    [[nodiscard]] Result<Submission> Apply(
+        std::string_view name, EditOwnership ownership, First &&first, More &&...more) const;
+    template <class First, class... More>
+    [[nodiscard]] Result<Submission> Apply(
+        std::string_view name, ApplyOptions options, First &&first, More &&...more) const;
     // Convenience form for one Script rule. The On(...) overload below retains
     // several rules under one Plan identity.
     [[nodiscard]] Result<Behavior::Plan> Plan(
@@ -172,16 +181,16 @@ public:
     [[nodiscard]] BML_BehaviorSession Handle() const noexcept {
         return m_State ? m_State->Handle : nullptr;
     }
-    [[nodiscard]] const BML_BehaviorInterface *Api() const noexcept {
+    [[nodiscard]] const BML_BehaviorInterfaceV2 *Api() const noexcept {
         return m_State ? m_State->Api : nullptr;
     }
 
 private:
     [[nodiscard]] static Result<Session> Adopt(
-        const BML_BehaviorInterface *api, BML_BehaviorSession handle,
+        const BML_BehaviorInterfaceV2 *api, BML_BehaviorSession handle,
         const BML_BehaviorStatus &status) {
         struct SessionHandle {
-            const BML_BehaviorInterface *Api = nullptr;
+            const BML_BehaviorInterfaceV2 *Api = nullptr;
             BML_BehaviorSession Value = nullptr;
             ~SessionHandle() {
                 if (Api && Value)

@@ -1040,7 +1040,7 @@ private:
                              "BMLLifecycleFixtureSetEditedHook"));
         if (!graph || !setter) { GetLogger()->Error("Behavior install close: setup=graph"); return false; }
         struct State {
-            const BML_BehaviorInterface *Api;
+            const BML_BehaviorInterfaceV2 *Api;
             BML_BehaviorSession Session;
             bool Entered = false;
             int WorkerCode = 999;
@@ -1091,7 +1091,7 @@ private:
             GetLogger()->Error("Behavior reenable close: setup=disable code=%d", disabled.Code()); return false;
         }
         struct State {
-            const BML_BehaviorInterface *Api;
+            const BML_BehaviorInterfaceV2 *Api;
             BML_BehaviorSession Session;
             int CloseCode = 999;
         } state{session.Api(), session.Handle()};
@@ -2879,7 +2879,7 @@ private:
     }
 
     bool RejectsMalformedPort(BML_ObjectRef graph) {
-        const BML_BehaviorInterface *api = m_Session.Api();
+        const BML_BehaviorInterfaceV2 *api = m_Session.Api();
         if (!api)
             return false;
 

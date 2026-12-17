@@ -102,7 +102,7 @@ BML_C_ABI_ASSERT(BmlBehaviorGenerationOffset,
 BML_C_ABI_ASSERT(BmlBehaviorBlockSize, sizeof(BML_BehaviorBlock) == 88u);
 BML_C_ABI_ASSERT(BmlBehaviorPrototypeQuerySize,
                  sizeof(BML_BehaviorPrototypeQuery) == 64u);
-BML_C_ABI_ASSERT(BmlBehaviorInterfaceSize, sizeof(BML_BehaviorInterface) == 212u);
+BML_C_ABI_ASSERT(BmlBehaviorInterfaceSize, sizeof(BML_BehaviorInterfaceV2) == 280u);
 BML_C_ABI_ASSERT(BmlBehaviorScriptSpecSize,
                  sizeof(BML_BehaviorScriptSpec) == 104u);
 BML_C_ABI_ASSERT(BmlBehaviorSlotRefSize, sizeof(BML_BehaviorSlotRef) == 48u);
@@ -149,7 +149,7 @@ BML_C_ABI_ASSERT(BmlBehaviorGenerationOffset,
 BML_C_ABI_ASSERT(BmlBehaviorBlockSize, sizeof(BML_BehaviorBlock) == 128u);
 BML_C_ABI_ASSERT(BmlBehaviorPrototypeQuerySize,
                  sizeof(BML_BehaviorPrototypeQuery) == 96u);
-BML_C_ABI_ASSERT(BmlBehaviorInterfaceSize, sizeof(BML_BehaviorInterface) == 424u);
+BML_C_ABI_ASSERT(BmlBehaviorInterfaceSize, sizeof(BML_BehaviorInterfaceV2) == 560u);
 BML_C_ABI_ASSERT(BmlBehaviorScriptSpecSize,
                  sizeof(BML_BehaviorScriptSpec) == 192u);
 BML_C_ABI_ASSERT(BmlBehaviorSlotRefSize, sizeof(BML_BehaviorSlotRef) == 56u);
@@ -500,7 +500,7 @@ int BML_TestCAbiModMenuInterface(void *userData) {
 
 int BML_TestCAbiBehaviorInterface(BML_BehaviorRun run) {
     const void *found = NULL;
-    const BML_BehaviorInterface *behavior = NULL;
+    const BML_BehaviorInterfaceV2 *behavior = NULL;
     BML_BehaviorStatus status = {sizeof(status)};
     uint32_t frameCount = 0;
     uint32_t payloadSize = 0;
@@ -508,14 +508,8 @@ int BML_TestCAbiBehaviorInterface(BML_BehaviorRun run) {
     if (BML_GetInterface(BML_BEHAVIOR_INTERFACE_ID,
                          BML_BEHAVIOR_INTERFACE_MAJOR, &found) != BML_OK)
         return 0;
-    behavior = (const BML_BehaviorInterface *) found;
-    if (!BML_IFACE_HAS(behavior, BML_BehaviorInterface, CloseRun))
-        return 0;
-    if (behavior->Header.MinorVersion >= 1 &&
-        !BML_IFACE_HAS(behavior, BML_BehaviorInterface, ReadLiveLayout))
-        return 0;
-    if (behavior->Header.MinorVersion >= 5 &&
-        !BML_IFACE_HAS(behavior, BML_BehaviorInterface, Configure))
+    behavior = (const BML_BehaviorInterfaceV2 *) found;
+    if (!BML_BEHAVIOR_HAS_2_1(behavior))
         return 0;
     return behavior->TakeFrames(run, NULL, 0, sizeof(BML_BehaviorRunFrame),
                                 NULL, 0, &frameCount, &payloadSize,

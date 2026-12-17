@@ -4,6 +4,7 @@
 #include <CKBehavior.h>
 #include <CKBehaviorIO.h>
 #include <CKBehaviorLink.h>
+#include <CKParameterOut.h>
 
 namespace BML::Behavior::Internal::Engine {
 
@@ -31,6 +32,10 @@ void SetParentId(CKBehavior *behavior, CKBehavior *parent) noexcept;
 // The native Link setters reject null. Use only after removing the Link from
 // its surviving source IO's outgoing array; neither old endpoint is read.
 void ClearEndpoints(CKBehaviorLink *link) noexcept;
+
+
+// Exchange the backing arrays without allocating or freeing CK2 storage.
+void SwapDestinations(CKParameterOut &left, CKParameterOut &right) noexcept;
 
 // True while CK2 holds the Link in its graph's delayed-link list. CK2 sets
 // bit 0x1 of m_OldFlags when it pushes a delayed activation and clears it

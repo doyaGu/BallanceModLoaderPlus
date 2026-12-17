@@ -241,6 +241,27 @@ TEST(BehaviorSessions, SessionAdmissionSurvivesResetButClosesWithItsSession) {
     EXPECT_FALSE(secondOwner);
 }
 
+TEST(BehaviorSessions, ReplacementDoesNotReuseSessionIds) {
+    std::uintptr_t retired = 0;
+    {
+        Runtime runtime(nullptr);
+        Sessions sessions(runtime);
+        ASSERT_NE(sessions.RegisterOwner("mod"), 0u);
+        ASSERT_TRUE(sessions.OpenSession("mod", retired));
+    }
+
+    Runtime runtime(nullptr);
+    Sessions replacement(runtime);
+    ASSERT_NE(replacement.RegisterOwner("mod"), 0u);
+    std::uintptr_t current = 0;
+    ASSERT_TRUE(replacement.OpenSession("mod", current));
+    EXPECT_NE(retired, current);
+    SessionOwner owner;
+    EXPECT_FALSE(replacement.ReadOwner(retired, owner));
+    replacement.CloseSession(retired);
+    EXPECT_TRUE(replacement.ReadOwner(current, owner));
+}
+
 TEST(BehaviorSessions, OwnerGenerationMakesOldSessionsStale) {
     Runtime runtime(nullptr);
     Sessions sessions(runtime);

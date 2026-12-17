@@ -123,6 +123,7 @@ int HookLifecycle::ObjectLoad(const CKBehaviorContext &behcontext) {
             auto *behavior = static_cast<CKBehavior *>(obj);
             if ((behavior->GetType() & CKBEHAVIORTYPE_SCRIPT) != 0) {
                 modContext->BehaviorScriptLoaded(behavior);
+                auto loadWindow = modContext->BehaviorInstallations().EnterLoadWindow(behavior);
                 modContext->BroadcastCallback(&IMod::OnLoadScript, callbackName.c_str(), behavior);
             }
         }

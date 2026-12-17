@@ -36,7 +36,7 @@ int RunCrossWorldNode(const CKBehaviorContext &context) {
 // Records what one Behavior callback observes while it closes the Patch that
 // owns the running node.
 struct PatchCloseProbe {
-    const BML_BehaviorInterface *Behavior = nullptr;
+    const BML_BehaviorInterfaceV2 *Behavior = nullptr;
     const BML_BehaviorTestInterface *Test = nullptr;
     BML_BehaviorSession Session = nullptr;
     std::uintptr_t Patch = 0;
@@ -89,7 +89,7 @@ int RunPatchCloseNode(const CKBehaviorContext &context) {
 // Records what the native teardown of one Patch observes when it closes Patches
 // from inside the Loader's own inverse.
 struct TeardownReentryProbe {
-    const BML_BehaviorInterface *Behavior = nullptr;
+    const BML_BehaviorInterfaceV2 *Behavior = nullptr;
     const BML_BehaviorTestInterface *Test = nullptr;
     BML_BehaviorSession Session = nullptr;
     std::uintptr_t Patch = 0;
@@ -157,7 +157,7 @@ public:
             Finish(false, "behavior-interface");
             return;
         }
-        m_Behavior = static_cast<const BML_BehaviorInterface *>(found);
+        m_Behavior = static_cast<const BML_BehaviorInterfaceV2 *>(found);
         found = nullptr;
         if (BML_GetInterface(BML_BEHAVIOR_TEST_INTERFACE_ID,
                              BML_BEHAVIOR_TEST_INTERFACE_MAJOR,
@@ -1543,7 +1543,7 @@ private:
             BML::PlayerTest::ProbeReport::Fail(reason);
     }
 
-    const BML_BehaviorInterface *m_Behavior = nullptr;
+    const BML_BehaviorInterfaceV2 *m_Behavior = nullptr;
     const BML_BehaviorTestInterface *m_Test = nullptr;
     BML_BehaviorSession m_Session = nullptr;
     BML_BehaviorPrototypeRef m_FixturePrototype{};

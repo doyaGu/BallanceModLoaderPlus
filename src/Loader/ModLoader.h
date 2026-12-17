@@ -63,6 +63,7 @@ public:
     int ClearDependencies(IMod *mod);
 
     std::string GetNativeImcOwnerId(const void *callerAddress, const char *requestedOwnerId = nullptr) const;
+    std::string GetBehaviorOwnerId(const void *caller, std::uint64_t handle) const;
     std::string GetNativeModOwnerId(const void *callerAddress, const char *requestedOwnerId = nullptr) const;
     bool NativeModOwnsAddress(const std::string &ownerId, const void *address) const;
     std::wstring GetModRootDirectory(const void *callerAddress, const char *modId) const;

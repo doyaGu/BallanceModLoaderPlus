@@ -276,8 +276,8 @@ public:
             Fail("interface-missing");
             return;
         }
-        m_Behavior = static_cast<const BML_BehaviorInterface *>(found);
-        if (!BML_BEHAVIOR_HAS_1_0(m_Behavior)) {
+        m_Behavior = static_cast<const BML_BehaviorInterfaceV2 *>(found);
+        if (!BML_BEHAVIOR_HAS_2_1(m_Behavior)) {
             Fail("interface-incomplete");
             return;
         }
@@ -2573,7 +2573,7 @@ private:
             BML::PlayerTest::ProbeReport::Fail(reason);
     }
 
-    const BML_BehaviorInterface *m_Behavior = nullptr;
+    const BML_BehaviorInterfaceV2 *m_Behavior = nullptr;
     const BML_SceneInterface *m_Scene = nullptr;
     BML_BehaviorSession m_Session = nullptr;
     BML_BehaviorPrototypeRef m_Prototype = Dto<BML_BehaviorPrototypeRef>();

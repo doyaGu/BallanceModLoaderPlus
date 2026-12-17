@@ -1,15 +1,15 @@
 // Native Behavior authoring. This pure C header requires no Virtools headers;
-// consumers obtain the complete 1.0 function table through BML_GetInterface.
+// consumers obtain the major-2 function table through BML_GetInterface.
 // It uses Virtools' own author-facing vocabulary: a Block is created from a
 // Prototype, configured through Settings, Pins, Locals, and a Target, and driven
 // through its Ins and Outs. Values passed in are borrowed for the duration of a
 // call. Run frames returned by TakeFrames are copied into caller-owned buffers
 // and contain no process pointers.
 //
-// The data-record layouts declared by bml.behavior 1.0 are immutable. Their
+// The data-record layouts inherited from bml.behavior 1.0 are immutable. Their
 // StructSize fields identify the complete 1.0 record and let the loader reject
 // truncated storage; fields are not appended to these nested records. A later
-// minor version grows only BML_BehaviorInterface by appending function pointers
+// minor version grows only BML_BehaviorInterfaceV2 by appending function pointers
 // that use newly named record types. This keeps arrays, nested records, and
 // caller-provided strides unambiguous across SDK versions.
 #ifndef BML_BEHAVIOR_H
@@ -19,14 +19,16 @@
 #include "BML/Types.h"
 
 #if defined(_WIN64)
-#error "bml.behavior is a Win32 Virtools 2.1 interface"
+#error "bml.behavior.v2 requires Win32 Virtools 2.1"
 #endif
+
+typedef uint64_t BML_ModContextHandle;
 
 #define BML_BEHAVIOR_CALL BML_CDECL
 
-#define BML_BEHAVIOR_INTERFACE_ID "bml.behavior"
-#define BML_BEHAVIOR_INTERFACE_MAJOR 1u
-#define BML_BEHAVIOR_INTERFACE_MINOR 0u
+#define BML_BEHAVIOR_INTERFACE_ID "bml.behavior.v2"
+#define BML_BEHAVIOR_INTERFACE_MAJOR 2u
+#define BML_BEHAVIOR_INTERFACE_MINOR 1u
 #define BML_BEHAVIOR_STATUS_MESSAGE_CAPACITY 256u
 #define BML_BEHAVIOR_VALUE_ALIGNMENT 4u
 
@@ -38,6 +40,7 @@ typedef struct BML_BehaviorWatch__ *BML_BehaviorWatch;
 typedef struct BML_BehaviorPlan__ *BML_BehaviorPlan;
 typedef struct BML_BehaviorPatch__ *BML_BehaviorPatch;
 typedef struct BML_BehaviorScript__ *BML_BehaviorScript;
+typedef struct BML_BehaviorSubmission__ *BML_BehaviorSubmission;
 
 #pragma pack(push, 8)
 
@@ -1266,7 +1269,121 @@ typedef struct BML_BehaviorPatchSpec {
     uint32_t Reserved2;
 } BML_BehaviorPatchSpec;
 
-typedef struct BML_BehaviorInterface {
+typedef enum BML_BehaviorEditOwnership {
+    BML_BEHAVIOR_EDIT_OWNED_BY_GRAPH = 1,
+    BML_BEHAVIOR_EDIT_OWNED_BY_SUBMISSION = 2
+} BML_BehaviorEditOwnership;
+
+// Exactly one target array is supplied. Graphs form a single exact batch;
+// Script rules apply once per matching graph instance.
+#define BML_BEHAVIOR_SUBMIT_DISABLED 1u
+
+typedef struct BML_BehaviorSubmissionSpec {
+    uint32_t StructSize;
+    uint32_t Ownership;
+    BML_BehaviorString Name;
+    const BML_BehaviorGraphEdit *Graphs;
+    const BML_BehaviorScriptEdit *Scripts;
+    uint32_t Count;
+    uint32_t Reserved; // 1.3: may contain BML_BEHAVIOR_SUBMIT_DISABLED for SubmitEdit.
+} BML_BehaviorSubmissionSpec;
+
+typedef enum BML_BehaviorSubmissionState {
+    BML_BEHAVIOR_SUBMISSION_PENDING = 1,
+    BML_BEHAVIOR_SUBMISSION_APPLIED = 2,
+    BML_BEHAVIOR_SUBMISSION_FAILED = 3,
+    BML_BEHAVIOR_SUBMISSION_DISABLED = 4,
+    BML_BEHAVIOR_SUBMISSION_PARTIAL = 5,
+    BML_BEHAVIOR_SUBMISSION_CLOSING = 6,
+    BML_BEHAVIOR_SUBMISSION_CONFLICTED = 7
+} BML_BehaviorSubmissionState;
+
+typedef struct BML_BehaviorSubmissionInfo {
+    uint32_t StructSize;
+    uint32_t State;
+    BML_BehaviorStatus ApplyFailure;
+    BML_BehaviorStatus RestoreFailure;
+    uint32_t RequestedEnabled;
+} BML_BehaviorSubmissionInfo;
+
+#define BML_BEHAVIOR_SUBMISSION_INFO_1_2_SIZE offsetof(BML_BehaviorSubmissionInfo, RequestedEnabled)
+
+// Initialized by FindInstallation. Every access validates this receipt
+// against the submission, graph identity, and installation generation.
+typedef struct BML_BehaviorInstallation {
+    uint32_t StructSize;
+    uint32_t Reserved;
+    BML_ObjectRef Graph;
+    uint64_t Id;
+    uint64_t World;
+    uint64_t Revision;
+    uint64_t Binding;
+} BML_BehaviorInstallation;
+
+// Selects how ReadSlotValue / WriteSlotValue resolves a slot's parameter.
+typedef enum BML_BehaviorSlotSource {
+    // Slot's own stored parameter (Local/Setting/Pout) or Pin/Target's RealSource.
+    BML_BEHAVIOR_SOURCE_REAL = 0,
+    // Pin/Target's immediate CKParameterIn::GetDirectSource() only.
+    BML_BEHAVIOR_SOURCE_DIRECT = 1,
+    // Pin/Target's CKParameterIn::GetSharedSource()->GetRealSource() only.
+    BML_BEHAVIOR_SOURCE_SHARED = 2,
+    // Pout's outgoing destination CKParameterOut::GetDestination(DestinationIndex).
+    BML_BEHAVIOR_SOURCE_DESTINATION = 3
+} BML_BehaviorSlotSource;
+
+typedef enum BML_BehaviorWriteFlag {
+    BML_BEHAVIOR_WRITE_NONE = 0,
+    // When writing a Pout, propagate the written value to all outgoing destinations.
+    // When unset, writes only the Pout's own storage without pushing to destinations.
+    BML_BEHAVIOR_WRITE_PROPAGATE = 1u << 0
+} BML_BehaviorWriteFlag;
+
+typedef enum BML_BehaviorActivateFlag {
+    BML_BEHAVIOR_ACTIVATE_NONE = 0,
+    // Activate the target node itself (CKBehavior::Activate(TRUE)).
+    BML_BEHAVIOR_ACTIVATE_NODE = 1u << 0,
+    // Activate the enclosing parent graph node (CKBehavior::GetParent()->Activate(TRUE)).
+    BML_BEHAVIOR_ACTIVATE_PARENT = 1u << 1,
+    // Activate a top-level script in the current scene with reset.
+    BML_BEHAVIOR_ACTIVATE_SCENE_RESET = 1u << 2
+} BML_BehaviorActivateFlag;
+
+// Live activity snapshot of one Behavior node (game-thread, world-bound).
+typedef struct BML_BehaviorNodeState {
+    uint32_t StructSize;
+    uint32_t Active;
+    uint32_t InputCount;
+    uint32_t OutputCount;
+    uint64_t ActiveInputsMask;
+    uint64_t ActiveOutputsMask;
+    uint64_t LayoutGeneration;
+    uint32_t QuerySlotActive;
+    uint32_t Reserved;
+} BML_BehaviorNodeState;
+
+// Checked imperative activation request for an existing live Behavior node or script.
+typedef struct BML_BehaviorActivateRequest {
+    uint32_t StructSize;
+    BML_ObjectRef Node;
+    uint64_t LayoutGeneration;
+    int32_t InputIndex;
+    uint32_t Flags;
+} BML_BehaviorActivateRequest;
+
+// Checked target for ReadSlotValue / WriteSlotValue on a live Behavior node.
+typedef struct BML_BehaviorSlotTarget {
+    uint32_t StructSize;
+    BML_ObjectRef Node;
+    uint64_t LayoutGeneration;
+    uint32_t SlotKind;
+    uint32_t SourceMode;
+    int32_t DestinationIndex;
+    uint32_t Flags;
+    BML_BehaviorSelector Slot;
+} BML_BehaviorSlotTarget;
+
+typedef struct BML_BehaviorInterfaceV2 {
     BML_InterfaceHeader Header;
 
     // Every function in this Interface must be called on the game thread. A
@@ -1277,13 +1394,12 @@ typedef struct BML_BehaviorInterface {
     // CloseRun, or CloseWatch with the same non-null stale handle is harmless
     // and returns BML_OK.
     //
-    // OpenSession authenticates the calling Native Mod from the DLL containing
-    // the call site. An empty ownerId selects that Mod. A non-empty ownerId must
-    // exactly match it and cannot be used to act for another Mod generation.
+    // On BML+ 0.3, pass zero for a single-Mod DLL or the registered IMod*
+    // converted through uintptr_t. The loader also verifies the caller module.
     // Every successful Call, Start, or Spawn returns a Run that owns one
     // native Behavior instance until CloseRun, session/owner retirement, or
     // world reset. Run state and TakeFrames never imply native teardown.
-    int (BML_BEHAVIOR_CALL *OpenSession)(BML_BehaviorString ownerId,
+    int (BML_BEHAVIOR_CALL *OpenSession)(BML_ModContextHandle ctx,
                                           BML_BehaviorSession *outSession,
                                           BML_BehaviorStatus *status);
     int (BML_BEHAVIOR_CALL *CloseSession)(BML_BehaviorSession session);
@@ -1661,19 +1777,120 @@ typedef struct BML_BehaviorInterface {
         BML_BehaviorRun *outRun,
         BML_BehaviorRunInfo *info,
         BML_BehaviorStatus *status);
-} BML_BehaviorInterface;
+    int (BML_BEHAVIOR_CALL *SubmitEdit)(
+        BML_BehaviorSession session, const BML_BehaviorSubmissionSpec *spec,
+        BML_BehaviorSubmission *out, BML_BehaviorStatus *status);
+    int (BML_BEHAVIOR_CALL *ReadSubmission)(
+        BML_BehaviorSession session, BML_BehaviorSubmission submission,
+        BML_BehaviorSubmissionInfo *info, BML_BehaviorStatus *status);
+    int (BML_BEHAVIOR_CALL *CloseSubmission)(
+        BML_BehaviorSession session, BML_BehaviorSubmission submission,
+        BML_BehaviorStatus *status);
+    // A null Graph requests the unique current installation. Binding selects
+    // the authored Edit within the submission, or zero for any one Edit.
+    int (BML_BEHAVIOR_CALL *FindInstallation)(
+        BML_BehaviorSession session, BML_BehaviorSubmission submission,
+        BML_ObjectRef graph, uint64_t binding, BML_BehaviorInstallation *out,
+        BML_BehaviorStatus *status);
+    int (BML_BEHAVIOR_CALL *ReadInstallationValue)(
+        BML_BehaviorSession session, BML_BehaviorSubmission submission,
+        const BML_BehaviorInstallation *installation,
+        const BML_BehaviorPortRef *port, BML_BehaviorGraphValue *value,
+        void *payload, uint32_t capacity, uint32_t *size,
+        BML_BehaviorStatus *status);
+    int (BML_BEHAVIOR_CALL *WriteInstallationValue)(
+        BML_BehaviorSession session, BML_BehaviorSubmission submission,
+        const BML_BehaviorInstallation *installation,
+        const BML_BehaviorPortRef *port, const BML_BehaviorValue *value,
+        BML_BehaviorStatus *status);
+    // An input is a Local declared by the Edit. Its stored value is applied
+    // to both current and future installations of that Edit.
+    int (BML_BEHAVIOR_CALL *SetSubmissionInput)(
+        BML_BehaviorSession session, BML_BehaviorSubmission submission,
+        const BML_BehaviorPortRef *port, const BML_BehaviorValue *value,
+        BML_BehaviorStatus *status);
+    // Atomically update the same authored Local across several target bindings.
+    int (BML_BEHAVIOR_CALL *SetSubmissionInputs)(
+        BML_BehaviorSession session, BML_BehaviorSubmission submission,
+        const BML_BehaviorPortRef *ports, uint32_t count,
+        const BML_BehaviorValue *value, BML_BehaviorStatus *status);
+    int (BML_BEHAVIOR_CALL *SetSubmissionEnabled)(
+        BML_BehaviorSession session, BML_BehaviorSubmission submission,
+        uint32_t enabled, BML_BehaviorStatus *status);
+    // Replacement uses the same target kind and preserves name and ownership.
+    // Only Graphs/Scripts and Count are used. Other fields must be zero.
+    int (BML_BEHAVIOR_CALL *ReplaceSubmission)(
+        BML_BehaviorSession session, BML_BehaviorSubmission submission,
+        const BML_BehaviorSubmissionSpec *definition, BML_BehaviorStatus *status);
+    int (BML_BEHAVIOR_CALL *ListInstallations)(
+        BML_BehaviorSession session, BML_BehaviorSubmission submission,
+        BML_BehaviorInstallation *installations, uint32_t capacity,
+        uint32_t *count, BML_BehaviorStatus *status);
+    int (BML_BEHAVIOR_CALL *ResolveInstallationNode)(
+        BML_BehaviorSession session, BML_BehaviorSubmission submission,
+        const BML_BehaviorInstallation *installation,
+        const BML_BehaviorNodeRef *node, BML_ObjectRef *outNode, BML_BehaviorStatus *status);
+    // Bindings in the requested definition, including while it is disabled.
+    int (BML_BEHAVIOR_CALL *ReadSubmissionBindings)(
+        BML_BehaviorSession session, BML_BehaviorSubmission submission,
+        uint64_t *bindings, uint32_t capacity, uint32_t *count,
+        BML_BehaviorStatus *status);
+    // Reads live active bits of Node without snapshotting the enclosing graph.
+    // QuerySlotKind may be 0 (skip exact port query), BML_BEHAVIOR_SLOT_IN, or
+    // BML_BEHAVIOR_SLOT_OUT with a non-negative QuerySlotIndex.
+    int (BML_BEHAVIOR_CALL *ReadNodeState)(
+        BML_BehaviorSession session,
+        BML_ObjectRef node,
+        uint64_t expectedLayoutGeneration,
+        uint32_t querySlotKind,
+        int32_t querySlotIndex,
+        BML_BehaviorNodeState *outState,
+        BML_BehaviorStatus *status);
+    // Activates an existing live Behavior node, input IO, parent graph, or
+    // scene script after validating world identity, layout generation, and bounds.
+    int (BML_BEHAVIOR_CALL *ActivateNode)(
+        BML_BehaviorSession session,
+        const BML_BehaviorActivateRequest *request,
+        BML_BehaviorStatus *status);
+    // Reads a live parameter slot value with explicit indirection resolution
+    // (Real, Direct, Shared, or Pout Destination).
+    int (BML_BEHAVIOR_CALL *ReadSlotValue)(
+        BML_BehaviorSession session,
+        const BML_BehaviorSlotTarget *target,
+        BML_BehaviorGraphValue *value,
+        void *payload,
+        uint32_t payloadCapacity,
+        uint32_t *outPayloadSize,
+        BML_BehaviorStatus *status);
+    // Writes a typed value to a validated live parameter slot with explicit
+    // indirection resolution and Pout propagation control.
+    int (BML_BEHAVIOR_CALL *WriteSlotValue)(
+        BML_BehaviorSession session,
+        const BML_BehaviorSlotTarget *target,
+        const BML_BehaviorValue *value,
+        BML_BehaviorStatus *status);
+} BML_BehaviorInterfaceV2;
 
-// The complete function table for bml.behavior 1.0. Use
-// BML_IFACE_HAS on a function a later minor appends.
+#define BML_BEHAVIOR_INTERFACE_2_0_SIZE                                      \
+    (offsetof(BML_BehaviorInterfaceV2, ReadSubmissionBindings) +               \
+     sizeof(((BML_BehaviorInterfaceV2 *) 0)->ReadSubmissionBindings))
+
+#define BML_BEHAVIOR_HAS_2_1(iface)                                          \
+    BML_IFACE_HAS((iface), BML_BehaviorInterfaceV2, WriteSlotValue)
+
+#define BML_BEHAVIOR_HAS_1_1(iface) \
+    BML_IFACE_HAS((iface), BML_BehaviorInterfaceV2, SetSubmissionInput)
+
+// Historical offset checkpoint within the V2 table. Check the table ID and
+// major before probing a function. The original bml.behavior used a different
+// OpenSession signature at the same offset.
 #define BML_BEHAVIOR_INTERFACE_1_0_SIZE                                      \
-    (offsetof(BML_BehaviorInterface, AttachHook) +                           \
-     sizeof(((BML_BehaviorInterface *) 0)->AttachHook))
+    (offsetof(BML_BehaviorInterfaceV2, AttachHook) +                           \
+     sizeof(((BML_BehaviorInterfaceV2 *) 0)->AttachHook))
 
-// The single capability checkpoint for the complete 1.0 surface. A Mod may
-// accept a later minor when this is true, then probe later additions with
-// BML_IFACE_HAS before calling them.
+// Probe the inherited prefix after negotiating the V2 table.
 #define BML_BEHAVIOR_HAS_1_0(iface)                                          \
-    BML_IFACE_HAS((iface), BML_BehaviorInterface, AttachHook)
+    BML_IFACE_HAS((iface), BML_BehaviorInterfaceV2, AttachHook)
 
 #pragma pack(pop)
 

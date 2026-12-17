@@ -353,7 +353,7 @@ checks in:
 member and bumping its minor version, and `BML_IFACE_HAS` asks whether the
 running loader has a member added after the header the mod was built against.
 
-`bml.behavior` deliberately uses Virtools' own Prototype, Layout, Setting, Pin,
+`bml.behavior.v2` deliberately uses Virtools' own Prototype, Layout, Setting, Pin,
 Local, In, Out, Pout, Graph, Patch, and Plan vocabulary. Its C interface is the
 stable transport seam; Native C++ Mods should normally use `Behavior.hpp`, which
 owns strings, arrays, callbacks, handles, and Frame bytes. See

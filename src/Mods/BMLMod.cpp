@@ -159,7 +159,7 @@ void BMLMod::OnLoad() {
     m_CKContext = m_BML->GetCKContext();
     m_TimeManager = m_BML->GetTimeManager();
 
-    auto behavior = Behavior::Session::Open(GetID());
+    auto behavior = Behavior::Session::Open(reinterpret_cast<uintptr_t>(static_cast<IMod *>(this)));
     if (behavior)
         m_Behavior = behavior.Take();
     else

@@ -84,7 +84,7 @@ public:
 
     void OnLoad() override {
         BML::PlayerTest::ProbeReport::Reset();
-        auto opened = Behavior::Session::Open(GetID());
+        auto opened = Behavior::Session::Open(reinterpret_cast<uintptr_t>(static_cast<IMod *>(this)));
         if (!opened) {
             Fail("behavior-session");
             return;

@@ -522,19 +522,7 @@ void ModContext::VirtoolsObjectsToBeDeleted(const CK_ID *ids, int count) {
             m_BehaviorScripts.ObjectToBeDeleted(
                 static_cast<std::uint32_t>(ids[index]));
     }
-    m_BehaviorInstallations.ObjectsToBeDeleted(ids, count);
-    // Dropping the target only marks the world dirty. Reconciliation waits for
-    // the next Loader frame: Virtools is still inside DeleteObjects here, so a
-    // Plan that installed onto the doomed script must not try to reach it, and
-    // Installations::Close already succeeds for an installation this pass
-    // erased.
-    if (ids && count > 0) {
-        for (int index = 0; index < count; ++index) {
-            m_BehaviorInstallations.RemoveObject(
-                BML_OBJECT_DOMAIN_VIRTOOLS,
-                static_cast<std::uint32_t>(ids[index]));
-        }
-    }
+    m_BehaviorInstallations.ObjectsToBeDeleted(ids, count, BML_OBJECT_DOMAIN_VIRTOOLS);
     m_BehaviorSessions.ObjectsToBeDeleted(ids, count);
     m_Behaviors.ObjectsToBeDeleted(ids, count);
     m_ObjectRefs.Invalidate(ids, count);
@@ -1463,6 +1451,7 @@ void ModContext::OnLoadGame() {
         auto *behavior = (CKBehavior *) m_CKContext->GetObject(scripts[i]);
         if (behavior->GetType() == CKBEHAVIORTYPE_SCRIPT) {
             BehaviorScriptLoaded(behavior);
+            auto loadWindow = m_BehaviorInstallations.EnterLoadWindow(behavior);
             BroadcastCallback(&IMod::OnLoadScript, "base.cmo", behavior);
         }
     }

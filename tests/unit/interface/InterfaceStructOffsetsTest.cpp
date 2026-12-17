@@ -118,65 +118,83 @@ TEST(InterfaceStructOffsets, CommandRecordsAndInterface) {
 }
 
 TEST(InterfaceStructOffsets, BehaviorInterface) {
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, OpenSession, 12);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, CloseSession, 16);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Call, 20);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Start, 24);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Spawn, 28);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Continue, 32);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Pulse, 36);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadRun, 40);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, TakeFrames, 44);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, CloseRun, 48);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, FindPrototypes, 52);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadDeclaredLayout, 56);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadLiveLayout, 60);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Inspect, 64);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadNodeLayout, 68);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadValue, 72);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Watch, 76);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, CloseWatch, 80);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, SubmitPlan, 84);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadPlan, 88);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ClosePlan, 92);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, InspectRun, 96);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Set, 100);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Bind, 104);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Configure, 108);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ApplyPatch, 112);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadPatch, 116);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ClosePatch, 120);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadWatch, 124);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Reference, 128);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ResolvePatchNode, 132);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, AttachBlock, 136);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, CreateScript, 140);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadScript, 144);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, SetScriptActive, 148);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, CloseScript, 152);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, SetPatchActive, 156);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReplacePatch, 160);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, SetPlanActive, 164);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReplacePlan, 168);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadPatchFailures, 172);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadPlanFailures, 176);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadPlanInstances, 180);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface,
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, OpenSession, 12);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, CloseSession, 16);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, Call, 20);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, Start, 24);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, Spawn, 28);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, Continue, 32);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, Pulse, 36);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadRun, 40);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, TakeFrames, 44);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, CloseRun, 48);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, FindPrototypes, 52);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadDeclaredLayout, 56);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadLiveLayout, 60);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, Inspect, 64);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadNodeLayout, 68);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadValue, 72);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, Watch, 76);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, CloseWatch, 80);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, SubmitPlan, 84);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadPlan, 88);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ClosePlan, 92);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, InspectRun, 96);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, Set, 100);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, Bind, 104);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, Configure, 108);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ApplyPatch, 112);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadPatch, 116);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ClosePatch, 120);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadWatch, 124);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, Reference, 128);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ResolvePatchNode, 132);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, AttachBlock, 136);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, CreateScript, 140);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadScript, 144);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, SetScriptActive, 148);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, CloseScript, 152);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, SetPatchActive, 156);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReplacePatch, 160);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, SetPlanActive, 164);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReplacePlan, 168);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadPatchFailures, 172);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadPlanFailures, 176);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadPlanInstances, 180);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2,
                          ResolvePlanInstanceNode, 184);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ReadPatchValue, 188);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, WritePatchValue, 192);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface,
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadPatchValue, 188);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, WritePatchValue, 192);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2,
                          ReadPlanInstanceValue, 196);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface,
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2,
                          WritePlanInstanceValue, 200);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, ValidateBlock, 204);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, AttachHook, 208);
-    ExpectGrowthRules<BML_BehaviorInterface>("bml.behavior", 212, 0,
-                                             BML_BEHAVIOR_INTERFACE_MINOR);
-    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_MAJOR, 1u);
-    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_MINOR, 0u);
-    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_1_0_SIZE,
-              sizeof(BML_BehaviorInterface));
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ValidateBlock, 204);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, AttachHook, 208);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, SubmitEdit, 212);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadSubmission, 216);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, CloseSubmission, 220);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, FindInstallation, 224);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadInstallationValue, 228);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, WriteInstallationValue, 232);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, SetSubmissionInput, 236);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, SetSubmissionInputs, 240);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, SetSubmissionEnabled, 244);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReplaceSubmission, 248);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ListInstallations, 252);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ResolveInstallationNode, 256);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadSubmissionBindings, 260);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadNodeState, 264);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ActivateNode, 268);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, ReadSlotValue, 272);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterfaceV2, WriteSlotValue, 276);
+    ExpectGrowthRules<BML_BehaviorInterfaceV2>("bml.behavior.v2", 264, 0,
+                                               BML_BEHAVIOR_INTERFACE_MINOR);
+    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_MAJOR, 2u);
+    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_MINOR, 1u);
+    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_1_0_SIZE, 212u);
+    EXPECT_EQ(BML_BEHAVIOR_INTERFACE_2_0_SIZE, 264u);
+    EXPECT_EQ(sizeof(BML_BehaviorInterfaceV2), 280u);
 }
 
 TEST(InterfaceStructOffsets, BehaviorWireRecords) {

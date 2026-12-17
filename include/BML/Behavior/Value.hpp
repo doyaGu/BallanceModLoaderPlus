@@ -318,6 +318,15 @@ public:
     }
     static Value Null(CKGUID type) { return Object(type, {}); }
 
+    static Value Key(std::uint32_t key) {
+        return As(CKPGUID_KEY, static_cast<std::int32_t>(key));
+    }
+    template <class T, std::enable_if_t<std::is_enum_v<T>, int> = 0>
+    static Value Key(T key) {
+        return Key(static_cast<std::uint32_t>(
+            static_cast<std::underlying_type_t<T>>(key)));
+    }
+
     template <class T>
     static Value As(CKGUID type, T &&source) {
         Value value(std::forward<T>(source));

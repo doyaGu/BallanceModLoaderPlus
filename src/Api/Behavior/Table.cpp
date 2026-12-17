@@ -4,6 +4,7 @@
 #include <intrin.h>
 #include <memory>
 #include <new>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,10 +16,30 @@
 namespace BML::Api::Behavior {
 namespace {
 
+using BML::Behavior::Internal::ActivateRequest;
+using BML::Behavior::Internal::LiveNodeState;
 using BML::Behavior::Internal::Phase;
 using BML::Behavior::Internal::PlanCallbackState;
+using BML::Behavior::Internal::PortQuery;
 using BML::Behavior::Internal::ReleaseScope;
+using BML::Behavior::Internal::SlotSource;
+using BML::Behavior::Internal::SlotTarget;
 namespace HookBlock = BML::Behavior::Internal::HookBlock;
+
+template <typename Record>
+void ClearRecord(Record *record) noexcept {
+    if (!HasStructSize(record))
+        return;
+    const auto size = record->StructSize;
+    *record = {};
+    record->StructSize = size;
+}
+
+template <typename Value>
+void ClearOutput(Value *out) noexcept {
+    if (out)
+        *out = {};
+}
 
 // Every entry checks its own pointers first. Enter then takes the
 // ModContext lease, refuses every call off the game thread, runs body and
@@ -64,22 +85,18 @@ int OpenRunResult(const BML::Behavior::Internal::OpenRun &opened,
     return BML_OK;
 }
 
-int BML_BEHAVIOR_CALL OpenSession(BML_BehaviorString requestedOwner,
+int BML_BEHAVIOR_CALL OpenSession(BML_ModContextHandle ctx,
                                   BML_BehaviorSession *outSession,
                                   BML_BehaviorStatus *status) {
     const void *caller = _ReturnAddress();
+    ClearOutput(outSession);
     if (!PrepareStatus(status) || !outSession)
         return BML_ERROR_INVALID_PARAMETER;
-    *outSession = nullptr;
     return Enter(status, [&](ModContext &context, Status &result) {
-        std::string requested;
-        if (!ReadString(requestedOwner, requested))
-            return BML_ERROR_INVALID_PARAMETER;
         if (!context.AreModsLoaded())
             return BML_ERROR_FROZEN;
-        const std::string owner = context.GetNativeModOwnerId(
-            caller, requested.empty() ? nullptr : requested.c_str());
-        if (owner.empty() || (!requested.empty() && owner != requested))
+        const auto owner = context.GetModLoader().GetBehaviorOwnerId(caller, ctx);
+        if (owner.empty())
             return BML_ERROR_ACCESS_DENIED;
         std::uintptr_t id = 0;
         result = context.BehaviorSessions().OpenSession(owner, id);
@@ -111,10 +128,13 @@ int OpenRunEntry(OpenKind kind, BML_BehaviorSession session,
                  BML_BehaviorRun *outRun,
                  BML_BehaviorRunInfo *info,
                  BML_BehaviorStatus *status) noexcept {
-    if (!ValidOutputs(info, status) || !session || !block || !frames || !outRun ||
+    ClearOutput(outRun);
+    ClearRecord(info);
+    if (!ValidOutputs(info, status) || !block || !frames || !outRun ||
         (kind != OpenKind::Spawn && !input))
         return BML_ERROR_INVALID_PARAMETER;
-    *outRun = nullptr;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         BlockSpec spec;
         FrameRetention retention;
@@ -179,10 +199,13 @@ int BML_BEHAVIOR_CALL AttachBlock(BML_BehaviorSession session,
                                   BML_BehaviorRun *outRun,
                                   BML_BehaviorRunInfo *info,
                                   BML_BehaviorStatus *status) {
-    if (!ValidOutputs(info, status) || !session || !block || !frames ||
+    ClearOutput(outRun);
+    ClearRecord(info);
+    if (!ValidOutputs(info, status) || !block || !frames ||
         !outRun)
         return BML_ERROR_INVALID_PARAMETER;
-    *outRun = nullptr;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         BlockSpec spec;
         FrameRetention retention;
@@ -206,10 +229,13 @@ int BML_BEHAVIOR_CALL AttachHook(BML_BehaviorSession session,
                                  BML_BehaviorRun *outRun,
                                  BML_BehaviorRunInfo *info,
                                  BML_BehaviorStatus *status) {
-    if (!ValidOutputs(info, status) || !session || !hook || !block ||
+    ClearOutput(outRun);
+    ClearRecord(info);
+    if (!ValidOutputs(info, status) || !hook || !block ||
         !outRun)
         return BML_ERROR_INVALID_PARAMETER;
-    *outRun = nullptr;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         if (!HasStructSize(block) || block->Inputs == 0 ||
             block->Inputs > BML_BEHAVIOR_HOOK_BLOCK_MAX_PORTS ||
@@ -253,13 +279,16 @@ int BML_BEHAVIOR_CALL AttachHook(BML_BehaviorSession session,
 int BML_BEHAVIOR_CALL Continue(BML_BehaviorRun run,
                               BML_BehaviorRunInfo *info,
                               BML_BehaviorStatus *status) {
-    if (!ValidOutputs(info, status) || !run)
+    ClearRecord(info);
+    if (!ValidOutputs(info, status))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!run)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         Sessions &sessions = context.BehaviorSessions();
         result = sessions.Continue(RunId(run)).Detail;
         RunInfo current;
-        if (sessions.ReadRun(RunId(run), current))
+        if (result && sessions.ReadRun(RunId(run), current))
             WriteRunInfo(info, current);
         return ResultCode(result);
     });
@@ -270,8 +299,12 @@ int BML_BEHAVIOR_CALL Pulse(BML_BehaviorRun run,
                            std::uint32_t *admission,
                            BML_BehaviorRunInfo *info,
                            BML_BehaviorStatus *status) {
-    if (!ValidOutputs(info, status) || !run || !input || !admission)
+    ClearOutput(admission);
+    ClearRecord(info);
+    if (!ValidOutputs(info, status) || !input || !admission)
         return BML_ERROR_INVALID_PARAMETER;
+    if (!run)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         Slot in;
         if (!ReadSelector(*input, SlotKind::Input, CKGUID(), in, result))
@@ -294,8 +327,11 @@ int BML_BEHAVIOR_CALL Pulse(BML_BehaviorRun run,
 int BML_BEHAVIOR_CALL ReadRun(BML_BehaviorRun run,
                              BML_BehaviorRunInfo *info,
                              BML_BehaviorStatus *status) {
-    if (!ValidOutputs(info, status) || !run || !info)
+    ClearRecord(info);
+    if (!ValidOutputs(info, status) || !info)
         return BML_ERROR_INVALID_PARAMETER;
+    if (!run)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         RunInfo current;
         result = context.BehaviorSessions().ReadRun(RunId(run), current);
@@ -312,10 +348,14 @@ int BML_BEHAVIOR_CALL TakeFrames(
     void *payload, std::uint32_t payloadCapacity,
     std::uint32_t *outHeaderCount, std::uint32_t *outPayloadSize,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !run || !outHeaderCount || !outPayloadSize ||
+    ClearOutput(outHeaderCount);
+    ClearOutput(outPayloadSize);
+    if (!PrepareStatus(status) || !outHeaderCount || !outPayloadSize ||
         (headerCapacity && (!headers || headerStride < sizeof(*headers))) ||
         (payloadCapacity && !payload))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!run)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &) {
         std::shared_ptr<FrameStore> store =
             context.BehaviorSessions().Frames(RunId(run));
@@ -342,12 +382,16 @@ int BML_BEHAVIOR_CALL FindPrototypes(
     std::uint32_t prototypeStride, void *payload,
     std::uint32_t payloadCapacity, std::uint32_t *outPrototypeCount,
     std::uint32_t *outPayloadSize, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !query ||
+    ClearOutput(outPrototypeCount);
+    ClearOutput(outPayloadSize);
+    if (!PrepareStatus(status) || !query ||
         !outPrototypeCount || !outPayloadSize ||
         (prototypeCapacity &&
          (!prototypes || prototypeStride < sizeof(*prototypes))) ||
         (payloadCapacity && !payload))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         PrototypeQuery requested;
         if (!ReadPrototypeQuery(*query, requested, result))
@@ -368,10 +412,14 @@ int BML_BEHAVIOR_CALL ReadDeclaredLayout(
     BML_BehaviorLayout *layout, void *payload,
     std::uint32_t payloadCapacity, std::uint32_t *outPayloadSize,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !HasStructSize(prototype) ||
+    ClearRecord(layout);
+    ClearOutput(outPayloadSize);
+    if (!PrepareStatus(status) || !HasStructSize(prototype) ||
         !HasStructSize(layout) || !outPayloadSize ||
         (payloadCapacity && !payload))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         Layout source;
         result = context.BehaviorSessions().ReadDeclaredLayout(
@@ -389,9 +437,12 @@ int BML_BEHAVIOR_CALL ValidateBlock(BML_BehaviorSession session,
                                     const BML_BehaviorBlock *block,
                                     BML_BehaviorPrototypeRef *outPrototype,
                                     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !block ||
+    ClearRecord(outPrototype);
+    if (!PrepareStatus(status) || !block ||
         !HasStructSize(outPrototype))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         // The identity checks come before ReadBlock resolves any object, so
         // a Block without a Prototype reports that rather than its Target.
@@ -435,9 +486,13 @@ int BML_BEHAVIOR_CALL ReadLiveLayout(
     BML_BehaviorRun run, BML_BehaviorLayout *layout, void *payload,
     std::uint32_t payloadCapacity, std::uint32_t *outPayloadSize,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !run || !HasStructSize(layout) ||
+    ClearRecord(layout);
+    ClearOutput(outPayloadSize);
+    if (!PrepareStatus(status) || !HasStructSize(layout) ||
         !outPayloadSize || (payloadCapacity && !payload))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!run)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         Layout source;
         result = context.BehaviorSessions().ReadLiveLayout(RunId(run), source);
@@ -462,11 +517,15 @@ int BML_BEHAVIOR_CALL Inspect(
     BML_BehaviorSession session, BML_ObjectRef root, std::uint32_t view,
     BML_BehaviorGraph *graph, void *payload, std::uint32_t payloadCapacity,
     std::uint32_t *outPayloadSize, BML_BehaviorStatus *status) {
+    ClearRecord(graph);
+    ClearOutput(outPayloadSize);
     GraphView graphView;
-    if (!PrepareStatus(status) || !session || !HasStructSize(graph) ||
+    if (!PrepareStatus(status) || !HasStructSize(graph) ||
         !outPayloadSize || (payloadCapacity && !payload) ||
         !ReadView(view, graphView))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         CKBehavior *native = ReadBehavior(root, context, result);
         if (!native)
@@ -485,11 +544,15 @@ int BML_BEHAVIOR_CALL InspectRun(
     BML_BehaviorRun run, std::uint32_t view, BML_BehaviorGraph *graph,
     void *payload, std::uint32_t payloadCapacity,
     std::uint32_t *outPayloadSize, BML_BehaviorStatus *status) {
+    ClearRecord(graph);
+    ClearOutput(outPayloadSize);
     GraphView graphView;
-    if (!PrepareStatus(status) || !run || !HasStructSize(graph) ||
+    if (!PrepareStatus(status) || !HasStructSize(graph) ||
         !outPayloadSize || (payloadCapacity && !payload) ||
         !ReadView(view, graphView))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!run)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         GraphModel source;
         result = context.BehaviorSessions().ReadGraph(
@@ -506,9 +569,13 @@ int BML_BEHAVIOR_CALL ReadNodeLayout(
     BML_BehaviorLayout *layout, void *payload,
     std::uint32_t payloadCapacity, std::uint32_t *outPayloadSize,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !HasStructSize(layout) ||
+    ClearRecord(layout);
+    ClearOutput(outPayloadSize);
+    if (!PrepareStatus(status) || !HasStructSize(layout) ||
         !outPayloadSize || (payloadCapacity && !payload))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         CKBehavior *native = ReadBehavior(node, context, result);
         if (!native)
@@ -530,11 +597,15 @@ int BML_BEHAVIOR_CALL ReadGraphValue(
     BML_BehaviorGraphValue *value, void *payload,
     std::uint32_t payloadCapacity, std::uint32_t *outPayloadSize,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !slot ||
+    ClearRecord(value);
+    ClearOutput(outPayloadSize);
+    if (!PrepareStatus(status) || !slot ||
         !HasStructSize(value) || !outPayloadSize ||
         (payloadCapacity && !payload) ||
         read != BML_BEHAVIOR_READ_NON_FORCING)
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SlotKind kind;
         if (!ReadDataSlotKind(slotKind, kind))
@@ -566,11 +637,13 @@ int BML_BEHAVIOR_CALL OpenWatch(
     BML_BehaviorSession session, const BML_BehaviorWatchSpec *source,
     const BML_BehaviorWatchFunction *callback,
     BML_BehaviorWatch *outWatch, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !HasStructSize(source) ||
+    ClearOutput(outWatch);
+    if (!PrepareStatus(status) || !HasStructSize(source) ||
         !HasStructSize(callback) || !outWatch || !callback->Invoke ||
         (!!callback->Retain != !!callback->Release))
         return BML_ERROR_INVALID_PARAMETER;
-    *outWatch = nullptr;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         WatchSpec spec;
         CKBehavior *root = nullptr;
@@ -606,8 +679,11 @@ int BML_BEHAVIOR_CALL CloseWatch(BML_BehaviorWatch watch) {
 int BML_BEHAVIOR_CALL ReadWatch(BML_BehaviorWatch watch,
                                 BML_BehaviorWatchInfo *info,
                                 BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !watch || !HasStructSize(info))
+    ClearRecord(info);
+    if (!PrepareStatus(status) || !HasStructSize(info))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!watch)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         BML::Behavior::Internal::WatchInfo current;
         result = context.BehaviorSessions().ReadWatch(WatchId(watch), current);
@@ -622,10 +698,12 @@ int BML_BEHAVIOR_CALL Set(
     BML_BehaviorRun run, const BML_BehaviorSlotRef *slot,
     const BML_BehaviorValue *value, std::uint64_t *outLayoutGeneration,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !run || !HasStructSize(slot) ||
+    ClearOutput(outLayoutGeneration);
+    if (!PrepareStatus(status) || !HasStructSize(slot) ||
         !HasStructSize(value) || !outLayoutGeneration)
         return BML_ERROR_INVALID_PARAMETER;
-    *outLayoutGeneration = 0;
+    if (!run)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         Slot target;
         Parameter::Binding binding;
@@ -643,10 +721,12 @@ int BML_BEHAVIOR_CALL Bind(
     BML_BehaviorRun run, const BML_BehaviorSlotRef *slot,
     const BML_BehaviorValueRef *source, std::uint32_t relation,
     std::uint64_t *outLayoutGeneration, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !run || !HasStructSize(slot) ||
+    ClearOutput(outLayoutGeneration);
+    if (!PrepareStatus(status) || !HasStructSize(slot) ||
         !HasStructSize(source) || !outLayoutGeneration)
         return BML_ERROR_INVALID_PARAMETER;
-    *outLayoutGeneration = 0;
+    if (!run)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         Slot targetSlot;
         Slot sourceSlot;
@@ -686,10 +766,12 @@ int BML_BEHAVIOR_CALL Configure(
     BML_BehaviorRun run, const BML_BehaviorSettingStage *stages,
     std::uint32_t stageCount, std::uint64_t *outLayoutGeneration,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !run || !stages || stageCount == 0 ||
+    ClearOutput(outLayoutGeneration);
+    if (!PrepareStatus(status) || !stages || stageCount == 0 ||
         !outLayoutGeneration)
         return BML_ERROR_INVALID_PARAMETER;
-    *outLayoutGeneration = 0;
+    if (!run)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         BlockSpec settings;
         for (std::uint32_t index = 0; index < stageCount; ++index) {
@@ -715,11 +797,14 @@ int BML_BEHAVIOR_CALL SubmitPlan(
     BML_BehaviorSession session, const BML_BehaviorPlanSpec *spec,
     BML_BehaviorPlan *outPlan, BML_BehaviorPlanInfo *info,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !HasStructSize(spec) ||
+    ClearOutput(outPlan);
+    ClearRecord(info);
+    if (!PrepareStatus(status) || !HasStructSize(spec) ||
         !outPlan || (info && !HasStructSize(info)) || !spec->EditCount ||
         !spec->Edits)
         return BML_ERROR_INVALID_PARAMETER;
-    *outPlan = nullptr;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         std::string name;
         if (!ReadString(spec->Name, name) || name.empty())
@@ -733,14 +818,14 @@ int BML_BEHAVIOR_CALL SubmitPlan(
             return ReadFailure(result);
 
         Installations &installations = context.BehaviorInstallations();
-        PlanId id = 0;
-        result = installations.Submit(owner, std::move(name),
-                                      std::move(rules), id);
+        std::uintptr_t id = 0;
+        result = installations.SubmitEdit(owner, std::move(name), false,
+                                          {}, std::move(rules), id);
         if (!result)
             return ResultCode(result);
         *outPlan = PlanHandleOf(id);
         PlanInfo read;
-        if (info && installations.ReadPlan(owner, id, read))
+        if (info && installations.ReadPlan(owner, installations.SubmittedPlan(owner, id), read))
             WritePlanInfo(info, read);
         return BML_OK;
     });
@@ -749,15 +834,18 @@ int BML_BEHAVIOR_CALL SubmitPlan(
 int BML_BEHAVIOR_CALL ReadPlan(
     BML_BehaviorSession session, BML_BehaviorPlan plan,
     BML_BehaviorPlanInfo *info, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !plan || !HasStructSize(info))
+    ClearRecord(info);
+    if (!PrepareStatus(status) || !HasStructSize(info))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !plan)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
             return ResultCode(result);
         PlanInfo read;
         result = context.BehaviorInstallations().ReadPlan(
-            owner, PlanIdOf(plan), read);
+            owner, context.BehaviorInstallations().SubmittedPlan(owner, PlanIdOf(plan)), read);
         if (!result)
             return ResultCode(result);
         WritePlanInfo(info, read);
@@ -768,16 +856,19 @@ int BML_BEHAVIOR_CALL ReadPlan(
 int BML_BEHAVIOR_CALL ReadPlanFailures(
     BML_BehaviorSession session, BML_BehaviorPlan plan,
     BML_BehaviorFailures *failures, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !plan ||
+    ClearRecord(failures);
+    if (!PrepareStatus(status) ||
         !HasStructSize(failures))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !plan)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
             return ResultCode(result);
         PlanInfo read;
         result = context.BehaviorInstallations().ReadPlan(
-            owner, PlanIdOf(plan), read);
+            owner, context.BehaviorInstallations().SubmittedPlan(owner, PlanIdOf(plan)), read);
         if (!result)
             return ResultCode(result);
         WriteFailures(failures, read.ApplyFailure, read.RestoreFailure);
@@ -790,17 +881,20 @@ int BML_BEHAVIOR_CALL ReadPlanInstances(
     BML_BehaviorPlanInstance *instances,
     std::uint32_t instanceCapacity, std::uint32_t instanceStride,
     std::uint32_t *outInstanceCount, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !plan || !outInstanceCount ||
+    ClearOutput(outInstanceCount);
+    if (!PrepareStatus(status) || !outInstanceCount ||
         (instanceCapacity &&
          (!instances || instanceStride < sizeof(*instances))))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !plan)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
             return ResultCode(result);
         std::vector<Installations::PlanInstance> found;
         result = context.BehaviorInstallations().ReadPlanInstances(
-            owner, PlanIdOf(plan), found);
+            owner, context.BehaviorInstallations().SubmittedPlan(owner, PlanIdOf(plan)), found);
         if (!result)
             return ResultCode(result);
         return WritePlanInstances(found, instances, instanceCapacity,
@@ -816,8 +910,9 @@ int BML_BEHAVIOR_CALL ClosePlan(BML_BehaviorSession session,
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
             return ResultCode(result);
-        return ResultCode(context.BehaviorInstallations().ClosePlan(
-            owner, PlanIdOf(plan)));
+        auto &edits = context.BehaviorInstallations();
+        const auto id = PlanIdOf(plan);
+        return edits.SubmittedPlan(owner, id) ? ResultCode(edits.CloseSubmission(owner, id)) : BML_OK;
     });
 }
 
@@ -825,18 +920,22 @@ int BML_BEHAVIOR_CALL SetPlanActive(
     BML_BehaviorSession session, BML_BehaviorPlan plan,
     std::uint32_t active, BML_BehaviorPlanInfo *info,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !plan || active > 1 ||
+    ClearRecord(info);
+    if (!PrepareStatus(status) || active > 1 ||
         (info && !HasStructSize(info)))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !plan)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
             return ResultCode(result);
         Installations &installations = context.BehaviorInstallations();
-        result = installations.SetPlanActive(owner, PlanIdOf(plan),
-                                             active != 0);
+        if (!installations.SubmittedPlan(owner, PlanIdOf(plan)))
+            return BML_ERROR_INVALID_HANDLE;
+        result = installations.SetSubmissionEnabled(owner, PlanIdOf(plan), active != 0);
         PlanInfo read;
-        if (info && installations.ReadPlan(owner, PlanIdOf(plan), read))
+        if (result && info && installations.ReadPlan(owner, context.BehaviorInstallations().SubmittedPlan(owner, PlanIdOf(plan)), read))
             WritePlanInfo(info, read);
         return ResultCode(result);
     });
@@ -846,9 +945,12 @@ int BML_BEHAVIOR_CALL ReplacePlan(
     BML_BehaviorSession session, BML_BehaviorPlan plan,
     const BML_BehaviorScriptEdit *edits, std::uint32_t editCount,
     BML_BehaviorPlanInfo *info, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !plan ||
+    ClearRecord(info);
+    if (!PrepareStatus(status) ||
         (info && !HasStructSize(info)))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !plan)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
@@ -858,10 +960,9 @@ int BML_BEHAVIOR_CALL ReplacePlan(
         result = ReadScriptEdits(edits, editCount, context, rules);
         const bool decoded = static_cast<bool>(result);
         if (decoded)
-            result = installations.ReplacePlan(owner, PlanIdOf(plan),
-                                               std::move(rules));
+            result = installations.ReplaceSubmission(owner, PlanIdOf(plan), {}, std::move(rules));
         PlanInfo read;
-        if (info && installations.ReadPlan(owner, PlanIdOf(plan), read))
+        if (result && info && installations.ReadPlan(owner, context.BehaviorInstallations().SubmittedPlan(owner, PlanIdOf(plan)), read))
             WritePlanInfo(info, read);
         return decoded ? ResultCode(result) : ReadFailure(result);
     });
@@ -871,11 +972,14 @@ int BML_BEHAVIOR_CALL ApplyPatch(
     BML_BehaviorSession session, const BML_BehaviorPatchSpec *spec,
     BML_BehaviorPatch *outPatch, BML_BehaviorPatchInfo *info,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !HasStructSize(spec) ||
+    ClearOutput(outPatch);
+    ClearRecord(info);
+    if (!PrepareStatus(status) || !HasStructSize(spec) ||
         !outPatch || (info && !HasStructSize(info)) || !spec->EditCount ||
         !spec->Edits)
         return BML_ERROR_INVALID_PARAMETER;
-    *outPatch = nullptr;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         std::string name;
         if (!ReadString(spec->Name, name) || name.empty())
@@ -890,15 +994,17 @@ int BML_BEHAVIOR_CALL ApplyPatch(
             return ReadFailure(result);
 
         Installations &installations = context.BehaviorInstallations();
-        PatchId id = 0;
-        result = installations.Apply(owner, std::move(name),
-                                     std::move(targets), id);
-        if (id)
-            *outPatch = PatchHandleOf(id);
-        if (!result)
+        std::uintptr_t id = 0;
+        result = installations.SubmitEdit(owner, std::move(name), false,
+                                          std::move(targets), {}, id);
+        if (!result) {
+            if (id)
+                (void)installations.CloseSubmission(owner, id);
             return ResultCode(result);
+        }
+        *outPatch = PatchHandleOf(id);
         PatchInfo read;
-        if (info && installations.Read(owner, id, read))
+        if (info && installations.Read(owner, installations.SubmittedPatch(owner, id), read))
             WritePatchInfo(info, read);
         return BML_OK;
     });
@@ -907,15 +1013,18 @@ int BML_BEHAVIOR_CALL ApplyPatch(
 int BML_BEHAVIOR_CALL ReadPatch(
     BML_BehaviorSession session, BML_BehaviorPatch patch,
     BML_BehaviorPatchInfo *info, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !patch || !HasStructSize(info))
+    ClearRecord(info);
+    if (!PrepareStatus(status) || !HasStructSize(info))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !patch)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
             return ResultCode(result);
         PatchInfo read;
         result = context.BehaviorInstallations().Read(
-            owner, PatchIdOf(patch), read);
+            owner, context.BehaviorInstallations().SubmittedPatch(owner, PatchIdOf(patch)), read);
         if (!result)
             return ResultCode(result);
         WritePatchInfo(info, read);
@@ -926,16 +1035,19 @@ int BML_BEHAVIOR_CALL ReadPatch(
 int BML_BEHAVIOR_CALL ReadPatchFailures(
     BML_BehaviorSession session, BML_BehaviorPatch patch,
     BML_BehaviorFailures *failures, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !patch ||
+    ClearRecord(failures);
+    if (!PrepareStatus(status) ||
         !HasStructSize(failures))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !patch)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
             return ResultCode(result);
         PatchInfo read;
         result = context.BehaviorInstallations().Read(
-            owner, PatchIdOf(patch), read);
+            owner, context.BehaviorInstallations().SubmittedPatch(owner, PatchIdOf(patch)), read);
         if (!result)
             return ResultCode(result);
         WriteFailures(failures, read.ApplyFailure, read.RestoreFailure);
@@ -951,8 +1063,9 @@ int BML_BEHAVIOR_CALL ClosePatch(BML_BehaviorSession session,
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
             return ResultCode(result);
-        return ResultCode(context.BehaviorInstallations().Close(
-            owner, PatchIdOf(patch)));
+        auto &edits = context.BehaviorInstallations();
+        const auto id = PatchIdOf(patch);
+        return edits.SubmittedPatch(owner, id) ? ResultCode(edits.CloseSubmission(owner, id)) : BML_OK;
     });
 }
 
@@ -960,17 +1073,22 @@ int BML_BEHAVIOR_CALL SetPatchActive(
     BML_BehaviorSession session, BML_BehaviorPatch patch,
     std::uint32_t active, BML_BehaviorPatchInfo *info,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !patch || active > 1 ||
+    ClearRecord(info);
+    if (!PrepareStatus(status) || active > 1 ||
         (info && !HasStructSize(info)))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !patch)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
             return ResultCode(result);
         Installations &installations = context.BehaviorInstallations();
-        result = installations.SetActive(owner, PatchIdOf(patch), active != 0);
+        if (!installations.SubmittedPatch(owner, PatchIdOf(patch)))
+            return BML_ERROR_INVALID_HANDLE;
+        result = installations.SetSubmissionEnabled(owner, PatchIdOf(patch), active != 0);
         PatchInfo read;
-        if (info && installations.Read(owner, PatchIdOf(patch), read))
+        if (result && info && installations.Read(owner, context.BehaviorInstallations().SubmittedPatch(owner, PatchIdOf(patch)), read))
             WritePatchInfo(info, read);
         return ResultCode(result);
     });
@@ -980,9 +1098,12 @@ int BML_BEHAVIOR_CALL ReplacePatch(
     BML_BehaviorSession session, BML_BehaviorPatch patch,
     const BML_BehaviorGraphEdit *edits, std::uint32_t editCount,
     BML_BehaviorPatchInfo *info, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !patch ||
+    ClearRecord(info);
+    if (!PrepareStatus(status) ||
         (info && !HasStructSize(info)))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !patch)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
@@ -992,10 +1113,9 @@ int BML_BEHAVIOR_CALL ReplacePatch(
         result = ReadGraphEdits(edits, editCount, context, targets);
         const bool decoded = static_cast<bool>(result);
         if (decoded)
-            result = installations.Replace(owner, PatchIdOf(patch),
-                                           std::move(targets));
+            result = installations.ReplaceSubmission(owner, PatchIdOf(patch), std::move(targets), {});
         PatchInfo read;
-        if (info && installations.Read(owner, PatchIdOf(patch), read))
+        if (result && info && installations.Read(owner, context.BehaviorInstallations().SubmittedPatch(owner, PatchIdOf(patch)), read))
             WritePatchInfo(info, read);
         return decoded ? ResultCode(result) : ReadFailure(result);
     });
@@ -1005,9 +1125,11 @@ int BML_BEHAVIOR_CALL Reference(BML_BehaviorSession session,
                                 std::uint32_t object,
                                 BML_ObjectRef *outReference,
                                 BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !outReference)
+    ClearOutput(outReference);
+    if (!PrepareStatus(status) || !outReference)
         return BML_ERROR_INVALID_PARAMETER;
-    *outReference = BML_ObjectRef{};
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
@@ -1035,9 +1157,11 @@ int BML_BEHAVIOR_CALL ResolvePatchNode(BML_BehaviorSession session,
                                       const BML_BehaviorNodeRef *node,
                                       BML_ObjectRef *outNode,
                                       BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !patch || !node || !outNode)
+    ClearOutput(outNode);
+    if (!PrepareStatus(status) || !node || !outNode)
         return BML_ERROR_INVALID_PARAMETER;
-    *outNode = BML_ObjectRef{};
+    if (!session || !patch)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         Installations::SymbolRef selected;
         if (!ReadNodeRef(*node, selected, result))
@@ -1047,7 +1171,7 @@ int BML_BEHAVIOR_CALL ResolvePatchNode(BML_BehaviorSession session,
             return ResultCode(result);
         BML::Behavior::Internal::ObjectRef resolved;
         result = context.BehaviorInstallations().ResolveNode(
-            owner, PatchIdOf(patch), selected, resolved);
+            owner, context.BehaviorInstallations().SubmittedPatch(owner, PatchIdOf(patch)), selected, resolved);
         if (!result)
             return ResultCode(result);
         *outNode = PublicRef(resolved);
@@ -1060,10 +1184,12 @@ int BML_BEHAVIOR_CALL ResolvePlanInstanceNode(
     const BML_BehaviorPlanInstance *instance,
     const BML_BehaviorNodeRef *node, BML_ObjectRef *outNode,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !plan || !instance ||
+    ClearOutput(outNode);
+    if (!PrepareStatus(status) || !instance ||
         !node || !outNode)
         return BML_ERROR_INVALID_PARAMETER;
-    *outNode = BML_ObjectRef{};
+    if (!session || !plan)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         Installations::PlanInstance selected;
         Installations::SymbolRef selectedNode;
@@ -1075,7 +1201,7 @@ int BML_BEHAVIOR_CALL ResolvePlanInstanceNode(
             return ResultCode(result);
         BML::Behavior::Internal::ObjectRef resolved;
         result = context.BehaviorInstallations().ResolvePlanNode(
-            owner, PlanIdOf(plan), selected, selectedNode, resolved);
+            owner, context.BehaviorInstallations().SubmittedPlan(owner, PlanIdOf(plan)), selected, selectedNode, resolved);
         if (!result)
             return ResultCode(result);
         *outNode = PublicRef(resolved);
@@ -1088,10 +1214,14 @@ int BML_BEHAVIOR_CALL ReadPatchValue(
     const BML_BehaviorPortRef *port, BML_BehaviorGraphValue *value,
     void *payload, std::uint32_t payloadCapacity,
     std::uint32_t *outPayloadSize, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !patch || !port ||
+    ClearRecord(value);
+    ClearOutput(outPayloadSize);
+    if (!PrepareStatus(status) || !port ||
         !HasStructSize(value) || !outPayloadSize ||
         (payloadCapacity && !payload))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !patch)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         Installations::PortQuery selected;
         if (!ReadPortQuery(*port, selected, result))
@@ -1101,7 +1231,7 @@ int BML_BEHAVIOR_CALL ReadPatchValue(
             return ResultCode(result);
         GraphValue read;
         result = context.BehaviorInstallations().ReadValue(
-            owner, PatchIdOf(patch), selected, read);
+            owner, context.BehaviorInstallations().SubmittedPatch(owner, PatchIdOf(patch)), selected, read);
         if (!result)
             return ResultCode(result);
         return WriteGraphValueResult(read, value, payload, payloadCapacity,
@@ -1113,8 +1243,10 @@ int BML_BEHAVIOR_CALL WritePatchValue(
     BML_BehaviorSession session, BML_BehaviorPatch patch,
     const BML_BehaviorPortRef *port, const BML_BehaviorValue *value,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !patch || !port || !value)
+    if (!PrepareStatus(status) || !port || !value)
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !patch)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         Installations::PortQuery selected;
         Parameter::Binding binding;
@@ -1125,7 +1257,7 @@ int BML_BEHAVIOR_CALL WritePatchValue(
         if (!ReadSessionOwner(session, context, owner, result))
             return ResultCode(result);
         result = context.BehaviorInstallations().WriteValue(
-            owner, PatchIdOf(patch), selected, binding);
+            owner, context.BehaviorInstallations().SubmittedPatch(owner, PatchIdOf(patch)), selected, binding);
         return ResultCode(result);
     });
 }
@@ -1136,10 +1268,14 @@ int BML_BEHAVIOR_CALL ReadPlanInstanceValue(
     const BML_BehaviorPortRef *port, BML_BehaviorGraphValue *value,
     void *payload, std::uint32_t payloadCapacity,
     std::uint32_t *outPayloadSize, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !plan || !instance ||
+    ClearRecord(value);
+    ClearOutput(outPayloadSize);
+    if (!PrepareStatus(status) || !instance ||
         !port || !HasStructSize(value) || !outPayloadSize ||
         (payloadCapacity && !payload))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !plan)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         Installations::PlanInstance selected;
         Installations::PortQuery selectedPort;
@@ -1151,7 +1287,7 @@ int BML_BEHAVIOR_CALL ReadPlanInstanceValue(
             return ResultCode(result);
         GraphValue read;
         result = context.BehaviorInstallations().ReadPlanValue(
-            owner, PlanIdOf(plan), selected, selectedPort, read);
+            owner, context.BehaviorInstallations().SubmittedPlan(owner, PlanIdOf(plan)), selected, selectedPort, read);
         if (!result)
             return ResultCode(result);
         return WriteGraphValueResult(read, value, payload, payloadCapacity,
@@ -1164,9 +1300,11 @@ int BML_BEHAVIOR_CALL WritePlanInstanceValue(
     const BML_BehaviorPlanInstance *instance,
     const BML_BehaviorPortRef *port, const BML_BehaviorValue *value,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !plan || !instance ||
+    if (!PrepareStatus(status) || !instance ||
         !port || !value)
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !plan)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         Installations::PlanInstance selected;
         Installations::PortQuery selectedPort;
@@ -1179,7 +1317,7 @@ int BML_BEHAVIOR_CALL WritePlanInstanceValue(
         if (!ReadSessionOwner(session, context, owner, result))
             return ResultCode(result);
         result = context.BehaviorInstallations().WritePlanValue(
-            owner, PlanIdOf(plan), selected, selectedPort, binding);
+            owner, context.BehaviorInstallations().SubmittedPlan(owner, PlanIdOf(plan)), selected, selectedPort, binding);
         return ResultCode(result);
     });
 }
@@ -1188,10 +1326,13 @@ int BML_BEHAVIOR_CALL CreateScript(
     BML_BehaviorSession session, const BML_BehaviorScriptSpec *spec,
     BML_BehaviorScript *outScript, BML_BehaviorScriptInfo *info,
     BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !HasStructSize(spec) ||
+    ClearOutput(outScript);
+    ClearRecord(info);
+    if (!PrepareStatus(status) || !HasStructSize(spec) ||
         !outScript || (info && !HasStructSize(info)) || !spec->Owner.Domain)
         return BML_ERROR_INVALID_PARAMETER;
-    *outScript = nullptr;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         std::string name;
         if (!ReadNativeString(spec->Name, name))
@@ -1221,9 +1362,12 @@ int BML_BEHAVIOR_CALL CreateScript(
 int BML_BEHAVIOR_CALL ReadScript(
     BML_BehaviorSession session, BML_BehaviorScript script,
     BML_BehaviorScriptInfo *info, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !script ||
+    ClearRecord(info);
+    if (!PrepareStatus(status) ||
         !HasStructSize(info))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !script)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
@@ -1242,10 +1386,13 @@ int BML_BEHAVIOR_CALL SetScriptActive(
     BML_BehaviorSession session, BML_BehaviorScript script,
     std::uint32_t active, std::uint32_t reset,
     BML_BehaviorScriptInfo *info, BML_BehaviorStatus *status) {
-    if (!PrepareStatus(status) || !session || !script ||
+    ClearRecord(info);
+    if (!PrepareStatus(status) ||
         (info && !HasStructSize(info)) || active > 1 || reset > 1 ||
         (!active && reset))
         return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !script)
+        return BML_ERROR_INVALID_HANDLE;
     return Enter(status, [&](ModContext &context, Status &result) {
         SessionOwner owner;
         if (!ReadSessionOwner(session, context, owner, result))
@@ -1273,8 +1420,519 @@ int BML_BEHAVIOR_CALL CloseScript(BML_BehaviorSession session,
     });
 }
 
-const BML_BehaviorInterface kBehaviorInterface = {
-    BML_IFACE_HEADER(BML_BehaviorInterface, BML_BEHAVIOR_INTERFACE_ID,
+int BML_BEHAVIOR_CALL SubmitEdit(
+    BML_BehaviorSession session, const BML_BehaviorSubmissionSpec *spec,
+    BML_BehaviorSubmission *out, BML_BehaviorStatus *status) {
+    ClearOutput(out);
+    if (!PrepareStatus(status) || !HasStructSize(spec) || !out ||
+        (spec->Reserved & ~BML_BEHAVIOR_SUBMIT_DISABLED) || !spec->Count ||
+        bool(spec->Graphs) == bool(spec->Scripts) ||
+        (spec->Ownership != BML_BEHAVIOR_EDIT_OWNED_BY_GRAPH &&
+         spec->Ownership != BML_BEHAVIOR_EDIT_OWNED_BY_SUBMISSION))
+        return BML_ERROR_INVALID_PARAMETER;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
+    return Enter(status, [&](ModContext &context, Status &result) {
+        SessionOwner owner;
+        std::string name;
+        if (!ReadString(spec->Name, name) || name.empty())
+            return BML_ERROR_INVALID_PARAMETER;
+        if (!ReadSessionOwner(session, context, owner, result))
+            return ResultCode(result);
+        std::vector<Installations::Target> graphs;
+        std::vector<Installations::Rule> scripts;
+        result = spec->Graphs
+            ? ReadGraphEdits(spec->Graphs, spec->Count, context, graphs)
+            : ReadScriptEdits(spec->Scripts, spec->Count, context, scripts);
+        if (!result)
+            return ReadFailure(result);
+        std::uintptr_t id = 0;
+        auto &installations = context.BehaviorInstallations();
+        result = installations.SubmitEdit(
+            owner, std::move(name), spec->Ownership == BML_BEHAVIOR_EDIT_OWNED_BY_GRAPH,
+            std::move(graphs), std::move(scripts), id,
+            (spec->Reserved & BML_BEHAVIOR_SUBMIT_DISABLED) == 0);
+        if (!result) {
+            if (id)
+                (void)installations.CloseSubmission(owner, id);
+            return ResultCode(result);
+        }
+        *out = reinterpret_cast<BML_BehaviorSubmission>(id);
+        return BML_OK;
+    });
+}
+
+template <typename Action>
+int InSubmission(BML_BehaviorSession session, BML_BehaviorSubmission submission,
+                 BML_BehaviorStatus *status, Action action) {
+    if (!PrepareStatus(status))
+        return BML_ERROR_INVALID_PARAMETER;
+    if (!session || !submission)
+        return BML_ERROR_INVALID_HANDLE;
+    return Enter(status, [&](ModContext &context, Status &result) {
+        SessionOwner owner;
+        if (!ReadSessionOwner(session, context, owner, result))
+            return ResultCode(result);
+        return action(context, owner, reinterpret_cast<std::uintptr_t>(submission), result);
+    });
+}
+
+int BML_BEHAVIOR_CALL ReadSubmission(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    BML_BehaviorSubmissionInfo *out, BML_BehaviorStatus *status) {
+    if (!PrepareStatus(status) || !out || out->StructSize < BML_BEHAVIOR_SUBMISSION_INFO_1_2_SIZE)
+        return BML_ERROR_INVALID_PARAMETER;
+    out->State = 0;
+    out->ApplyFailure = {};
+    out->RestoreFailure = {};
+    if (HasStructSize(out))
+        out->RequestedEnabled = 0;
+    return InSubmission(session, submission, status,
+        [&](ModContext &context, const SessionOwner &owner, std::uintptr_t id, Status &result) {
+            Installations::SubmissionInfo info;
+            result = context.BehaviorInstallations().ReadSubmission(owner, id, info);
+            if (result) {
+                out->State = static_cast<std::uint32_t>(info.State);
+                if (HasStructSize(out)) {
+                    out->RequestedEnabled = info.RequestedEnabled;
+                } else if (info.State == Installations::SubmissionState::Partial) {
+                    out->State = info.ApplyFailure ? BML_BEHAVIOR_SUBMISSION_APPLIED
+                                                   : BML_BEHAVIOR_SUBMISSION_FAILED;
+                } else if (info.State == Installations::SubmissionState::Conflicted) {
+                    out->State = BML_BEHAVIOR_SUBMISSION_FAILED;
+                } else if (out->State > BML_BEHAVIOR_SUBMISSION_FAILED) {
+                    out->State = BML_BEHAVIOR_SUBMISSION_PENDING;
+                }
+                out->ApplyFailure.StructSize = sizeof(out->ApplyFailure);
+                out->RestoreFailure.StructSize = sizeof(out->RestoreFailure);
+                WriteStatus(&out->ApplyFailure, info.ApplyFailure);
+                WriteStatus(&out->RestoreFailure, info.RestoreFailure);
+            }
+            return ResultCode(result);
+        });
+}
+
+int BML_BEHAVIOR_CALL CloseSubmission(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    BML_BehaviorStatus *status) {
+    return InSubmission(session, submission, status,
+        [](ModContext &context, const SessionOwner &owner, std::uintptr_t id, Status &result) {
+            result = context.BehaviorInstallations().CloseSubmission(owner, id);
+            return ResultCode(result);
+        });
+}
+
+BML_BehaviorInstallation WriteInstallation(const Installations::InstalledEdit &entry) {
+    return {sizeof(BML_BehaviorInstallation), 0, PublicRef(entry.Value.Target),
+            entry.Value.Id, entry.Value.World, entry.Value.Revision, entry.Binding};
+}
+
+int BML_BEHAVIOR_CALL FindInstallation(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    BML_ObjectRef graph, std::uint64_t binding, BML_BehaviorInstallation *out,
+    BML_BehaviorStatus *status) {
+    ClearRecord(out);
+    if (!PrepareStatus(status) || !HasStructSize(out))
+        return BML_ERROR_INVALID_PARAMETER;
+    return InSubmission(session, submission, status,
+        [&](ModContext &context, const SessionOwner &owner, std::uintptr_t id, Status &result) {
+            Installations::InstalledEdit found;
+            result = context.BehaviorInstallations().FindInstallation(
+                owner, id, {graph.Domain, graph.Slot, graph.Generation}, binding, found);
+            if (result)
+                *out = WriteInstallation(found);
+            return ResultCode(result);
+        });
+}
+
+Installations::InstalledEdit ReadInstallation(const BML_BehaviorInstallation &from) {
+    return {{{from.Graph.Domain, from.Graph.Slot, from.Graph.Generation},
+             from.Id, from.World, from.Revision}, from.Binding};
+}
+
+int BML_BEHAVIOR_CALL SetSubmissionEnabled(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    std::uint32_t enabled, BML_BehaviorStatus *status) {
+    if (!PrepareStatus(status) || enabled > 1)
+        return BML_ERROR_INVALID_PARAMETER;
+    return InSubmission(session, submission, status,
+        [&](ModContext &context, const SessionOwner &owner, std::uintptr_t id, Status &result) {
+            result = context.BehaviorInstallations().SetSubmissionEnabled(owner, id, enabled != 0);
+            return ResultCode(result);
+        });
+}
+
+int BML_BEHAVIOR_CALL ReplaceSubmission(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    const BML_BehaviorSubmissionSpec *spec, BML_BehaviorStatus *status) {
+    if (!PrepareStatus(status) || !HasStructSize(spec) || spec->Ownership || spec->Reserved || spec->Name.Data ||
+        spec->Name.Length || !spec->Count || bool(spec->Graphs) == bool(spec->Scripts))
+        return BML_ERROR_INVALID_PARAMETER;
+    return InSubmission(session, submission, status,
+        [&](ModContext &context, const SessionOwner &owner, std::uintptr_t id, Status &result) {
+            std::vector<Installations::Target> graphs;
+            std::vector<Installations::Rule> scripts;
+            result = spec->Graphs
+                ? ReadGraphEdits(spec->Graphs, spec->Count, context, graphs)
+                : ReadScriptEdits(spec->Scripts, spec->Count, context, scripts);
+            if (!result)
+                return ReadFailure(result);
+            result = context.BehaviorInstallations().ReplaceSubmission(
+                owner, id, std::move(graphs), std::move(scripts));
+            return ResultCode(result);
+        });
+}
+
+int BML_BEHAVIOR_CALL ListInstallations(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    BML_BehaviorInstallation *out, std::uint32_t capacity, std::uint32_t *count,
+    BML_BehaviorStatus *status) {
+    ClearOutput(count);
+    if (!PrepareStatus(status) || !count || (capacity && !out))
+        return BML_ERROR_INVALID_PARAMETER;
+    return InSubmission(session, submission, status,
+        [&](ModContext &context, const SessionOwner &owner, std::uintptr_t id, Status &result) {
+            std::vector<Installations::InstalledEdit> entries;
+            result = context.BehaviorInstallations().ListInstallations(owner, id, entries);
+            if (!result)
+                return ResultCode(result);
+            *count = static_cast<std::uint32_t>(entries.size());
+            if (capacity < *count)
+                return BML_ERROR_BUFFER_TOO_SMALL;
+            for (std::uint32_t i = 0; i < *count; ++i)
+                out[i] = WriteInstallation(entries[i]);
+            return BML_OK;
+        });
+}
+
+int BML_BEHAVIOR_CALL ResolveInstallationNode(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    const BML_BehaviorInstallation *installation, const BML_BehaviorNodeRef *node,
+    BML_ObjectRef *out, BML_BehaviorStatus *status) {
+    ClearOutput(out);
+    if (!PrepareStatus(status) || !HasStructSize(installation) || installation->Reserved || !node || !out)
+        return BML_ERROR_INVALID_PARAMETER;
+    return InSubmission(session, submission, status,
+        [&](ModContext &context, const SessionOwner &owner, std::uintptr_t id, Status &result) {
+            Installations::SymbolRef selected;
+            if (!ReadNodeRef(*node, selected, result))
+                return ReadFailure(result);
+            BML::Behavior::Internal::ObjectRef found;
+            result = context.BehaviorInstallations().ResolveInstallationNode(
+                owner, id, ReadInstallation(*installation), selected, found);
+            if (result)
+                *out = PublicRef(found);
+            return ResultCode(result);
+        });
+}
+
+int BML_BEHAVIOR_CALL ReadSubmissionBindings(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    std::uint64_t *out, std::uint32_t capacity, std::uint32_t *count,
+    BML_BehaviorStatus *status) {
+    ClearOutput(count);
+    if (!PrepareStatus(status) || !count || (capacity && !out))
+        return BML_ERROR_INVALID_PARAMETER;
+    return InSubmission(session, submission, status,
+        [&](ModContext &context, const SessionOwner &owner, std::uintptr_t id, Status &result) {
+            std::vector<std::uint64_t> bindings;
+            result = context.BehaviorInstallations().ReadSubmissionBindings(owner, id, bindings);
+            if (!result)
+                return ResultCode(result);
+            *count = static_cast<std::uint32_t>(bindings.size());
+            if (capacity < *count)
+                return BML_ERROR_BUFFER_TOO_SMALL;
+            for (std::uint32_t i = 0; i < *count; ++i)
+                out[i] = bindings[i];
+            return BML_OK;
+        });
+}
+
+int BML_BEHAVIOR_CALL ReadInstallationValue(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    const BML_BehaviorInstallation *installation, const BML_BehaviorPortRef *port,
+    BML_BehaviorGraphValue *value, void *payload, std::uint32_t capacity,
+    std::uint32_t *size, BML_BehaviorStatus *status) {
+    ClearRecord(value);
+    ClearOutput(size);
+    if (!PrepareStatus(status) || !HasStructSize(installation) || installation->Reserved || !port ||
+        !HasStructSize(value) || !size || (capacity && !payload))
+        return BML_ERROR_INVALID_PARAMETER;
+    return InSubmission(session, submission, status,
+        [&](ModContext &context, const SessionOwner &owner, std::uintptr_t id, Status &result) {
+            Installations::PortQuery query;
+            if (!ReadPortQuery(*port, query, result))
+                return ReadFailure(result, BML_ERROR_INVALID_PARAMETER);
+            GraphValue read;
+            result = context.BehaviorInstallations().ReadInstallation(
+                owner, id, ReadInstallation(*installation), query, read);
+            if (!result)
+                return ResultCode(result);
+            return WriteGraphValueResult(read, value, payload, capacity, size);
+        });
+}
+
+int WriteSubmissionValue(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    const BML_BehaviorInstallation *installation, const BML_BehaviorPortRef *port,
+    const BML_BehaviorValue *value, BML_BehaviorStatus *status) {
+    if (!PrepareStatus(status) || !port || !value)
+        return BML_ERROR_INVALID_PARAMETER;
+    return InSubmission(session, submission, status,
+        [&](ModContext &context, const SessionOwner &owner, std::uintptr_t id, Status &result) {
+            Installations::PortQuery query;
+            Parameter::Binding binding;
+            if (!ReadPortQuery(*port, query, result) ||
+                !ReadValue(*value, context, binding, result))
+                return ReadFailure(result, BML_ERROR_INVALID_PARAMETER);
+            auto &edits = context.BehaviorInstallations();
+            result = installation
+                ? edits.WriteInstallation(owner, id, ReadInstallation(*installation), query, binding)
+                : edits.SetInputs(owner, id, {&query, 1}, binding);
+            return ResultCode(result);
+        });
+}
+
+int BML_BEHAVIOR_CALL WriteInstallationValue(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    const BML_BehaviorInstallation *installation, const BML_BehaviorPortRef *port,
+    const BML_BehaviorValue *value, BML_BehaviorStatus *status) {
+    if (!PrepareStatus(status) || !HasStructSize(installation) || installation->Reserved)
+        return BML_ERROR_INVALID_PARAMETER;
+    return WriteSubmissionValue(session, submission, installation, port, value, status);
+}
+
+int BML_BEHAVIOR_CALL SetSubmissionInput(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    const BML_BehaviorPortRef *port, const BML_BehaviorValue *value,
+    BML_BehaviorStatus *status) {
+    return WriteSubmissionValue(session, submission, nullptr, port, value, status);
+}
+
+int BML_BEHAVIOR_CALL SetSubmissionInputs(
+    BML_BehaviorSession session, BML_BehaviorSubmission submission,
+    const BML_BehaviorPortRef *ports, std::uint32_t count,
+    const BML_BehaviorValue *value, BML_BehaviorStatus *status) {
+    if (!PrepareStatus(status) || !ports || !count || !value)
+        return BML_ERROR_INVALID_PARAMETER;
+    return InSubmission(session, submission, status,
+        [&](ModContext &context, const SessionOwner &owner, std::uintptr_t id, Status &result) {
+            Parameter::Binding binding;
+            if (!ReadValue(*value, context, binding, result))
+                return ReadFailure(result, BML_ERROR_INVALID_PARAMETER);
+            std::vector<Installations::PortQuery> queries(count);
+            for (std::size_t i = 0; i < count; ++i) {
+                if (!ReadPortQuery(ports[i], queries[i], result))
+                    return ReadFailure(result, BML_ERROR_INVALID_PARAMETER);
+            }
+            result = context.BehaviorInstallations().SetInputs(owner, id, queries, binding);
+            return ResultCode(result);
+        });
+}
+
+bool ReadSlotSourceMode(std::uint32_t raw, SlotSource &out) noexcept {
+    switch (raw) {
+    case BML_BEHAVIOR_SOURCE_REAL:
+        out = SlotSource::Real;
+        return true;
+    case BML_BEHAVIOR_SOURCE_DIRECT:
+        out = SlotSource::Direct;
+        return true;
+    case BML_BEHAVIOR_SOURCE_SHARED:
+        out = SlotSource::Shared;
+        return true;
+    case BML_BEHAVIOR_SOURCE_DESTINATION:
+        out = SlotSource::Destination;
+        return true;
+    default:
+        return false;
+    }
+}
+
+int BML_BEHAVIOR_CALL ReadNodeState(
+    BML_BehaviorSession session,
+    BML_ObjectRef node,
+    std::uint64_t expectedLayoutGeneration,
+    std::uint32_t querySlotKind,
+    std::int32_t querySlotIndex,
+    BML_BehaviorNodeState *outState,
+    BML_BehaviorStatus *status) {
+    ClearRecord(outState);
+    if (!PrepareStatus(status) || !HasStructSize(outState))
+        return BML_ERROR_INVALID_PARAMETER;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
+    std::optional<PortQuery> query;
+    if (querySlotKind == BML_BEHAVIOR_SLOT_IN) {
+        query = PortQuery{SlotKind::Input, querySlotIndex};
+    } else if (querySlotKind == BML_BEHAVIOR_SLOT_OUT) {
+        query = PortQuery{SlotKind::Output, querySlotIndex};
+    } else if (querySlotKind != 0) {
+        return BML_ERROR_INVALID_PARAMETER;
+    }
+    if (query && query->Index < 0)
+        return BML_ERROR_INVALID_PARAMETER;
+
+    return Enter(status, [&](ModContext &context, Status &result) {
+        if (query && expectedLayoutGeneration == 0) {
+            result = InvalidValue(
+                "An indexed Behavior port query requires its Layout generation.");
+            return BML_ERROR_INVALID_PARAMETER;
+        }
+        CKBehavior *native = ReadBehavior(node, context, result);
+        if (!native)
+            return BML_ERROR_OBJECT_INVALID;
+        LiveNodeState state;
+        result = context.BehaviorSessions().ReadNodeState(
+            SessionId(session), native, expectedLayoutGeneration, query, state);
+        if (!result)
+            return ResultCode(result);
+        *outState = {};
+        outState->StructSize = sizeof(*outState);
+        outState->Active = state.Active ? 1u : 0u;
+        outState->InputCount = state.InputCount;
+        outState->OutputCount = state.OutputCount;
+        outState->ActiveInputsMask = state.ActiveInputsMask;
+        outState->ActiveOutputsMask = state.ActiveOutputsMask;
+        outState->LayoutGeneration = state.LayoutGeneration;
+        outState->QuerySlotActive = state.QuerySlotActive ? 1u : 0u;
+        return BML_OK;
+    });
+}
+
+int BML_BEHAVIOR_CALL ActivateNode(
+    BML_BehaviorSession session,
+    const BML_BehaviorActivateRequest *request,
+    BML_BehaviorStatus *status) {
+    if (!PrepareStatus(status) || !HasStructSize(request))
+        return BML_ERROR_INVALID_PARAMETER;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
+    const std::uint32_t knownFlags = BML_BEHAVIOR_ACTIVATE_NODE |
+                                     BML_BEHAVIOR_ACTIVATE_PARENT |
+                                     BML_BEHAVIOR_ACTIVATE_SCENE_RESET;
+    if ((request->Flags & ~knownFlags) != 0 || request->InputIndex < -1)
+        return BML_ERROR_INVALID_PARAMETER;
+    if (request->Flags == 0 && request->InputIndex < 0)
+        return BML_ERROR_INVALID_PARAMETER;
+
+    return Enter(status, [&](ModContext &context, Status &result) {
+        if (request->InputIndex >= 0 && request->LayoutGeneration == 0) {
+            result = InvalidValue(
+                "An indexed Behavior input activation requires its Layout generation.");
+            return BML_ERROR_INVALID_PARAMETER;
+        }
+        CKBehavior *native = ReadBehavior(request->Node, context, result);
+        if (!native)
+            return BML_ERROR_OBJECT_INVALID;
+        ActivateRequest decoded;
+        decoded.LayoutGeneration = request->LayoutGeneration;
+        decoded.InputIndex = request->InputIndex;
+        decoded.ActivateNode = (request->Flags & BML_BEHAVIOR_ACTIVATE_NODE) != 0;
+        decoded.ActivateParent = (request->Flags & BML_BEHAVIOR_ACTIVATE_PARENT) != 0;
+        decoded.ActivateSceneReset = (request->Flags & BML_BEHAVIOR_ACTIVATE_SCENE_RESET) != 0;
+        result = context.BehaviorSessions().ActivateNode(
+            SessionId(session), native, decoded);
+        return ResultCode(result);
+    });
+}
+
+int DecodeLiveSlotTarget(
+    const BML_BehaviorSlotTarget &wire,
+    ModContext &context,
+    CKBehavior *&outNative,
+    SlotTarget &outTarget,
+    Status &result) {
+    outNative = nullptr;
+    outTarget = SlotTarget{};
+    SlotKind kind;
+    if (!ReadDataSlotKind(wire.SlotKind, kind))
+        return BML_ERROR_INVALID_PARAMETER;
+    if (!ReadSlotSourceMode(wire.SourceMode, outTarget.Source))
+        return BML_ERROR_INVALID_PARAMETER;
+    if (wire.Slot.Kind == BML_BEHAVIOR_SELECTOR_INDEX &&
+        wire.LayoutGeneration == 0) {
+        result = InvalidValue(
+            "An indexed graph port requires its Layout generation.");
+        return BML_ERROR_INVALID_PARAMETER;
+    }
+    if (!ReadSelector(wire.Slot, kind, CKGUID(), outTarget.Selector, result))
+        return BML_ERROR_INVALID_PARAMETER;
+    outNative = ReadBehavior(wire.Node, context, result);
+    if (!outNative)
+        return BML_ERROR_OBJECT_INVALID;
+    outTarget.LayoutGeneration = wire.LayoutGeneration;
+    outTarget.DestinationIndex = wire.DestinationIndex;
+    return BML_OK;
+}
+
+int BML_BEHAVIOR_CALL ReadSlotValue(
+    BML_BehaviorSession session,
+    const BML_BehaviorSlotTarget *target,
+    BML_BehaviorGraphValue *value,
+    void *payload,
+    std::uint32_t payloadCapacity,
+    std::uint32_t *outPayloadSize,
+    BML_BehaviorStatus *status) {
+    ClearRecord(value);
+    ClearOutput(outPayloadSize);
+    if (!PrepareStatus(status) || !HasStructSize(target) ||
+        !HasStructSize(value) || !outPayloadSize ||
+        (payloadCapacity && !payload) || target->Flags != 0) {
+        return BML_ERROR_INVALID_PARAMETER;
+    }
+
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
+    return Enter(status, [&](ModContext &context, Status &result) {
+        CKBehavior *native = nullptr;
+        SlotTarget decoded;
+        const int decodeCode = DecodeLiveSlotTarget(
+            *target, context, native, decoded, result);
+        if (decodeCode != BML_OK)
+            return decodeCode;
+        GraphValue graphValue;
+        result = context.BehaviorSessions().ReadSlotValue(
+            SessionId(session), native, decoded, graphValue);
+        if (!result)
+            return ResultCode(result);
+        return WriteGraphValueResult(graphValue, value, payload,
+                                     payloadCapacity, outPayloadSize);
+    });
+}
+
+int BML_BEHAVIOR_CALL WriteSlotValue(
+    BML_BehaviorSession session,
+    const BML_BehaviorSlotTarget *target,
+    const BML_BehaviorValue *value,
+    BML_BehaviorStatus *status) {
+    if (!PrepareStatus(status) || !HasStructSize(target) ||
+        !HasStructSize(value))
+        return BML_ERROR_INVALID_PARAMETER;
+    if (!session)
+        return BML_ERROR_INVALID_HANDLE;
+    if ((target->Flags & ~std::uint32_t{BML_BEHAVIOR_WRITE_PROPAGATE}) != 0)
+        return BML_ERROR_INVALID_PARAMETER;
+
+    return Enter(status, [&](ModContext &context, Status &result) {
+        CKBehavior *native = nullptr;
+        SlotTarget decoded;
+        const int decodeCode = DecodeLiveSlotTarget(
+            *target, context, native, decoded, result);
+        if (decodeCode != BML_OK)
+            return decodeCode;
+        Parameter::Binding binding;
+        if (!ReadValue(*value, context, binding, result))
+            return ReadFailure(result, BML_ERROR_INVALID_PARAMETER);
+        const bool propagate = (target->Flags & BML_BEHAVIOR_WRITE_PROPAGATE) != 0;
+        result = context.BehaviorSessions().WriteSlotValue(
+            SessionId(session), native, decoded, propagate, binding);
+        return ResultCode(result);
+    });
+}
+
+const BML_BehaviorInterfaceV2 kBehaviorInterface = {
+    BML_IFACE_HEADER(BML_BehaviorInterfaceV2, BML_BEHAVIOR_INTERFACE_ID,
                      BML_BEHAVIOR_INTERFACE_MAJOR,
                      BML_BEHAVIOR_INTERFACE_MINOR),
     &OpenSession,
@@ -1327,6 +1985,23 @@ const BML_BehaviorInterface kBehaviorInterface = {
     &WritePlanInstanceValue,
     &ValidateBlock,
     &AttachHook,
+    &SubmitEdit,
+    &ReadSubmission,
+    &CloseSubmission,
+    &FindInstallation,
+    &ReadInstallationValue,
+    &WriteInstallationValue,
+    &SetSubmissionInput,
+    &SetSubmissionInputs,
+    &SetSubmissionEnabled,
+    &ReplaceSubmission,
+    &ListInstallations,
+    &ResolveInstallationNode,
+    &ReadSubmissionBindings,
+    &ReadNodeState,
+    &ActivateNode,
+    &ReadSlotValue,
+    &WriteSlotValue,
 };
 
 } // namespace
@@ -1334,7 +2009,7 @@ const BML_BehaviorInterface kBehaviorInterface = {
 
 namespace BML::Api {
 
-const BML_BehaviorInterface &BehaviorInterface() noexcept {
+const BML_BehaviorInterfaceV2 &BehaviorInterface() noexcept {
     return Behavior::kBehaviorInterface;
 }
 

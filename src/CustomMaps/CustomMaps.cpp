@@ -173,7 +173,7 @@ void CustomMaps::OnLoad(IBML &bml, ILogger &logger,
     m_Logger = &logger;
     m_Staging.Initialize(gameDirectory, tempDirectory);
     m_MapsDirectory = utils::CombinePathW(loaderDirectory, L"Maps");
-    auto behavior = Behavior::Session::Open("BML");
+    auto behavior = Behavior::Session::Open(reinterpret_cast<uintptr_t>(bml.FindMod("BML")));
     if (behavior) {
         m_Behavior = behavior.Take();
         InstallLevelLoader();

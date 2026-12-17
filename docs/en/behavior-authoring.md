@@ -1,42 +1,43 @@
 # Behavior authoring
 
-`BML/Behavior.hpp` is the stable C++ interface for Native Mods that use Virtools Behaviors. It can create and execute registered Building Blocks whose parameters use supported value domains, create a top-level Script graph, and inspect or edit Behavior graphs. `BML/Behavior.h` exposes the stable `bml.behavior 1.0` C seam; C++ authors normally do not need its wire DTOs. This interface supports Win32 Native C++ Mods only and does not support Win64.
+`BML/Behavior.hpp` is the stable C++ interface for Native Mods that use Virtools Behaviors. It can create and execute registered Building Blocks whose parameters use supported value domains, create a top-level Script graph, and inspect or edit Behavior graphs. `BML/Behavior.h` exposes the stable `bml.behavior.v2 2.1` C seam; C++ authors normally do not need its wire DTOs. This interface supports Win32 Native C++ Mods only and does not support Win64.
 
-The domain types in `BML::Behavior` and the 1.0 C function table in `BML/Behavior.h` are public APIs. `BML::Behavior::Detail` contains the header-only implementation; Mods must not name it directly, and it carries no source-compatibility guarantee.
+The domain types in `BML::Behavior` and the 2.1 C function table in `BML/Behavior.h` are public APIs. `BML::Behavior::Detail` contains the header-only implementation; Mods must not name it directly, and it carries no source-compatibility guarantee.
 
 ### Where the C seam fits
 
-`BML/Behavior.h` is the complete low-level interface, not a partial transport format for the C++ facade. Prototype discovery, Block execution, Frame reads, Graph inspection, Watches, Scripts, Patches, and Plans all use the same 1.0 function table. The C++ facade calls that table and does not rely on private DLL entry points. A C translation unit can therefore use the module without including Virtools or C++ Behavior headers:
+`BML/Behavior.h` is the complete low-level interface, not a partial transport format for the C++ facade. Prototype discovery, Block execution, Frame reads, Graph inspection, Watches, Scripts, Patches, and Plans all use the same 2.1 function table. The C++ facade calls that table and does not rely on private DLL entry points. A C translation unit can therefore use the module without including Virtools or C++ Behavior headers:
+
+The old `bml.behavior` 1.0 interface has been removed. Migrate and rebuild Mods that use it. On 0.3.x a DLL registering one Mod can pass zero or call `Session::Open()`. For multiple Mods in one DLL, pass `reinterpret_cast<uintptr_t>(static_cast<IMod *>(this))`. The loader checks the registered owner and calling DLL.
 
 ```c
 #include <BML/Behavior.h>
 
-static void UseBehavior(void) {
+static void UseBehavior(BML_ModContextHandle ctx) {
     const void *found = NULL;
-    const BML_BehaviorInterface *behavior;
+    const BML_BehaviorInterfaceV2 *behavior;
     BML_BehaviorStatus status = {0};
     BML_BehaviorSession session = NULL;
-    BML_BehaviorString owner = {NULL, 0};
 
     if (BML_GetInterface(BML_BEHAVIOR_INTERFACE_ID,
                          BML_BEHAVIOR_INTERFACE_MAJOR, &found) != BML_OK)
         return;
-    behavior = (const BML_BehaviorInterface *) found;
-    if (!BML_BEHAVIOR_HAS_1_0(behavior))
+    behavior = (const BML_BehaviorInterfaceV2 *) found;
+    if (!BML_BEHAVIOR_HAS_2_1(behavior))
         return;
 
     status.StructSize = sizeof(status);
-    if (behavior->OpenSession(owner, &session, &status) != BML_OK)
+    if (behavior->OpenSession(ctx, &session, &status) != BML_OK)
         return;
 
-    /* Discover a Prototype and use the rest of the 1.0 table here. */
+    /* Discover a Prototype and use the rest of the Behavior table here. */
     behavior->CloseSession(session);
 }
 ```
 
-Initialize `StructSize` in every record that contains it. The layouts of all 1.0 data records are fixed. Later minor versions may append function pointers to `BML_BehaviorInterface`; new data uses a newly named record instead of extending an existing one.
+Initialize `StructSize` in every record that contains it. The layouts of all 2.1 data records are fixed. Later minor versions may append function pointers to `BML_BehaviorInterfaceV2`; new data uses a newly named record instead of extending an existing one.
 
-Input strings and arrays are borrowed only for the call. Variable-size Frame, Graph, and Layout reads either write the complete result or report the required buffer size. Use `BML_BEHAVIOR_HAS_1_0` for the full 1.0 API and `BML_IFACE_HAS` for members added later.
+Input strings and arrays are borrowed only for the call. Variable-size Frame, Graph, and Layout reads either write the complete result or report the required buffer size. Use `BML_BEHAVIOR_HAS_2_1` for the full 2.1 API and `BML_IFACE_HAS` for members added later.
 
 All text crosses the table as UTF-8. The Loader converts names and string values bound for Virtools to the engine's active code page, and converts all text it returns, status messages included, back to UTF-8. Text that the code page cannot represent is passed on as its UTF-8 bytes. BML identifiers such as owner, Patch, and Plan names stay UTF-8 throughout.
 
@@ -78,6 +79,57 @@ Choose the entry point by the lifetime of the work:
 | Use a known retail BB with typed options | `Behavior/Blocks/*.hpp` | An ordinary `Block` |
 
 The rest of this guide follows that order: BB execution first, graph reading and creation next, then graph edits and their lifetime.
+
+## Apply graph edits
+
+New Mods use `Session::Apply(name, ownership, On(target, edit))` with a logical `Graph` snapshot or a `Scripts::One/Each` selector. An exact batch applies to the indicated graphs together. During an `OnLoadScript` callback, exact edits targeting the newly loaded script or its subgraphs publish synchronously so subsequent `SetInput` updates and sibling Mods observe the applied graph immediately; edits targeting unrelated or executing graphs defer to the next safe point. After publication, each graph-owned installation lives with its own target graph. A Script selector reconciles each matching instance independently, including after a world reload. A submission exposes apply and recovery failures separately. The loader restores the affected graph when publication fails.
+
+Ownership determines what happens when the submission closes.
+
+- `EditOwnership::Submission` retires its installations and stops admitting callbacks immediately. Graph teardown runs at a safe point. Use this for Edits that contain Hooks or other Mod callbacks.
+- `EditOwnership::Graph` lets published edits live until their graph disappears. Closing a Script submission stops selecting new instances. Closing a queued exact edit lets it reach its safe point before releasing the submission.
+
+Use `Find(graph)` to pick a current installation or `Find()` when exactly one can match. Receipts become stale after closure or when the underlying graph installation changes. Use `Installation::Read/Set` for one installation and `SetInput` for an authored Local whose value should persist into future installations. `SetInput` requires an owned literal that matches the Local's declared type.
+
+```cpp
+namespace Behavior = BML::Behavior;
+
+Behavior::Edit edit;
+auto root = edit.Root();
+auto input = root.AppendLocal("Enabled", CKPGUID_BOOL);
+root.Set(input, true);
+auto result = session.Apply(
+    "My edit", Behavior::EditOwnership::Submission,
+    Behavior::On(Behavior::Scripts::One("Levelinit_build"), edit));
+if (result) {
+    auto submission = result.Take();
+    auto updated = submission.SetInput(input, false);
+    if (updated) {
+        auto installation = submission.Find();
+        if (installation) {
+            auto observed = installation->Read(input);
+            // Use the observed value while this installation is current.
+        }
+    }
+    // Retain the submission for as long as the selection should reconcile.
+}
+```
+
+Submission-owned edits can start disabled with `ApplyOptions{.Enabled = false}`.
+`Submission::SetEnabled(false)` restores current installations at a safe point
+and retains the definition and its inputs. Re-enabling uses the same handle.
+Requesting enable again for a Script submission retries failed instances and
+preserves healthy installations. The last enable request before a safe point wins.
+`Replace` changes the definition on the same submission, preserving its unchanged
+installation prefix. If the candidate fails, the loader restores the previous
+definition and its symbols and inputs. `Info()` reports the requested enable
+state, installation state, and separate apply and recovery failures.
+`Installations()` lists live installations, and `Installation::Resolve` maps
+an authored node to an object reference.
+
+AngelScript uses `edit.Apply(name, graph, ownership)` or
+`edit.Apply(name, script, ownership, each)`, with overloads that accept an
+explicit `enabled` argument. C clients can use `SubmitEdit`. Patch and Plan use the same submission and recovery implementation.
 
 ## 2. Open a Session
 
@@ -334,7 +386,44 @@ later incompatible Layout.
 
 `Logical()` rereads the author-visible graph; `Live()` rereads the physical CK graph. Logical view keeps explicit Add and Flow edits, hides the exact infrastructure installed by Tap, Before, After, and Splice, and restores a splice anchor's logical endpoints. A graph fingerprint covers native identities, priorities, layouts, parameter operations, Link topology, child scheduling order, and each source IO's Link traversal order. The order of the graph's own Link collection only feeds CK2's activation flags, so the fingerprint leaves it out. Patch journals restore child scheduling order and source IO traversal order exactly. A native graph whose source IO reaches a Link owned by another graph is rejected rather than published. If foreign code changes a claimed after-image, Apply reports `GraphChanged`; Close reports `RevertConflict` before changing the graph.
 
-`Graph::Read` follows stored, direct, and shared sources without evaluating a Parameter Operation. Operation values are reported as indeterminate.
+`Graph::Read` follows stored, direct, and shared sources without evaluating a Parameter Operation. Operation values are reported as indeterminate. `ObservedValue::As<T>()` extracts typed values (`bool`, `int32_t`, `float`, `std::string`, `BML_Vec*`, `VxVector`, `VxMatrix`, `ObjectRef`, etc.) with explicit type-mismatch errors instead of manual `std::get_if` boilerplate, and `Value::Key(...)` constructs a `CKPGUID_KEY`-typed literal.
+
+When a graph legitimately has multiple child Nodes with the same name or multiple outgoing links, use the ordered static queries on `Graph`:
+
+- `FindFirst(name|selector, prototype)` and `FindNth(name, occurrence, prototype)` return the first or N-th matching direct child in the graph's native child order.
+- `VisitNodes(recursive, visitor)` traverses direct children in order (and, when `recursive` is true, inspects each graph-backed child in post-order before invoking `visitor` on the child node itself); returning `false` from a bool-returning visitor stops traversal early. `FindFirstRecursive(name, prototype)` builds on this traversal.
+- `FindNextLink(source, targetName, sourceOutIndex, targetInIndex)` and `FindNext(...)` return the first matching outgoing link or target node in outgoing link order, including overloads starting from a `Port` (such as `graph.FindNext(graph.Root().In(0))`).
+
+### Checked live node and slot access
+
+A `Graph` snapshot is immutable and captures values at inspection time. When a Mod needs per-frame activity checks, imperative activation, or live parameter reads and writes on existing game nodes (backed by `bml.behavior.v2 2.1`, checkable in C via `BML_BEHAVIOR_HAS_2_1`), obtain lightweight handles from the snapshot:
+
+```cpp
+auto node = graph->FindFirst("TT Set Dynamic Position");
+auto liveDynPos = node->Live(); // BML::Behavior::LiveNode
+auto sectorSlot = nextNode->Pout(0).Destination(0); // BML::Behavior::LiveSlot
+
+if (auto state = liveDynPos.ReadState(session, SlotKind::Out, 1); state && state->Active) {
+    // state->QuerySlotActive holds the exact Out(1) active state (even beyond port 63).
+}
+auto sector = sectorSlot.ReadAs<std::int32_t>(session);
+if (!sector)
+    return;
+auto written = sectorSlot.Write(session, sector.Value() + 1);
+if (!written)
+    return;
+auto activated = liveDynPos.ActivateInput(session, 0, /*activateNode=*/true);
+if (!activated) {
+    if (auto restored = sectorSlot.Write(session, sector.Value()); !restored)
+        GetLogger()->Warn("Could not restore the previous sector.");
+    return;
+}
+```
+
+- `LiveNode` (from `Node::Live()`, `LiveNode::FromNode(ref, layoutGen)`, or `LiveNode::FromScript(ref)`) exposes `ReadState(session)` (whole-node state, usable with `FromScript`), `ReadState(session, queryKind, queryIndex)` (indexed `In`/`Out` port query, requiring a non-zero `LayoutGeneration`), `IsActive`, `IsInputActive`, `IsOutputActive`, `Activate`, `ActivateInput(session, index, activateNode, activateParent)`, and `ActivateSceneReset` (for top-level scripts). Every call validates game-thread ownership, live world identity, layout generation, and IO bounds.
+- `LiveSlot` (from `Port::Live(SlotSource)` or `Port::Destination(index)`) exposes `Read`, `ReadAs<T>`, and `Write(session, value, propagate)`. `SlotSource` selects `Real` (default), `Direct`, `Shared`, or `Destination` (for `Pout` destinations). Writes to `CKParameterOperation` outputs are rejected with `SourceConflict`; `Pout` writes default to `propagate = false` (updating only that `Pout`) and propagate to destinations only when `propagate = true`.
+
+Check each live operation before changing gameplay state. Read and validate values before modifying scene objects or recording a checkpoint. When a write and activation form one operation, keep the previous value so you can restore it if activation fails.
 
 Watches sample a graph, Layout, or value once per game frame. Observation or callback failure retains the first `Status`, moves the Watch to `Failed`, and stops later callbacks. Deleting the watched graph or Node also fails the Watch; it never follows a later object that reuses the CK_ID. Samples compare by their stored bits, so a NaN value is not reported as a change on every frame.
 
@@ -746,4 +835,4 @@ apply/restore failure pair. Detailed failures are read only after
 Script scan, Edit resolution, native installation, or allocation on unchanged
 frames.
 
-The public interface exposes native Parameter Operations but does not add a second expression language over them. `bml.behavior 1.0` does not include third-party parameter-format registration, active Node replacement, or an exact DataChanged observer. Unsupported capabilities and Virtools parameter types fail explicitly; unknown values are never guessed to be arbitrary bytes. These are 1.0 scope boundaries, not implied support through an adjacent operation.
+The public interface exposes native Parameter Operations but does not add a second expression language over them. `bml.behavior.v2 2.1` does not include third-party parameter-format registration, active Node replacement, or an exact DataChanged observer. Unsupported capabilities and Virtools parameter types fail explicitly; unknown values are never guessed to be arbitrary bytes. These are 2.1 scope boundaries, not implied support through an adjacent operation.

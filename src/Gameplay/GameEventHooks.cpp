@@ -197,7 +197,7 @@ void GameEventHooks::OnLoad(IBML &bml, ILogger &logger) {
         return;
     }
 
-    auto opened = Behavior::Session::Open("BML");
+    auto opened = Behavior::Session::Open(reinterpret_cast<uintptr_t>(bml.FindMod("BML")));
     if (!opened) {
         RejectPlan(opened.GetStatus().Message.empty()
             ? "the Behavior interface is unavailable"

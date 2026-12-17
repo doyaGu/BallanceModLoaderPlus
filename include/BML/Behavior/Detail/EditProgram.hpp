@@ -93,12 +93,6 @@ struct PatchSymbols {
     std::uint32_t HandleLimit = 0;
 };
 
-struct PlanSymbols {
-    std::shared_ptr<EditProgram> Edit;
-    std::uint64_t Binding = 0;
-    std::uint32_t HandleLimit = 0;
-};
-
 struct PatchTarget {
     std::shared_ptr<SessionState> Session;
     BML_ObjectRef Graph{};
@@ -1105,7 +1099,7 @@ inline Result<Behavior::Script> Session::CreateScript(
     std::int32_t priority) const {
     if (!*this)
         return Result<Behavior::Script>::Failure(BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(m_State->Api, BML_BehaviorInterface, CreateScript) ||
+    if (!BML_IFACE_HAS(m_State->Api, BML_BehaviorInterfaceV2, CreateScript) ||
         !owner.Domain)
         return Result<Behavior::Script>::Failure(
             owner.Domain ? BML_ERROR_VERSION_MISMATCH
@@ -1335,7 +1329,7 @@ inline Result<BML_ObjectRef> Patch::ResolveHandle(
     const BML_BehaviorNodeRef &node) const {
     if (!*this)
         return Result<BML_ObjectRef>::Failure(BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                        ResolvePatchNode))
         return Result<BML_ObjectRef>::Failure(BML_ERROR_VERSION_MISMATCH);
     BML_ObjectRef reference{};
@@ -1583,20 +1577,45 @@ struct PlanWire {
 
 } // namespace Detail
 
+inline Result<const Detail::PatchSymbols *> Patch::PublishedSymbols(
+    const std::weak_ptr<Detail::EditProgram> &edit) const {
+    using Found = Result<const Detail::PatchSymbols *>;
+    const auto authored = edit.lock();
+    for (auto it = m_Edits.rbegin(); it != m_Edits.rend(); ++it) {
+        if (it->Edit != authored)
+            continue;
+        // A queued replacement can still fall back. The root symbol exists
+        // in every definition, including edits containing only Ports.
+        const bool hasOlder = std::any_of(std::next(it), m_Edits.rend(),
+            [&](const Detail::PatchSymbols &older) { return older.Edit == authored; });
+        if (hasOlder) {
+            BML_BehaviorNodeRef root{};
+            root.StructSize = sizeof(root);
+            root.Graph = root.Handle = BML_BEHAVIOR_EDIT_GRAPH;
+            root.Binding = it->Binding;
+            auto current = ResolveHandle(root);
+            if (!current) {
+                if (current.GetStatus().Error == Error::QueryNotFound)
+                    continue;
+                return Found::Failure(current.Code(), current.GetStatus());
+            }
+        }
+        return Found::Success(&*it);
+    }
+    return Found::Failure(BML_ERROR_INVALID_PARAMETER);
+}
+
 template <class Handle>
 Result<BML_ObjectRef> Patch::Resolve(const Handle &node) const {
     static_assert(std::is_same_v<std::decay_t<Handle>, Edit::Node>,
                   "A Behavior Patch resolves only an Edit::Node.");
     if (!*this)
         return Result<BML_ObjectRef>::Failure(BML_ERROR_INVALID_HANDLE);
-    const std::owner_less<std::weak_ptr<Detail::EditProgram>> before;
-    const auto symbols = std::find_if(
-        m_Edits.rbegin(), m_Edits.rend(), [&](const Detail::PatchSymbols &item) {
-            return !before(item.Edit, node.m_Edit) &&
-                   !before(node.m_Edit, item.Edit);
-        });
-    if (symbols == m_Edits.rend() || !node.m_Id ||
-        node.m_Id >= symbols->HandleLimit ||
+    const auto binding = PublishedSymbols(node.m_Edit);
+    if (!binding && binding.Code() != BML_ERROR_INVALID_PARAMETER)
+        return Result<BML_ObjectRef>::Failure(binding.Code(), binding.GetStatus());
+    const auto *symbols = binding ? binding.Value() : nullptr;
+    if (!symbols || !node.m_Id || node.m_Id >= symbols->HandleLimit ||
         node.m_Scope >= symbols->HandleLimit) {
         Status status;
         status.Error = Behavior::Error::GraphLocalityInvalid;
@@ -1620,14 +1639,11 @@ Result<BML_BehaviorPortRef> Patch::ResolvePort(const Handle &port) const {
                   "A Behavior Patch reads and writes only an Edit::Port.");
     if (!*this)
         return Result<BML_BehaviorPortRef>::Failure(BML_ERROR_INVALID_HANDLE);
-    const std::owner_less<std::weak_ptr<Detail::EditProgram>> before;
-    const auto symbols = std::find_if(
-        m_Edits.rbegin(), m_Edits.rend(), [&](const Detail::PatchSymbols &item) {
-            return !before(item.Edit, port.m_Edit) &&
-                   !before(port.m_Edit, item.Edit);
-        });
-    if (symbols == m_Edits.rend() || !port.m_Id ||
-        port.m_Id >= symbols->HandleLimit ||
+    const auto binding = PublishedSymbols(port.m_Edit);
+    if (!binding && binding.Code() != BML_ERROR_INVALID_PARAMETER)
+        return Result<BML_BehaviorPortRef>::Failure(binding.Code(), binding.GetStatus());
+    const auto *symbols = binding ? binding.Value() : nullptr;
+    if (!symbols || !port.m_Id || port.m_Id >= symbols->HandleLimit ||
         port.m_Scope >= symbols->HandleLimit) {
         Status status;
         status.Error = Behavior::Error::GraphLocalityInvalid;
@@ -1686,7 +1702,7 @@ inline Result<ObjectRef> Plan::Instance::Resolve(
     const Edit::Node &node) const {
     if (!*this)
         return Result<ObjectRef>::Failure(BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                        ResolvePlanInstanceNode))
         return Result<ObjectRef>::Failure(BML_ERROR_VERSION_MISMATCH);
     const std::weak_ptr<Detail::EditProgram> definition = m_Edit;
@@ -1726,7 +1742,7 @@ inline Result<std::vector<Plan::Instance>> Plan::Instances() const {
     if (!*this)
         return Result<std::vector<Plan::Instance>>::Failure(
             BML_ERROR_INVALID_HANDLE);
-    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterface,
+    if (!BML_IFACE_HAS(m_Session->Api, BML_BehaviorInterfaceV2,
                        ReadPlanInstances))
         return Result<std::vector<Plan::Instance>>::Failure(
             BML_ERROR_VERSION_MISMATCH);
@@ -1854,7 +1870,7 @@ inline Result<Patch> Session::Apply(
     if (!session || !session->Api || !session->Handle)
         return Result<Patch>::Failure(BML_ERROR_INVALID_HANDLE);
     if (name.empty() || targets.empty() ||
-        !BML_IFACE_HAS(session->Api, BML_BehaviorInterface, ReplacePatch))
+        !BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2, ReplacePatch))
         return Result<Patch>::Failure(
             name.empty() || targets.empty() ? BML_ERROR_INVALID_PARAMETER
                                              : BML_ERROR_VERSION_MISMATCH);
@@ -1901,7 +1917,7 @@ inline Result<Plan> Session::Plan(
     if (!m_State || !m_State->Api || !m_State->Handle)
         return Result<Behavior::Plan>::Failure(BML_ERROR_INVALID_HANDLE);
     if (name.empty() || rules.empty() ||
-        !BML_IFACE_HAS(m_State->Api, BML_BehaviorInterface, ReplacePlan))
+        !BML_IFACE_HAS(m_State->Api, BML_BehaviorInterfaceV2, ReplacePlan))
         return Result<Behavior::Plan>::Failure(
             name.empty() || rules.empty() ? BML_ERROR_INVALID_PARAMETER
                                           : BML_ERROR_VERSION_MISMATCH);
@@ -1942,7 +1958,7 @@ inline Result<Plan> Session::Plan(
 
 inline Result<PatchInfo> Patch::SetActive(bool active) {
     if (!*this || !BML_IFACE_HAS(
-            m_Session->Api, BML_BehaviorInterface, SetPatchActive))
+            m_Session->Api, BML_BehaviorInterfaceV2, SetPatchActive))
         return Result<PatchInfo>::Failure(
             *this ? BML_ERROR_VERSION_MISMATCH : BML_ERROR_INVALID_HANDLE);
     BML_BehaviorPatchInfo wire{};
@@ -1963,7 +1979,7 @@ inline Result<PatchInfo> Patch::Disable() { return SetActive(false); }
 inline Result<PatchInfo> Patch::Replace(
     std::vector<Detail::PatchTarget> targets) {
     if (!*this || targets.empty() || !BML_IFACE_HAS(
-            m_Session->Api, BML_BehaviorInterface, ReplacePatch))
+            m_Session->Api, BML_BehaviorInterfaceV2, ReplacePatch))
         return Result<PatchInfo>::Failure(
             !*this ? BML_ERROR_INVALID_HANDLE :
             targets.empty() ? BML_ERROR_INVALID_PARAMETER
@@ -2011,7 +2027,7 @@ inline Result<PatchInfo> Patch::Replace(
 
 inline Result<PlanInfo> Plan::SetActive(bool active) {
     if (!*this || !BML_IFACE_HAS(
-            m_Session->Api, BML_BehaviorInterface, SetPlanActive))
+            m_Session->Api, BML_BehaviorInterfaceV2, SetPlanActive))
         return Result<PlanInfo>::Failure(
             *this ? BML_ERROR_VERSION_MISMATCH : BML_ERROR_INVALID_HANDLE);
     BML_BehaviorPlanInfo wire{};
@@ -2032,7 +2048,7 @@ inline Result<PlanInfo> Plan::Disable() { return SetActive(false); }
 inline Result<PlanInfo> Plan::Replace(
     std::vector<Detail::PlanRule> rules) {
     if (!*this || rules.empty() || !BML_IFACE_HAS(
-            m_Session->Api, BML_BehaviorInterface, ReplacePlan))
+            m_Session->Api, BML_BehaviorInterfaceV2, ReplacePlan))
         return Result<PlanInfo>::Failure(
             !*this ? BML_ERROR_INVALID_HANDLE :
             rules.empty() ? BML_ERROR_INVALID_PARAMETER

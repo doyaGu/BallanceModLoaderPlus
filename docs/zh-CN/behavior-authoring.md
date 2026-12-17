@@ -1,42 +1,43 @@
 # Behavior 编写
 
-`BML/Behavior.hpp` 是 Native Mod 使用 Virtools Behavior 的稳定 C++ interface。它能创建和执行使用受支持参数类型的已注册 Building Block、从零创建顶层 Script graph，也能读取和修改 Behavior graph。`BML/Behavior.h` 是稳定的 `bml.behavior 1.0` C seam；一般 C++ 作者不需要直接操作其中的 wire DTO。该 interface 只支持 Win32 Native C++ Mod，不支持 Win64。
+`BML/Behavior.hpp` 是 Native Mod 使用 Virtools Behavior 的稳定 C++ interface。它能创建和执行使用受支持参数类型的已注册 Building Block、从零创建顶层 Script graph，也能读取和修改 Behavior graph。`BML/Behavior.h` 是稳定的 `bml.behavior.v2 2.1` C seam；一般 C++ 作者不需要直接操作其中的 wire DTO。该 interface 只支持 Win32 Native C++ Mod，不支持 Win64。
 
-`BML::Behavior` 中的领域类型和 `BML/Behavior.h` 中的 1.0 C function table 是公开接口。`BML::Behavior::Detail` 只承载 header-only 实现；Mod 不应直接引用其中的名称，其源码兼容性不作保证。
+`BML::Behavior` 中的领域类型和 `BML/Behavior.h` 中的 2.1 C function table 是公开接口。`BML::Behavior::Detail` 只承载 header-only 实现；Mod 不应直接引用其中的名称，其源码兼容性不作保证。
 
 ### C seam 的位置
 
-`BML/Behavior.h` 是完整的底层 interface，不是 C++ facade 的残缺传输格式。Prototype 查询、Block 执行、Frame 读取、Graph 检查、Watch、Script、Patch 和 Plan 都通过同一张 1.0 function table 提供；C++ facade 也只调用这张表，不使用私有 DLL 入口。因此，一个 C 翻译单元可以在不包含 Virtools header 或 C++ Behavior header 的情况下直接使用它：
+`BML/Behavior.h` 是完整的底层 interface，不是 C++ facade 的残缺传输格式。Prototype 查询、Block 执行、Frame 读取、Graph 检查、Watch、Script、Patch 和 Plan 都通过同一张 2.1 function table 提供；C++ facade 也只调用这张表，不使用私有 DLL 入口。因此，一个 C 翻译单元可以在不包含 Virtools header 或 C++ Behavior header 的情况下直接使用它：
+
+旧版 `bml.behavior` 1.0 已移除。使用它的 Mod 需要迁移并重新编译。0.3.x 中，若 DLL 只注册一个 Mod，可传入 0 或调用 `Session::Open()`。同一 DLL 注册多个 Mod 时，传入 `reinterpret_cast<uintptr_t>(static_cast<IMod *>(this))`。加载器会核对注册记录和调用方 DLL。
 
 ```c
 #include <BML/Behavior.h>
 
-static void UseBehavior(void) {
+static void UseBehavior(BML_ModContextHandle ctx) {
     const void *found = NULL;
-    const BML_BehaviorInterface *behavior;
+    const BML_BehaviorInterfaceV2 *behavior;
     BML_BehaviorStatus status = {0};
     BML_BehaviorSession session = NULL;
-    BML_BehaviorString owner = {NULL, 0};
 
     if (BML_GetInterface(BML_BEHAVIOR_INTERFACE_ID,
                          BML_BEHAVIOR_INTERFACE_MAJOR, &found) != BML_OK)
         return;
-    behavior = (const BML_BehaviorInterface *) found;
-    if (!BML_BEHAVIOR_HAS_1_0(behavior))
+    behavior = (const BML_BehaviorInterfaceV2 *) found;
+    if (!BML_BEHAVIOR_HAS_2_1(behavior))
         return;
 
     status.StructSize = sizeof(status);
-    if (behavior->OpenSession(owner, &session, &status) != BML_OK)
+    if (behavior->OpenSession(ctx, &session, &status) != BML_OK)
         return;
 
-    /* Discover a Prototype and use the rest of the 1.0 table here. */
+    /* Discover a Prototype and use the rest of the Behavior table here. */
     behavior->CloseSession(session);
 }
 ```
 
-每个带 `StructSize` 的结构都应先填写该字段。1.0 的数据结构布局不再改变；后续次版本可以在 `BML_BehaviorInterface` 末尾追加函数指针，需要更多数据时则新增结构类型，不扩展现有结构。
+每个带 `StructSize` 的结构都应先填写该字段。2.1 的数据结构布局不再改变；后续次版本可以在 `BML_BehaviorInterfaceV2` 末尾追加函数指针，需要更多数据时则新增结构类型，不扩展现有结构。
 
-输入字符串和数组只在调用期间借用。Frame、Graph 和 Layout 的变长读取要么写入完整结果，要么只报告所需缓冲区大小。完整 1.0 API 使用 `BML_BEHAVIOR_HAS_1_0` 检查，后续新增成员使用 `BML_IFACE_HAS`。
+输入字符串和数组只在调用期间借用。Frame、Graph 和 Layout 的变长读取要么写入完整结果，要么只报告所需缓冲区大小。完整 2.1 API 使用 `BML_BEHAVIOR_HAS_2_1` 检查，后续新增成员使用 `BML_IFACE_HAS`。
 
 经过函数表的文本一律是 UTF-8。Loader 把要交给 Virtools 的名称和字符串值转换为引擎当前的代码页，并把它返回的全部文本（包括 status message）转换回 UTF-8。代码页无法表示的文本按原 UTF-8 字节传递。owner、Patch、Plan 名称等 BML 标识始终保持 UTF-8。
 
@@ -78,6 +79,52 @@ CKBeObject -> Script -> Graph snapshot -> Edit -> Patch
 | 用强类型 Options 配置已知 retail BB | `Behavior/Blocks/*.hpp` | 普通 `Block` |
 
 下文按这个顺序展开：先讲 BB 执行，再讲 graph 读取与创建，最后讲 graph edit 及其生命期。
+
+## 提交图编辑
+
+新 Mod 通过 `Session::Apply(name, ownership, On(target, edit))` 提交 Edit。目标可以是逻辑 Graph 快照，或 `Scripts::One/Each` 选择器。一次精确提交会一起应用到指定的图。在 `OnLoadScript` 回调期间，目标落在新加载脚本或其子图上的精确提交会同步发布，因此后续 `SetInput` 与同帧加载的其他 Mod 可以立即观察到修改结果；指向无关或正在执行图表的提交仍会延迟到下一个安全点。发布成功后，图所有的安装分别随各自的目标图存活。Script 选择器对每个匹配实例分别安装，换关后继续生效。提交会分别报告应用错误和恢复错误。发布失败时，Loader 会恢复受影响的图。
+
+所有权决定关闭提交后的行为。
+
+- `EditOwnership::Submission` 会立即停止接收回调，并在安全点撤除安装。包含 Hook 或其他 Mod 回调的 Edit 使用此模式。
+- `EditOwnership::Graph` 让已发布的编辑随图存活。关闭 Script 提交会停止匹配后续实例。排队中的精确编辑会先到达安全点，再释放提交。
+
+通过 `Find(graph)` 精确定位一个当前安装，只有一个匹配时可用 `Find()`。关闭提交或底层安装变化后，原来的引用会失效。`Installation::Read/Set` 访问单个实例。`SetInput` 为 Edit 声明的 Local 设置值，同时更新当前匹配和将来的安装。传入的字面值必须匹配 Local 的声明类型。
+
+```cpp
+namespace Behavior = BML::Behavior;
+
+Behavior::Edit edit;
+auto root = edit.Root();
+auto input = root.AppendLocal("Enabled", CKPGUID_BOOL);
+root.Set(input, true);
+auto result = session.Apply(
+    "My edit", Behavior::EditOwnership::Submission,
+    Behavior::On(Behavior::Scripts::One("Levelinit_build"), edit));
+if (result) {
+    auto submission = result.Take();
+    auto updated = submission.SetInput(input, false);
+    if (updated) {
+        auto installation = submission.Find();
+        if (installation) {
+            auto observed = installation->Read(input);
+            // Use the observed value while this installation is current.
+        }
+    }
+    // Retain the submission for as long as the selection should reconcile.
+}
+```
+
+由提交所有的编辑可以通过 `ApplyOptions{.Enabled = false}` 创建为禁用状态。
+`Submission::SetEnabled(false)` 在安全点恢复当前安装，同时保留定义和输入。
+再次启用会使用同一句柄重新匹配。已启用的 Script 提交可以再次请求启用来重试失败实例，
+健康的安装继续生效。安全点前的关开请求由最后一次请求决定。
+`Replace` 在同一提交上换版，保留未变化的安装前缀。新定义失败时恢复旧定义及其符号和输入。
+`Info()` 同时给出请求的启用状态、实际安装状态以及应用和恢复错误。
+`Installations()` 枚举当前安装，`Installation::Resolve` 将其符号节点解析为对象引用。
+
+AngelScript 使用 `edit.Apply(name, graph, ownership)` 或 `edit.Apply(name, script, ownership, each)`，
+也可选用带显式 `enabled` 参数的重载。C 客户端可调用 `SubmitEdit`。Patch 和 Plan 也使用同一套提交与恢复实现。
 
 ## 2. 打开 Session
 
@@ -319,7 +366,44 @@ graph owner 和 object identity。Port 保留所属 Node 的 layout generation�
 
 `Logical()` 重新读取作者可见的 graph，`Live()` 重新读取实际 CK graph。Logical view 保留显式 Add 和 Flow，隐藏由 Tap、Before、After 与 Splice 安装的精确基础设施，并恢复 splice anchor 的 logical endpoints。graph fingerprint 包含 native identity、priority、layout、parameter operation、Link topology、child 调度顺序以及每个 source IO 的 Link 遍历顺序。graph 自身 Link 集合的顺序只影响 CK2 的激活标记，所以 fingerprint 不包含它。Patch journal 会精确恢复 child 调度顺序和 source IO 遍历顺序。source IO 若能到达属于另一 graph 的 Link，该 native graph 不完整，Runtime 会拒绝发布 snapshot。其他代码若改坏 Patch 声明的 after-image，Apply 返回 `GraphChanged`；Close 会在修改 graph 前返回 `RevertConflict`。
 
-`Graph::Read` 跟随 stored、direct 和 shared source，但不会为了读取而执行 Parameter Operation；operation value 会报告 indeterminate。
+`Graph::Read` 跟随 stored、direct 和 shared source，但不会为了读取而执行 Parameter Operation；operation value 会报告 indeterminate。`ObservedValue::As<T>()` 提供类型化提取（`bool`、`int32_t`、`float`、`std::string`、`BML_Vec*`、`VxVector`、`VxMatrix`、`ObjectRef` 等），类型不匹配时直接返回明确的 `TypeMismatch` 错误；`Value::Key(...)` 用于构造 `CKPGUID_KEY` 字面值。
+
+当图中存在多个同名子节点或多条出边时，可使用 `Graph` 上的有序静态查询：
+
+- `FindFirst(name|selector, prototype)` 和 `FindNth(name, occurrence, prototype)` 按图的原生子节点顺序返回首个或第 N 个匹配子节点。
+- `VisitNodes(recursive, visitor)` 按顺序遍历子节点；`recursive == true` 时先进入 graph-backed 子节点后序遍历，再对子图节点本身调用 `visitor`；`visitor` 返回 `false` 时提前终止。`FindFirstRecursive(name, prototype)` 基于该遍历实现。
+- `FindNextLink(source, targetName, sourceOutIndex, targetInIndex)` 和 `FindNext(...)` 按出边顺序返回首个匹配的 Link 或目标 Node，并提供直接从 `Port` 出发的重载（例如 `graph.FindNext(graph.Root().In(0))`）。
+
+### 受检的运行期节点与参数槽访问
+
+`Graph` 快照不可变，只反映检查时刻的值。如果 Mod 需要每帧查询节点激活状态、命令式激活输入或读写运行期参数值（由 `bml.behavior.v2 2.1` 提供，C 端通过 `BML_BEHAVIOR_HAS_2_1` 检测），可从快照获取轻量句柄：
+
+```cpp
+auto node = graph->FindFirst("TT Set Dynamic Position");
+auto liveDynPos = node->Live(); // BML::Behavior::LiveNode
+auto sectorSlot = nextNode->Pout(0).Destination(0); // BML::Behavior::LiveSlot
+
+if (auto state = liveDynPos.ReadState(session, SlotKind::Out, 1); state && state->Active) {
+    // state->QuerySlotActive 给出 Out(1) 的精确激活状态（支持超过 64 个端口）。
+}
+auto sector = sectorSlot.ReadAs<std::int32_t>(session);
+if (!sector)
+    return;
+auto written = sectorSlot.Write(session, sector.Value() + 1);
+if (!written)
+    return;
+auto activated = liveDynPos.ActivateInput(session, 0, /*activateNode=*/true);
+if (!activated) {
+    if (auto restored = sectorSlot.Write(session, sector.Value()); !restored)
+        GetLogger()->Warn("Could not restore the previous sector.");
+    return;
+}
+```
+
+- `LiveNode`（由 `Node::Live()`、`LiveNode::FromNode(ref, layoutGen)` 或 `LiveNode::FromScript(ref)` 构造）提供 `ReadState(session)`（读取整节点状态，兼容 `FromScript`）、`ReadState(session, queryKind, queryIndex)`（按索引查询 `In`/`Out` 端口，要求非零 `LayoutGeneration`）、`IsActive`、`IsInputActive`、`IsOutputActive`、`Activate`、`ActivateInput(session, index, activateNode, activateParent)` 和 `ActivateSceneReset`（用于顶层脚本）。每次调用都会校验游戏线程、对象存活、layout generation 和端口边界。
+- `LiveSlot`（由 `Port::Live(SlotSource)` 或 `Port::Destination(index)` 构造）提供 `Read`、`ReadAs<T>` 与 `Write(session, value, propagate)`。`SlotSource` 显式区分 `Real`（默认）、`Direct`、`Shared` 与 `Destination`（`Pout` 目标参数）。对 `CKParameterOperation` 输出的直接写入会被 `SourceConflict` 拒绝；`Pout` 写入默认 `propagate = false`（仅更新该 `Pout` 自身），显式传入 `propagate = true` 时才向目标传播。
+
+在修改游戏状态前检查每次 live 操作的结果。修改场景对象或记录存档点之前，先读取并校验参数。如果写入和激活共同完成一个操作，请保存原值，以便在激活失败时恢复。
 
 Watch 每个 game frame 采样一次 graph、layout 或 value。callback 或观察失败后，Watch 保留第一条 `Status`，进入 `Failed` 并停止后续 callback。被观察的 graph 或 Node 被删除时，Watch 同样失败，不会跟随之后复用该 CK_ID 的对象。采样值按存储的 bit 比较，NaN 不会被每帧报告为变化。
 
@@ -684,4 +768,4 @@ if (made) {
 `LastStatus` 表示调和失败时才读取详细错误。Plan 已稳定且 Script 集合没有变化时，
 每帧不扫描 Script、不解析 Edit、不触发 native 安装，也不分配内存。
 
-当前公开 interface 直接暴露 native Parameter Operation，但不在其上另造一套 expression language。`bml.behavior 1.0` 不包含第三方 parameter format registration、active Node replacement 或精确的 DataChanged observer。缺少这些能力时会明确返回 unavailable/unsupported，不会把未知 Virtools parameter 当作任意 bytes 复制。这些是 1.0 的范围边界，不是对相邻能力已经实现的暗示。
+当前公开 interface 直接暴露 native Parameter Operation，但不在其上另造一套 expression language。`bml.behavior.v2 2.1` 不包含第三方 parameter format registration、active Node replacement 或精确的 DataChanged observer。缺少这些能力时会明确返回 unavailable/unsupported，不会把未知 Virtools parameter 当作任意 bytes 复制。这些是 2.1 的范围边界，不是对相邻能力已经实现的暗示。

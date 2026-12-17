@@ -314,7 +314,7 @@ void MyMod::OnUnload() {
 `BML_IFACE_HAS` 用来询问正在运行的 Loader 有没有某个比 Mod 编译时的头文件更晚
 加入的成员。
 
-`bml.behavior` 直接沿用 Virtools 的 Prototype、Layout、Setting、Pin、Local、In、
+`bml.behavior.v2` 直接沿用 Virtools 的 Prototype、Layout、Setting、Pin、Local、In、
 Out、Pout、Graph、Patch 与 Plan 词汇。C interface 是稳定的传输 seam；原生 C++
 Mod 通常应使用 `Behavior.hpp`，由它持有字符串、数组、callback、handle 和 Frame
 字节。完整的 ownership、线程、world reset、错误恢复与热路径规则见

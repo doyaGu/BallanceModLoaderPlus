@@ -285,7 +285,7 @@ Behavior::Result<void> BuildGameplayEdit(
 } // namespace
 
 void NewBallTypeMod::OnLoad() {
-    auto opened = Behavior::Session::Open(GetID());
+    auto opened = Behavior::Session::Open(reinterpret_cast<uintptr_t>(static_cast<IMod *>(this)));
     if (!opened) {
         GetLogger()->Error("Behavior authoring is unavailable for new ball types: %s",
                            opened.GetStatus().Message.empty()

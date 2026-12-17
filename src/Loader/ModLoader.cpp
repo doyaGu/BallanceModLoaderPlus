@@ -1718,6 +1718,23 @@ std::string ModLoader::GetNativeImcOwnerId(
     return GetNativeModOwnerId(callerAddress, requestedOwnerId);
 }
 
+std::string ModLoader::GetBehaviorOwnerId(const void *caller, std::uint64_t handle) const {
+    if (!handle)
+        return GetNativeModOwnerId(caller);
+    // Never dereference a handle supplied by the caller.
+    std::string id;
+    {
+        std::shared_lock<std::shared_mutex> lock(m_ModRegistryMutex);
+        for (const auto &[name, index] : m_ModIndex) {
+            if (index < m_Mods.size() && reinterpret_cast<std::uintptr_t>(m_Mods[index]) == handle) {
+                id = name;
+                break;
+            }
+        }
+    }
+    return id.empty() ? std::string{} : GetNativeModOwnerId(caller, id.c_str());
+}
+
 std::string ModLoader::GetNativeModOwnerId(
     const void *callerAddress, const char *requestedOwnerId) const {
     if (!callerAddress)

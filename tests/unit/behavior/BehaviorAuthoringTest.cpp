@@ -255,7 +255,12 @@ struct FakeState {
     int InstanceValueWrites = 0;
     std::uint64_t InstanceBinding = 0;
     std::uint64_t ResolvedBinding = 0;
-    std::uint64_t ActivePatchBinding = 0;
+    std::vector<std::uint64_t> ActivePatchBindings;
+
+    bool HasPatchBinding(std::uint64_t binding) const {
+        return std::find(ActivePatchBindings.begin(), ActivePatchBindings.end(), binding) !=
+            ActivePatchBindings.end();
+    }
     std::vector<std::uint64_t> PlanBindings;
     std::vector<std::uint64_t> PatchBindings;
     BML_BehaviorPortRef ValuePort{};
@@ -286,6 +291,30 @@ struct FakeState {
     std::int32_t ScriptPriority = 0;
     std::vector<CapturedStep> ScriptSteps;
     std::vector<BML_BehaviorHookFunction> ScriptHooks;
+    std::function<std::vector<std::uint8_t>(BML_ObjectRef, BML_BehaviorGraph &)>
+        CustomGraphPayload;
+    int LiveStateReads = 0;
+    BML_ObjectRef LastLiveNode{};
+    std::uint64_t LastLiveLayoutGen = 0;
+    std::uint32_t LastQuerySlotKind = 0;
+    std::int32_t LastQuerySlotIndex = -1;
+    BML_BehaviorNodeState LiveNodeStateReply{};
+    int LiveNodeStateCode = BML_OK;
+    int LiveActivations = 0;
+    BML_BehaviorActivateRequest LastActivateRequest{};
+    int LiveActivateCode = BML_OK;
+    int LiveSlotReads = 0;
+    int LiveSlotWrites = 0;
+    BML_BehaviorSlotTarget LastSlotTarget{};
+    BML_BehaviorValue LastSlotWriteValue{};
+    std::string LastSlotWriteText;
+    std::uint32_t LiveSlotReadState = BML_BEHAVIOR_VALUE_AVAILABLE;
+    std::uint32_t LiveSlotReadRelation = BML_BEHAVIOR_VALUE_STORED;
+    std::uint32_t LiveSlotReadKind = BML_BEHAVIOR_VALUE_FLOAT32;
+    float LiveSlotReadFloat = 3.5f;
+    std::string LiveSlotReadString;
+    int LiveSlotReadCode = BML_OK;
+    int LiveSlotWriteCode = BML_OK;
 };
 
 FakeState g_State;
@@ -329,10 +358,10 @@ void DescribeLastRun(BML_BehaviorRunInfo *info, std::uint32_t kind,
     Init(&info->Status);
 }
 
-int BML_BEHAVIOR_CALL OpenSession(BML_BehaviorString owner,
+int BML_BEHAVIOR_CALL OpenSession(BML_ModContextHandle ctx,
                                   BML_BehaviorSession *session,
                                   BML_BehaviorStatus *status) {
-    g_State.Owner.assign(owner.Data, owner.Length);
+    g_State.Owner = (ctx == 1u) ? "test.mod" : (ctx ? "default.mod" : "");
     *session = g_State.NullSession
         ? nullptr : reinterpret_cast<BML_BehaviorSession>(1);
     Success(status);
@@ -371,8 +400,9 @@ int OpenRun(BML_ObjectRef owner,
         g_State.SettingIndex = binding.Slot.Index;
         g_State.SettingName.assign(binding.Slot.Name.Data,
                                    binding.Slot.Name.Length);
-        g_State.Text.assign(binding.Value.Data.Utf8.Data,
-                            binding.Value.Data.Utf8.Length);
+        if (binding.Value.Kind == BML_BEHAVIOR_VALUE_UTF8)
+            g_State.Text.assign(binding.Value.Data.Utf8.Data,
+                                binding.Value.Data.Utf8.Length);
     }
     if (g_State.RejectStaleGeneration &&
         block->PrototypeGeneration != g_State.ProviderGeneration) {
@@ -1011,7 +1041,9 @@ int BML_BEHAVIOR_CALL InspectGraph(
     const BML_ObjectRef returnedRoot = g_State.ReturnsAnotherGraph
         ? BML_ObjectRef{root.Domain, root.Slot + 99, root.Generation}
         : root;
-    const std::vector<std::uint8_t> bytes = GraphPayload(returnedRoot, wire);
+    const std::vector<std::uint8_t> bytes = g_State.CustomGraphPayload
+        ? g_State.CustomGraphPayload(returnedRoot, wire)
+        : GraphPayload(returnedRoot, wire);
     *payloadSize = static_cast<std::uint32_t>(bytes.size());
     Success(status);
     if (payloadCapacity < bytes.size())
@@ -1450,8 +1482,7 @@ int BML_BEHAVIOR_CALL ApplyPatch(
         g_State.PatchFingerprints.push_back(spec->Edits[index].Fingerprint);
         g_State.PatchBindings.push_back(spec->Edits[index].Binding);
     }
-    if (!g_State.PatchBindings.empty())
-        g_State.ActivePatchBinding = g_State.PatchBindings.front();
+    g_State.ActivePatchBindings = g_State.PatchBindings;
     if (spec->EditCount != 0 && spec->Edits) {
         g_State.PatchGraph = spec->Edits[0].Graph;
         CaptureSteps(spec->Edits[0].Program, g_State.PatchSteps,
@@ -1529,6 +1560,10 @@ int BML_BEHAVIOR_CALL ResolvePatchNode(BML_BehaviorSession, BML_BehaviorPatch,
     g_State.ResolvedHandle = resolved->Handle;
     if (g_State.ResolveNodeCode != BML_OK)
         return g_State.ResolveNodeCode;
+    if (!g_State.HasPatchBinding(resolved->Binding)) {
+        status->Error = BML_BEHAVIOR_ERROR_QUERY_NOT_FOUND;
+        return BML_ERROR_NOT_FOUND;
+    }
     outNode->Domain = 11;
     outNode->Slot = g_State.MalformedResolvedNode ? 0u : resolved->Handle;
     outNode->Generation = g_State.MalformedResolvedNode ? 0u : 4u;
@@ -1671,8 +1706,7 @@ int BML_BEHAVIOR_CALL ReplacePatch(
         g_State.PatchGraphs.push_back(edits[index].Graph);
         g_State.PatchBindings.push_back(edits[index].Binding);
     }
-    if (!g_State.PatchBindings.empty())
-        g_State.ActivePatchBinding = g_State.PatchBindings.front();
+    g_State.ActivePatchBindings = g_State.PatchBindings;
     if (g_State.PatchReplaceCode != BML_OK) {
         SetError(status, BML_BEHAVIOR_ERROR_STATE_INVALID,
                  "The replacement was rejected.");
@@ -1847,7 +1881,7 @@ int BML_BEHAVIOR_CALL ReadPatchValue(
     void *payload, std::uint32_t capacity, std::uint32_t *size,
     BML_BehaviorStatus *status) {
     ++g_State.PatchValueReads;
-    if (port->Binding != g_State.ActivePatchBinding)
+    if (!g_State.HasPatchBinding(port->Binding))
         return BML_ERROR_NOT_FOUND;
     return ReadInstanceValue(port, value, payload, capacity, size, status);
 }
@@ -1857,7 +1891,7 @@ int BML_BEHAVIOR_CALL WritePatchValue(
     const BML_BehaviorPortRef *port, const BML_BehaviorValue *value,
     BML_BehaviorStatus *status) {
     Success(status);
-    if (port->Binding != g_State.ActivePatchBinding)
+    if (!g_State.HasPatchBinding(port->Binding))
         return BML_ERROR_NOT_FOUND;
     ++g_State.PatchValueWrites;
     CaptureWrittenValue(port, value);
@@ -2005,8 +2039,95 @@ int BML_BEHAVIOR_CALL ValidateBlock(
     return BML_OK;
 }
 
-BML_BehaviorInterface g_Interface = {
-    BML_IFACE_HEADER(BML_BehaviorInterface, BML_BEHAVIOR_INTERFACE_ID,
+int BML_BEHAVIOR_CALL ReadNodeStateStub(
+    BML_BehaviorSession, BML_ObjectRef node,
+    std::uint64_t expectedLayoutGeneration, std::uint32_t querySlotKind,
+    std::int32_t querySlotIndex, BML_BehaviorNodeState *outState,
+    BML_BehaviorStatus *status) {
+    ++g_State.LiveStateReads;
+    g_State.LastLiveNode = node;
+    g_State.LastLiveLayoutGen = expectedLayoutGeneration;
+    g_State.LastQuerySlotKind = querySlotKind;
+    g_State.LastQuerySlotIndex = querySlotIndex;
+    Success(status);
+    if (g_State.LiveNodeStateCode != BML_OK)
+        return g_State.LiveNodeStateCode;
+    *outState = g_State.LiveNodeStateReply;
+    outState->StructSize = sizeof(*outState);
+    return BML_OK;
+}
+
+int BML_BEHAVIOR_CALL ActivateNodeStub(
+    BML_BehaviorSession, const BML_BehaviorActivateRequest *request,
+    BML_BehaviorStatus *status) {
+    ++g_State.LiveActivations;
+    g_State.LastActivateRequest = *request;
+    Success(status);
+    return g_State.LiveActivateCode;
+}
+
+int BML_BEHAVIOR_CALL ReadSlotValueStub(
+    BML_BehaviorSession, const BML_BehaviorSlotTarget *target,
+    BML_BehaviorGraphValue *value, void *payload,
+    std::uint32_t payloadCapacity, std::uint32_t *outPayloadSize,
+    BML_BehaviorStatus *status) {
+    ++g_State.LiveSlotReads;
+    g_State.LastSlotTarget = *target;
+    Success(status);
+    if (g_State.LiveSlotReadCode != BML_OK)
+        return g_State.LiveSlotReadCode;
+
+    *value = {};
+    value->StructSize = sizeof(*value);
+    value->State = g_State.LiveSlotReadState;
+    value->Relation = g_State.LiveSlotReadRelation;
+    if (g_State.LiveSlotReadState != BML_BEHAVIOR_VALUE_AVAILABLE) {
+        *outPayloadSize = 0;
+        return BML_OK;
+    }
+
+    value->Kind = g_State.LiveSlotReadKind;
+    if (g_State.LiveSlotReadKind == BML_BEHAVIOR_VALUE_FLOAT32) {
+        value->Type = {CKPGUID_FLOAT.d1, CKPGUID_FLOAT.d2};
+        value->ValueOffset = 0;
+        value->ValueSize = sizeof(float);
+        *outPayloadSize = sizeof(float);
+        if (payloadCapacity < sizeof(float))
+            return BML_ERROR_BUFFER_TOO_SMALL;
+        std::memcpy(payload, &g_State.LiveSlotReadFloat, sizeof(float));
+        return BML_OK;
+    }
+    if (g_State.LiveSlotReadKind == BML_BEHAVIOR_VALUE_UTF8) {
+        value->Type = {CKPGUID_STRING.d1, CKPGUID_STRING.d2};
+        const std::uint32_t len = static_cast<std::uint32_t>(g_State.LiveSlotReadString.size());
+        value->ValueOffset = 0;
+        value->ValueSize = len;
+        *outPayloadSize = len;
+        if (payloadCapacity < len)
+            return BML_ERROR_BUFFER_TOO_SMALL;
+        if (len)
+            std::memcpy(payload, g_State.LiveSlotReadString.data(), len);
+        return BML_OK;
+    }
+    return BML_ERROR_INVALID_PARAMETER;
+}
+
+int BML_BEHAVIOR_CALL WriteSlotValueStub(
+    BML_BehaviorSession, const BML_BehaviorSlotTarget *target,
+    const BML_BehaviorValue *value, BML_BehaviorStatus *status) {
+    ++g_State.LiveSlotWrites;
+    g_State.LastSlotTarget = *target;
+    g_State.LastSlotWriteValue = *value;
+    if (value->Kind == BML_BEHAVIOR_VALUE_UTF8 && value->Data.Utf8.Data)
+        g_State.LastSlotWriteText.assign(value->Data.Utf8.Data, value->Data.Utf8.Length);
+    else
+        g_State.LastSlotWriteText.clear();
+    Success(status);
+    return g_State.LiveSlotWriteCode;
+}
+
+BML_BehaviorInterfaceV2 g_Interface = {
+    BML_IFACE_HEADER(BML_BehaviorInterfaceV2, BML_BEHAVIOR_INTERFACE_ID,
                      BML_BEHAVIOR_INTERFACE_MAJOR,
                      BML_BEHAVIOR_INTERFACE_MINOR),
     &OpenSession,
@@ -2059,6 +2180,23 @@ BML_BehaviorInterface g_Interface = {
     &WritePlanInstanceValue,
     &ValidateBlock,
     &AttachHook,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    &ReadNodeStateStub,
+    &ActivateNodeStub,
+    &ReadSlotValueStub,
+    &WriteSlotValueStub,
 };
 
 } // namespace
@@ -2161,25 +2299,25 @@ TEST(BehaviorAuthoring, ResultSeparatesBorrowingFromConsumption) {
     EXPECT_THROW((void) result.Take(), std::bad_optional_access);
 }
 
-TEST(BehaviorAuthoring, OpensAgainstTheCompleteVersionOneInterface) {
+TEST(BehaviorAuthoring, OpensAgainstTheInheritedV2Prefix) {
     g_State = {};
     const std::uint16_t minor = g_Interface.Header.MinorVersion;
     const std::size_t size = g_Interface.Header.StructSize;
 
     g_Interface.Header.MinorVersion = 99;
-    auto future = Session::Open();
+    auto future = Session::Open(1u);
     ASSERT_TRUE(future);
     future.Take().Reset();
 
     g_Interface.Header.StructSize = BML_BEHAVIOR_INTERFACE_1_0_SIZE - 1;
-    auto incomplete = Session::Open();
+    auto incomplete = Session::Open(1u);
     EXPECT_FALSE(incomplete);
     EXPECT_EQ(incomplete.Code(), BML_ERROR_VERSION_MISMATCH);
 
     g_Interface.Header.StructSize = size;
     g_Interface.Header.MinorVersion = minor;
     g_State.NullInterface = true;
-    auto missing = Session::Open();
+    auto missing = Session::Open(1u);
     EXPECT_FALSE(missing);
     EXPECT_EQ(missing.Code(), BML_ERROR_VERSION_MISMATCH);
 }
@@ -2187,21 +2325,21 @@ TEST(BehaviorAuthoring, OpensAgainstTheCompleteVersionOneInterface) {
 TEST(BehaviorAuthoring, ContainsMalformedAndRejectedSessionHandles) {
     g_State = {};
     g_State.SessionOpenCode = BML_ERROR_FAIL;
-    auto rejected = Session::Open();
+    auto rejected = Session::Open(1u);
     EXPECT_FALSE(rejected);
     EXPECT_EQ(rejected.Code(), BML_ERROR_FAIL);
     EXPECT_EQ(g_State.SessionCloses, 1);
 
     g_State = {};
     g_State.NullSession = true;
-    auto missing = Session::Open();
+    auto missing = Session::Open(1u);
     EXPECT_FALSE(missing);
     EXPECT_EQ(missing.Code(), BML_ERROR_MALFORMED_MESSAGE);
     EXPECT_EQ(g_State.SessionCloses, 0);
 
     g_State = {};
     g_State.MalformedCallStatus = true;
-    auto malformedStatus = Session::Open();
+    auto malformedStatus = Session::Open(1u);
     EXPECT_FALSE(malformedStatus);
     EXPECT_EQ(malformedStatus.Code(), BML_ERROR_MALFORMED_MESSAGE);
     EXPECT_EQ(g_State.SessionCloses, 1);
@@ -2209,7 +2347,7 @@ TEST(BehaviorAuthoring, ContainsMalformedAndRejectedSessionHandles) {
 
 TEST(BehaviorAuthoring, OwnsBlockTextAndUsesDomainSelectors) {
     g_State = {};
-    auto opened = Session::Open("test.mod");
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -2237,7 +2375,7 @@ TEST(BehaviorAuthoring, OwnsBlockTextAndUsesDomainSelectors) {
 
 TEST(BehaviorAuthoring, TakesOwnedFramesAndContinuesTheSameRun) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto called = session.Use(CKGUID(1, 2)).Call("Run");
@@ -2272,7 +2410,7 @@ TEST(BehaviorAuthoring, TakesOwnedFramesAndContinuesTheSameRun) {
 TEST(BehaviorAuthoring, RequiresAnOccurrenceForDuplicateFrameNames) {
     g_State = {};
     g_State.DuplicateFrameNames = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
@@ -2301,7 +2439,7 @@ TEST(BehaviorAuthoring, RequiresAnOccurrenceForDuplicateFrameNames) {
 TEST(BehaviorAuthoring, ReadsObjectListPoutsWithoutAllocatingRecords) {
     g_State = {};
     g_State.ObjectListFrame = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
@@ -2329,7 +2467,7 @@ TEST(BehaviorAuthoring, RejectsAnInvalidReferenceInAnObjectListFrame) {
     g_State = {};
     g_State.ObjectListFrame = true;
     g_State.InvalidObjectListFrame = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
@@ -2344,7 +2482,7 @@ TEST(BehaviorAuthoring, ReadsAnEmptyObjectListPout) {
     g_State = {};
     g_State.ObjectListFrame = true;
     g_State.EmptyObjectListFrame = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
@@ -2360,7 +2498,7 @@ TEST(BehaviorAuthoring, ReadsAnEmptyObjectListPout) {
 
 TEST(BehaviorAuthoring, ReusesFramesStorageAndRejectsTheWholeMalformedBatch) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
@@ -2398,7 +2536,7 @@ TEST(BehaviorAuthoring, ReusesFramesStorageAndRejectsTheWholeMalformedBatch) {
 TEST(BehaviorAuthoring, CopiesBlocksOnWriteAndKeepsValidatedCopiesCached) {
     g_State = {};
     g_State.DeclaredVariableParameters = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -2431,7 +2569,7 @@ TEST(BehaviorAuthoring, CopiesBlocksOnWriteAndKeepsValidatedCopiesCached) {
 
 TEST(BehaviorAuthoring, RejectsTypeSelectionOnAFixedParameterFamily) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -2444,7 +2582,7 @@ TEST(BehaviorAuthoring, RejectsTypeSelectionOnAFixedParameterFamily) {
 
 TEST(BehaviorAuthoring, SuppliesFramePolicyForEachRun) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -2462,7 +2600,7 @@ TEST(BehaviorAuthoring, SuppliesFramePolicyForEachRun) {
 
 TEST(BehaviorAuthoring, RequestsPoutsIndependentlyOfFrameRetention) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -2482,7 +2620,7 @@ TEST(BehaviorAuthoring, RequestsPoutsIndependentlyOfFrameRetention) {
 
 TEST(BehaviorAuthoring, KeepsTheValidatedPrototypeGeneration) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -2503,7 +2641,7 @@ TEST(BehaviorAuthoring, KeepsTheValidatedPrototypeGeneration) {
 TEST(BehaviorAuthoring, PulseAndRaiiCloseUseTheRunHandle) {
     g_State = {};
     {
-        auto opened = Session::Open();
+        auto opened = Session::Open(1u);
         ASSERT_TRUE(opened);
         Session session = opened.Take();
         auto spawned = session.Use(CKGUID(3, 4)).Spawn();
@@ -2522,7 +2660,7 @@ TEST(BehaviorAuthoring, PulseAndRaiiCloseUseTheRunHandle) {
 
 TEST(BehaviorAuthoring, TreatsAcceptedRunRetirementAsClosing) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto spawned = session.Use(CKGUID(3, 4)).Spawn();
@@ -2541,7 +2679,7 @@ TEST(BehaviorAuthoring, TreatsAcceptedRunRetirementAsClosing) {
 
 TEST(BehaviorAuthoring, ReadsLayoutAndGraphFromTheOwnedBehavior) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
@@ -2572,7 +2710,7 @@ TEST(BehaviorAuthoring, ReadsLayoutAndGraphFromTheOwnedBehavior) {
 
 TEST(BehaviorAuthoring, DiscoversPrototypesAndReadsTheirDeclaredLayout) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     PrototypeQuery query;
@@ -2603,7 +2741,7 @@ TEST(BehaviorAuthoring, DiscoversPrototypesAndReadsTheirDeclaredLayout) {
 
 TEST(BehaviorAuthoring, EditsTheLiveRunThroughLayoutSlots) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto spawned = session.Use(CKGUID(1, 2)).Spawn();
@@ -2651,7 +2789,7 @@ TEST(BehaviorAuthoring, EditsTheLiveRunThroughLayoutSlots) {
 
 TEST(BehaviorAuthoring, ResolvesLiveSelectorsForEveryRunKind) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     Block block = session.Use(CKGUID(1, 2));
@@ -2674,7 +2812,7 @@ TEST(BehaviorAuthoring, ResolvesLiveSelectorsForEveryRunKind) {
 TEST(BehaviorAuthoring, ValidatedBlocksKeepTheNativeSessionAlive) {
     g_State = {};
     {
-        auto opened = Session::Open();
+        auto opened = Session::Open(1u);
         ASSERT_TRUE(opened);
         Session session = opened.Take();
         Block block = session.Use(CKGUID(5, 6));
@@ -2691,7 +2829,7 @@ TEST(BehaviorAuthoring, ValidatedBlocksKeepTheNativeSessionAlive) {
 
 TEST(BehaviorAuthoring, PinsProviderAndReusesOneBlockAcrossOwners) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     Block block = session.Use(CKGUID(7, 8));
@@ -2721,7 +2859,7 @@ TEST(BehaviorAuthoring, PinsProviderAndReusesOneBlockAcrossOwners) {
 
 TEST(BehaviorAuthoring, ValidateChecksTheDeclaredLayout) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -2763,7 +2901,7 @@ TEST(BehaviorAuthoring, ValidateChecksTheDeclaredLayout) {
 TEST(BehaviorAuthoring, ValidateRejectsAnExplicitTargetOnATargetlessPrototype) {
     g_State = {};
     g_State.DeclaredTargetable = false;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -2778,7 +2916,7 @@ TEST(BehaviorAuthoring, ValidateRejectsAnExplicitTargetOnATargetlessPrototype) {
 
 TEST(BehaviorAuthoring, ValidateLeavesDynamicLayoutToTheNativeLifecycle) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -2798,7 +2936,7 @@ TEST(BehaviorAuthoring, ValidateLeavesDynamicLayoutToTheNativeLifecycle) {
 TEST(BehaviorAuthoring, FallsBackWhenPrototypeDiscoveryIsUnavailable) {
     g_State = {};
     g_State.LayoutUnavailable = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -2829,7 +2967,7 @@ TEST(BehaviorAuthoring, FallsBackWhenPrototypeDiscoveryIsUnavailable) {
 TEST(BehaviorAuthoring, RequiresAResolvedProviderForPlanEdits) {
     g_State = {};
     g_State.LayoutUnavailable = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     Block block = session.Use(CKGUID(15, 16));
@@ -2855,7 +2993,7 @@ TEST(BehaviorAuthoring, RequiresAResolvedProviderForPlanEdits) {
 TEST(BehaviorAuthoring, RejectsMalformedDeclaredLayoutBeforeAllocation) {
     g_State = {};
     g_State.MalformedLayout = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -2867,7 +3005,7 @@ TEST(BehaviorAuthoring, RejectsMalformedDeclaredLayoutBeforeAllocation) {
 
 TEST(BehaviorAuthoring, ContainsMalformedRunResults) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     Block block = session.Use(CKGUID(19, 20));
@@ -2905,7 +3043,7 @@ TEST(BehaviorAuthoring, ContainsMalformedRunResults) {
 
 TEST(BehaviorAuthoring, RejectsMalformedContinueAndPulseResults) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -2951,7 +3089,7 @@ TEST(BehaviorAuthoring, RejectsMalformedContinueAndPulseResults) {
 
 TEST(BehaviorAuthoring, ReadsLogicalAndLiveGraphsWithoutNativePointers) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     const BML_ObjectRef root{41, 42, 43};
@@ -3022,7 +3160,7 @@ TEST(BehaviorAuthoring, ReadsLogicalAndLiveGraphsWithoutNativePointers) {
 TEST(BehaviorAuthoring, PreservesSelectorCardinalityOnSnapshotNodes) {
     g_State = {};
     g_State.DuplicateGraphPortNames = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3038,7 +3176,7 @@ TEST(BehaviorAuthoring, PreservesSelectorCardinalityOnSnapshotNodes) {
 TEST(BehaviorAuthoring, PreservesRootPortDirectionsOnSnapshotLinks) {
     g_State = {};
     g_State.RootEntryLink = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3065,7 +3203,7 @@ TEST(BehaviorAuthoring, PreservesRootPortDirectionsOnSnapshotLinks) {
 TEST(BehaviorAuthoring, RequiresSnapshotNodesByRecordedStructure) {
     g_State = {};
     g_State.SingleGraphChild = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3096,7 +3234,7 @@ TEST(BehaviorAuthoring, RequiresSnapshotNodesByRecordedStructure) {
 TEST(BehaviorAuthoring, UsesChildPositionWhenRequiringASnapshotNode) {
     g_State = {};
     g_State.DuplicateGraphNames = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3139,7 +3277,7 @@ TEST(BehaviorAuthoring, RejectsIncoherentGraphSnapshots) {
         SCOPED_TRACE(index);
         g_State = {};
         g_State.*faults[index] = true;
-        auto opened = Session::Open();
+        auto opened = Session::Open(1u);
         ASSERT_TRUE(opened);
         Session session = opened.Take();
 
@@ -3153,7 +3291,7 @@ TEST(BehaviorAuthoring, RejectsIncoherentGraphSnapshots) {
 TEST(BehaviorAuthoring, ReadsANonzeroPortActivityAsActive) {
     g_State = {};
     g_State.InvalidGraphPortFlag = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3167,7 +3305,7 @@ TEST(BehaviorAuthoring, ReadsANonzeroPortActivityAsActive) {
 TEST(BehaviorAuthoring, TraversesOutgoingLinksInVirtoolsSourceOrder) {
     g_State = {};
     g_State.ReverseGraphSourceOrder = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3199,7 +3337,7 @@ TEST(BehaviorAuthoring, TraversesOutgoingLinksInVirtoolsSourceOrder) {
 TEST(BehaviorAuthoring, RejectsAWellFormedSnapshotOfAnotherGraph) {
     g_State = {};
     g_State.ReturnsAnotherGraph = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3211,7 +3349,7 @@ TEST(BehaviorAuthoring, RejectsAWellFormedSnapshotOfAnotherGraph) {
 TEST(BehaviorAuthoring, RequiresExplicitChoiceForDuplicateNodeNames) {
     g_State = {};
     g_State.DuplicateGraphNames = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3252,7 +3390,7 @@ TEST(BehaviorAuthoring, RequiresExplicitChoiceForDuplicateNodeNames) {
 
 TEST(BehaviorAuthoring, ReadsStoredAndOperationBackedValuesNonForcing) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3292,7 +3430,7 @@ TEST(BehaviorAuthoring, ReadsStoredAndOperationBackedValuesNonForcing) {
 
 TEST(BehaviorAuthoring, BindsSnapshotPortsToTheirLayoutGeneration) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3315,7 +3453,7 @@ TEST(BehaviorAuthoring, BindsSnapshotPortsToTheirLayoutGeneration) {
 TEST(BehaviorAuthoring, PreservesNativeLocalParameterIndexes) {
     g_State = {};
     g_State.GappedGraphLocal = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3331,7 +3469,7 @@ TEST(BehaviorAuthoring, PreservesNativeLocalParameterIndexes) {
 
 TEST(BehaviorAuthoring, RejectsViewsFromAnotherGraphSnapshot) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto first = session.Inspect({41, 42, 43});
@@ -3351,7 +3489,7 @@ TEST(BehaviorAuthoring, RejectsViewsFromAnotherGraphSnapshot) {
 
 TEST(BehaviorAuthoring, ReusesGraphPayloadCapacityBetweenInspections) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3373,7 +3511,7 @@ TEST(BehaviorAuthoring, ReusesGraphPayloadCapacityBetweenInspections) {
 TEST(BehaviorAuthoring, RejectsGraphPayloadSizesBeyondTheProvidedBuffer) {
     g_State = {};
     g_State.InvalidGraphPayloadSize = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3384,7 +3522,7 @@ TEST(BehaviorAuthoring, RejectsGraphPayloadSizesBeyondTheProvidedBuffer) {
 
 TEST(BehaviorAuthoring, OwnsWatchCallbackAndReportsDomainChanges) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3446,7 +3584,7 @@ TEST(BehaviorAuthoring, OwnsWatchCallbackAndReportsDomainChanges) {
 
 TEST(BehaviorAuthoring, ContainsWatchCallbackFailuresAtTheCSeam) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3483,7 +3621,7 @@ TEST(BehaviorAuthoring, ContainsWatchCallbackFailuresAtTheCSeam) {
 TEST(BehaviorAuthoring, ClosesAWatchHandleReturnedWithAnError) {
     g_State = {};
     g_State.WatchOpenCode = BML_ERROR_INVALID_PARAMETER;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3500,7 +3638,7 @@ TEST(BehaviorAuthoring, AWatchKeepsTheNativeSessionAlive) {
     g_State = {};
     std::optional<Watch> retained;
     {
-        auto opened = Session::Open();
+        auto opened = Session::Open(1u);
         ASSERT_TRUE(opened);
         Session session = opened.Take();
         auto inspected = session.Inspect({41, 42, 43});
@@ -3522,7 +3660,7 @@ TEST(BehaviorAuthoring, AWatchKeepsTheNativeSessionAlive) {
 
 TEST(BehaviorAuthoring, TreatsAcceptedWatchRetirementAsClosing) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3543,7 +3681,7 @@ TEST(BehaviorAuthoring, TreatsAcceptedWatchRetirementAsClosing) {
 
 TEST(BehaviorAuthoring, SubmitsTheSameEditAsAPlan) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3695,7 +3833,7 @@ TEST(BehaviorAuthoring, SubmitsTheSameEditAsAPlan) {
 
 TEST(BehaviorAuthoring, EncodesStructuralNodePatternsWithoutLiveGraphDiscovery) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3755,7 +3893,7 @@ TEST(BehaviorAuthoring, EncodesStructuralNodePatternsWithoutLiveGraphDiscovery) 
 
 TEST(BehaviorAuthoring, EncodesTopologyRelationsForPlans) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3816,7 +3954,7 @@ TEST(BehaviorAuthoring, EncodesTopologyRelationsForPlans) {
 
 TEST(BehaviorAuthoring, EncodesActionsOverEveryMatchingNode) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3842,7 +3980,7 @@ TEST(BehaviorAuthoring, EncodesActionsOverEveryMatchingNode) {
 
 TEST(BehaviorAuthoring, EncodesNestedGraphScopesAndGraphNodes) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3886,7 +4024,7 @@ TEST(BehaviorAuthoring, EncodesNestedGraphScopesAndGraphNodes) {
 
 TEST(BehaviorAuthoring, ReusesTheNestedGraphScopeOfANode) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3928,7 +4066,7 @@ TEST(BehaviorAuthoring, RejectsGraphScopeUseAfterItsEditDies) {
 
 TEST(BehaviorAuthoring, KeepsGraphScopeUsableAcrossEditMove) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3949,7 +4087,7 @@ TEST(BehaviorAuthoring, KeepsGraphScopeUsableAcrossEditMove) {
 
 TEST(BehaviorAuthoring, RejectsMovedFromEditBeforeSubmission) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -3967,7 +4105,7 @@ TEST(BehaviorAuthoring, RejectsMovedFromEditBeforeSubmission) {
 
 TEST(BehaviorAuthoring, RejectsFlowAcrossGraphScopesBeforeSubmission) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -3987,7 +4125,7 @@ TEST(BehaviorAuthoring, RejectsFlowAcrossGraphScopesBeforeSubmission) {
 
 TEST(BehaviorAuthoring, ContainsHookCallbackFailuresAtTheCSeam) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     Edit edit;
@@ -4015,7 +4153,7 @@ TEST(BehaviorAuthoring, ContainsHookCallbackFailuresAtTheCSeam) {
 
 TEST(BehaviorAuthoring, AppliesTheSameEditLanguageToOneLiveGraph) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -4072,7 +4210,7 @@ TEST(BehaviorAuthoring, AppliesTheSameEditLanguageToOneLiveGraph) {
 
 TEST(BehaviorAuthoring, NamesLiveNodesAndLinksByReference) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4112,7 +4250,7 @@ TEST(BehaviorAuthoring, NamesLiveNodesAndLinksByReference) {
 
 TEST(BehaviorAuthoring, CreatesABlockAndItsLiteralsInOneStatement) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4168,7 +4306,7 @@ TEST(BehaviorAuthoring, CreatesABlockAndItsLiteralsInOneStatement) {
 
 TEST(BehaviorAuthoring, ReusesOneEditAndKeepsItsBlockSnapshotAndSettingStages) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4223,7 +4361,7 @@ TEST(BehaviorAuthoring, ReusesOneEditAndKeepsItsBlockSnapshotAndSettingStages) {
 
 TEST(BehaviorAuthoring, KeepsTypedNullValuesInPlans) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4260,8 +4398,8 @@ TEST(BehaviorAuthoring, KeepsTypedNullValuesInPlans) {
 
 TEST(BehaviorAuthoring, RejectsCrossSessionAndWorldBoundPlans) {
     g_State = {};
-    auto firstOpened = Session::Open();
-    auto secondOpened = Session::Open();
+    auto firstOpened = Session::Open(1u);
+    auto secondOpened = Session::Open(1u);
     ASSERT_TRUE(firstOpened);
     ASSERT_TRUE(secondOpened);
     Session first = firstOpened.Take();
@@ -4299,7 +4437,7 @@ TEST(BehaviorAuthoring, RejectsCrossSessionAndWorldBoundPlans) {
 
 TEST(BehaviorAuthoring, RefusesToApplyAStaleGraphSnapshot) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto graph = session.Inspect({41, 42, 43});
@@ -4316,7 +4454,7 @@ TEST(BehaviorAuthoring, RefusesToApplyAStaleGraphSnapshot) {
 
 TEST(BehaviorAuthoring, RefusesAComposedPatchWhenAnySnapshotIsStale) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto first = session.Inspect({41, 42, 43});
@@ -4338,7 +4476,7 @@ TEST(BehaviorAuthoring, RefusesAComposedPatchWhenAnySnapshotIsStale) {
 
 TEST(BehaviorAuthoring, SendsALinkToANewDestination) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4372,7 +4510,7 @@ TEST(BehaviorAuthoring, SendsALinkToANewDestination) {
 
 TEST(BehaviorAuthoring, MovesAnExistingLinkWithoutRecreatingIt) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4408,7 +4546,7 @@ TEST(BehaviorAuthoring, MovesAnExistingLinkWithoutRecreatingIt) {
 TEST(BehaviorAuthoring, EncodesParameterSpecializationForAnAddedBlock) {
     g_State = {};
     g_State.DeclaredVariableParameters = true;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4445,7 +4583,7 @@ TEST(BehaviorAuthoring, EncodesParameterSpecializationForAnAddedBlock) {
 
 TEST(BehaviorAuthoring, EncodesANodeReplacementAsOneDomainStep) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4476,7 +4614,7 @@ TEST(BehaviorAuthoring, EncodesANodeReplacementAsOneDomainStep) {
 
 TEST(BehaviorAuthoring, EncodesNodeRemovalWithoutDefiningAHandle) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4502,7 +4640,7 @@ TEST(BehaviorAuthoring, EncodesNodeRemovalWithoutDefiningAHandle) {
 
 TEST(BehaviorAuthoring, RejectsAReferenceForANullObject) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4527,7 +4665,7 @@ TEST(BehaviorAuthoring, RejectsAReferenceForANullObject) {
 
 TEST(BehaviorAuthoring, ReadsBackTheLiveNodeAnAppliedEditNamed) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4570,7 +4708,7 @@ TEST(BehaviorAuthoring, ReadsBackTheLiveNodeAnAppliedEditNamed) {
 
 TEST(BehaviorAuthoring, ReadsAndWritesValuesThroughAnAppliedEdit) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4622,14 +4760,14 @@ TEST(BehaviorAuthoring, ReadsAndWritesValuesThroughAnAppliedEdit) {
     // A queued replacement can fail and restore the previous definition.
     // The old symbol must remain addressable while the rejected symbol must
     // not alias the old handle range.
-    g_State.ActivePatchBinding = originalBinding;
+    g_State.ActivePatchBindings = {originalBinding};
     EXPECT_TRUE(patch.Read(state));
     EXPECT_FALSE(patch.Read(replacementState));
 }
 
 TEST(BehaviorAuthoring, UsesRevisionedPlanInstances) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4727,7 +4865,7 @@ TEST(BehaviorAuthoring, UsesRevisionedPlanInstances) {
 
 TEST(BehaviorAuthoring, ClosedPlanInstancesReleaseAuthorCallbacks) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4759,7 +4897,7 @@ TEST(BehaviorAuthoring, ClosedPlanInstancesReleaseAuthorCallbacks) {
 
 TEST(BehaviorAuthoring, DoesNotReusePatchBindingsAfterARejectedReplacement) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -4790,7 +4928,7 @@ TEST(BehaviorAuthoring, DoesNotReusePatchBindingsAfterARejectedReplacement) {
 
 TEST(BehaviorAuthoring, UsesLatestBindingWhenAnEditIsResubmitted) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -4816,9 +4954,32 @@ TEST(BehaviorAuthoring, UsesLatestBindingWhenAnEditIsResubmitted) {
     EXPECT_EQ(g_State.ResolvedBinding, replacementBinding);
 }
 
+TEST(BehaviorAuthoring, RestoredDefinitionResolvesOnlyItsOwnNodeAndPortHandles) {
+    g_State = {};
+    auto session = Session::Open(1u).Take();
+    auto graph = session.Inspect({41, 42, 43}).Value();
+    Edit edit;
+    auto node = edit.Root().AddGraph("stable");
+    auto local = edit.Root().AppendLocal("input", CKPGUID_INT);
+    auto patch = graph.Apply("recovered binding", edit).Take();
+    const auto original = g_State.PatchBindings.front();
+
+    auto late = edit.Root().AppendLocal("rejected", CKPGUID_INT);
+    g_State.PatchState = BML_BEHAVIOR_PATCH_PENDING;
+    ASSERT_TRUE(patch.Replace(On(graph, edit)));
+    g_State.PatchState = BML_BEHAVIOR_PATCH_ACTIVE;
+    g_State.ActivePatchBindings = {original};
+    ASSERT_TRUE(patch.Resolve(node));
+    EXPECT_EQ(g_State.ResolvedBinding, original);
+    ASSERT_TRUE(patch.Set(local, std::int32_t{17}));
+    ASSERT_TRUE(patch.Read(local));
+    EXPECT_EQ(g_State.ValuePort.Binding, original);
+    EXPECT_FALSE(patch.Read(late));
+}
+
 TEST(BehaviorAuthoring, DoesNotReusePlanBindingsAfterARejectedReplacement) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4849,7 +5010,7 @@ TEST(BehaviorAuthoring, DoesNotReusePlanBindingsAfterARejectedReplacement) {
 
 TEST(BehaviorAuthoring, RejectsSymbolsFromAnotherEditBeforeSubmission) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4872,7 +5033,7 @@ TEST(BehaviorAuthoring, RejectsSymbolsFromAnotherEditBeforeSubmission) {
 
 TEST(BehaviorAuthoring, PatchRejectsANodeFromAnotherEdit) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4897,7 +5058,7 @@ TEST(BehaviorAuthoring, PatchRejectsANodeFromAnotherEdit) {
 
 TEST(BehaviorAuthoring, PatchRejectsSymbolsAuthoredAfterItsSnapshot) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -4920,7 +5081,7 @@ TEST(BehaviorAuthoring, PatchRejectsSymbolsAuthoredAfterItsSnapshot) {
 
 TEST(BehaviorAuthoring, PlanRejectsSymbolsAuthoredAfterItsSnapshot) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4944,7 +5105,7 @@ TEST(BehaviorAuthoring, PlanRejectsSymbolsAuthoredAfterItsSnapshot) {
 
 TEST(BehaviorAuthoring, ParksABlockInsideAGraphAndDrivesIt) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -4975,7 +5136,7 @@ TEST(BehaviorAuthoring, ParksABlockInsideAGraphAndDrivesIt) {
 
 TEST(BehaviorAuthoring, OwnsAndAuthorsATopLevelScript) {
     g_State = {};
-    auto opened = Session::Open("test.mod");
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     const BML_ObjectRef owner{7, 45, 2};
@@ -5053,7 +5214,7 @@ TEST(BehaviorAuthoring, OwnsAndAuthorsATopLevelScript) {
 
 TEST(BehaviorAuthoring, RejectsAMalformedScriptWithoutLeakingItsHandle) {
     g_State = {};
-    auto opened = Session::Open("test.mod");
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     g_State.MalformedScriptInfo = true;
@@ -5069,7 +5230,7 @@ TEST(BehaviorAuthoring, RejectsAMalformedScriptWithoutLeakingItsHandle) {
 
 TEST(BehaviorAuthoring, DoesNotReceiveARejectedScriptHandle) {
     g_State = {};
-    auto opened = Session::Open("test.mod");
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     Edit body;
@@ -5088,7 +5249,7 @@ TEST(BehaviorAuthoring, DoesNotReceiveARejectedScriptHandle) {
 
 TEST(BehaviorAuthoring, ReportsAFailureWhenAGraphRefusesTheBlock) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -5103,7 +5264,7 @@ TEST(BehaviorAuthoring, ReportsAFailureWhenAGraphRefusesTheBlock) {
 
 TEST(BehaviorAuthoring, PlacesAHookBlockInAGraph) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -5163,7 +5324,7 @@ TEST(BehaviorAuthoring, PlacesAHookBlockInAGraph) {
 
 TEST(BehaviorAuthoring, BuildsARetailBlockThroughTheBlocksHeader) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -5194,7 +5355,7 @@ TEST(BehaviorAuthoring, BuildsARetailBlockThroughTheBlocksHeader) {
 
 TEST(BehaviorAuthoring, PutsACallbackOnALinkItNamed) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -5223,7 +5384,7 @@ TEST(BehaviorAuthoring, PutsACallbackOnALinkItNamed) {
 
 TEST(BehaviorAuthoring, PutsACallbackInsideANewFlow) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -5249,7 +5410,7 @@ TEST(BehaviorAuthoring, PutsACallbackInsideANewFlow) {
 
 TEST(BehaviorAuthoring, EncodesAStoredValueUpdate) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -5276,7 +5437,7 @@ TEST(BehaviorAuthoring, EncodesAStoredValueUpdate) {
 
 TEST(BehaviorAuthoring, RejectsPlanWithoutAScriptBeforeCallingTheLoader) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -5291,7 +5452,7 @@ TEST(BehaviorAuthoring, RejectsPlanWithoutAScriptBeforeCallingTheLoader) {
 TEST(BehaviorAuthoring, KeepsHookStateWhenTheLoaderRejectsThePlan) {
     g_State = {};
     g_State.PlanSubmitCode = BML_ERROR_INVALID_PARAMETER;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -5313,7 +5474,7 @@ TEST(BehaviorAuthoring, KeepsHookStateWhenTheLoaderRejectsThePlan) {
 
 TEST(BehaviorAuthoring, ClosesPlanAndPatchHandlesReturnedWithErrors) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -5344,7 +5505,7 @@ TEST(BehaviorAuthoring, ClosesPlanAndPatchHandlesReturnedWithErrors) {
 
 TEST(BehaviorAuthoring, PassesThroughStatesFromALaterMinor) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -5379,7 +5540,7 @@ TEST(BehaviorAuthoring, PassesThroughStatesFromALaterMinor) {
 
 TEST(BehaviorAuthoring, RejectsMalformedWatchPlanAndPatchInfo) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -5421,7 +5582,7 @@ TEST(BehaviorAuthoring, RejectsMalformedWatchPlanAndPatchInfo) {
 
 TEST(BehaviorAuthoring, ReadsApplyAndRestoreFailuresOnlyAfterARejectedPass) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -5470,7 +5631,7 @@ TEST(BehaviorAuthoring, ReadsApplyAndRestoreFailuresOnlyAfterARejectedPass) {
 
 TEST(BehaviorAuthoring, PlansKeepTheNativeSessionAlive) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     Edit edit;
@@ -5493,7 +5654,7 @@ TEST(BehaviorAuthoring, AFailedPlanCloseKeepsTheHandleForRetry) {
     g_State = {};
     g_State.PlanCloseCode = BML_ERROR_FAIL;
     g_State.PlanState = BML_BEHAVIOR_PLAN_CONFLICTED;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     Edit edit;
@@ -5521,7 +5682,7 @@ TEST(BehaviorAuthoring, AClosingPlanKeepsTheHandleUntilItIsClosed) {
     g_State = {};
     g_State.PlanCloseCode = BML_ERROR_BUSY;
     g_State.PlanState = BML_BEHAVIOR_PLAN_RETIRING;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     Edit edit;
@@ -5547,7 +5708,7 @@ TEST(BehaviorAuthoring, AFailedGraphPatchCloseKeepsTheHandleForRetry) {
     g_State = {};
     g_State.PatchCloseCode = BML_ERROR_FAIL;
     g_State.PatchState = BML_BEHAVIOR_PATCH_CONFLICTED;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -5580,7 +5741,7 @@ TEST(BehaviorAuthoring, AClosingGraphPatchKeepsTheHandleUntilItIsClosed) {
     g_State = {};
     g_State.PatchCloseCode = BML_ERROR_BUSY;
     g_State.PatchState = BML_BEHAVIOR_PATCH_CLOSING;
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -5607,7 +5768,7 @@ TEST(BehaviorAuthoring, DestructionRequestsRetirementBeforeReleasingTheSession) 
     g_State = {};
     g_State.PlanCloseCode = BML_ERROR_FAIL;
     {
-        auto opened = Session::Open();
+        auto opened = Session::Open(1u);
         ASSERT_TRUE(opened);
         Session session = opened.Take();
         Edit edit;
@@ -5624,7 +5785,7 @@ TEST(BehaviorAuthoring, DestructionRequestsRetirementBeforeReleasingTheSession) 
 
 TEST(BehaviorAuthoring, MoveAssignmentRetiresPreviousFacadeOwnership) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -5676,7 +5837,7 @@ TEST(BehaviorAuthoring, MoveAssignmentRetiresPreviousFacadeOwnership) {
 
 TEST(BehaviorAuthoring, ComposesGraphTargetsUnderOnePatchHandle) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto firstGraph = session.Inspect({41, 42, 43});
@@ -5722,7 +5883,7 @@ TEST(BehaviorAuthoring, ComposesGraphTargetsUnderOnePatchHandle) {
 
 TEST(BehaviorAuthoring, ResolvesSymbolAfterSourceEditDies) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     auto inspected = session.Inspect({41, 42, 43});
@@ -5745,7 +5906,7 @@ TEST(BehaviorAuthoring, ResolvesSymbolAfterSourceEditDies) {
 
 TEST(BehaviorAuthoring, ReconcilesSeveralScriptRulesUnderOnePlanHandle) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
     Edit events;
@@ -5783,7 +5944,7 @@ TEST(BehaviorAuthoring, ReconcilesSeveralScriptRulesUnderOnePlanHandle) {
 
 TEST(BehaviorAuthoring, RejectsAWorldBoundPlanReplacementBeforeTheSeam) {
     g_State = {};
-    auto opened = Session::Open();
+    auto opened = Session::Open(1u);
     ASSERT_TRUE(opened);
     Session session = opened.Take();
 
@@ -5802,4 +5963,370 @@ TEST(BehaviorAuthoring, RejectsAWorldBoundPlanReplacementBeforeTheSeam) {
     EXPECT_FALSE(replaced);
     EXPECT_EQ(replaced.GetStatus().Error, Error::WorldBoundValue);
     EXPECT_EQ(g_State.PlanReplaces, 0);
+}
+
+TEST(BehaviorAuthoring, ValueKeyEncodesVirtoolsKeyParameter) {
+    enum class TestKey : std::uint32_t { Space = 0x39u };
+    const Value raw = Value::Key(0x11u);
+    EXPECT_EQ(raw.Type(), CKPGUID_KEY);
+    EXPECT_EQ(raw.Kind(), ValueKind::Int32);
+
+    const Value typed = Value::Key(TestKey::Space);
+    EXPECT_EQ(typed.Type(), CKPGUID_KEY);
+    EXPECT_EQ(typed.Kind(), ValueKind::Int32);
+
+    const Value ckKey = Value::Key(CKKEY_ESCAPE);
+    EXPECT_EQ(ckKey.Type(), CKPGUID_KEY);
+    EXPECT_EQ(ckKey.Kind(), ValueKind::Int32);
+}
+
+TEST(BehaviorAuthoring, GraphOrderedQueriesAndRecursiveTraversalOrder) {
+    g_State = {};
+    constexpr BML_ObjectRef kRoot{41, 100, 1};
+    constexpr BML_ObjectRef kSubGraph{41, 101, 1};
+
+    g_State.CustomGraphPayload = [&](BML_ObjectRef requested,
+                                     BML_BehaviorGraph &graph) -> std::vector<std::uint8_t> {
+        std::vector<BML_BehaviorGraphNode> nodes;
+        std::vector<BML_BehaviorGraphPort> ports;
+        std::vector<BML_BehaviorGraphLink> links;
+        std::vector<char> strings;
+
+        auto addString = [&](std::string_view text) -> BML_BehaviorText {
+            const auto offset = static_cast<std::uint32_t>(strings.size());
+            strings.insert(strings.end(), text.begin(), text.end());
+            return {offset, static_cast<std::uint32_t>(text.size())};
+        };
+
+        if (requested.Slot == kRoot.Slot) {
+            // Root (id 1), SubGraph "Nop" (id 2, child 0, occ 0), Leaf "Nop" (id 3, child 1, occ 1),
+            // Target "Target" (id 4, child 2, occ 0).
+            BML_BehaviorGraphNode root{};
+            root.StructSize = sizeof(root);
+            root.Id = 1;
+            root.Object = kRoot;
+            root.Parent = 0;
+            root.Index = -1;
+            root.Kind = BML_BEHAVIOR_KIND_GRAPH;
+            root.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            root.LayoutGeneration = 10;
+            root.Name = addString("Root");
+
+            BML_BehaviorGraphNode sub{};
+            sub.StructSize = sizeof(sub);
+            sub.Id = 2;
+            sub.Object = kSubGraph;
+            sub.Parent = 1;
+            sub.Index = 0;
+            sub.Occurrence = 0;
+            sub.Kind = BML_BEHAVIOR_KIND_GRAPH;
+            sub.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            sub.LayoutGeneration = 11;
+            sub.Prototype = {10, 20};
+            sub.Name = addString("Nop");
+
+            BML_BehaviorGraphNode second{};
+            second.StructSize = sizeof(second);
+            second.Id = 3;
+            second.Object = {41, 102, 1};
+            second.Parent = 1;
+            second.Index = 1;
+            second.Occurrence = 1;
+            second.Kind = BML_BEHAVIOR_KIND_FUNCTION;
+            second.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            second.LayoutGeneration = 12;
+            second.Prototype = {30, 40};
+            second.Name = addString("Nop");
+
+            BML_BehaviorGraphNode target{};
+            target.StructSize = sizeof(target);
+            target.Id = 4;
+            target.Object = {41, 103, 1};
+            target.Parent = 1;
+            target.Index = 2;
+            target.Occurrence = 0;
+            target.Kind = BML_BEHAVIOR_KIND_FUNCTION;
+            target.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            target.LayoutGeneration = 13;
+            target.Name = addString("Target");
+
+            auto pushPort = [&](std::uint64_t ownerId, std::uint64_t gen,
+                                std::uint32_t kind, std::int32_t idx, std::string_view name) {
+                BML_BehaviorGraphPort p{};
+                p.StructSize = sizeof(p);
+                p.Node = ownerId;
+                p.LayoutGeneration = gen;
+                p.Kind = kind;
+                p.Index = idx;
+                p.Name = addString(name);
+                ports.push_back(p);
+            };
+            root.PortOffset = 0;
+            root.PortCount = 1;
+            pushPort(1, 10, BML_BEHAVIOR_SLOT_IN, 0, "In");
+
+            sub.PortOffset = 1;
+            sub.PortCount = 2;
+            pushPort(2, 11, BML_BEHAVIOR_SLOT_IN, 0, "In");
+            pushPort(2, 11, BML_BEHAVIOR_SLOT_OUT, 0, "Out");
+
+            second.PortOffset = 3;
+            second.PortCount = 3;
+            pushPort(3, 12, BML_BEHAVIOR_SLOT_IN, 0, "In");
+            pushPort(3, 12, BML_BEHAVIOR_SLOT_OUT, 0, "Out0");
+            pushPort(3, 12, BML_BEHAVIOR_SLOT_OUT, 1, "Out1");
+
+            target.PortOffset = 6;
+            target.PortCount = 2;
+            pushPort(4, 13, BML_BEHAVIOR_SLOT_IN, 0, "In0");
+            pushPort(4, 13, BML_BEHAVIOR_SLOT_IN, 1, "In1");
+
+            nodes = {root, sub, second, target};
+
+            // Links in graph order:
+            // 0: Root.In(0) -> sub.In(0)
+            // 1: second.Out(0) -> target.In(0)
+            // 2: second.Out(1) -> target.In(1)
+            BML_BehaviorGraphLink l0{};
+            l0.StructSize = sizeof(l0);
+            l0.Id = 500;
+            l0.Object = {41, 500, 1};
+            l0.SourceNode = 1;
+            l0.SourceKind = BML_BEHAVIOR_SLOT_IN;
+            l0.SourceIndex = 0;
+            l0.TargetNode = 2;
+            l0.TargetKind = BML_BEHAVIOR_SLOT_IN;
+            l0.TargetIndex = 0;
+            l0.SourceOrder = 0;
+
+            BML_BehaviorGraphLink l1 = l0;
+            l1.Id = 501;
+            l1.Object = {41, 501, 1};
+            l1.SourceNode = 3;
+            l1.SourceKind = BML_BEHAVIOR_SLOT_OUT;
+            l1.SourceIndex = 0;
+            l1.TargetNode = 4;
+            l1.TargetKind = BML_BEHAVIOR_SLOT_IN;
+            l1.TargetIndex = 0;
+
+            BML_BehaviorGraphLink l2 = l1;
+            l2.Id = 502;
+            l2.Object = {41, 502, 1};
+            l2.SourceIndex = 1;
+            l2.TargetIndex = 1;
+            links = {l0, l1, l2};
+        } else {
+            // Child graph kSubGraph has root (id 2) and child "Nop" (id 20) + "InnerLeaf" (id 21).
+            BML_BehaviorGraphNode subRoot{};
+            subRoot.StructSize = sizeof(subRoot);
+            subRoot.Id = 2;
+            subRoot.Object = kSubGraph;
+            subRoot.Parent = 0;
+            subRoot.Index = -1;
+            subRoot.Kind = BML_BEHAVIOR_KIND_GRAPH;
+            subRoot.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            subRoot.LayoutGeneration = 11;
+            subRoot.Name = addString("Nop");
+
+            BML_BehaviorGraphNode nested{};
+            nested.StructSize = sizeof(nested);
+            nested.Id = 20;
+            nested.Object = {41, 200, 1};
+            nested.Parent = 2;
+            nested.Index = 0;
+            nested.Occurrence = 0;
+            nested.Kind = BML_BEHAVIOR_KIND_FUNCTION;
+            nested.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            nested.LayoutGeneration = 20;
+            nested.Name = addString("Nop");
+
+            BML_BehaviorGraphNode innerLeaf{};
+            innerLeaf.StructSize = sizeof(innerLeaf);
+            innerLeaf.Id = 21;
+            innerLeaf.Object = {41, 201, 1};
+            innerLeaf.Parent = 2;
+            innerLeaf.Index = 1;
+            innerLeaf.Occurrence = 0;
+            innerLeaf.Kind = BML_BEHAVIOR_KIND_FUNCTION;
+            innerLeaf.Role = BML_BEHAVIOR_NODE_LOGICAL;
+            innerLeaf.LayoutGeneration = 21;
+            innerLeaf.Name = addString("InnerLeaf");
+            nodes = {subRoot, nested, innerLeaf};
+        }
+
+        const std::uint32_t nodeOffset = 0;
+        const std::uint32_t linkOffset =
+            static_cast<std::uint32_t>(nodes.size() * sizeof(BML_BehaviorGraphNode));
+        const std::uint32_t portOffset =
+            linkOffset + static_cast<std::uint32_t>(links.size() * sizeof(BML_BehaviorGraphLink));
+        const std::uint32_t stringBase =
+            portOffset + static_cast<std::uint32_t>(ports.size() * sizeof(BML_BehaviorGraphPort));
+
+        for (auto &n : nodes) {
+            n.Name.Offset += stringBase;
+            if (n.PortCount)
+                n.PortOffset = portOffset + n.PortOffset * sizeof(BML_BehaviorGraphPort);
+        }
+        for (auto &p : ports)
+            p.Name.Offset += stringBase;
+
+        std::vector<std::uint8_t> payload(stringBase + strings.size());
+        if (!nodes.empty())
+            std::memcpy(payload.data() + nodeOffset, nodes.data(),
+                        nodes.size() * sizeof(BML_BehaviorGraphNode));
+        if (!links.empty())
+            std::memcpy(payload.data() + linkOffset, links.data(),
+                        links.size() * sizeof(BML_BehaviorGraphLink));
+        if (!ports.empty())
+            std::memcpy(payload.data() + portOffset, ports.data(),
+                        ports.size() * sizeof(BML_BehaviorGraphPort));
+        if (!strings.empty())
+            std::memcpy(payload.data() + stringBase, strings.data(), strings.size());
+
+        graph = {};
+        graph.StructSize = sizeof(graph);
+        graph.View = g_State.GraphView;
+        graph.Root = requested;
+        graph.Generation = 1;
+        graph.Fingerprint = requested.Slot;
+        graph.NodeOffset = nodeOffset;
+        graph.NodeCount = static_cast<std::uint32_t>(nodes.size());
+        graph.LinkOffset = linkOffset;
+        graph.LinkCount = static_cast<std::uint32_t>(links.size());
+        graph.OperationOffset = stringBase;
+        graph.OperationCount = 0;
+        return payload;
+    };
+
+    auto opened = Session::Open(1u);
+    ASSERT_TRUE(opened);
+    Session session = opened.Take();
+    auto rootGraph = session.Inspect(kRoot);
+    ASSERT_TRUE(rootGraph) << rootGraph.GetStatus().Message;
+
+    // Strict Find rejects duplicate "Nop", whereas FindFirst / FindNth resolve deterministically.
+    EXPECT_FALSE(rootGraph->Find("Nop"));
+    auto firstNop = rootGraph->FindFirst("Nop");
+    ASSERT_TRUE(firstNop);
+    EXPECT_EQ(firstNop->Id(), 2u);
+    auto secondNop = rootGraph->FindNth("Nop", 1);
+    ASSERT_TRUE(secondNop);
+    EXPECT_EQ(secondNop->Id(), 3u);
+    EXPECT_FALSE(rootGraph->FindNth("Nop", 2));
+    auto filteredNop = rootGraph->FindFirst("Nop", CKGUID(30, 40));
+    ASSERT_TRUE(filteredNop);
+    EXPECT_EQ(filteredNop->Id(), 3u);
+
+    // Recursive VisitNodes visits child graph nodes BEFORE the child graph node itself.
+    std::vector<std::uint64_t> visitedIds;
+    ASSERT_TRUE(rootGraph->VisitNodes(true, [&](const Graph &, const Node &node) {
+        visitedIds.push_back(node.Id());
+        return true;
+    }));
+    EXPECT_EQ(visitedIds, (std::vector<std::uint64_t>{20u, 21u, 2u, 3u, 4u}));
+
+    // Returning false stops traversal immediately.
+    visitedIds.clear();
+    ASSERT_TRUE(rootGraph->VisitNodes(true, [&](const Graph &, const Node &node) {
+        visitedIds.push_back(node.Id());
+        return node.Id() != 21u;
+    }));
+    EXPECT_EQ(visitedIds, (std::vector<std::uint64_t>{20u, 21u}));
+
+    // FindFirstRecursive finds the inner child "Nop" (id 20) before the enclosing graph "Nop" (id 2).
+    auto recursiveNop = rootGraph->FindFirstRecursive("Nop");
+    ASSERT_TRUE(recursiveNop);
+    EXPECT_EQ(recursiveNop->Id(), 20u);
+
+    // FindNext / FindNextLink from Root.In(0) and Node outputs.
+    auto fromRootIn = rootGraph->FindNext(rootGraph->Root().In(0));
+    ASSERT_TRUE(fromRootIn);
+    EXPECT_EQ(fromRootIn->Id(), 2u);
+
+    auto out1Link = rootGraph->FindNextLink(*secondNop, "Target", 1, 1);
+    ASSERT_TRUE(out1Link);
+    EXPECT_EQ(out1Link->Id(), 502u);
+    auto out0Node = rootGraph->FindNext(*secondNop, "Target", 0, 0);
+    ASSERT_TRUE(out0Node);
+    EXPECT_EQ(out0Node->Id(), 4u);
+    EXPECT_FALSE(rootGraph->FindNextLink(*secondNop, "Missing"));
+}
+
+TEST(BehaviorAuthoring, LiveNodeAndLiveSlotExerciseBehavior21AndVersionFallback) {
+    g_State = {};
+    auto opened = Session::Open(1u);
+    ASSERT_TRUE(opened);
+    Session session = opened.Take();
+    auto graph = session.Inspect({41, 42, 43});
+    ASSERT_TRUE(graph);
+
+    const LiveNode rootLive = graph->Root().Live();
+    ASSERT_TRUE(rootLive);
+    g_State.LiveNodeStateReply.Active = 1;
+    g_State.LiveNodeStateReply.InputCount = 2;
+    g_State.LiveNodeStateReply.OutputCount = 3;
+    g_State.LiveNodeStateReply.ActiveInputsMask = 0x1u;
+    g_State.LiveNodeStateReply.ActiveOutputsMask = 0x2u;
+    g_State.LiveNodeStateReply.LayoutGeneration = graph->Root().LayoutGeneration();
+    g_State.LiveNodeStateReply.QuerySlotActive = 1;
+
+    auto active = rootLive.IsActive(session);
+    ASSERT_TRUE(active);
+    EXPECT_TRUE(active.Value());
+    EXPECT_EQ(g_State.LastQuerySlotKind, 0u);
+
+    auto outActive = rootLive.IsOutputActive(session, 1);
+    ASSERT_TRUE(outActive);
+    EXPECT_TRUE(outActive.Value());
+    EXPECT_EQ(g_State.LastQuerySlotKind, BML_BEHAVIOR_SLOT_OUT);
+    EXPECT_EQ(g_State.LastQuerySlotIndex, 1);
+
+    ASSERT_TRUE(rootLive.ActivateInput(session, 0, true, true));
+    EXPECT_EQ(g_State.LastActivateRequest.InputIndex, 0);
+    EXPECT_EQ(g_State.LastActivateRequest.Flags,
+              BML_BEHAVIOR_ACTIVATE_NODE | BML_BEHAVIOR_ACTIVATE_PARENT);
+
+    const LiveNode scriptLive = LiveNode::FromScript({41, 99, 1});
+    ASSERT_TRUE(scriptLive.ActivateSceneReset(session));
+    EXPECT_EQ(g_State.LastActivateRequest.InputIndex, -1);
+    EXPECT_EQ(g_State.LastActivateRequest.Flags, BML_BEHAVIOR_ACTIVATE_SCENE_RESET);
+
+    // LiveSlot ReadAs<float>, >128B UTF-8 buffer growth, and Write with propagate control.
+    const LiveSlot pinDirect = graph->Root().Pin(0).Live(SlotSource::Direct);
+    ASSERT_TRUE(pinDirect);
+    g_State.LiveSlotReadKind = BML_BEHAVIOR_VALUE_FLOAT32;
+    g_State.LiveSlotReadFloat = 42.25f;
+    auto readFloat = pinDirect.ReadAs<float>(session);
+    ASSERT_TRUE(readFloat);
+    EXPECT_FLOAT_EQ(readFloat.Value(), 42.25f);
+    EXPECT_EQ(g_State.LastSlotTarget.SourceMode, BML_BEHAVIOR_SOURCE_DIRECT);
+
+    // Type mismatch is reported cleanly.
+    auto wrongType = pinDirect.ReadAs<std::string>(session);
+    EXPECT_FALSE(wrongType);
+    EXPECT_EQ(wrongType.Code(), BML_ERROR_TYPE_MISMATCH);
+
+    // Strings longer than the stack buffer fall back seamlessly to dynamic allocation.
+    g_State.LiveSlotReadKind = BML_BEHAVIOR_VALUE_UTF8;
+    g_State.LiveSlotReadString.assign(200, 'x');
+    auto longStr = pinDirect.ReadAs<std::string>(session);
+    ASSERT_TRUE(longStr);
+    EXPECT_EQ(longStr.Value().size(), 200u);
+
+    const LiveSlot poutDest = graph->Root().Pout(0).Destination(0);
+    ASSERT_TRUE(poutDest);
+    ASSERT_TRUE(poutDest.Write(session, std::int32_t{7}, true));
+    EXPECT_EQ(g_State.LastSlotTarget.SourceMode, BML_BEHAVIOR_SOURCE_DESTINATION);
+    EXPECT_EQ(g_State.LastSlotTarget.DestinationIndex, 0);
+    EXPECT_EQ(g_State.LastSlotTarget.Flags, BML_BEHAVIOR_WRITE_PROPAGATE);
+    EXPECT_EQ(g_State.LastSlotWriteValue.Data.Int32, 7);
+
+    // Behavior 2.0 loader without 2.1 entries returns BML_ERROR_VERSION_MISMATCH cleanly.
+    const std::size_t savedSize = g_Interface.Header.StructSize;
+    g_Interface.Header.StructSize = BML_BEHAVIOR_INTERFACE_2_0_SIZE;
+    EXPECT_EQ(rootLive.IsActive(session).Code(), BML_ERROR_VERSION_MISMATCH);
+    EXPECT_EQ(rootLive.Activate(session).Code(), BML_ERROR_VERSION_MISMATCH);
+    EXPECT_EQ(pinDirect.Read(session).Code(), BML_ERROR_VERSION_MISMATCH);
+    EXPECT_EQ(poutDest.Write(session, std::int32_t{1}).Code(), BML_ERROR_VERSION_MISMATCH);
+    g_Interface.Header.StructSize = savedSize;
 }

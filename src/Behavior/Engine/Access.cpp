@@ -100,3 +100,22 @@ bool IsDelayed(CKBehaviorLink *link) noexcept {
 }
 
 } // namespace BML::Behavior::Internal::Engine
+
+namespace BML::Behavior::Internal::Engine {
+namespace {
+
+class OutputMember final : public CKParameterOut {
+public:
+    static void SwapDestinations(CKParameterOut &left, CKParameterOut &right) noexcept {
+        auto member = &OutputMember::m_Destinations;
+        (left.*member).Swap(right.*member);
+    }
+};
+
+} // namespace
+
+void SwapDestinations(CKParameterOut &left, CKParameterOut &right) noexcept {
+    OutputMember::SwapDestinations(left, right);
+}
+
+} // namespace BML::Behavior::Internal::Engine

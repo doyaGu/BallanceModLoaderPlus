@@ -7,7 +7,7 @@
 
 namespace BML::Api {
 
-[[nodiscard]] const BML_BehaviorInterface &BehaviorInterface() noexcept;
+[[nodiscard]] const BML_BehaviorInterfaceV2 &BehaviorInterface() noexcept;
 
 // Loader-only. Opens a Session for a registered owner without identifying
 // the caller: Script Mods run inside BMLPlus.dll, so the caller check in

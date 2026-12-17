@@ -15902,6 +15902,21 @@ enum Continuation { None = 0, Native = 1, QueuedInput = 2 }
 enum View { Logical = 1, Live = 2 }
 enum ObservationState { Available = 1, Indeterminate = 2, Unsupported = 3 }
 enum WatchState { Active = 1, Failed = 2 }
+enum EditOwnership {
+  Graph = 1,
+  Submission = 2,
+}
+
+enum SubmissionState {
+  Pending = 1,
+  Applied = 2,
+  Failed = 3,
+  Disabled = 4,
+  Partial = 5,
+  Closing = 6,
+  Conflicted = 7,
+}
+
 enum PatchState {
   Pending = 1, Active = 2, Disabled = 3, Closing = 4,
   Conflicted = 5, Closed = 6, Failed = 7
@@ -16174,6 +16189,10 @@ class EditGraph {
 }
 class Edit {
   bool get_IsValid() const; EditGraph@ Root() const;
+  Submission@ Apply(const string&in name, Graph@ graph, EditOwnership ownership) const;
+  Submission@ Apply(const string&in name, const string&in script, EditOwnership ownership, bool each = false) const;
+  Submission@ Apply(const string&in name, Graph@ graph, EditOwnership ownership, bool enabled) const;
+  Submission@ Apply(const string&in name, const string&in script, EditOwnership ownership, bool each, bool enabled) const;
   Plan@ Plan(const string &in name, const string &in script, bool each = false);
   Script@ CreateScript(CKBeObject@ owner, const string &in name, int priority = 0);
 }
@@ -16345,6 +16364,28 @@ class Instance {
   bool Close();
   PulseResult Pulse(const Selector &in input);
 }
+class Submission {
+  bool get_IsValid() const;
+  SubmissionState get_State() const;
+  bool get_RequestedEnabled() const;
+  bool SetEnabled(bool enabled);
+  bool Replace(Graph@ graph, Edit@ edit);
+  bool Replace(const string&in script, Edit@ edit, bool each = false);
+  bool ReadInstallations(?&out installations) const;
+  string get_ApplyError() const;
+  string get_RestoreError() const;
+  Installation@ Find(ObjectRef@ graph = null) const;
+  bool SetInput(EditPort@ port, const Value&in value) const;
+  CloseState Close();
+}
+
+class Installation {
+  bool get_IsValid() const;
+  ObjectRef@ Resolve(EditNode@ node) const;
+  ObservedValue@ Read(EditPort@ port) const;
+  bool Set(EditPort@ port, const Value&in value) const;
+}
+
 class Patch {
   bool get_IsValid() const; PatchState get_State() const; string get_Error() const;
   bool Enable(); bool Disable(); bool Replace(Graph@ graph, Edit@ edit);

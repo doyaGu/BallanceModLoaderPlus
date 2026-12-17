@@ -51,7 +51,7 @@ static int HasOut(const BML_BehaviorRunFrame *frame,
 
 // A graph or node reference that names no live object fails the way a stale
 // owner does, with BML_ERROR_OBJECT_INVALID rather than a stale-handle code.
-static int RejectsDeadNodeReference(const BML_BehaviorInterface *behavior,
+static int RejectsDeadNodeReference(const BML_BehaviorInterfaceV2 *behavior,
                                     BML_BehaviorSession session) {
     BML_ObjectRef dead;
     BML_BehaviorLayout layout;
@@ -69,7 +69,7 @@ static int RejectsDeadNodeReference(const BML_BehaviorInterface *behavior,
 // A step of the root scope names the root port of a scope it entered. Each
 // scope numbers its handles from one, so the Loader must reject the port
 // rather than read it as the root scope's own graph port.
-static int RejectsForeignScopePort(const BML_BehaviorInterface *behavior,
+static int RejectsForeignScopePort(const BML_BehaviorInterfaceV2 *behavior,
                                    BML_BehaviorSession session) {
     enum { Nested = 2u, NestedScope = 3u, Leaving = 4u };
     BML_BehaviorNodePattern pattern;
@@ -146,7 +146,7 @@ static int RejectsForeignScopePort(const BML_BehaviorInterface *behavior,
 int BML_TestBehaviorFromC(BML_BehaviorGuid prototype,
                           BML_BehaviorCProbeResult *result) {
     const void *found = NULL;
-    const BML_BehaviorInterface *behavior = NULL;
+    const BML_BehaviorInterfaceV2 *behavior = NULL;
     BML_BehaviorSession session = NULL;
     BML_BehaviorRun run = NULL;
     BML_BehaviorPrototypeInfo *prototypes = NULL;
@@ -167,19 +167,23 @@ int BML_TestBehaviorFromC(BML_BehaviorGuid prototype,
     result->StructSize = sizeof(*result);
     result->Code = BML_ERROR_FAIL;
 
+    if (BML_GetInterface("bml.behavior", 1, &found) == BML_OK)
+        goto done;
+    found = NULL;
     code = BML_GetInterface(BML_BEHAVIOR_INTERFACE_ID,
                             BML_BEHAVIOR_INTERFACE_MAJOR, &found);
-    behavior = (const BML_BehaviorInterface *) found;
-    if (code != BML_OK || !BML_BEHAVIOR_HAS_1_0(behavior))
+    behavior = (const BML_BehaviorInterfaceV2 *) found;
+    if (code != BML_OK)
         goto done;
+    code = BML_ERROR_FAIL;
+    if (!BML_BEHAVIOR_HAS_2_1(behavior))
+        goto done;
+    if (behavior->OpenSession(UINT64_MAX, &session, &status) != BML_ERROR_ACCESS_DENIED || session)
+        goto done;
+    status = EmptyStatus();
     result->Checks |= BML_BEHAVIOR_C_PROBE_INTERFACE;
 
-    {
-        BML_BehaviorString ownerId;
-        ownerId.Data = NULL;
-        ownerId.Length = 0;
-        code = behavior->OpenSession(ownerId, &session, &status);
-    }
+    code = behavior->OpenSession(0, &session, &status);
     if (code != BML_OK || !session)
         goto done;
     result->Checks |= BML_BEHAVIOR_C_PROBE_SESSION;
