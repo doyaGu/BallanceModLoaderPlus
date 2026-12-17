@@ -1814,6 +1814,10 @@ bool ModLoader::UnregisterMod(IMod *mod) {
                 return false;
             modIdCopy = id->first;
         }
+#if BML_ENABLE_ANGELSCRIPT
+        if (auto *script = dynamic_cast<BML::ScriptMod *>(mod); script && !script->PrepareForUnload())
+            return false;
+#endif
         if (!m_Context.PrepareModUnload(modIdCopy))
             return false;
 #if BML_ENABLE_ANGELSCRIPT

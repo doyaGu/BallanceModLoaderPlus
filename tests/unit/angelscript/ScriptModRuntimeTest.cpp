@@ -86,5 +86,72 @@ TEST(ScriptModRuntimeTest, ReleaseMethodKeepsHandleWhenAdapterRefreshFails) {
     EXPECT_FALSE(diagnostic.Message.empty());
 }
 
+struct ReleaseProbe {
+    static inline int ObjectCalls, ModuleCalls;
+    static inline CKAS_STATUS ObjectStatus, ModuleStatus;
+
+    static CKAngelScriptAdapter::Api MakeApi() {
+        ObjectCalls = ModuleCalls = 0;
+        ObjectStatus = ModuleStatus = CKAS_OK;
+        CKAngelScriptAdapter::Api api{};
+        api.InitResult = [](CKAngelScriptResult *result) { *result = {}; };
+        api.ReleaseObject = [](CKAngelScript *, CKAngelScriptObject *, CKAngelScriptResult *) {
+            ++ObjectCalls;
+            return ObjectStatus;
+        };
+        api.UnloadModule = [](CKAngelScript *, const char *, CKAngelScriptResult *) {
+            ++ModuleCalls;
+            return ModuleStatus;
+        };
+        return api;
+    }
+};
+
+TEST(ScriptModRuntimeTest, BusyObjectPreventsUnloadAndKeepsBothHandlesForRetry) {
+    ScriptModRuntime runtime("busy");
+    runtime.TestInstallRuntime(ReleaseProbe::MakeApi());
+    ReleaseProbe::ObjectStatus = CKAS_INUSE;
+    ScriptDiagnostic diagnostic;
+    EXPECT_FALSE(runtime.Release(nullptr, &diagnostic));
+    EXPECT_TRUE(runtime.HasObject());
+    EXPECT_TRUE(runtime.IsModuleLoaded());
+    EXPECT_EQ(0, ReleaseProbe::ModuleCalls);
+    EXPECT_NE(std::string::npos, diagnostic.Message.find("Object release failed"));
+    ReleaseProbe::ObjectStatus = CKAS_OK;
+    EXPECT_TRUE(runtime.Release(nullptr));
+    EXPECT_FALSE(runtime.HasObject());
+    EXPECT_FALSE(runtime.IsModuleLoaded());
+    EXPECT_EQ(2, ReleaseProbe::ObjectCalls);
+    EXPECT_EQ(1, ReleaseProbe::ModuleCalls);
+}
+
+TEST(ScriptModRuntimeTest, RetryOnlyUnloadsRemainingModuleAfterPartialRelease) {
+    ScriptModRuntime runtime("retired");
+    runtime.TestInstallRuntime(ReleaseProbe::MakeApi());
+    ReleaseProbe::ModuleStatus = CKAS_INUSE;
+    EXPECT_FALSE(runtime.Release(nullptr));
+    EXPECT_FALSE(runtime.HasObject());
+    EXPECT_TRUE(runtime.IsModuleLoaded());
+    ScriptModRuntime retired(std::move(runtime));
+    ReleaseProbe::ModuleStatus = CKAS_NOTFOUND;
+    EXPECT_TRUE(retired.Release(nullptr));
+    EXPECT_EQ(1, ReleaseProbe::ObjectCalls);
+    EXPECT_EQ(2, ReleaseProbe::ModuleCalls);
+}
+
+TEST(ScriptModRuntimeTest, FailedReleaseCannotOverwriteLiveRuntime) {
+    ScriptModRuntime live("live"), candidate("candidate");
+    live.TestInstallRuntime(ReleaseProbe::MakeApi());
+    candidate.TestInstallRuntime(ReleaseProbe::MakeApi());
+    ReleaseProbe::ObjectStatus = CKAS_INVALIDSTATE;
+    live = std::move(candidate);
+    EXPECT_EQ("live", live.GetModuleName());
+    EXPECT_EQ("candidate", candidate.GetModuleName());
+    EXPECT_TRUE(live.HasObject());
+    EXPECT_TRUE(candidate.HasObject());
+    EXPECT_EQ(0, ReleaseProbe::ModuleCalls);
+    ReleaseProbe::ObjectStatus = CKAS_OK;
+}
+
 } // namespace
 } // namespace BML

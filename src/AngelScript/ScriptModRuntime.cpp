@@ -153,8 +153,9 @@ ScriptModRuntime &ScriptModRuntime::operator=(ScriptModRuntime &&other) noexcept
     if (this == &other)
         return *this;
 
-    if (m_Object || (m_ModuleLoaded && !m_ModuleName.empty()))
-        Release(nullptr, nullptr);
+    // Never overwrite a live handle when the host declines its release.
+    if ((m_Object || m_ModuleLoaded) && !Release(nullptr, nullptr))
+        return *this;
 
     m_ModuleName = std::move(other.m_ModuleName);
     m_Adapter = std::move(other.m_Adapter);
@@ -174,6 +175,7 @@ void ScriptModRuntime::RebindCachedPointersAfterMove() noexcept {
 }
 
 void ScriptModRuntime::ResetMovedFrom() noexcept {
+    m_ModuleName.clear();
     m_AngelScript = nullptr;
     m_Api = nullptr;
     m_Object = nullptr;
@@ -651,7 +653,7 @@ bool ScriptModRuntime::Release(CKContext *context, ScriptDiagnostic *diagnostic)
             }
         }
     }
-    if (moduleMayExist && !m_ModuleName.empty()) {
+    if (ok && moduleMayExist && !m_ModuleName.empty()) {
         api->InitResult(&result);
         const CKAS_STATUS status = api->UnloadModule(angelScript, m_ModuleName.c_str(), &result);
         if (status == CKAS_OK || status == CKAS_NOTFOUND) {

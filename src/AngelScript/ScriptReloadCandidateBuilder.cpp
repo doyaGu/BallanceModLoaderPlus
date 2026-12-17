@@ -443,7 +443,7 @@ void ScriptReloadCandidateBuilder::ReleasePreparedHandles() {
 void ScriptReloadCandidateBuilder::DiscardPreparedCandidate() {
     ReleasePreparedHandles();
     if (m_RuntimeOwned) {
-        m_Mod.ReleaseRuntimeOnly(m_State.CandidateRuntime);
+        m_Mod.RetireRuntime(m_State.CandidateRuntime);
         m_RuntimeOwned = false;
     }
 }

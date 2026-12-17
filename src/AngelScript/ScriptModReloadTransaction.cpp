@@ -133,7 +133,7 @@ bool ScriptModReloadTransaction::PromoteFailedPlaceholder(Failure &failure) {
     return true;
 }
 
-void ScriptModReloadTransaction::DeactivateCurrentRuntime() {
+bool ScriptModReloadTransaction::DeactivateCurrentRuntime(bool releaseModule) {
     ScriptDiagnostic unloadDiagnostic;
     if (m_Mod.m_State.IsLoaded()) {
         ScriptModReloadPhaseScope unloadPhase(m_Mod, ScriptModReloadPhase::Unload);
@@ -141,15 +141,16 @@ void ScriptModReloadTransaction::DeactivateCurrentRuntime() {
             m_Mod.Record(unloadDiagnostic);
     }
 
-    m_Mod.ReleaseScriptServices();
-    m_Mod.ReleaseScriptMethodHandles();
+    if (releaseModule)
+        return m_Mod.ReleaseRuntime();
+    const bool ok = m_Mod.ReleaseScriptServices() && m_Mod.ReleaseScriptMethodHandles();
     m_Mod.ReleaseScriptImGuiState();
     m_Mod.m_State.MarkLoaded(false);
-}
-
-void ScriptModReloadTransaction::ReleaseCurrentRuntime() {
-    DeactivateCurrentRuntime();
-    m_Mod.ReleaseRuntimeOnly(m_Mod.m_Runtime);
+    if (!ok) {
+        m_Mod.m_ReleasePending = true;
+        m_Mod.ScheduleFailureCleanup();
+    }
+    return ok;
 }
 
 void ScriptModReloadTransaction::RetainCurrentRuntime() {
@@ -196,10 +197,12 @@ void ScriptModReloadTransaction::RestoreFailedPlaceholderAfterRejectedRecovery(c
         m_Mod.m_Context->RestoreFailedScriptModPlaceholder(&m_Mod, candidateId, m_Mod.m_Definition);
 }
 
-void ScriptModReloadTransaction::InstallPreparedRuntimeForCommit() {
-    DeactivateCurrentRuntime();
+bool ScriptModReloadTransaction::InstallPreparedRuntimeForCommit() {
+    if (m_Mod.m_ReleasePending || !DeactivateCurrentRuntime(false))
+        return false;
     RetainCurrentRuntime();
     InstallPreparedRuntime();
+    return true;
 }
 
 void ScriptModReloadTransaction::RestoreRetainedRuntimeForRollback() {
@@ -207,10 +210,12 @@ void ScriptModReloadTransaction::RestoreRetainedRuntimeForRollback() {
     m_Mod.m_State.ClearFailure();
 }
 
-void ScriptModReloadTransaction::RestoreCommittedRuntimeToRetained(const ScriptModEntry &committedEntry) {
-    ReleaseCurrentRuntime();
+bool ScriptModReloadTransaction::RestoreCommittedRuntimeToRetained(const ScriptModEntry &committedEntry) {
+    if (m_Mod.m_ReleasePending || !DeactivateCurrentRuntime(true))
+        return false;
     RemoveCommittedStaging(committedEntry);
     RestoreRetainedRuntimeForRollback();
+    return true;
 }
 
 bool ScriptModReloadTransaction::LoadRuntimeForPhase(ScriptModReloadPhase phase,

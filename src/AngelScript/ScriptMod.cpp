@@ -147,12 +147,11 @@ ScriptModReloadCandidate::~ScriptModReloadCandidate() {
 
         ScriptMod *owner = m_State->Owner;
         if (m_State->Prepared && !m_State->Committed) {
-            owner->ReleaseRuntimeOnly(m_State->CandidateRuntime);
-            return;
+            owner->RetireRuntime(m_State->CandidateRuntime);
         }
 
-        if (m_State->Committed && m_State->OldRuntimeRetained) {
-            owner->ReleaseRuntimeOnly(m_State->OldRuntime);
+        if (m_State->OldRuntimeRetained) {
+            owner->RetireRuntime(m_State->OldRuntime);
             if (!m_State->OldEntry.ReloadStagingRoot.empty() &&
                 m_State->OldEntry.ReloadStagingRoot != owner->m_Entry.ReloadStagingRoot) {
                 if (!utils::DeleteDirectoryW(m_State->OldEntry.ReloadStagingRoot)) {
@@ -303,7 +302,7 @@ bool ScriptMod::LoadCurrentRuntime(bool validateHostRegistrations,
                                    const std::string &restoreFromVersion,
                                    bool migrateState,
                                    std::vector<ScriptModReloadDiagnosticField> *failureFields) {
-    if (m_State.IsFailed())
+    if (m_ReleasePending || m_State.IsFailed())
         return false;
 
     if (!m_Definition.Enabled) {
@@ -1433,7 +1432,7 @@ void ScriptMod::CleanupFailedLoad() {
     ReleaseRuntime();
     m_State.MarkLoaded(false);
     m_State.Fail(failureDiagnostic);
-    m_PendingFailureCleanup.store(false, std::memory_order_release);
+    m_PendingFailureCleanup.store(m_ReleasePending, std::memory_order_release);
 }
 
 void ScriptMod::FailIfEventCallFailed(bool ok, const ScriptDiagnostic &diagnostic) {
@@ -1489,7 +1488,7 @@ void ScriptMod::ScheduleFailureCleanup() {
 }
 
 void ScriptMod::ProcessFailureCleanup() {
-    if (!m_PendingFailureCleanup.load(std::memory_order_acquire))
+    if (!m_PendingFailureCleanup.load(std::memory_order_acquire) && m_RetiredRuntimes.empty())
         return;
 
     {
@@ -1506,15 +1505,20 @@ void ScriptMod::ProcessFailureCleanup() {
         m_Reloading.store(false, std::memory_order_release);
     };
 
-    if (!m_State.IsFailed()) {
+    RetryRetiredRuntimes();
+    if (!m_State.IsFailed() && !m_ReleasePending) {
         m_PendingFailureCleanup.store(false, std::memory_order_release);
         clearGate();
         return;
     }
 
     const ScriptDiagnostic failure = m_State.GetLastDiagnostic();
+    if (!ReleaseRuntime()) {
+        m_State.Fail(failure);
+        clearGate();
+        return;
+    }
     m_PendingFailureCleanup.store(false, std::memory_order_release);
-    ReleaseRuntime();
     m_State.Fail(failure);
     TouchModGeneration();
 
@@ -1536,10 +1540,15 @@ void ScriptMod::ProcessFailureCleanup() {
 bool ScriptMod::ReleaseRuntime() {
     CKContext *ckContext = m_Context ? m_Context->GetCKContext() : nullptr;
     bool ok = ReleaseScriptServices();
-    ok = ReleaseScriptMethodHandles() && ok;
+    if (ok)
+        ok = ReleaseScriptMethodHandles();
 
     ScriptDiagnostic diagnostic;
-    ok = m_Runtime.Release(ckContext, &diagnostic) && ok;
+    if (ok)
+        ok = m_Runtime.Release(ckContext, &diagnostic);
+    m_ReleasePending = !ok;
+    if (!ok)
+        ScheduleFailureCleanup();
     ReleaseScriptImGuiState();
     m_State.MarkLoaded(false);
     if (!ok) {
@@ -1614,6 +1623,26 @@ bool ScriptMod::ReleaseScriptMethodHandles() {
     return ok;
 }
 
+bool ScriptMod::PrepareForUnload() {
+    return RetryRetiredRuntimes() && ReleaseRuntime();
+}
+
+void ScriptMod::RetireRuntime(ScriptModRuntime &runtime) {
+    if (!ReleaseRuntimeOnly(runtime))
+        m_RetiredRuntimes.emplace_back(std::move(runtime));
+}
+
+bool ScriptMod::RetryRetiredRuntimes() {
+    // Keep the failing runtime in place. A vector erase would move-assign
+    // over a still-owned CKAS handle.
+    while (!m_RetiredRuntimes.empty()) {
+        if (!ReleaseRuntimeOnly(m_RetiredRuntimes.back()))
+            return false;
+        m_RetiredRuntimes.pop_back();
+    }
+    return true;
+}
+
 bool ScriptMod::ReleaseRuntimeOnly(ScriptModRuntime &runtime) {
     CKContext *ckContext = m_Context ? m_Context->GetCKContext() : nullptr;
     ScriptDiagnostic diagnostic;
@@ -1676,6 +1705,8 @@ std::unique_ptr<ScriptModReloadCandidate> ScriptMod::PrepareReloadCandidate(cons
         return finishFailure(FormatScriptDiagnostic(diagnostic), &diagnostic, &fields);
     };
 
+    if (m_ReleasePending || !m_RetiredRuntimes.empty())
+        return finishFailure("Previous runtime cleanup is still pending.");
     std::unique_ptr<ScriptModReloadCandidate> candidate(new (std::nothrow) ScriptModReloadCandidate());
     if (!candidate || !candidate->m_State) {
         const ScriptDiagnostic failure = MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
@@ -1757,7 +1788,8 @@ ScriptModReloadResult ScriptMod::CommitReloadCandidate(ScriptModReloadCandidate 
                                                        const ScriptModReloadOptions &) {
     ScriptModReloadResult result;
     result.ReloadAttemptId = GetReloadAttemptId();
-    if (!candidate.m_State || candidate.m_State->Owner != this || !candidate.m_State->Prepared ||
+    if (m_ReleasePending || !m_RetiredRuntimes.empty() ||
+        !candidate.m_State || candidate.m_State->Owner != this || !candidate.m_State->Prepared ||
         candidate.m_State->Committed) {
         const ScriptDiagnostic failure = MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
                                                               "Script reload candidate is not valid for this mod.");
@@ -1821,7 +1853,12 @@ ScriptModReloadResult ScriptMod::CommitReloadCandidate(ScriptModReloadCandidate 
     if (!transaction.PromoteFailedPlaceholder(transactionFailure))
         return finishTransactionFailure(transactionFailure);
 
-    transaction.InstallPreparedRuntimeForCommit();
+    if (!transaction.InstallPreparedRuntimeForCommit()) {
+        if (state.RecoveryPromoted && m_Context)
+            m_Context->RestoreFailedScriptModPlaceholder(this, state.CandidateDefinition.Id, m_Definition);
+        Fail("Runtime cleanup failed before installing the reload candidate.");
+        return finish(false, m_State.GetLastDiagnosticText(), &m_State.GetLastDiagnostic());
+    }
     bool liveRuntimeLoaded = false;
     std::vector<ScriptModReloadDiagnosticField> liveRuntimeFailureFields;
     const ScriptModReloadPhase loadPhase = recoveringPlaceholder
@@ -1851,12 +1888,15 @@ ScriptModReloadResult ScriptMod::CommitReloadCandidate(ScriptModReloadCandidate 
     const std::string reloadFailure = m_State.GetLastDiagnosticText().empty()
                                           ? "Reload candidate OnLoad failed."
                                           : m_State.GetLastDiagnosticText();
-    ReleaseRuntime();
+    if (m_ReleasePending || !ReleaseRuntime()) {
+        Fail("Candidate cleanup is incomplete. Cannot safely restore the previous runtime.");
+        return finish(false, m_State.GetLastDiagnosticText(), &m_State.GetLastDiagnostic());
+    }
 
-        if (recoveringPlaceholder) {
-            const std::string candidateId = m_Definition.Id;
-            transaction.RestoreFailedPlaceholderAfterRejectedRecovery(candidateId);
-            ScriptDiagnostic failure = reloadDiagnostic;
+    if (recoveringPlaceholder) {
+        const std::string candidateId = m_Definition.Id;
+        transaction.RestoreFailedPlaceholderAfterRejectedRecovery(candidateId);
+        ScriptDiagnostic failure = reloadDiagnostic;
         failure.Phase = ScriptDiagnosticPhase::Runtime;
         if (failure.Message.empty())
             failure.Message = "Failed-load recovery did not complete; fixed script was not loaded.";
@@ -1938,7 +1978,12 @@ ScriptModReloadResult ScriptMod::RollbackCommittedCandidate(ScriptModReloadCandi
     result.SourcePath = state.Snapshot.CommitEntryPathUtf8;
     ScriptModReloadTransaction transaction(*this, candidate);
     const ScriptModEntry committedEntry = m_Entry;
-    transaction.RestoreCommittedRuntimeToRetained(committedEntry);
+    if (!transaction.RestoreCommittedRuntimeToRetained(committedEntry)) {
+        Fail("Batch rollback stopped because runtime cleanup is incomplete.");
+        result.Diagnostic = m_State.GetLastDiagnosticText();
+        SetReloadDiagnostic(m_State.GetLastDiagnostic());
+        return result;
+    }
 
     bool rollbackLoaded = false;
     std::vector<ScriptModReloadDiagnosticField> rollbackRuntimeFailureFields;

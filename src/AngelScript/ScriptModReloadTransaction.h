@@ -20,10 +20,10 @@ public:
 
     bool CaptureStateForCommit(ScriptStateBagHandle &savedState, Failure &failure);
     bool PromoteFailedPlaceholder(Failure &failure);
-    void InstallPreparedRuntimeForCommit();
+    bool InstallPreparedRuntimeForCommit();
     void RestoreFailedPlaceholderAfterRejectedRecovery(const std::string &candidateId);
     void RestoreRetainedRuntimeForRollback();
-    void RestoreCommittedRuntimeToRetained(const ScriptModEntry &committedEntry);
+    bool RestoreCommittedRuntimeToRetained(const ScriptModEntry &committedEntry);
     bool LoadRuntimeForPhase(ScriptModReloadPhase phase,
                              bool failedLoadRecovery,
                              ScriptStateBag *restoreState,
@@ -32,8 +32,7 @@ public:
                              std::vector<ScriptModReloadDiagnosticField> *failureFields);
 
 private:
-    void DeactivateCurrentRuntime();
-    void ReleaseCurrentRuntime();
+    bool DeactivateCurrentRuntime(bool releaseModule);
     void RetainCurrentRuntime();
     void InstallPreparedRuntime();
     void RestoreRetainedRuntime();

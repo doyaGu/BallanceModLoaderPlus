@@ -154,6 +154,12 @@ public:
         m_AngelScript = reinterpret_cast<CKAngelScript *>(1);
         m_Api = &m_Adapter.GetApi();
     }
+    void TestInstallRuntime(const ::CKAngelScriptAdapter::Api &api) {
+        const_cast<::CKAngelScriptAdapter::Api &>(m_Adapter.GetApi()) = api;
+        TestSetActiveCachedApi();
+        m_Object = reinterpret_cast<CKAngelScriptObject *>(2);
+        m_ModuleLoaded = true;
+    }
     const ::CKAngelScriptAdapter::Api *TestCachedApi() const { return m_Api; }
     const ::CKAngelScriptAdapter::Api *TestAdapterApi() const { return &m_Adapter.GetApi(); }
     CKAngelScript *TestAngelScript() const { return m_AngelScript; }

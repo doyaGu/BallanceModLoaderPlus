@@ -350,6 +350,7 @@ public:
     ScriptModReloadResult TryHotReloadDryRun(const ScriptModReloadOptions &options);
     void ProcessQueuedScriptServiceCallbacks();
     void ProcessFailureCleanup();
+    bool PrepareForUnload();
     bool CanDispatchScriptServiceCallback();
     bool EnterScriptCall() const;
     void LeaveScriptCall() const;
@@ -402,6 +403,8 @@ private:
     bool ReleaseScriptMethodHandles();
     void ReleaseScriptImGuiState();
     bool ReleaseRuntime();
+    bool RetryRetiredRuntimes();
+    void RetireRuntime(ScriptModRuntime &runtime);
     bool ReleaseRuntimeOnly(ScriptModRuntime &runtime);
     bool RebindServices();
     bool CanDispatchScriptCallback();
@@ -427,6 +430,8 @@ private:
     ScriptModEntry m_Entry;
     ScriptModContextView m_ContextView;
     ScriptModRuntime m_Runtime;
+    std::vector<ScriptModRuntime> m_RetiredRuntimes;
+    bool m_ReleasePending = false;
     ScriptCallbackDispatcher m_Callbacks;
     ScriptTimerService m_Timers;
     ScriptCommandService m_Commands;
