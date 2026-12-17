@@ -184,6 +184,8 @@ public:
     IMod *GetMod() const { return m_Mod; }
     const std::string &GetModID() const { return m_ModID; }
     void SnapshotModMetadata();
+    void DetachOwner();
+    void RestoreUnsavedValues(const Config &previous);
 
     std::size_t GetCategoryCount() const { return m_Categories.size(); }
     Category *GetCategory(std::size_t i);

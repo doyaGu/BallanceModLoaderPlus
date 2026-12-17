@@ -20,9 +20,16 @@ public:
     std::unique_ptr<Config> Remove(const std::string &modId, IMod *owner, Config *config);
     Config *Find(const std::string &modId, const IMod *owner) const;
     std::vector<Config *> Snapshot() const;
+    void RetainUnsaved(std::unique_ptr<Config> config);
+    std::vector<Config *> Unsaved() const;
 
 private:
     std::vector<std::unique_ptr<Config>> m_Configs;
+    struct RetainedConfig {
+        std::unique_ptr<Config> Values;
+        bool RetryAllowed;
+    };
+    std::unordered_map<std::string, RetainedConfig> m_Unsaved;
     std::unordered_map<std::string, std::size_t> m_Index;
 };
 

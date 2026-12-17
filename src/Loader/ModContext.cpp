@@ -413,6 +413,17 @@ bool ModContext::Shutdown() {
         return false;
     }
 
+    {
+        std::lock_guard<std::mutex> lock(m_ConfigMutex);
+        for (Config *config : m_ConfigStore.Unsaved()) {
+            try {
+                if (!SaveConfig(config, false))
+                    m_Logger->Error("Could not save retained config for %s.", config->GetModID().c_str());
+            } catch (...) {
+                m_Logger->Error("Exception saving retained config for %s.", config->GetModID().c_str());
+            }
+        }
+    }
     m_ImcRuntime.Shutdown();
     ResetVirtoolsWorld();
     m_GameFonts.Reset();
@@ -975,6 +986,10 @@ bool ModContext::RemoveConfig(Config *config) {
                             modId.c_str());
     }
 
+    if (removed->IsDirty() && removed->CanSave()) {
+        std::lock_guard<std::mutex> lock(m_ConfigMutex);
+        m_ConfigStore.RetainUnsaved(std::move(removed));
+    }
     return true;
 }
 

@@ -2,6 +2,23 @@
 
 #include "Config/Config.h"
 
+void ConfigStore::RetainUnsaved(std::unique_ptr<Config> config) {
+    if (!config || !config->IsDirty() || !config->CanSave() || config->GetModID().empty())
+        return;
+    config->DetachOwner();
+    const auto id = config->GetModID();
+    m_Unsaved.insert_or_assign(id, RetainedConfig{std::move(config), true});
+}
+
+std::vector<Config *> ConfigStore::Unsaved() const {
+    std::vector<Config *> result;
+    for (const auto &entry : m_Unsaved) {
+        if (entry.second.RetryAllowed && entry.second.Values->IsDirty() && !Contains(entry.first))
+            result.push_back(entry.second.Values.get());
+    }
+    return result;
+}
+
 bool ConfigStore::Contains(const std::string &modId) const {
     return m_Index.find(modId) != m_Index.end();
 }
@@ -9,6 +26,10 @@ bool ConfigStore::Contains(const std::string &modId) const {
 Config *ConfigStore::Add(const std::string &modId, IMod *owner, std::unique_ptr<Config> config) {
     if (!owner || !config || config->GetMod() != owner || Contains(modId))
         return nullptr;
+
+    const auto pending = m_Unsaved.find(modId);
+    if (pending != m_Unsaved.end() && pending->second.Values->IsDirty() && config->CanSave())
+        config->RestoreUnsavedValues(*pending->second.Values);
 
     Config *rawConfig = config.get();
     const std::size_t position = m_Configs.size();
@@ -22,6 +43,12 @@ Config *ConfigStore::Add(const std::string &modId, IMod *owner, std::unique_ptr<
     } catch (...) {
         m_Configs.pop_back();
         throw;
+    }
+    if (pending != m_Unsaved.end()) {
+        if (rawConfig->CanSave())
+            m_Unsaved.erase(pending);
+        else
+            pending->second.RetryAllowed = false; // Do not overwrite an unreadable file on shutdown.
     }
     return rawConfig;
 }

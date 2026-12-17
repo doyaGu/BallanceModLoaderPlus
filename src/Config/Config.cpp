@@ -186,6 +186,28 @@ Config::Config(IMod *mod) : m_Mod(mod) {
     }
 }
 
+void Config::DetachOwner() {
+    m_Mod = nullptr;
+    m_PendingNotifications.clear();
+}
+
+void Config::RestoreUnsavedValues(const Config &previous) {
+    // Recreate only the document a successful save would have written.
+    // The new owner supplies its own property schema and editor metadata.
+    ConfigData values;
+    for (const auto *category : previous.m_Categories) {
+        for (const auto *property : category->m_Properties) {
+            values.Set(category->GetName(), property->GetName(), property->m_Type, property->m_Value);
+        }
+    }
+    m_LoadedValues = std::move(values);
+    for (auto *category : m_Categories) {
+        for (auto *property : category->m_Properties)
+            RestoreProperty(*property);
+    }
+    MarkDirty();
+}
+
 void Config::SnapshotModMetadata() {
     if (!m_Mod)
         return;

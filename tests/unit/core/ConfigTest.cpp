@@ -741,6 +741,64 @@ TEST_F(ConfigTest, ConstructionDestruction) {
     delete nullModConfig;
 }
 
+TEST_F(ConfigTest, FailedSaveSurvivesRestartWithoutRetainingOwnerOrCallbacks) {
+    ConfigStore store;
+    MockMod next(nullptr);
+    {
+        MockMod old(nullptr);
+        auto first = std::make_unique<Config>(&old);
+        first->GetProperty("General", "Count")->SetInteger(10);
+        ASSERT_TRUE(first->Save(configPath.c_str()));
+        first->GetProperty("General", "Count")->SetInteger(42);
+        ASSERT_FALSE(first->Save(nullptr));
+        store.RetainUnsaved(std::move(first));
+    }
+    ASSERT_EQ(1u, store.Unsaved().size());
+    EXPECT_EQ(nullptr, store.Unsaved().front()->GetMod());
+    EXPECT_TRUE(store.Unsaved().front()->TakePendingNotifications().empty());
+
+    auto fresh = std::make_unique<Config>(&next);
+    ASSERT_TRUE(fresh->Load(configPath.c_str()));
+    Config *restored = store.Add("MockMod", &next, std::move(fresh));
+    ASSERT_NE(nullptr, restored);
+    EXPECT_EQ(&next, restored->GetMod());
+    EXPECT_EQ(42, restored->GetProperty("General", "Count")->GetInteger());
+    EXPECT_TRUE(restored->TakePendingNotifications().empty());
+    EXPECT_TRUE(restored->TakeSaveRequest());
+    ASSERT_TRUE(restored->Save(configPath.c_str()));
+    EXPECT_TRUE(store.Unsaved().empty());
+    Config saved(&next);
+    ASSERT_TRUE(saved.Load(configPath.c_str()));
+    EXPECT_EQ(42, saved.GetProperty("General", "Count")->GetInteger());
+}
+
+TEST_F(ConfigTest, UnreadableFileBlocksDetachedSaveUntilReload) {
+    MockMod owner(nullptr);
+    ConfigStore store;
+    auto first = std::make_unique<Config>(&owner);
+    first->GetProperty("General", "Count")->SetInteger(17);
+    store.RetainUnsaved(std::move(first));
+    auto blocked = std::make_unique<Config>(&owner);
+    ASSERT_FALSE(blocked->Load(nullptr));
+    ASSERT_FALSE(blocked->CanSave());
+    Config *raw = store.Add("MockMod", &owner, std::move(blocked));
+    ASSERT_TRUE(store.Remove("MockMod", &owner, raw));
+    EXPECT_TRUE(store.Unsaved().empty());
+    Config *retry = store.Add("MockMod", &owner, std::make_unique<Config>(&owner));
+    ASSERT_NE(nullptr, retry);
+    EXPECT_EQ(17, retry->GetProperty("General", "Count")->GetInteger());
+}
+
+TEST_F(ConfigTest, CleanConfigIsNotRetained) {
+    MockMod old(nullptr);
+    ConfigStore store;
+    auto first = std::make_unique<Config>(&old);
+    first->GetProperty("General", "Count")->SetInteger(10);
+    ASSERT_TRUE(first->Save(configPath.c_str()));
+    store.RetainUnsaved(std::move(first));
+    EXPECT_TRUE(store.Unsaved().empty());
+}
+
 TEST(ConfigStoreTest, FindRejectsDifferentOwnerWithSameModId) {
     MockMod registered(nullptr);
     MockMod duplicate(nullptr);
