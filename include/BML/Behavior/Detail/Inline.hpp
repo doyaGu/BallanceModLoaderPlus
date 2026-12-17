@@ -2151,8 +2151,22 @@ inline Result<Task> Call::Continue() {
 struct Submission::State {
     std::shared_ptr<Detail::SessionState> Session;
     BML_BehaviorSubmission Handle = nullptr;
-    std::vector<Detail::PatchSymbols> Edits;
+    // The loader retains callback state. Port and Node matching only needs
+    // the author's control block, even after its Edit has gone out of scope.
+    struct Symbols {
+        std::weak_ptr<Detail::EditProgram> Edit;
+        std::uint64_t Binding;
+        std::uint32_t HandleLimit;
+    };
+    std::vector<Symbols> Edits;
     std::uint64_t NextBinding = 1;
+
+    void Remember(const std::vector<Detail::PatchSymbols> &symbols) {
+        Edits.reserve(Edits.size() + symbols.size());
+        for (const auto &entry : symbols)
+            Edits.push_back({entry.Edit, entry.Binding, entry.HandleLimit});
+        NextBinding = symbols.back().Binding + 1;
+    }
 
     ~State() {
         if (Handle)
@@ -2172,7 +2186,7 @@ struct Submission::State {
         const Edit::Port &port, std::uint64_t binding = 0) const {
         const std::owner_less<std::weak_ptr<Detail::EditProgram>> before;
         const auto it = std::find_if(Edits.begin(), Edits.end(),
-            [&](const Detail::PatchSymbols &edit) {
+            [&](const Symbols &edit) {
                 const std::weak_ptr<Detail::EditProgram> authored = edit.Edit;
                 return (!binding || binding == edit.Binding) &&
                     port.m_Id && port.m_Id < edit.HandleLimit &&
@@ -2337,13 +2351,25 @@ inline Result<void> Submission::Replace(First &&first, More &&...more) {
         spec.StructSize = sizeof(spec);
         return Detail::WithSubmissionDefinition(session, targets, state->NextBinding, false, spec,
             [&](auto &symbols) {
-                state->Edits.reserve(state->Edits.size() + symbols.size());
-                state->NextBinding = symbols.back().Binding + 1;
-                state->Edits.insert(state->Edits.end(),
-                    std::make_move_iterator(symbols.begin()), std::make_move_iterator(symbols.end()));
+                state->Remember(symbols);
                 auto status = Detail::EmptyStatus();
                 const int code = Detail::WireCode(session->Api->ReplaceSubmission(
                     session->Handle, state->Handle, &spec, &status), status);
+                // Keep prior identities while a deferred edit can still fall
+                // back. Never prune a nested replacement made by a callback.
+                if (state->Handle && state->NextBinding == symbols.back().Binding + 1) {
+                    if (code != BML_OK) {
+                        state->Edits.resize(state->Edits.size() - symbols.size());
+                    } else if (BML_IFACE_HAS(session->Api, BML_BehaviorInterfaceV2, ReadSubmission)) {
+                        BML_BehaviorSubmissionInfo info{};
+                        info.StructSize = sizeof(info);
+                        if (session->Api->ReadSubmission(session->Handle, state->Handle, &info, nullptr) == BML_OK &&
+                            (info.State == BML_BEHAVIOR_SUBMISSION_APPLIED ||
+                             info.State == BML_BEHAVIOR_SUBMISSION_DISABLED)) {
+                            state->Edits.erase(state->Edits.begin(), state->Edits.end() - symbols.size());
+                        }
+                    }
+                }
                 return code == BML_OK ? Result<void>::Success(Detail::ReadStatus(status))
                                       : Result<void>::Failure(code, Detail::ReadStatus(status));
             });
@@ -2509,7 +2535,9 @@ inline Result<void> Submission::SetInput(const Edit::Port &port, const Value &va
         return Result<void>::Failure(ref.Code(), ref.GetStatus());
     int code;
     if (std::count_if(m_State->Edits.begin(), m_State->Edits.end(),
-            [&](const auto &edit) { return edit.Edit == port.m_Edit.lock(); }) == 1) {
+            [&](const auto &edit) {
+                return !edit.Edit.owner_before(port.m_Edit) && !port.m_Edit.owner_before(edit.Edit);
+            }) == 1) {
         code = session->Api->SetSubmissionInput(
             session->Handle, m_State->Handle, &ref.Value(), &wire, &status);
     } else {
@@ -2588,8 +2616,7 @@ inline Result<Submission> Session::Apply(
         spec.Reserved = options.Enabled ? 0 : BML_BEHAVIOR_SUBMIT_DISABLED;
         auto status = Detail::EmptyStatus();
         const auto submit = [&](auto &symbols) {
-            owned.m_State->NextBinding = symbols.back().Binding + 1;
-            owned.m_State->Edits = std::move(symbols);
+            owned.m_State->Remember(symbols);
             const int code = Detail::WireCode(m_State->Api->SubmitEdit(
                 m_State->Handle, &spec, &owned.m_State->Handle, &status), status);
             if (code != BML_OK || !owned)

@@ -4901,6 +4901,63 @@ TEST(BehaviorAuthoring, ClosedPlanInstancesReleaseAuthorCallbacks) {
     EXPECT_FALSE(instance);
 }
 
+TEST(BehaviorAuthoring, SubmissionReleasesRejectedAndSupersededHookCaptures) {
+    g_State = {};
+    struct RestoreTable {
+        BML_BehaviorInterfaceV2 Saved = g_Interface;
+        ~RestoreTable() { g_Interface = Saved; }
+    } restore;
+    g_Interface.SubmitEdit = [](BML_BehaviorSession, const BML_BehaviorSubmissionSpec *,
+                                BML_BehaviorSubmission *out, BML_BehaviorStatus *) -> int {
+        *out = reinterpret_cast<BML_BehaviorSubmission>(1);
+        return BML_OK;
+    };
+    g_Interface.CloseSubmission = [](BML_BehaviorSession, BML_BehaviorSubmission,
+                                     BML_BehaviorStatus *) -> int { return BML_OK; };
+    g_Interface.SetSubmissionInput = [](BML_BehaviorSession, BML_BehaviorSubmission,
+        const BML_BehaviorPortRef *, const BML_BehaviorValue *, BML_BehaviorStatus *) -> int {
+        return BML_OK;
+    };
+    g_Interface.ReadSubmission = [](BML_BehaviorSession, BML_BehaviorSubmission,
+        BML_BehaviorSubmissionInfo *info, BML_BehaviorStatus *) -> int {
+        info->State = BML_BEHAVIOR_SUBMISSION_APPLIED;
+        return BML_OK;
+    };
+    g_Interface.ReplaceSubmission = [](BML_BehaviorSession, BML_BehaviorSubmission,
+        const BML_BehaviorSubmissionSpec *, BML_BehaviorStatus *) -> int {
+        return g_State.PatchReplaceCode;
+    };
+    auto opened = Session::Open(1u);
+    ASSERT_TRUE(opened);
+    auto graph = opened->Inspect({41, 42, 43});
+    ASSERT_TRUE(graph);
+    Edit original;
+    auto applied = opened->Apply("captures", EditOwnership::Submission, On(*graph, original));
+    ASSERT_TRUE(applied);
+    // A port from an expired author still identifies its own binding.
+    auto local = [&] {
+        Edit edit;
+        auto port = edit.Root().AppendLocal("input", CKPGUID_INT);
+        EXPECT_TRUE(applied->Replace(On(*graph, edit)));
+        return port;
+    }();
+    EXPECT_TRUE(applied->SetInput(local, 1));
+    for (const int code : {BML_ERROR_INVALID_PARAMETER, BML_OK}) {
+        g_State.PatchReplaceCode = code;
+        std::weak_ptr<int> resource;
+        {
+            auto alive = std::make_shared<int>(1);
+            resource = alive;
+            Edit edit;
+            edit.Root().Tap(edit.Root().Root().Out(), [alive] {});
+            EXPECT_EQ(applied->Replace(On(*graph, edit)).Code(), code);
+        }
+        if (code == BML_OK)
+            ASSERT_TRUE(applied->Replace(On(*graph, original)));
+        EXPECT_TRUE(resource.expired());
+    }
+}
+
 TEST(BehaviorAuthoring, DoesNotReusePatchBindingsAfterARejectedReplacement) {
     g_State = {};
     auto opened = Session::Open(1u);
