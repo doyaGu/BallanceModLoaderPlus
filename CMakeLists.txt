@@ -110,9 +110,8 @@ if (BML_ENABLE_ANGELSCRIPT)
         endif ()
         string(REGEX REPLACE ".*CKAS_API_VERSION[ \t]+([0-9]+).*" "\\1"
                 CKANGELSCRIPT_API_VERSION "${CKANGELSCRIPT_API_VERSION_LINE}")
-        # BML's required public surface landed in API 6. Current CKAngelScript
-        # headers may be 7 (async host-call flag only); do not treat the header
-        # version as BML's runtime floor.
+        # API 6 introduced the required C functions. Check AngelScript separately
+        # because pre-0.6 development builds also use 2.39.0 with API 7.
         if (CKANGELSCRIPT_API_VERSION LESS 6)
             message(FATAL_ERROR "BML AngelScript script support requires CKAngelScript API version 6 or newer")
         endif ()

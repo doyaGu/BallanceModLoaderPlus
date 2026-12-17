@@ -14,11 +14,8 @@ static_assert(ANGELSCRIPT_VERSION == 23900, "BML requires AngelScript 2.39.0");
 static constexpr const char *kModuleName = "AngelScript.dll";
 static CKAngelScriptAdapter::GetStatusNameFn g_GetStatusName = nullptr;
 
-// BML's required public surface (module fingerprint/graph/bytecode, source
-// sections, object-handle args, ...) landed in CKAngelScript API 6. Current
-// CKAngelScript headers may define CKAS_API_VERSION 7 for an async host-call
-// flag BML does not use; do not treat the compile-time header version as the
-// runtime floor.
+// BML checks the C features and the engine ABI separately. API 8 ships with
+// AngelScript 2.39.0, as do some pre-0.6 hosts that still report API 7.
 static constexpr CKDWORD MinimumCkAngelScriptApiVersion = 6;
 
 static constexpr CKAS_FEATURE kRequiredFeatures[] = {
