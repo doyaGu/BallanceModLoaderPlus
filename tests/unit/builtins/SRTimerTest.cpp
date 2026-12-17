@@ -100,29 +100,26 @@ TEST_F(SRTimerTest, NotRunningDoesNotAccumulate) {
 
 TEST_F(SRTimerTest, LongPlaySession) {
     timer.Start();
-    float gameTime = 0.0f;
-    for (int frame = 0; frame < 600000; ++frame) {
+    for (int frame = 0; frame < 600000; ++frame)
         timer.Update(16.67f);
-        gameTime += 16.67f;
-    }
-    EXPECT_EQ(gameTime, timer.GetTime());
+    EXPECT_EQ(static_cast<float>(600000.0 * 16.67f), timer.GetTime());
 }
 
-TEST_F(SRTimerTest, MatchesGameFloatAccumulationAt264Hz) {
-    constexpr float deltaMs = 1000.0f / 264.0f;
-    float gameTime = 0.0f;
-    timer.Start();
-    for (int frame = 0; frame < 264 * 60; ++frame) {
-        gameTime += deltaMs;
-        timer.Update(deltaMs);
+TEST_F(SRTimerTest, FiveMinutesAcrossFrameRates) {
+    for (int fps : {60, 120, 144, 240, 264, 360}) {
+        timer.Reset();
+        timer.Start();
+        const float deltaMs = 1000.0f / fps;
+        for (int frame = 0; frame < fps * 300; ++frame)
+            timer.Update(deltaMs);
+        EXPECT_EQ(300000.0f, timer.GetTime()) << fps;
     }
-    EXPECT_EQ(gameTime, timer.GetTime());
 }
 
-TEST_F(SRTimerTest, FormatsTheSameFloatReturnedAtMillisecondBoundary) {
+TEST_F(SRTimerTest, FormatsElapsedMillisecondsBeforeFloatConversion) {
     timer.Start();
     timer.Update(1024.0f);
     timer.Update(0.99997f);
     EXPECT_EQ(1025.0f, timer.GetTime());
-    EXPECT_STREQ("  00:00:01.025", timer.GetFormattedTime());
+    EXPECT_STREQ("  00:00:01.024", timer.GetFormattedTime());
 }

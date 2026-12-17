@@ -23,8 +23,8 @@ public:
     void ClearDirty() { m_Dirty = false; }
 
 private:
-    // Match TT_Timer's single-precision rounding on every frame.
-    float m_Time = 0.0f;
+    // Accumulate milliseconds in double to limit frame-rate-dependent drift.
+    double m_Time = 0.0;
     bool m_Running = false;
     mutable char m_FormattedTime[32] = {};
     mutable bool m_Dirty = true;
