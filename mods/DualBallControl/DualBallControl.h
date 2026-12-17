@@ -5,6 +5,8 @@
 #include <BML/BMLAll.h>
 #include <BML/Behavior.hpp>
 #include "BallSwitch.h"
+#include "../Common/CheckedObject.h"
+#include <memory>
 
 MOD_EXPORT IMod *BMLEntry(IBML *bml);
 MOD_EXPORT void BMLExit(IMod *mod);
@@ -55,19 +57,25 @@ private:
     void ResumeCamera();
     bool TransformBalls();
     BallSwitch m_Switch;
-    CK_ID m_SwitchBall = 0;
+    CheckedObject<CK3dObject> m_SwitchBall;
+    std::shared_ptr<int> m_Lifetime = std::make_shared<int>(0);
+
+    template <class T>
+    T *Resolve(const CheckedObject<T> &object) const {
+        return object.Get(m_Behaviors, m_BML->GetCKContext());
+    }
     VxVector m_From, m_To, m_CameraPosition;
 
     IProperty *m_SwitchKey = nullptr;
     bool m_DualActive = false;
     bool m_BallNavActive = false;
 
-    std::vector<CK3dObject *> m_Balls;
-    std::vector<CK3dObject *> m_DualBalls;
+    std::vector<CheckedObject<CK3dObject>> m_Balls;
+    std::vector<CheckedObject<CK3dObject>> m_DualBalls;
     std::vector<std::string> m_TrafoTypes;
-    CKDataArray *m_Energy = nullptr;
-    CKDataArray *m_CurLevel = nullptr;
-    CKDataArray *m_IngameParam = nullptr;
+    CheckedObject<CKDataArray> m_Energy;
+    CheckedObject<CKDataArray> m_CurLevel;
+    CheckedObject<CKDataArray> m_IngameParam;
 
     struct PhysicsBall {
         std::string surface;
@@ -75,14 +83,14 @@ private:
     };
     std::vector<PhysicsBall> m_PhysicsBalls;
 
-    std::vector<CK3dObject *> m_DualResets;
-    std::vector<CK3dObject *> m_DualFlames;
+    std::vector<CheckedObject<CK3dObject>> m_DualResets;
+    std::vector<CheckedObject<CK3dObject>> m_DualFlames;
     int m_DualBallType = 0;
-    CKGroup *m_DepthTestCubes = nullptr;
+    CheckedObject<CKGroup> m_DepthTestCubes;
 
-    CK3dEntity *m_CamTarget = nullptr;
-    CK3dEntity *m_CamPos = nullptr;
-    CKTargetCamera *m_InGameCam = nullptr;
+    CheckedObject<CK3dEntity> m_CamTarget;
+    CheckedObject<CK3dEntity> m_CamPos;
+    CheckedObject<CKTargetCamera> m_InGameCam;
 
     BML::Behavior::Session m_Behaviors;
     BML::Behavior::LiveNode m_SetNewBall;

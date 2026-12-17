@@ -2,6 +2,8 @@
 
 #include <BML/BMLAll.h>
 #include "FovAdjustment.h"
+#include <BML/Behavior.hpp>
+#include "../Common/CheckedObject.h"
 
 MOD_EXPORT IMod *BMLEntry(IBML *bml);
 MOD_EXPORT void BMLExit(IMod *mod);
@@ -31,17 +33,17 @@ public:
     void OnProcess() override;
     void OnModifyConfig(const char *category, const char *key, IProperty *prop) override;
 
-    void SetInactive() { m_BML->AddTimer(1ul, [this]() { m_IsActive = false; }); }
+    void SetInactive() { m_ResetSample = true; }
 
 private:
     void RestoreFov();
     FovAdjustment m_Adjustment;
-    CK_ID m_CameraId = 0;
-    CKCamera *m_InGameCam = nullptr;
-    CKDataArray *m_CurLevel = nullptr;
-    CKBehavior *m_IngameScript = nullptr;
-    CKBehavior *m_DynamicPos = nullptr;
-
+    BML::Behavior::Session m_Behaviors;
+    CheckedObject<CKCamera> m_InGameCam;
+    CheckedObject<CKDataArray> m_CurLevel;
+    CheckedObject<CKBehavior> m_IngameScript;
+    CheckedObject<CKBehavior> m_DynamicPos;
+    bool m_ResetSample = false;
     bool m_IsActive = false;
     bool m_WasPaused = false;
     VxVector m_LastPos;

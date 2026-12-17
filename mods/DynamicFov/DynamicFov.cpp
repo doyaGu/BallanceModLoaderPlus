@@ -13,6 +13,11 @@ void BMLExit(IMod *mod) {
 }
 
 void DynamicFov::OnLoad() {
+    auto session = BML::Behavior::Session::Open(reinterpret_cast<uintptr_t>(static_cast<IMod *>(this)));
+    if (session)
+        m_Behaviors = session.Take();
+    else
+        GetLogger()->Warn("DynamicFov requires a Behavior session.");
     GetConfig()->SetCategoryComment("Misc", "Miscellaneous");
     m_Enabled = GetConfig()->GetProperty("Misc", "Enable");
     m_Enabled->SetComment("Enable Dynamic Fov");
@@ -24,20 +29,19 @@ void DynamicFov::OnLoadObject(const char *filename, CKBOOL isMap, const char *ma
                               XObjectArray *objArray, CKObject *masterObj) {
     if (!strcmp(filename, "3D Entities\\Camera.nmo")) {
         RestoreFov();
-        m_InGameCam = m_BML->GetTargetCameraByName("InGameCam");
-        m_CameraId = m_InGameCam ? m_InGameCam->GetID() : 0;
+        m_InGameCam = {m_Behaviors, m_BML->GetTargetCameraByName("InGameCam")};
     }
 
     if (!strcmp(filename, "3D Entities\\Gameplay.nmo")) {
         RestoreFov();
-        m_CurLevel = m_BML->GetArrayByName("CurrentLevel");
+        m_CurLevel = {m_Behaviors, m_BML->GetArrayByName("CurrentLevel")};
     }
 }
 
 void DynamicFov::OnLoadScript(const char *filename, CKBehavior *script) {
     if (script && script->GetName() && !strcmp(script->GetName(), "Gameplay_Ingame")) {
         RestoreFov();
-        m_IngameScript = script;
+        m_IngameScript = {m_Behaviors, script};
         CKBehavior *ballMgr = ScriptHelper::FindFirstBB(script, "BallManager");
         if (ballMgr) {
             auto *hook = ExecuteBB::CreateHookBlock(script, [](const CKBehaviorContext *, void *) -> int {
@@ -49,16 +53,17 @@ void DynamicFov::OnLoadScript(const char *filename, CKBehavior *script) {
                 ScriptHelper::CreateLink(script, ballMgr, hook);
         }
         CKBehavior *init = ScriptHelper::FindFirstBB(script, "Init Ingame");
-        m_DynamicPos = init ? ScriptHelper::FindNextBB(script, init, "TT Set Dynamic Position") : nullptr;
+        m_DynamicPos = {m_Behaviors, init ? ScriptHelper::FindNextBB(script, init, "TT Set Dynamic Position") : nullptr};
     }
 }
 
 void DynamicFov::RestoreFov() {
     auto *ck = m_BML->GetCKContext();
     float baseline;
-    if (ck && m_InGameCam && ck->GetObject(m_CameraId) == m_InGameCam &&
-        m_Adjustment.Restore(m_InGameCam->GetFov(), baseline))
-        m_InGameCam->SetFov(baseline);
+    auto *camera = m_InGameCam.Get(m_Behaviors, ck);
+    if (camera && m_Adjustment.Restore(camera->GetFov(), baseline))
+        camera->SetFov(baseline);
+    m_ResetSample = false;
     m_Adjustment = {};
     m_IsActive = false;
     m_WasPaused = false;
@@ -66,22 +71,31 @@ void DynamicFov::RestoreFov() {
 
 void DynamicFov::OnUnload() {
     RestoreFov();
+    m_Behaviors.Reset();
     g_Mod = nullptr;
 }
 
 void DynamicFov::OnProcess() {
+    if (!m_Enabled || !m_Enabled->GetBoolean())
+        return;
     auto *ck = m_BML->GetCKContext();
-    if (!m_Enabled || !m_Enabled->GetBoolean() || !ck || !m_IngameScript || !m_InGameCam ||
-        ck->GetObject(m_CameraId) != m_InGameCam || !m_CurLevel || !m_DynamicPos ||
-        m_DynamicPos->GetOutputCount() < 2 || m_BML->Get3dObjectByName("PS_FourFlames_01_Dual")) {
+    auto *camera = m_InGameCam.Get(m_Behaviors, ck);
+    auto *level = m_CurLevel.Get(m_Behaviors, ck);
+    auto *script = m_IngameScript.Get(m_Behaviors, ck);
+    auto *dynamic = m_DynamicPos.Get(m_Behaviors, ck);
+    if (!camera || !level || !script || !dynamic || dynamic->GetOutputCount() < 2 ||
+        m_BML->Get3dObjectByName("PS_FourFlames_01_Dual")) {
         RestoreFov();
         return;
     }
-
-    if (m_IngameScript->IsActive() && m_DynamicPos->IsActive() && !m_DynamicPos->IsOutputActive(1)) {
-        auto *ball = static_cast<CK3dObject *>(m_CurLevel->GetElementObject(0, 1));
+    if (m_ResetSample) {
+        m_IsActive = false;
+        m_ResetSample = false;
+    }
+    if (script->IsActive() && dynamic->IsActive() && !dynamic->IsOutputActive(1)) {
+        auto *ball = CK3dObject::Cast(level->GetElementObject(0, 1));
         auto *rc = m_BML->GetRenderContext();
-        if (!ball || !rc) {
+        if (!ball || ball->IsToBeDeleted() || !rc) {
             m_IsActive = false;
             return;
         }
@@ -92,9 +106,9 @@ void DynamicFov::OnProcess() {
         float fov;
         m_IsActive = m_Adjustment.Update(rc->GetWidth(), rc->GetHeight(), distance,
                                          time ? time->GetLastDeltaTime() : 0.0f,
-                                         m_InGameCam->GetFov(), m_IsActive, fov);
+                                         camera->GetFov(), m_IsActive, fov);
         if (m_IsActive)
-            m_InGameCam->SetFov(fov);
+            camera->SetFov(fov);
         m_LastPos = position;
     } else if (!m_WasPaused) {
         m_IsActive = false;

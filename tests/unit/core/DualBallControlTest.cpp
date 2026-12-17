@@ -84,3 +84,14 @@ TEST(DualBallControl, CameraFinishesAndResumesEvenWithInvalidDelta) {
         }
     }
 }
+
+TEST(DualBallControl, MissingCameraDuringInterpolationRestoresTracking) {
+    BallSwitch state;
+    state.Begin(1);
+    int resumes = 0;
+    for (unsigned tick = 2; tick <= 6; ++tick)
+        state.Advance(tick, 16, [] { return true; }, [] { return true; },
+                      [](float) { return false; }, [&] { ++resumes; });
+    EXPECT_TRUE(state.Idle());
+    EXPECT_EQ(1, resumes);
+}
