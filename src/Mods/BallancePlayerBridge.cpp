@@ -1,4 +1,4 @@
-#include "ModMenu/PlayerHostBridge.h"
+#include "Mods/BallancePlayerBridge.h"
 
 #include <algorithm>
 #include <cstring>
@@ -72,11 +72,7 @@ namespace {
 
     bool SettingValueFromVariant(const BP_SettingSchema &schema,
                                  const ModMenuSettingValue &value,
-                                 const PlayerHostBridge &bridge,
-                                 bp_uint32_t settingIndex,
                                  BP_SettingValue &outVal) {
-        (void) bridge;
-        (void) settingIndex;
         std::memset(&outVal, 0, sizeof(outVal));
         if (schema.Type == BP_VALUE_BOOL) {
             const auto *b = std::get_if<bool>(&value);
@@ -96,58 +92,81 @@ namespace {
         }
         return false;
     }
+
+    bool ResolveProcessInterfaces(const BP_HostInterface *&outHost,
+                                  const BP_ConfigInterface *&outConfig,
+                                  const BP_DisplayInterface *&outDisplay) {
+        outHost = nullptr;
+        outConfig = nullptr;
+        outDisplay = nullptr;
+
+        HMODULE exeModule = ::GetModuleHandleW(nullptr);
+        if (!exeModule)
+            return false;
+
+        auto *getHostInterface = reinterpret_cast<BP_GetHostInterfaceFn>(
+            ::GetProcAddress(exeModule, BP_HOST_ENTRY_SYMBOL));
+        if (!getHostInterface)
+            return false;
+
+        const void *rawHost = nullptr;
+        const void *rawConfig = nullptr;
+        const void *rawDisplay = nullptr;
+        if (getHostInterface(BP_HOST_INTERFACE_ID, BP_HOST_INTERFACE_MAJOR, &rawHost) != BP_OK ||
+            getHostInterface(BP_CONFIG_INTERFACE_ID, BP_CONFIG_INTERFACE_MAJOR, &rawConfig) != BP_OK) {
+            return false;
+        }
+        (void) getHostInterface(BP_DISPLAY_INTERFACE_ID, BP_DISPLAY_INTERFACE_MAJOR, &rawDisplay);
+
+        outHost = static_cast<const BP_HostInterface *>(rawHost);
+        outConfig = static_cast<const BP_ConfigInterface *>(rawConfig);
+        outDisplay = static_cast<const BP_DisplayInterface *>(rawDisplay);
+        return BP_IFACE_HAS(outHost, BP_HostInterface, GetHostInfo) &&
+               BP_IFACE_HAS(outConfig, BP_ConfigInterface, GetSettingCount) &&
+               BP_IFACE_HAS(outConfig, BP_ConfigInterface, GetSettingSchema) &&
+               BP_IFACE_HAS(outConfig, BP_ConfigInterface, GetSettingState) &&
+               BP_IFACE_HAS(outConfig, BP_ConfigInterface, ApplyEdits);
+    }
 } // namespace
 
-bool PlayerHostBridge::ConnectProcessHost() {
+bool BallancePlayerBridge::IsProcessHostAvailable() {
+    const BP_HostInterface *host = nullptr;
+    const BP_ConfigInterface *config = nullptr;
+    const BP_DisplayInterface *display = nullptr;
+    return ResolveProcessInterfaces(host, config, display);
+}
+
+bool BallancePlayerBridge::ConnectProcessHost() {
     if (IsAvailable())
         return true;
 
-    HMODULE exeModule = ::GetModuleHandleW(nullptr);
-    if (!exeModule)
+    const BP_HostInterface *host = nullptr;
+    const BP_ConfigInterface *config = nullptr;
+    const BP_DisplayInterface *display = nullptr;
+    if (!ResolveProcessInterfaces(host, config, display))
         return false;
 
-    auto *getHostInterface = reinterpret_cast<BP_GetHostInterfaceFn>(
-        ::GetProcAddress(exeModule, BP_HOST_ENTRY_SYMBOL));
-    m_ProbedProcess = true;
-    if (!getHostInterface)
-        return false;
-
-    const void *rawHost = nullptr;
-    const void *rawConfig = nullptr;
-    const void *rawDisplay = nullptr;
-
-    if (getHostInterface(BP_HOST_INTERFACE_ID, BP_HOST_INTERFACE_MAJOR, &rawHost) != BP_OK ||
-        getHostInterface(BP_CONFIG_INTERFACE_ID, BP_CONFIG_INTERFACE_MAJOR, &rawConfig) != BP_OK) {
-        return false;
-    }
-
-    (void) getHostInterface(BP_DISPLAY_INTERFACE_ID, BP_DISPLAY_INTERFACE_MAJOR, &rawDisplay);
-
-    AttachInterfaces(
-        static_cast<const BP_HostInterface *>(rawHost),
-        static_cast<const BP_ConfigInterface *>(rawConfig),
-        static_cast<const BP_DisplayInterface *>(rawDisplay));
+    AttachInterfaces(host, config, display);
     return IsAvailable();
 }
 
-void PlayerHostBridge::AttachInterfaces(const BP_HostInterface *host,
-                                        const BP_ConfigInterface *config,
-                                        const BP_DisplayInterface *display) {
+void BallancePlayerBridge::AttachInterfaces(const BP_HostInterface *host,
+                                            const BP_ConfigInterface *config,
+                                            const BP_DisplayInterface *display) {
     m_Host = host;
     m_Config = config;
     m_Display = display;
-    m_ProbedProcess = true;
     m_DisplayDraft = {};
 }
 
-void PlayerHostBridge::Detach() {
+void BallancePlayerBridge::Detach() {
     m_Host = nullptr;
     m_Config = nullptr;
     m_Display = nullptr;
     m_DisplayDraft = {};
 }
 
-bool PlayerHostBridge::IsAvailable() const {
+bool BallancePlayerBridge::IsAvailable() const {
     return BP_IFACE_HAS(m_Host, BP_HostInterface, GetHostInfo) &&
            BP_IFACE_HAS(m_Config, BP_ConfigInterface, GetSettingCount) &&
            BP_IFACE_HAS(m_Config, BP_ConfigInterface, GetSettingSchema) &&
@@ -155,7 +174,7 @@ bool PlayerHostBridge::IsAvailable() const {
            BP_IFACE_HAS(m_Config, BP_ConfigInterface, ApplyEdits);
 }
 
-bool PlayerHostBridge::HasDisplay() const {
+bool BallancePlayerBridge::HasDisplay() const {
     return BP_IFACE_HAS(m_Display, BP_DisplayInterface, GetState) &&
            BP_IFACE_HAS(m_Display, BP_DisplayInterface, GetDriverCount) &&
            BP_IFACE_HAS(m_Display, BP_DisplayInterface, GetDriverInfo) &&
@@ -164,21 +183,15 @@ bool PlayerHostBridge::HasDisplay() const {
            BP_IFACE_HAS(m_Display, BP_DisplayInterface, ApplyDisplay);
 }
 
-bool PlayerHostBridge::IsRestartSupported() const {
-    const BP_RestartState state = QueryRestartState();
-    return state.RestartSupported != 0;
+bool BallancePlayerBridge::IsRestartSupported() const {
+    return QueryRestartState().RestartSupported != 0;
 }
 
-bool PlayerHostBridge::IsRestartRequired() const {
-    const BP_RestartState state = QueryRestartState();
-    return state.RestartRequired != 0;
+bool BallancePlayerBridge::IsRestartRequired() const {
+    return QueryRestartState().RestartRequired != 0;
 }
 
-ModMenuOwner PlayerHostBridge::GetOwner() const {
-    return {HostOwnerId, HostRegistration, 0};
-}
-
-std::string PlayerHostBridge::GetDisplayName() const {
+std::string BallancePlayerBridge::GetDisplayName() const {
     if (BP_IFACE_HAS(m_Host, BP_HostInterface, GetHostInfo)) {
         BP_HostInfo info{};
         info.StructSize = sizeof(info);
@@ -191,7 +204,47 @@ std::string PlayerHostBridge::GetDisplayName() const {
     return "Ballance Player";
 }
 
-std::string PlayerHostBridge::GetConfigPath() const {
+std::string BallancePlayerBridge::GetAuthor() const {
+    if (BP_IFACE_HAS(m_Host, BP_HostInterface, GetHostInfo)) {
+        BP_HostInfo info{};
+        info.StructSize = sizeof(info);
+        if (m_Host->GetHostInfo(&info) == BP_OK && info.Author && info.Author[0] != '\0')
+            return info.Author;
+    }
+    return "doyaGu";
+}
+
+std::string BallancePlayerBridge::GetVersionString() const {
+    if (BP_IFACE_HAS(m_Host, BP_HostInterface, GetHostInfo)) {
+        BP_HostInfo info{};
+        info.StructSize = sizeof(info);
+        if (m_Host->GetHostInfo(&info) == BP_OK &&
+            info.VersionString && info.VersionString[0] != '\0') {
+            return info.VersionString;
+        }
+    }
+    return {};
+}
+
+std::string BallancePlayerBridge::BuildDescription() const {
+    std::string description;
+    if (BP_IFACE_HAS(m_Host, BP_HostInterface, GetHostInfo)) {
+        BP_HostInfo info{};
+        info.StructSize = sizeof(info);
+        if (m_Host->GetHostInfo(&info) == BP_OK)
+            description = SafeText(info.Description);
+    }
+
+    const std::string configPath = GetConfigPath();
+    if (!configPath.empty()) {
+        if (!description.empty())
+            description += "\n\n";
+        description += "Config: " + configPath;
+    }
+    return description;
+}
+
+std::string BallancePlayerBridge::GetConfigPath() const {
     if (!BP_IFACE_HAS(m_Host, BP_HostInterface, GetPath))
         return {};
 
@@ -207,7 +260,7 @@ std::string PlayerHostBridge::GetConfigPath() const {
     return path;
 }
 
-BP_RestartState PlayerHostBridge::QueryRestartState() const {
+BP_RestartState BallancePlayerBridge::QueryRestartState() const {
     BP_RestartState state{};
     state.StructSize = sizeof(state);
     if (BP_IFACE_HAS(m_Host, BP_HostInterface, GetRestartState)) {
@@ -216,9 +269,8 @@ BP_RestartState PlayerHostBridge::QueryRestartState() const {
     return state;
 }
 
-bool PlayerHostBridge::QueryRevisions(std::uint64_t &schemaRevision,
-                                      std::uint64_t &valueRevision,
-                                      std::uint64_t &pageRevision) const {
+bool BallancePlayerBridge::QueryRevisions(std::uint64_t &schemaRevision,
+                                          std::uint64_t &valueRevision) const {
     if (!IsAvailable() || !BP_IFACE_HAS(m_Config, BP_ConfigInterface, GetRevisions))
         return false;
 
@@ -229,7 +281,6 @@ bool PlayerHostBridge::QueryRevisions(std::uint64_t &schemaRevision,
 
     schemaRevision = rev.SchemaRevision;
     valueRevision = rev.ValueRevision;
-    pageRevision = 1;
     if (HasDisplay() && BP_IFACE_HAS(m_Display, BP_DisplayInterface, GetRevision)) {
         bp_uint64_t dispRev = 0;
         if (m_Display->GetRevision(&dispRev) == BP_OK)
@@ -238,8 +289,8 @@ bool PlayerHostBridge::QueryRevisions(std::uint64_t &schemaRevision,
     return true;
 }
 
-bool PlayerHostBridge::ResolveChoiceLabel(bp_uint32_t settingIndex, bp_int32_t intValue,
-                                          std::string &outLabel) const {
+bool BallancePlayerBridge::ResolveChoiceLabel(bp_uint32_t settingIndex, bp_int32_t intValue,
+                                              std::string &outLabel) const {
     if (!BP_IFACE_HAS(m_Config, BP_ConfigInterface, GetSettingSchema) ||
         !BP_IFACE_HAS(m_Config, BP_ConfigInterface, GetChoiceInfo)) {
         return false;
@@ -263,8 +314,8 @@ bool PlayerHostBridge::ResolveChoiceLabel(bp_uint32_t settingIndex, bp_int32_t i
     return false;
 }
 
-bool PlayerHostBridge::ResolveChoiceValue(bp_uint32_t settingIndex, std::string_view label,
-                                          bp_int32_t &outValue) const {
+bool BallancePlayerBridge::ResolveChoiceValue(bp_uint32_t settingIndex, std::string_view label,
+                                              bp_int32_t &outValue) const {
     if (!BP_IFACE_HAS(m_Config, BP_ConfigInterface, GetSettingSchema) ||
         !BP_IFACE_HAS(m_Config, BP_ConfigInterface, GetChoiceInfo)) {
         return false;
@@ -287,77 +338,20 @@ bool PlayerHostBridge::ResolveChoiceValue(bp_uint32_t settingIndex, std::string_
     return false;
 }
 
-ModMenuPageCatalog PlayerHostBridge::GetPages() const {
-    ModMenuPageCatalog catalog;
-    catalog.revision = 1;
+bool BallancePlayerBridge::BuildSettings(const ModMenuOwner &owner,
+                                         ModMenuSettingsSnapshot &outSnapshot) const {
+    outSnapshot = {};
     if (!IsAvailable())
-        return catalog;
-
-    if (HasDisplay()) {
-        ModMenuPageInfo graphics;
-        graphics.key = {HostOwnerId, GraphicsPageId, GraphicsPageGeneration};
-        graphics.label = "Graphics";
-        graphics.description = "Configure render driver, resolution, color depth, and fullscreen mode.";
-        graphics.showInDetails = true;
-        catalog.pages.push_back(std::move(graphics));
-    }
-
-    ModMenuPageInfo actions;
-    actions.key = {HostOwnerId, ActionsPageId, ActionsPageGeneration};
-    actions.label = "Player Actions";
-    actions.description = "Center window, reset Player.ini defaults, or restart Ballance Player.";
-    actions.showInDetails = true;
-    catalog.pages.push_back(std::move(actions));
-    return catalog;
-}
-
-std::optional<ModMenuPageInfo> PlayerHostBridge::FindPage(std::string_view id) const {
-    const ModMenuPageCatalog catalog = GetPages();
-    for (const ModMenuPageInfo &page : catalog.pages) {
-        if (page.key.id == id)
-            return page;
-    }
-    return std::nullopt;
-}
-
-bool PlayerHostBridge::HasPage(const ModMenuPageKey &key) const {
-    if (!IsAvailable() || key.owner != HostOwnerId)
         return false;
-    const std::optional<ModMenuPageInfo> page = FindPage(key.id);
-    return page && page->key == key;
-}
 
-ModMenuDocument PlayerHostBridge::BuildDocument() const {
-    ModMenuDocument document;
-    if (!IsAvailable())
-        return document;
-
-    document.owner = GetOwner();
-    document.name = GetDisplayName();
-
-    BP_HostInfo info{};
-    info.StructSize = sizeof(info);
-    if (m_Host->GetHostInfo(&info) == BP_OK) {
-        document.author = SafeText(info.Author);
-        document.version = SafeText(info.VersionString);
-        document.description = SafeText(info.Description);
-    }
-
-    const std::string configPath = GetConfigPath();
-    if (!configPath.empty()) {
-        if (!document.description.empty())
-            document.description += "\n\n";
-        document.description += "Config: " + configPath;
-    }
+    (void) QueryRevisions(outSnapshot.schemaRevision, outSnapshot.valueRevision);
 
     const BP_RestartState restart = QueryRestartState();
     if (restart.RestartRequired != 0) {
-        document.diagnostic = "Restart Ballance Player to apply " +
-                              std::to_string(restart.PendingSettingCount) +
-                              " pending setting change(s).";
+        outSnapshot.diagnostic = "Restart Ballance Player to apply " +
+                                 std::to_string(restart.PendingSettingCount) +
+                                 " pending setting change(s).";
     }
-
-    (void) QueryRevisions(document.schemaRevision, document.valueRevision, document.pageRevision);
 
     bp_uint32_t categoryCount = 0;
     bp_uint32_t settingCount = 0;
@@ -365,12 +359,11 @@ ModMenuDocument PlayerHostBridge::BuildDocument() const {
         !BP_IFACE_HAS(m_Config, BP_ConfigInterface, GetCategoryInfo) ||
         m_Config->GetCategoryCount(&categoryCount) != BP_OK ||
         m_Config->GetSettingCount(&settingCount) != BP_OK) {
-        return document;
+        return true;
     }
 
-    const ModMenuPageCatalog pages = GetPages();
-    const std::optional<ModMenuPageInfo> graphicsPage = FindPage(GraphicsPageId);
-    const std::optional<ModMenuPageInfo> actionsPage = FindPage(ActionsPageId);
+    const bool hasDisplay = HasDisplay();
+    outSnapshot.categories.reserve(categoryCount);
 
     for (bp_uint32_t catIdx = 0; catIdx < categoryCount; ++catIdx) {
         BP_CategoryInfo catInfo{};
@@ -379,11 +372,9 @@ ModMenuDocument PlayerHostBridge::BuildDocument() const {
             continue;
 
         const std::string catId = SafeText(catInfo.Id);
-        // Replace Graphics category with the dedicated coupled Display page when Display is available.
-        if (catId == "Graphics" && graphicsPage) {
-            document.detailsActions.emplace_back(*graphicsPage);
+        // Dedicated Graphics ModMenuPage handles driver/mode/fullscreen coupling when Display is available.
+        if (catId == "Graphics" && hasDisplay)
             continue;
-        }
 
         ModMenuCategoryDocument category;
         category.key.id = catId;
@@ -399,7 +390,6 @@ ModMenuDocument PlayerHostBridge::BuildDocument() const {
                 continue;
             if (schema.CategoryIndex != catIdx)
                 continue;
-            // Forward-compatibility: skip unknown value types cleanly.
             if (schema.Type != BP_VALUE_BOOL && schema.Type != BP_VALUE_INT)
                 continue;
             if ((schema.Flags & BP_SETTING_READ_ONLY) != 0)
@@ -411,7 +401,7 @@ ModMenuDocument PlayerHostBridge::BuildDocument() const {
                 continue;
 
             ModMenuSettingDocument setting;
-            setting.key = {document.owner, catId, SafeText(schema.Key)};
+            setting.key = {owner, catId, SafeText(schema.Key)};
             setting.label = SafeText(schema.Label);
             if (setting.label.empty())
                 setting.label = setting.key.property;
@@ -466,26 +456,22 @@ ModMenuDocument PlayerHostBridge::BuildDocument() const {
             category.settings.push_back(std::move(setting));
         }
 
-        document.detailsActions.emplace_back(std::move(category));
+        outSnapshot.categories.push_back(std::move(category));
     }
 
-    if (actionsPage)
-        document.detailsActions.emplace_back(*actionsPage);
-
-    return document;
+    return true;
 }
 
-bool PlayerHostBridge::ApplyEdits(const ModMenuEditBatch &batch,
-                                  std::uint64_t &outValueRevision,
-                                  std::string &outError) const {
+ModMenuSettingsApplyResult BallancePlayerBridge::ApplyEdits(const ModMenuEditBatch &batch) {
+    ModMenuSettingsApplyResult result;
     if (!IsAvailable()) {
-        outError = "BallancePlayer host interface is unavailable.";
-        return false;
+        result.error = "BallancePlayer host interface is unavailable.";
+        return result;
     }
 
     if (!BP_IFACE_HAS(m_Config, BP_ConfigInterface, FindSetting)) {
-        outError = "BallancePlayer config lookup is unavailable.";
-        return false;
+        result.error = "BallancePlayer config lookup is unavailable.";
+        return result;
     }
 
     std::vector<BP_ConfigEdit> edits;
@@ -496,15 +482,15 @@ bool PlayerHostBridge::ApplyEdits(const ModMenuEditBatch &batch,
         const bp_int32_t found = m_Config->FindSetting(
             src.key.category.c_str(), src.key.property.c_str(), &settingIdx);
         if (found != BP_OK) {
-            outError = StatusErrorText(found);
-            return false;
+            result.error = StatusErrorText(found);
+            return result;
         }
 
         BP_SettingSchema schema{};
         schema.StructSize = sizeof(schema);
         if (m_Config->GetSettingSchema(settingIdx, &schema) != BP_OK) {
-            outError = "Failed to inspect Player setting schema.";
-            return false;
+            result.error = "Failed to inspect Player setting schema.";
+            return result;
         }
 
         BP_ConfigEdit edit{};
@@ -517,25 +503,25 @@ bool PlayerHostBridge::ApplyEdits(const ModMenuEditBatch &batch,
             const auto *newStr = std::get_if<std::string>(&src.value);
             const auto *baseStr = std::get_if<std::string>(&src.baseline);
             if (!newStr || !baseStr) {
-                outError = StatusErrorText(BP_ERROR_TYPE_MISMATCH);
-                return false;
+                result.error = StatusErrorText(BP_ERROR_TYPE_MISMATCH);
+                return result;
             }
             bp_int32_t newInt = 0;
             bp_int32_t baseInt = 0;
             if (!ResolveChoiceValue(settingIdx, *newStr, newInt) ||
                 !ResolveChoiceValue(settingIdx, *baseStr, baseInt)) {
-                outError = StatusErrorText(BP_ERROR_OUT_OF_RANGE);
-                return false;
+                result.error = StatusErrorText(BP_ERROR_OUT_OF_RANGE);
+                return result;
             }
             edit.NewValue.Type = BP_VALUE_INT;
             edit.NewValue.Data.IntValue = newInt;
             edit.BaseValue.Type = BP_VALUE_INT;
             edit.BaseValue.Data.IntValue = baseInt;
         } else {
-            if (!SettingValueFromVariant(schema, src.value, *this, settingIdx, edit.NewValue) ||
-                !SettingValueFromVariant(schema, src.baseline, *this, settingIdx, edit.BaseValue)) {
-                outError = StatusErrorText(BP_ERROR_TYPE_MISMATCH);
-                return false;
+            if (!SettingValueFromVariant(schema, src.value, edit.NewValue) ||
+                !SettingValueFromVariant(schema, src.baseline, edit.BaseValue)) {
+                result.error = StatusErrorText(BP_ERROR_TYPE_MISMATCH);
+                return result;
             }
         }
 
@@ -554,24 +540,23 @@ bool PlayerHostBridge::ApplyEdits(const ModMenuEditBatch &batch,
     res.StructSize = sizeof(res);
     const bp_int32_t status = m_Config->ApplyEdits(&req, &res);
     if (status != BP_OK) {
-        outError = StatusErrorText(status);
-        return false;
+        result.error = StatusErrorText(status);
+        return result;
     }
 
     std::uint64_t schemaRev = 0;
-    std::uint64_t pageRev = 0;
-    if (!QueryRevisions(schemaRev, outValueRevision, pageRev))
-        outValueRevision = res.NewValueRevision;
-    outError.clear();
-    return true;
+    if (!QueryRevisions(schemaRev, result.valueRevision))
+        result.valueRevision = res.NewValueRevision;
+    result.ok = true;
+    return result;
 }
 
-void PlayerHostBridge::EnterGraphicsPage() {
+void BallancePlayerBridge::EnterGraphicsPage() {
     m_DisplayDraft = {};
     RevertGraphicsDraft();
 }
 
-void PlayerHostBridge::SynchronizeGraphicsDraft() {
+void BallancePlayerBridge::SynchronizeGraphicsDraft() {
     if (!HasDisplay())
         return;
 
@@ -596,9 +581,9 @@ void PlayerHostBridge::SynchronizeGraphicsDraft() {
         RevertGraphicsDraft();
 }
 
-void PlayerHostBridge::ReloadModesForSelectedDriver(int preferredWidth,
-                                                    int preferredHeight,
-                                                    int preferredBpp) {
+void BallancePlayerBridge::ReloadModesForSelectedDriver(int preferredWidth,
+                                                        int preferredHeight,
+                                                        int preferredBpp) {
     m_DisplayDraft.modes.clear();
     m_DisplayDraft.selectedModePos = 0;
 
@@ -651,7 +636,7 @@ void PlayerHostBridge::ReloadModesForSelectedDriver(int preferredWidth,
         m_DisplayDraft.selectedModePos = 0;
 }
 
-void PlayerHostBridge::RevertGraphicsDraft() {
+void BallancePlayerBridge::RevertGraphicsDraft() {
     m_DisplayDraft.drivers.clear();
     m_DisplayDraft.modes.clear();
     m_DisplayDraft.selectedDriverPos = 0;
@@ -698,7 +683,7 @@ void PlayerHostBridge::RevertGraphicsDraft() {
     ReloadModesForSelectedDriver(state.Width, state.Height, state.Bpp);
 }
 
-void PlayerHostBridge::SelectGraphicsDriver(int driverPos) {
+void BallancePlayerBridge::SelectGraphicsDriver(int driverPos) {
     if (driverPos < 0 || driverPos >= static_cast<int>(m_DisplayDraft.drivers.size()))
         return;
     if (driverPos == m_DisplayDraft.selectedDriverPos)
@@ -723,7 +708,7 @@ void PlayerHostBridge::SelectGraphicsDriver(int driverPos) {
     m_DisplayDraft.statusMessage.clear();
 }
 
-void PlayerHostBridge::SelectGraphicsMode(int modePos) {
+void BallancePlayerBridge::SelectGraphicsMode(int modePos) {
     if (modePos < 0 || modePos >= static_cast<int>(m_DisplayDraft.modes.size()))
         return;
     if (modePos == m_DisplayDraft.selectedModePos)
@@ -734,7 +719,7 @@ void PlayerHostBridge::SelectGraphicsMode(int modePos) {
     m_DisplayDraft.statusMessage.clear();
 }
 
-void PlayerHostBridge::SetGraphicsFullscreen(bool fullscreen) {
+void BallancePlayerBridge::SetGraphicsFullscreen(bool fullscreen) {
     if (m_DisplayDraft.fullscreen == fullscreen)
         return;
     m_DisplayDraft.fullscreen = fullscreen;
@@ -743,7 +728,7 @@ void PlayerHostBridge::SetGraphicsFullscreen(bool fullscreen) {
     m_DisplayDraft.statusMessage.clear();
 }
 
-bool PlayerHostBridge::ApplyGraphicsDraft() {
+bool BallancePlayerBridge::ApplyGraphicsDraft() {
     if (!HasDisplay()) {
         m_DisplayDraft.errorMessage = "Display interface unavailable.";
         return false;
@@ -791,7 +776,7 @@ bool PlayerHostBridge::ApplyGraphicsDraft() {
     return true;
 }
 
-bool PlayerHostBridge::CenterWindow(std::string &outMessage) {
+bool BallancePlayerBridge::CenterWindow(std::string &outMessage) {
     if (!IsAvailable()) {
         outMessage = "BallancePlayer host interface is unavailable.";
         return false;
@@ -827,7 +812,7 @@ bool PlayerHostBridge::CenterWindow(std::string &outMessage) {
     return true;
 }
 
-bool PlayerHostBridge::ResetAllDefaults(std::string &outMessage) {
+bool BallancePlayerBridge::ResetAllDefaults(std::string &outMessage) {
     if (!IsAvailable() || !BP_IFACE_HAS(m_Config, BP_ConfigInterface, ResetDefaults)) {
         outMessage = "ResetDefaults is unavailable.";
         return false;
@@ -848,7 +833,7 @@ bool PlayerHostBridge::ResetAllDefaults(std::string &outMessage) {
     return true;
 }
 
-bool PlayerHostBridge::RequestRestart(std::string &outMessage) {
+bool BallancePlayerBridge::RequestRestart(std::string &outMessage) {
     if (!BP_IFACE_HAS(m_Host, BP_HostInterface, RequestRestart)) {
         outMessage = "Restart is not supported by this Player.";
         return false;

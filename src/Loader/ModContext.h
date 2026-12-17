@@ -30,6 +30,7 @@
 #include "Imc/ImcRuntime.h"
 #include "UI/GameFontCatalog.h"
 #include "ModMenu/ModMenuPages.h"
+#include "ModMenu/ModMenuSettings.h"
 #include "Behavior/Runtime.h"
 #include "Behavior/Script.h"
 #include "Behavior/Sessions.h"
@@ -171,6 +172,8 @@ public:
     const BML::ImcRuntime &GetImcRuntime() const { return m_ImcRuntime; }
     ModMenuPages &GetModMenuPages() { return m_ModMenuPages; }
     const ModMenuPages &GetModMenuPages() const { return m_ModMenuPages; }
+    ModMenuSettings &GetModMenuSettings() { return m_ModMenuSettings; }
+    const ModMenuSettings &GetModMenuSettings() const { return m_ModMenuSettings; }
     int RegisterDependency(IMod *mod, const char *dependencyId, int major, int minor, int patch) override;
     int RegisterOptionalDependency(IMod *mod, const char *dependencyId, int major, int minor, int patch) override;
     int CheckDependencies(IMod *mod) const override;
@@ -515,6 +518,7 @@ private:
     BML::ExecuteBBAdapter m_ExecuteBB;
     BML::GameFontCatalog m_GameFonts;
     ModMenuPages m_ModMenuPages;
+    ModMenuSettings m_ModMenuSettings;
     std::unique_ptr<BML::UI::FontRuntime> m_UiFonts;
 #if BML_ENABLE_ANGELSCRIPT
     bool m_AngelScriptExtensionRegistered = false;

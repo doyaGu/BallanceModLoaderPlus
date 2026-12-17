@@ -1872,6 +1872,7 @@ bool ModContext::CleanupModRegistrations(const std::string &ownerId) noexcept {
 
     try {
         m_ModMenuPages.RemoveOwner(ownerId);
+        m_ModMenuSettings.RemoveOwner(ownerId);
     } catch (...) {
         if (m_Logger) {
             m_Logger->Error("Failed to clean Mod Menu state for Mod %s.",

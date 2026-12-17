@@ -189,6 +189,7 @@ private:
     IMod *LoadMod(const std::wstring &path);
     bool UnloadMod(const std::string &id);
     bool RegisterBuiltinMods();
+    bool IsBuiltinModLocked(const IMod *mod) const;
     bool RegisterMod(IMod *mod, const std::shared_ptr<void> &dllHandle = nullptr);
     bool UnregisterMod(IMod *mod);
     IMod *FindModLocked(const std::string &id) const;
@@ -201,6 +202,7 @@ private:
     std::atomic<bool> m_ModsLoaded{false};
     std::atomic<bool> m_ModsInited{false};
     std::atomic<bool> m_ShuttingDown{false};
+    std::vector<std::unique_ptr<IMod>> m_BuiltinMods;
     BMLMod *m_BMLMod = nullptr;
     NewBallTypeMod *m_BallTypeMod = nullptr;
 #if BML_ENABLE_ANGELSCRIPT

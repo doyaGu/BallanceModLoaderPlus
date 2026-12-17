@@ -10,8 +10,6 @@
 #include "BML/ModMenu.h"
 
 #include "ModMenu/ModMenuSession.h"
-#include "ModMenu/PlayerHostBridge.h"
-#include "ModMenu/PlayerHostPages.h"
 
 class IMod;
 class ModContext;
@@ -59,6 +57,7 @@ public:
 private:
     struct SourceStamp {
         ModMenuOwner owner;
+        std::uint64_t settingsGeneration = 0;
         std::uint64_t schemaRevision = 0;
         std::uint64_t valueRevision = 0;
         std::uint64_t pageRevision = 0;
@@ -80,7 +79,6 @@ private:
         Revert,
     };
 
-    bool IsHostOwner(const ModMenuOwner &owner) const;
     ModMenuOwner MakeOwner(IMod *mod) const;
     ModMenuDocument BuildDocument(IMod *mod, const ModMenuOwner &owner) const;
     void RefreshMods();
@@ -93,9 +91,6 @@ private:
     std::vector<ModListSource> m_ModSources;
     std::optional<SourceStamp> m_SelectedStamp;
     std::optional<std::uint64_t> m_ObservedModRegistryRevision;
-    bool m_ObservedHostAvailable = false;
-    mutable PlayerHostBridge m_PlayerHost;
-    mutable PlayerHostPages m_PlayerHostPages;
     Command m_PendingCommand = Command::None;
     std::string m_Error;
 };

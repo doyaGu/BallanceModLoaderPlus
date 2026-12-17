@@ -35,10 +35,21 @@ add_bml_test(ModMenuPagesTest
         ${BML_SOURCE_DIR}/ModMenu/ModMenuPages.cpp
 )
 
+add_bml_test(ModMenuSettingsTest
+        SOURCES
+        ModMenuSettingsTest.cpp
+        ${BML_SOURCE_DIR}/ModMenu/ModMenuSettings.cpp
+        ${BML_SOURCE_DIR}/ModMenu/ModMenuSession.cpp
+)
+target_include_directories(ModMenuSettingsTest PRIVATE
+        "${VIRTOOLS_SDK_INCLUDE_DIR}"
+)
+
 add_bml_test(PlayerHostBridgeTest
         SOURCES
         PlayerHostBridgeTest.cpp
-        ${BML_SOURCE_DIR}/ModMenu/PlayerHostBridge.cpp
+        ${BML_SOURCE_DIR}/Mods/BallancePlayerBridge.cpp
+        ${BML_SOURCE_DIR}/ModMenu/ModMenuSettings.cpp
         ${BML_SOURCE_DIR}/ModMenu/ModMenuSession.cpp
 )
 target_include_directories(PlayerHostBridgeTest PRIVATE

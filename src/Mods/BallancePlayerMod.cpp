@@ -1,10 +1,10 @@
-#include "ModMenu/PlayerHostPages.h"
+#include "Mods/BallancePlayerMod.h"
 
 #include <string>
 #include <vector>
 
 #include "BML/Bui.h"
-#include "ModMenu/PlayerHostBridge.h"
+#include "Loader/ModContext.h"
 
 namespace {
     void CenterNextButton(Bui::ButtonType type) {
@@ -15,53 +15,84 @@ namespace {
     }
 } // namespace
 
-int PlayerHostPages::Enter(PlayerHostBridge &bridge, const ModMenuPageKey &key,
-                           BML_ModMenuPageEnterReason reason) {
-    (void) reason;
-    if (!bridge.HasPage(key))
-        return BML_ERROR_NOT_FOUND;
+bool BallancePlayerMod::IsHostAvailable() {
+    return BallancePlayerBridge::IsProcessHostAvailable();
+}
 
-    if (key.id == PlayerHostBridge::GraphicsPageId) {
-        bridge.EnterGraphicsPage();
-        return BML_OK;
+BallancePlayerMod::BallancePlayerMod(ModContext *context)
+    : IMod(context),
+      m_RuntimeContext(context),
+      m_Bridge(std::make_shared<BallancePlayerBridge>()),
+      m_GraphicsPage(*m_Bridge),
+      m_ActionsPage(*m_Bridge) {
+    (void) m_Bridge->ConnectProcessHost();
+    RefreshHostMetadata();
+}
+
+const char *BallancePlayerMod::GetDescription() {
+    if (m_Bridge && m_Bridge->IsAvailable())
+        m_Description = m_Bridge->BuildDescription();
+    return m_Description.c_str();
+}
+
+void BallancePlayerMod::RefreshHostMetadata() {
+    if (!m_Bridge || !m_Bridge->IsAvailable())
+        return;
+
+    const std::string name = m_Bridge->GetDisplayName();
+    if (!name.empty())
+        m_Name = name;
+    const std::string author = m_Bridge->GetAuthor();
+    if (!author.empty())
+        m_Author = author;
+    const std::string version = m_Bridge->GetVersionString();
+    if (!version.empty())
+        m_Version = version;
+    m_Description = m_Bridge->BuildDescription();
+}
+
+void BallancePlayerMod::OnLoad() {
+    if (!m_Bridge->ConnectProcessHost())
+        return;
+
+    RefreshHostMetadata();
+
+    if (m_RuntimeContext)
+        (void) m_RuntimeContext->GetModMenuSettings().Register(GetID(), m_Bridge);
+
+    if (m_Bridge->HasDisplay()) {
+        const int status = m_GraphicsPage.Register(GetID());
+        if (status != BML_OK && GetLogger())
+            GetLogger()->Warn("Failed to register Ballance Player Graphics page (%d).", status);
     }
-    if (key.id == PlayerHostBridge::ActionsPageId) {
-        m_ActionMessage.clear();
-        m_ActionError = false;
-        m_ConfirmReset = false;
-        m_ConfirmRestart = false;
-        return BML_OK;
-    }
-    return BML_ERROR_NOT_FOUND;
+
+    const int status = m_ActionsPage.Register(GetID());
+    if (status != BML_OK && GetLogger())
+        GetLogger()->Warn("Failed to register Ballance Player Actions page (%d).", status);
 }
 
-int PlayerHostPages::Draw(PlayerHostBridge &bridge, const ModMenuPageKey &key,
-                          ModMenuPageNavigation &navigation) {
-    if (!bridge.HasPage(key))
-        return BML_ERROR_NOT_FOUND;
-
-    if (key.id == PlayerHostBridge::GraphicsPageId)
-        return DrawGraphics(bridge, navigation);
-    if (key.id == PlayerHostBridge::ActionsPageId)
-        return DrawActions(bridge, navigation);
-    return BML_ERROR_NOT_FOUND;
+void BallancePlayerMod::OnUnload() {
+    (void) m_ActionsPage.Unregister();
+    (void) m_GraphicsPage.Unregister();
+    if (m_RuntimeContext)
+        (void) m_RuntimeContext->GetModMenuSettings().Unregister(GetID());
+    if (m_Bridge)
+        m_Bridge->Detach();
 }
 
-int PlayerHostPages::Leave(PlayerHostBridge &bridge, const ModMenuPageKey &key,
-                           BML_ModMenuPageLeaveReason reason) {
-    (void) reason;
-    if (key.id == PlayerHostBridge::GraphicsPageId)
-        bridge.RevertGraphicsDraft();
-    m_ConfirmReset = false;
-    m_ConfirmRestart = false;
-    return BML_OK;
+BallancePlayerMod::GraphicsPage::GraphicsPage(BallancePlayerBridge &bridge)
+    : Page("graphics",
+           "Graphics",
+           "Configure render driver, resolution, color depth, and fullscreen mode."),
+      m_Bridge(bridge) {}
+
+void BallancePlayerMod::GraphicsPage::OnEnter(BML::ModMenu::PageEnterReason) {
+    m_Bridge.EnterGraphicsPage();
 }
 
-int PlayerHostPages::DrawGraphics(PlayerHostBridge &bridge,
-                                  ModMenuPageNavigation &navigation) {
-    (void) navigation;
-    bridge.SynchronizeGraphicsDraft();
-    const PlayerDisplayDraft &draft = bridge.GetDisplayDraft();
+BML::ModMenu::PageAction BallancePlayerMod::GraphicsPage::OnFrame() {
+    m_Bridge.SynchronizeGraphicsDraft();
+    const PlayerDisplayDraft &draft = m_Bridge.GetDisplayDraft();
 
     Bui::Title("Player Graphics", 0.13f, 1.5f,
                draft.dirty ? IM_COL32(255, 255, 128, 255) : IM_COL32_WHITE);
@@ -79,7 +110,7 @@ int PlayerHostPages::DrawGraphics(PlayerHostBridge &bridge,
         CenterNextButton(Bui::BUTTON_OPTION);
         if (Bui::RadioButton("Render Driver", &selectedDriver,
                              driverLabels.data(), static_cast<int>(driverLabels.size()))) {
-            bridge.SelectGraphicsDriver(selectedDriver);
+            m_Bridge.SelectGraphicsDriver(selectedDriver);
         }
     } else {
         Bui::WrappedText("No render drivers reported by Player.", textWidth);
@@ -98,7 +129,7 @@ int PlayerHostPages::DrawGraphics(PlayerHostBridge &bridge,
         CenterNextButton(Bui::BUTTON_OPTION);
         if (Bui::RadioButton("Resolution", &selectedMode,
                              modeLabels.data(), static_cast<int>(modeLabels.size()))) {
-            bridge.SelectGraphicsMode(selectedMode);
+            m_Bridge.SelectGraphicsMode(selectedMode);
         }
     } else {
         Bui::WrappedText("No display modes available for this driver.", textWidth);
@@ -110,7 +141,7 @@ int PlayerHostPages::DrawGraphics(PlayerHostBridge &bridge,
     bool fullscreen = draft.fullscreen;
     CenterNextButton(Bui::BUTTON_OPTION);
     if (Bui::YesNoButton("Fullscreen", &fullscreen))
-        bridge.SetGraphicsFullscreen(fullscreen);
+        m_Bridge.SetGraphicsFullscreen(fullscreen);
 
     ImGui::Spacing();
     ImGui::Spacing();
@@ -125,13 +156,13 @@ int PlayerHostPages::DrawGraphics(PlayerHostBridge &bridge,
 
     ImGui::BeginDisabled(!draft.dirty);
     if (Bui::SmallButton("Apply"))
-        (void) bridge.ApplyGraphicsDraft();
+        (void) m_Bridge.ApplyGraphicsDraft();
     ImGui::EndDisabled();
 
     ImGui::SameLine(0.0f, gap);
     ImGui::BeginDisabled(!draft.dirty);
     if (Bui::SmallButton("Revert"))
-        bridge.RevertGraphicsDraft();
+        m_Bridge.RevertGraphicsDraft();
     ImGui::EndDisabled();
 
     ImGui::Spacing();
@@ -149,23 +180,38 @@ int PlayerHostPages::DrawGraphics(PlayerHostBridge &bridge,
         ImGui::PopStyleColor();
     }
 
-    return BML_OK;
+    return BML::ModMenu::PageAction::None();
 }
 
-int PlayerHostPages::DrawActions(PlayerHostBridge &bridge,
-                                 ModMenuPageNavigation &navigation) {
-    (void) navigation;
+void BallancePlayerMod::GraphicsPage::OnLeave(BML::ModMenu::PageLeaveReason) {
+    m_Bridge.RevertGraphicsDraft();
+}
+
+BallancePlayerMod::ActionsPage::ActionsPage(BallancePlayerBridge &bridge)
+    : Page("actions",
+           "Player Actions",
+           "Center window, reset Player.ini defaults, or restart Ballance Player."),
+      m_Bridge(bridge) {}
+
+void BallancePlayerMod::ActionsPage::OnEnter(BML::ModMenu::PageEnterReason) {
+    m_ActionMessage.clear();
+    m_ActionError = false;
+    m_ConfirmReset = false;
+    m_ConfirmRestart = false;
+}
+
+BML::ModMenu::PageAction BallancePlayerMod::ActionsPage::OnFrame() {
     Bui::Title("Player Actions");
 
     const float textWidth = ImGui::GetContentRegionAvail().x;
-    const BP_RestartState restartState = bridge.QueryRestartState();
+    const BP_RestartState restartState = m_Bridge.QueryRestartState();
 
     // Center Window
     CenterNextButton(Bui::BUTTON_MAIN);
     if (Bui::MainButton("Center Window")) {
         m_ConfirmReset = false;
         m_ConfirmRestart = false;
-        m_ActionError = !bridge.CenterWindow(m_ActionMessage);
+        m_ActionError = !m_Bridge.CenterWindow(m_ActionMessage);
     }
 
     ImGui::Spacing();
@@ -182,7 +228,7 @@ int PlayerHostPages::DrawActions(PlayerHostBridge &bridge,
     } else {
         if (Bui::MainButton("Confirm Reset Defaults")) {
             m_ConfirmReset = false;
-            m_ActionError = !bridge.ResetAllDefaults(m_ActionMessage);
+            m_ActionError = !m_Bridge.ResetAllDefaults(m_ActionMessage);
         }
     }
 
@@ -205,7 +251,7 @@ int PlayerHostPages::DrawActions(PlayerHostBridge &bridge,
         } else {
             if (Bui::MainButton("Confirm Restart Player")) {
                 m_ConfirmRestart = false;
-                m_ActionError = !bridge.RequestRestart(m_ActionMessage);
+                m_ActionError = !m_Bridge.RequestRestart(m_ActionMessage);
             }
         }
         ImGui::EndDisabled();
@@ -226,5 +272,10 @@ int PlayerHostPages::DrawActions(PlayerHostBridge &bridge,
         ImGui::PopStyleColor();
     }
 
-    return BML_OK;
+    return BML::ModMenu::PageAction::None();
+}
+
+void BallancePlayerMod::ActionsPage::OnLeave(BML::ModMenu::PageLeaveReason) {
+    m_ConfirmReset = false;
+    m_ConfirmRestart = false;
 }

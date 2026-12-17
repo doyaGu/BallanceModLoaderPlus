@@ -138,6 +138,9 @@ set(BML_ROOT_SOURCES
 
 set(BML_MODS_PRIVATE_HEADERS
         Mods/BMLCommand.h
+        Host/BallancePlayerHostApi.h
+        Mods/BallancePlayerBridge.h
+        Mods/BallancePlayerMod.h
         Mods/BMLConfigMigration.h
         Mods/BMLMod.h
         Mods/NewBallTypeMod.h
@@ -145,6 +148,8 @@ set(BML_MODS_PRIVATE_HEADERS
 
 set(BML_MODS_SOURCES
         Mods/BMLCommand.cpp
+        Mods/BallancePlayerBridge.cpp
+        Mods/BallancePlayerMod.cpp
         Mods/BMLConfigMigration.cpp
         Mods/BMLMod.cpp
         Mods/NewBallTypeMod.cpp
@@ -349,26 +354,23 @@ set(BML_IMC_SOURCES
 )
 
 set(BML_MOD_MENU_PRIVATE_HEADERS
-        Host/BallancePlayerHostApi.h
         ModMenu/ModMenu.h
         ModMenu/ModsMenuEntry.h
         ModMenu/ModMenuPages.h
+        ModMenu/ModMenuSettings.h
         ModMenu/ModMenuModel.h
         ModMenu/ModMenuPresentation.h
         ModMenu/ModMenuSession.h
-        ModMenu/PlayerHostBridge.h
-        ModMenu/PlayerHostPages.h
 )
 
 set(BML_MOD_MENU_SOURCES
         ModMenu/ModMenu.cpp
         ModMenu/ModsMenuEntry.cpp
         ModMenu/ModMenuPages.cpp
+        ModMenu/ModMenuSettings.cpp
         ModMenu/ModMenuModel.cpp
         ModMenu/ModMenuPresentation.cpp
         ModMenu/ModMenuSession.cpp
-        ModMenu/PlayerHostBridge.cpp
-        ModMenu/PlayerHostPages.cpp
 )
 
 set(BML_UI_PRIVATE_HEADERS

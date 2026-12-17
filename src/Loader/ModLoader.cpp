@@ -18,6 +18,7 @@
 #include "BML/Timer.h"
 #include "Logging/Logger.h"
 #include "Loader/LegacyModVersion.h"
+#include "Mods/BallancePlayerMod.h"
 #include "Mods/BMLMod.h"
 #include "Mods/NewBallTypeMod.h"
 #include "PathUtils.h"
@@ -146,7 +147,7 @@ bool ModLoader::Stop() {
 
     try {
         if (!m_ModsInited && !m_ShuttingDown &&
-            (m_ModsLoaded || !m_Mods.empty() || m_BMLMod || m_BallTypeMod)) {
+            (m_ModsLoaded || !m_Mods.empty() || !m_BuiltinMods.empty())) {
             RollbackModActivation();
         }
         ShutdownMods();
@@ -162,7 +163,7 @@ bool ModLoader::Stop() {
         return false;
     }
     return !m_ModsLoaded && !m_ModsInited && m_Mods.empty() &&
-           m_RejectedNativeDlls.empty() && !m_BMLMod && !m_BallTypeMod;
+           m_RejectedNativeDlls.empty() && m_BuiltinMods.empty();
 }
 
 void ModLoader::Abandon() noexcept {
@@ -228,7 +229,7 @@ std::wstring ModLoader::GetModRootDirectory(const void *callerAddress, const cha
     }
 #endif
 
-    if (mod == static_cast<IMod *>(m_BMLMod) || mod == static_cast<IMod *>(m_BallTypeMod))
+    if (IsBuiltinModLocked(mod))
         return ModuleDirectoryFromAddress(reinterpret_cast<const void *>(&BML_GetModContext));
     return {};
 }
@@ -327,7 +328,7 @@ bool ModLoader::LoadMods() {
 
 void ModLoader::UnloadMods() {
     if (!m_Context.IsInited() && m_Mods.empty() && m_RejectedNativeDlls.empty() &&
-        !m_BMLMod && !m_BallTypeMod)
+        m_BuiltinMods.empty())
         return;
     if (!m_Context.IsMainThread()) {
         if (m_Context.GetLogger())
@@ -371,11 +372,15 @@ void ModLoader::UnloadMods() {
         return;
     }
 
-    delete m_BallTypeMod;
-    m_BallTypeMod = nullptr;
-
-    delete m_BMLMod;
-    m_BMLMod = nullptr;
+    std::vector<std::unique_ptr<IMod>> builtins;
+    {
+        std::unique_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
+        m_BallTypeMod = nullptr;
+        m_BMLMod = nullptr;
+        builtins.swap(m_BuiltinMods);
+    }
+    while (!builtins.empty())
+        builtins.pop_back();
 
 #if BML_ENABLE_ANGELSCRIPT
     m_ScriptMods.clear();
@@ -1564,13 +1569,39 @@ bool ModLoader::UnloadMod(const std::string &id) {
     return true;
 }
 
+bool ModLoader::IsBuiltinModLocked(const IMod *mod) const {
+    if (!mod)
+        return false;
+    for (const auto &builtin : m_BuiltinMods) {
+        if (builtin.get() == mod)
+            return true;
+    }
+    return false;
+}
+
 bool ModLoader::RegisterBuiltinMods() {
-    m_BMLMod = new BMLMod(&m_Context);
-    if (!RegisterMod(m_BMLMod))
+    auto registerBuiltin = [this](std::unique_ptr<IMod> mod) -> IMod * {
+        IMod *raw = mod.get();
+        {
+            std::unique_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
+            m_BuiltinMods.push_back(std::move(mod));
+        }
+        return RegisterMod(raw) ? raw : nullptr;
+    };
+
+    auto bmlMod = std::make_unique<BMLMod>(&m_Context);
+    m_BMLMod = bmlMod.get();
+    if (!registerBuiltin(std::move(bmlMod)))
         return false;
 
-    m_BallTypeMod = new NewBallTypeMod(&m_Context);
-    return RegisterMod(m_BallTypeMod);
+    if (BallancePlayerMod::IsHostAvailable()) {
+        if (!registerBuiltin(std::make_unique<BallancePlayerMod>(&m_Context)))
+            return false;
+    }
+
+    auto ballTypeMod = std::make_unique<NewBallTypeMod>(&m_Context);
+    m_BallTypeMod = ballTypeMod.get();
+    return registerBuiltin(std::move(ballTypeMod)) != nullptr;
 }
 
 bool ModLoader::RegisterMod(IMod *mod, const std::shared_ptr<void> &dllHandle) {
@@ -1785,6 +1816,14 @@ bool ModLoader::NativeModOwnsAddress(
         return false;
 
     std::shared_lock<std::shared_mutex> registryLock(m_ModRegistryMutex);
+    HMODULE const bmlModule = ModuleFromAddress(&BML_GetModContext);
+    if (bmlModule && module == bmlModule) {
+        const auto it = m_ModIndex.find(ownerId);
+        if (it != m_ModIndex.end() && it->second < m_Mods.size() &&
+            IsBuiltinModLocked(m_Mods[it->second])) {
+            return true;
+        }
+    }
     return m_NativeModRegistry.Owns(module, ownerId);
 }
 

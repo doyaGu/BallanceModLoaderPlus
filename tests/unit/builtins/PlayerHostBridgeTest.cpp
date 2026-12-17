@@ -1,6 +1,9 @@
-#include "ModMenu/PlayerHostBridge.h"
+#include "Mods/BallancePlayerBridge.h"
+#include "ModMenu/ModMenuSession.h"
+#include "ModMenu/ModMenuSettings.h"
 
 #include <cstring>
+#include <memory>
 #include <string>
 #include <variant>
 #include <vector>
@@ -398,47 +401,60 @@ namespace {
 } // namespace
 
 TEST(PlayerHostBridgeTest, GracefulDegradationWithoutHost) {
-    PlayerHostBridge bridge;
+    BallancePlayerBridge bridge;
     EXPECT_FALSE(bridge.IsAvailable());
     EXPECT_FALSE(bridge.HasDisplay());
-    EXPECT_TRUE(bridge.GetPages().pages.empty());
+    ModMenuSettingsSnapshot snapshot;
+    EXPECT_FALSE(bridge.BuildSettings({"BallancePlayer", 1, 0}, snapshot));
 }
 
-TEST(PlayerHostBridgeTest, BuildsDocumentEnrichesNotesAndAppliesChoiceEdits) {
+TEST(PlayerHostBridgeTest, BuildsSettingsSnapshotEnrichesNotesAndAppliesChoiceEdits) {
     MockHostState state;
     g_State = &state;
 
-    PlayerHostBridge bridge;
-    bridge.AttachInterfaces(&kMockHost, &kMockConfig, &kMockDisplay);
-    ASSERT_TRUE(bridge.IsAvailable());
-    ASSERT_TRUE(bridge.HasDisplay());
+    auto bridge = std::make_shared<BallancePlayerBridge>();
+    bridge->AttachInterfaces(&kMockHost, &kMockConfig, &kMockDisplay);
+    ASSERT_TRUE(bridge->IsAvailable());
+    ASSERT_TRUE(bridge->HasDisplay());
+    EXPECT_EQ(bridge->GetDisplayName(), "Ballance Player");
+    EXPECT_NE(bridge->BuildDescription().find("Player.ini"), std::string::npos);
 
-    ModMenuDocument doc = bridge.BuildDocument();
-    EXPECT_EQ(doc.name, "Ballance Player");
-    EXPECT_NE(doc.description.find("Player.ini"), std::string::npos);
+    ModMenuSettings registry;
+    ASSERT_TRUE(registry.Register("BallancePlayer", bridge));
+    const auto lookup = registry.Find("BallancePlayer");
+    ASSERT_TRUE(lookup);
 
-    // 5 actions: Startup (cat), Graphics (page), Window (cat), Game (cat), Player Actions (page)
-    ASSERT_EQ(doc.detailsActions.size(), 5u);
-    EXPECT_TRUE(std::holds_alternative<ModMenuCategoryDocument>(doc.detailsActions[0]));
-    EXPECT_TRUE(std::holds_alternative<ModMenuPageInfo>(doc.detailsActions[1]));
-    EXPECT_EQ(std::get<ModMenuPageInfo>(doc.detailsActions[1]).key.id, "graphics");
-    EXPECT_TRUE(std::holds_alternative<ModMenuPageInfo>(doc.detailsActions[4]));
-    EXPECT_EQ(std::get<ModMenuPageInfo>(doc.detailsActions[4]).key.id, "actions");
+    const ModMenuOwner owner{"BallancePlayer", 2, 0};
+    ModMenuSettingsSnapshot snapshot;
+    ASSERT_TRUE(lookup.provider->BuildSettings(owner, snapshot));
 
-    const auto &windowCat = std::get<ModMenuCategoryDocument>(doc.detailsActions[2]);
-    EXPECT_NE(windowCat.settings[0].description.find("CLI overridden"), std::string::npos);
+    // Graphics category is omitted when Display is available (served via Graphics ModMenuPage).
+    ASSERT_EQ(snapshot.categories.size(), 3u);
+    EXPECT_EQ(snapshot.categories[0].key.id, "Startup");
+    EXPECT_EQ(snapshot.categories[1].key.id, "Window");
+    EXPECT_EQ(snapshot.categories[2].key.id, "Game");
 
-    const auto &gameCat = std::get<ModMenuCategoryDocument>(doc.detailsActions[3]);
+    EXPECT_NE(snapshot.categories[1].settings[0].description.find("CLI overridden"), std::string::npos);
+
+    const auto &gameCat = snapshot.categories[2];
     EXPECT_EQ(gameCat.settings[0].editor, BML_CONFIG_EDITOR_CHOICE);
     EXPECT_EQ(std::get<std::string>(gameCat.settings[0].value), "English");
     EXPECT_NE(gameCat.settings[2].description.find("BML's Graphics"), std::string::npos);
     EXPECT_NE(gameCat.settings[3].description.find("WidescreenFix"), std::string::npos);
 
-    // Drive a real ModMenuSession edit & apply!
+    // Build a ModMenuDocument the same way ModMenuModel does and drive ModMenuSession!
+    ModMenuDocument doc;
+    doc.owner = owner;
+    doc.name = bridge->GetDisplayName();
+    doc.schemaRevision = snapshot.schemaRevision;
+    doc.valueRevision = snapshot.valueRevision;
+    for (ModMenuCategoryDocument &cat : snapshot.categories)
+        doc.detailsActions.emplace_back(std::move(cat));
+
     ModMenuSession session;
-    ASSERT_TRUE(session.SelectMod(bridge.GetOwner()));
+    ASSERT_TRUE(session.SelectMod(owner));
     ASSERT_TRUE(session.Reconcile(doc));
-    ASSERT_EQ(session.Edit({bridge.GetOwner(), "Game", "Language"}, std::string("German")),
+    ASSERT_EQ(session.Edit({owner, "Game", "Language"}, std::string("German")),
               ModMenuEditResult::Changed);
 
     // Simulate external WM_MOVE bumping valueRev before saving Language
@@ -447,19 +463,22 @@ TEST(PlayerHostBridgeTest, BuildsDocumentEnrichesNotesAndAppliesChoiceEdits) {
 
     auto prepared = session.PrepareEdits();
     ASSERT_TRUE(prepared.has_value());
-    std::uint64_t newRev = 0;
-    std::string error;
-    ASSERT_TRUE(bridge.ApplyEdits(prepared->GetBatch(), newRev, error)) << error;
+    const ModMenuSettingsApplyResult applyRes = lookup.provider->ApplyEdits(prepared->GetBatch());
+    ASSERT_TRUE(applyRes.ok) << applyRes.error;
     EXPECT_EQ(state.lastExpectedValueRev, 0u); // Must use per-edit BaseValue CAS, not global valueRev
     EXPECT_EQ(state.language, 0);
-    EXPECT_TRUE(bridge.IsRestartRequired());
+    EXPECT_TRUE(bridge->IsRestartRequired());
+
+    ModMenuSettingsSnapshot postSnapshot;
+    ASSERT_TRUE(lookup.provider->BuildSettings(owner, postSnapshot));
+    EXPECT_NE(postSnapshot.diagnostic.find("Restart Ballance Player"), std::string::npos);
 }
 
 TEST(PlayerHostBridgeTest, GraphicsDraftWorkflowAndActions) {
     MockHostState state;
     g_State = &state;
 
-    PlayerHostBridge bridge;
+    BallancePlayerBridge bridge;
     bridge.AttachInterfaces(&kMockHost, &kMockConfig, &kMockDisplay);
     bridge.EnterGraphicsPage();
 

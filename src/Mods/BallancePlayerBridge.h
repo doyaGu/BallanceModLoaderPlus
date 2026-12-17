@@ -1,15 +1,13 @@
-#ifndef BML_MOD_MENU_PLAYER_HOST_BRIDGE_H
-#define BML_MOD_MENU_PLAYER_HOST_BRIDGE_H
+#ifndef BML_MODS_BALLANCE_PLAYER_BRIDGE_H
+#define BML_MODS_BALLANCE_PLAYER_BRIDGE_H
 
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "Host/BallancePlayerHostApi.h"
-#include "ModMenu/ModMenuPages.h"
-#include "ModMenu/ModMenuSession.h"
+#include "ModMenu/ModMenuSettings.h"
 
 struct PlayerDisplayDriverOption {
     int driverIndex = 0;
@@ -41,20 +39,13 @@ struct PlayerDisplayDraft {
     std::string errorMessage;
 };
 
-class PlayerHostBridge final {
+class BallancePlayerBridge final : public IModMenuSettingsProvider {
 public:
-    static constexpr const char *HostOwnerId = "@host.player";
-    static constexpr const char *GraphicsPageId = "graphics";
-    static constexpr const char *ActionsPageId = "actions";
+    static bool IsProcessHostAvailable();
 
-    static constexpr std::uint64_t HostRegistration = 1;
-    static constexpr std::uint64_t GraphicsPageGeneration = 1;
-    static constexpr std::uint64_t ActionsPageGeneration = 2;
-
-    PlayerHostBridge() = default;
+    BallancePlayerBridge() = default;
 
     // Resolves BP_GetHostInterface from the current host executable (Player.exe).
-    // Safe to call repeatedly; once connected it remains attached.
     bool ConnectProcessHost();
 
     // Explicit injection for unit tests.
@@ -68,21 +59,19 @@ public:
     [[nodiscard]] bool IsRestartSupported() const;
     [[nodiscard]] bool IsRestartRequired() const;
 
-    [[nodiscard]] ModMenuOwner GetOwner() const;
     [[nodiscard]] std::string GetDisplayName() const;
+    [[nodiscard]] std::string GetAuthor() const;
+    [[nodiscard]] std::string GetVersionString() const;
+    [[nodiscard]] std::string BuildDescription() const;
+    [[nodiscard]] std::string GetConfigPath() const;
+    [[nodiscard]] BP_RestartState QueryRestartState() const;
 
+    // IModMenuSettingsProvider
     bool QueryRevisions(std::uint64_t &schemaRevision,
-                        std::uint64_t &valueRevision,
-                        std::uint64_t &pageRevision) const;
-
-    [[nodiscard]] ModMenuDocument BuildDocument() const;
-    [[nodiscard]] ModMenuPageCatalog GetPages() const;
-    [[nodiscard]] std::optional<ModMenuPageInfo> FindPage(std::string_view id) const;
-    [[nodiscard]] bool HasPage(const ModMenuPageKey &key) const;
-
-    bool ApplyEdits(const ModMenuEditBatch &batch,
-                    std::uint64_t &outValueRevision,
-                    std::string &outError) const;
+                        std::uint64_t &valueRevision) const override;
+    bool BuildSettings(const ModMenuOwner &owner,
+                       ModMenuSettingsSnapshot &outSnapshot) const override;
+    ModMenuSettingsApplyResult ApplyEdits(const ModMenuEditBatch &batch) override;
 
     // Coupled Graphics page controller
     void EnterGraphicsPage();
@@ -98,9 +87,6 @@ public:
     bool CenterWindow(std::string &outMessage);
     bool ResetAllDefaults(std::string &outMessage);
     bool RequestRestart(std::string &outMessage);
-    [[nodiscard]] BP_RestartState QueryRestartState() const;
-
-    [[nodiscard]] std::string GetConfigPath() const;
 
 private:
     bool ResolveChoiceLabel(bp_uint32_t settingIndex, bp_int32_t intValue, std::string &outLabel) const;
@@ -110,8 +96,7 @@ private:
     const BP_HostInterface *m_Host = nullptr;
     const BP_ConfigInterface *m_Config = nullptr;
     const BP_DisplayInterface *m_Display = nullptr;
-    bool m_ProbedProcess = false;
     PlayerDisplayDraft m_DisplayDraft;
 };
 
-#endif // BML_MOD_MENU_PLAYER_HOST_BRIDGE_H
+#endif // BML_MODS_BALLANCE_PLAYER_BRIDGE_H
