@@ -1,6 +1,15 @@
 #include <gtest/gtest.h>
 
 #include "UpdaterRemote.h"
+#include "UpdaterNetwork.h"
+
+TEST(UpdaterRemoteTest, ProductionTransportRejectsPlainHttpEvenOnLoopback) {
+    std::string body = "previous";
+    const auto result = bmlupdater::HttpGetUtf8(L"http://127.0.0.1:1/test", body);
+    EXPECT_FALSE(result.ok);
+    EXPECT_NE(std::string::npos, result.message.find("HTTPS"));
+    EXPECT_TRUE(body.empty());
+}
 
 namespace {
     constexpr const char *kValidChannelJson = R"json({
