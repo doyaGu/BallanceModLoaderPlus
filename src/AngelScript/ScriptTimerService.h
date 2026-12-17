@@ -90,6 +90,8 @@ public:
     size_t GetActiveCount() const;
 
 #ifdef BML_TEST
+    ScriptTimerRef *AddTestLoop(int repeats, Timer::LoopCallback callback,
+                                asIScriptObject *object = nullptr, bool failInsert = false);
     ScriptTimerRef *AddTestTimerForRelease(const std::string &name,
                                            Timer::SimpleCallback callback = Timer::SimpleCallback());
 #endif

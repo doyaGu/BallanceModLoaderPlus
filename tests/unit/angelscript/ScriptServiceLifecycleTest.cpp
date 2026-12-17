@@ -1,5 +1,9 @@
 #include <gtest/gtest.h>
 
+#ifdef BML_TEST_TIMER_ENGINE
+#include <angelscript.h>
+#endif
+
 #include <string>
 #include <thread>
 #include <vector>
@@ -104,6 +108,108 @@ TEST_F(ScriptServiceLifecycleTest, TimerReleaseSuppressesOldCallbacksAndRunsNewC
     for (ScriptTimerRef *ref : newRefs)
         ref->Release();
 }
+
+TEST_F(ScriptServiceLifecycleTest, FiniteTimerRetiresOnLastIterationEvenWhenCallbackReturnsTrue) {
+    ScriptTimerService service;
+    int calls = 0;
+    auto *ref = service.AddTestLoop(2, [&](Timer &) { ++calls; return true; });
+    ASSERT_NE(nullptr, ref);
+    Timer::ProcessAll(1, 0);
+    EXPECT_TRUE(ref->IsValid());
+    EXPECT_EQ(1u, service.GetActiveCount());
+    Timer::ProcessAll(2, 0);
+    EXPECT_FALSE(ref->IsValid());
+    EXPECT_EQ(0u, service.GetActiveCount());
+    Timer::ProcessAll(3, 0);
+    EXPECT_EQ(2, calls);
+    ref->Release();
+}
+
+TEST_F(ScriptServiceLifecycleTest, InfiniteLoopCanCancelItselfAndThrowingCallbacksRetire) {
+    ScriptTimerService service;
+    int calls = 0;
+    ScriptTimerRef *ref = service.AddTestLoop(0, [&](Timer &) {
+        if (++calls == 2)
+            ref->Cancel();
+        return true;
+    });
+    auto *failed = service.AddTestLoop(0, [](Timer &) -> bool { throw std::bad_alloc(); });
+    ASSERT_NE(nullptr, ref);
+    ASSERT_NE(nullptr, failed);
+    Timer::ProcessAll(1, 0);
+    EXPECT_FALSE(failed->IsValid());
+    EXPECT_EQ(1u, service.GetActiveCount());
+    Timer::ProcessAll(2, 0);
+    Timer::ProcessAll(3, 0);
+    EXPECT_EQ(2, calls);
+    EXPECT_FALSE(ref->IsValid());
+    EXPECT_EQ(0u, service.GetActiveCount());
+    failed->Release();
+    ref->Release();
+}
+
+TEST_F(ScriptServiceLifecycleTest, FailedTimerInsertCancelsNativeCallbackAndAllowsRetry) {
+    ScriptTimerService service;
+    int calls = 0;
+    auto callback = [&](Timer &) { ++calls; return false; };
+    EXPECT_EQ(nullptr, service.AddTestLoop(0, callback, nullptr, true));
+    EXPECT_EQ(0u, service.GetActiveCount());
+    Timer::ProcessAll(1, 0);
+    EXPECT_EQ(nullptr, Timer::FindByName("test-loop"));
+    EXPECT_EQ(0, calls);
+    auto *retry = service.AddTestLoop(0, callback);
+    ASSERT_NE(nullptr, retry);
+    Timer::ProcessAll(2, 0);
+    EXPECT_EQ(1, calls);
+    EXPECT_EQ(0u, service.GetActiveCount());
+    retry->Release();
+}
+
+#ifdef BML_TEST_TIMER_ENGINE
+TEST_F(ScriptServiceLifecycleTest, ScriptObjectReleasedOnRollbackAndNaturalCompletion) {
+    auto shutdown = [](asIScriptEngine *engine) { engine->ShutDownAndRelease(); };
+    std::unique_ptr<asIScriptEngine, decltype(shutdown)> engine(asCreateScriptEngine(), shutdown);
+    ASSERT_TRUE(engine);
+    auto *module = engine->GetModule("timer", asGM_ALWAYS_CREATE);
+    ASSERT_NE(nullptr, module);
+    ASSERT_GE(module->AddScriptSection("timer.as", R"(
+        int destroyed = 0;
+        class Loop {
+            bool Tick() { return true; }
+            ~Loop() { ++destroyed; }
+        }
+    )"), 0);
+    ASSERT_GE(module->Build(), 0);
+    auto *type = module->GetTypeInfoByName("Loop");
+    ASSERT_NE(nullptr, type);
+    auto *method = type->GetMethodByDecl("bool Tick()");
+    ASSERT_NE(nullptr, method);
+    auto *destroyed = static_cast<int *>(module->GetAddressOfGlobalVar(0));
+    ASSERT_NE(nullptr, destroyed);
+    ScriptTimerService service;
+    for (bool fail : {true, false}) {
+        auto *object = static_cast<asIScriptObject *>(engine->CreateScriptObject(type));
+        ASSERT_NE(nullptr, object);
+        auto *ref = service.AddTestLoop(1, [&](Timer &) {
+            auto *ctx = engine->CreateContext();
+            if (!ctx)
+                return false;
+            const bool ok = ctx->Prepare(method) >= 0 && ctx->SetObject(object) >= 0 &&
+                            ctx->Execute() == asEXECUTION_FINISHED && ctx->GetReturnByte();
+            EXPECT_TRUE(ok);
+            ctx->Release();
+            return ok;
+        }, object, fail);
+        object->Release();
+        EXPECT_EQ(1, *destroyed);
+        EXPECT_EQ(fail, ref == nullptr);
+        Timer::ProcessAll(1, 0);
+        EXPECT_EQ(fail ? 1 : 2, *destroyed);
+        if (ref)
+            ref->Release();
+    }
+}
+#endif
 
 TEST_F(ScriptServiceLifecycleTest, FailedHostRegistrationLeavesCommandNameReusable) {
     ScriptCommandService service;

@@ -21,14 +21,16 @@ static constexpr const char *kTimerInterfaceDecl = "BML::Timer";
 static constexpr const char *kTimerTickDecl =
     "bool Tick(const BML::ModContext &in, const BML::TimerEvent &in)";
 struct ScriptTimerEntry {
-    asIScriptObject *Object = nullptr;
+    ScriptObjectHandle Object;
     asIScriptFunction *Callback = nullptr;
-    bool OwnsCallbackRef = false;
     bool Loop = false;
-    bool ReturnsBool = true;
-    std::string Name;
-    int ActiveCalls = 0;
-    bool PendingRetire = false;
+
+    ~ScriptTimerEntry() {
+        // A method is borrowed from the retained object. A standalone callback
+        // carries its own reference.
+        if (!Object.Get() && Callback)
+            Callback->Release();
+    }
 };
 
 static bool IsTimerCallbackSignature(asIScriptFunction *callback, bool returnsBool) {
@@ -59,7 +61,10 @@ public:
     ScriptModRuntime *Runtime = nullptr;
     ScriptModContextView *ContextView = nullptr;
     bool Active = false;
-    std::unordered_map<Timer::TimerId, ScriptTimerEntry> Timers;
+#ifdef BML_TEST
+    bool FailNextInsert = false;
+#endif
+    std::unordered_map<Timer::TimerId, std::shared_ptr<ScriptTimerEntry>> Timers;
 };
 
 static ScriptDiagnostic MakeAngelScriptDiagnostic(ScriptDiagnosticPhase phase,
@@ -398,42 +403,6 @@ static bool ReadFloatProperty(asIScriptObject *object,
     return true;
 }
 
-static void ReleaseScriptTimerObject(ScriptTimerEntry &entry) {
-    if (entry.Object) {
-        entry.Object->Release();
-        entry.Object = nullptr;
-    }
-    if (entry.OwnsCallbackRef && entry.Callback) {
-        entry.Callback->Release();
-        entry.Callback = nullptr;
-        entry.OwnsCallbackRef = false;
-    }
-}
-
-static void RetireTimerEntry(const std::shared_ptr<ScriptTimerServiceState> &state,
-                             Timer::TimerId id,
-                             bool cancelNativeTimer) {
-    if (!state)
-        return;
-
-    auto it = state->Timers.find(id);
-    if (it == state->Timers.end())
-        return;
-
-    if (cancelNativeTimer) {
-        if (std::shared_ptr<Timer> timer = Timer::FindById(id))
-            timer->Cancel();
-    }
-
-    if (it->second.ActiveCalls > 0) {
-        it->second.PendingRetire = true;
-        return;
-    }
-
-    ReleaseScriptTimerObject(it->second);
-    state->Timers.erase(it);
-}
-
 static void RecordTimerDiagnostic(const std::shared_ptr<ScriptTimerServiceState> &state,
                                   const ScriptDiagnostic &diagnostic,
                                   bool fail) {
@@ -468,26 +437,18 @@ static int ReadTimerFunctionResult(asIScriptContext *context, void *userdata) {
     return asSUCCESS;
 }
 
-static bool ExecuteTimerCallback(const std::weak_ptr<ScriptTimerServiceState> &weakState,
-                                 Timer::TimerId id,
-                                 Timer &timer) {
-    std::shared_ptr<ScriptTimerServiceState> state = weakState.lock();
-    if (!state || !state->Active)
-        return false;
-    if (state->Owner && !state->Owner->CanDispatchScriptServiceCallback())
-        return false;
-
-    auto it = state->Timers.find(id);
-    if (it == state->Timers.end() || !it->second.Callback || !state->ContextView)
+static bool ExecuteTimerCallback(const std::shared_ptr<ScriptTimerServiceState> &state,
+                                 const ScriptTimerEntry &entry, Timer &timer) {
+    if (!entry.Callback || !state->ContextView || !state->Owner ||
+        !state->Owner->CanDispatchScriptServiceCallback())
         return false;
 
     ScriptTimerEventView event(&timer);
     ScriptDiagnostic diagnostic;
     bool continueTimer = false;
-    ++it->second.ActiveCalls;
-    const bool callSucceeded = it->second.Object
-                                   ? ExecuteObjectMethod(it->second.Object,
-                                                         it->second.Callback,
+    const bool callSucceeded = entry.Object.Get()
+                                   ? ExecuteObjectMethod(entry.Object.Get(),
+                                                         entry.Callback,
                                                          state->Owner,
                                                          state->ContextView,
                                                          &event,
@@ -497,10 +458,10 @@ static bool ExecuteTimerCallback(const std::weak_ptr<ScriptTimerServiceState> &w
                                    : [&]() {
                                          TimerFunctionCallArgs args = {state->ContextView,
                                                                        &event,
-                                                                       it->second.ReturnsBool,
+                                                                       entry.Loop,
                                                                        false};
                                          ScriptFunctionCall call;
-                                         call.Function = it->second.Callback;
+                                         call.Function = entry.Callback;
                                          call.Owner = state->Owner;
                                          call.Phase = ScriptDiagnosticPhase::Callback;
                                          call.FailurePrefix = "Timer callback failed";
@@ -514,25 +475,75 @@ static bool ExecuteTimerCallback(const std::weak_ptr<ScriptTimerServiceState> &w
                                          continueTimer = args.Result;
                                          return ok;
                                      }();
-    if (!callSucceeded) {
+    if (!callSucceeded)
         RecordTimerDiagnostic(state, diagnostic, true);
-        auto afterCall = state->Timers.find(id);
-        if (afterCall != state->Timers.end() && afterCall->second.ActiveCalls > 0)
-            --afterCall->second.ActiveCalls;
-        RetireTimerEntry(state, id, false);
-        return false;
-    }
+    return callSucceeded && continueTimer;
+}
 
-    auto afterCall = state->Timers.find(id);
-    bool keepTimer = false;
-    if (afterCall != state->Timers.end()) {
-        if (afterCall->second.ActiveCalls > 0)
-            --afterCall->second.ActiveCalls;
-        keepTimer = afterCall->second.Loop && continueTimer && !afterCall->second.PendingRetire;
+template<class Invoke>
+static ScriptTimerRef *RegisterTimer(const std::shared_ptr<ScriptTimerServiceState> &state,
+                                     Timer::Builder &builder, size_t tick, float time,
+                                     const std::shared_ptr<ScriptTimerEntry> &entry,
+                                     Invoke invoke) {
+    auto dispatch = [weak = std::weak_ptr(state), invoke](Timer &timer) {
+        auto current = weak.lock();
+        if (!current || !current->Active)
+            return false;
+        const auto id = timer.GetId();
+        const auto it = current->Timers.find(id);
+        if (it == current->Timers.end())
+            return false;
+
+        // Cancellation or service shutdown can erase the entry during dispatch.
+        // Hold the script references until the call has unwound.
+        auto active = it->second;
+        bool again;
+        try {
+            again = invoke(current, *active, timer);
+        } catch (...) {
+            current->Timers.erase(id);
+            throw;
+        }
+        // Timer::Process decrements the remaining count after the callback.
+        if (again && active->Loop && timer.GetRemainingIterations() != 1 &&
+            current->Active && current->Timers.contains(id))
+            return true;
+        current->Timers.erase(id);
+        return false;
+    };
+    if (entry->Loop)
+        builder.WithLoopCallback(dispatch);
+    else
+        builder.WithOnceCallback(dispatch);
+
+    auto native = builder.Build(tick, time);
+    if (!native)
+        return nullptr;
+    try {
+        // Builder::Build publishes the native timer. Keep group allocation
+        // inside the rollback scope as well.
+        native->AddToGroup(std::string("script:") + (state->Owner ? state->Owner->GetID() : "test"));
+        auto ref = std::make_unique<ScriptTimerRef>(state, native->GetId());
+#ifdef BML_TEST
+        if (state->FailNextInsert) {
+            state->FailNextInsert = false;
+            throw std::bad_alloc();
+        }
+#endif
+        if (state->Timers.emplace(native->GetId(), entry).second)
+            return ref.release();
+    } catch (const std::bad_alloc &) {
+        native->Cancel();
+        if (state->Owner)
+            state->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(
+                ScriptDiagnosticPhase::Runtime, "Unable to register script timer."));
+        return nullptr;
+    } catch (...) {
+        native->Cancel();
+        throw;
     }
-    if (!keepTimer)
-        RetireTimerEntry(state, id, false);
-    return keepTimer;
+    native->Cancel();
+    return nullptr;
 }
 
 ScriptTimerEventView::ScriptTimerEventView(Timer *timer)
@@ -607,7 +618,11 @@ void ScriptTimerRef::Cancel() {
     std::shared_ptr<ScriptTimerServiceState> state = m_State.lock();
     if (!state || !state->Active || m_Id == Timer::InvalidId)
         return;
-    RetireTimerEntry(state, m_Id, true);
+    auto retired = state->Timers.extract(m_Id);
+    if (!retired.empty()) {
+        if (auto timer = Timer::FindById(m_Id))
+            timer->Cancel();
+    }
 }
 
 ScriptTimerService::ScriptTimerService() : m_State(std::make_shared<ScriptTimerServiceState>()) {}
@@ -802,42 +817,12 @@ ScriptTimerRef *ScriptTimerService::AddTimer(Timer::Builder &builder,
     if (!m_State || !m_State->Active || !m_State->Owner || !timer || !timer->GetObjectType())
         return nullptr;
 
-    std::weak_ptr<ScriptTimerServiceState> weakState = m_State;
-    builder.WithName(registration.Name)
-        .AddToGroup(std::string("script:") + (m_State->Owner ? m_State->Owner->GetID() : "unknown"));
-    if (registration.Loop) {
-        builder.WithLoopCallback([weakState](Timer &nativeTimer) {
-            return ExecuteTimerCallback(weakState, nativeTimer.GetId(), nativeTimer);
-        });
-    } else {
-        builder.WithOnceCallback([weakState](Timer &nativeTimer) {
-            ExecuteTimerCallback(weakState, nativeTimer.GetId(), nativeTimer);
-        });
-    }
-
-    std::shared_ptr<Timer> nativeTimer = builder.Build(tick, time);
-    if (!nativeTimer)
-        return nullptr;
-
-    ScriptTimerRef *ref = new (std::nothrow) ScriptTimerRef(m_State, nativeTimer->GetId());
-    if (!ref) {
-        nativeTimer->Cancel();
-        if (m_State->Owner) {
-            m_State->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
-                "Unable to create timer reference."));
-        }
-        return nullptr;
-    }
-
-    ScriptObjectHandle retained = ScriptObjectHandle::Retain(timer);
-    ScriptTimerEntry entry;
-    entry.Object = retained.Detach();
-    entry.Callback = registration.TickMethod;
-    entry.Loop = registration.Loop;
-    entry.ReturnsBool = true;
-    entry.Name = registration.Name;
-    m_State->Timers.emplace(nativeTimer->GetId(), std::move(entry));
-    return ref;
+    builder.WithName(registration.Name);
+    auto entry = std::make_shared<ScriptTimerEntry>();
+    entry->Object = ScriptObjectHandle::Retain(timer);
+    entry->Callback = registration.TickMethod;
+    entry->Loop = registration.Loop;
+    return RegisterTimer(m_State, builder, tick, time, entry, ExecuteTimerCallback);
 }
 
 ScriptTimerRef *ScriptTimerService::AddCallbackTimer(Timer::Builder &builder,
@@ -849,57 +834,25 @@ ScriptTimerRef *ScriptTimerService::AddCallbackTimer(Timer::Builder &builder,
     if (!m_State || !m_State->Active || !m_State->Owner || !callback)
         return nullptr;
 
-    std::weak_ptr<ScriptTimerServiceState> weakState = m_State;
-    builder.WithName(name)
-        .AddToGroup(std::string("script:") + (m_State->Owner ? m_State->Owner->GetID() : "unknown"));
-    if (loop) {
-        builder.WithLoopCallback([weakState](Timer &nativeTimer) {
-            return ExecuteTimerCallback(weakState, nativeTimer.GetId(), nativeTimer);
-        });
-    } else {
-        builder.WithOnceCallback([weakState](Timer &nativeTimer) {
-            ExecuteTimerCallback(weakState, nativeTimer.GetId(), nativeTimer);
-        });
-    }
-
-    std::shared_ptr<Timer> nativeTimer = builder.Build(tick, time);
-    if (!nativeTimer)
-        return nullptr;
-
-    ScriptTimerRef *ref = new (std::nothrow) ScriptTimerRef(m_State, nativeTimer->GetId());
-    if (!ref) {
-        nativeTimer->Cancel();
-        if (m_State->Owner) {
-            m_State->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime,
-                "Unable to create timer reference."));
-        }
-        return nullptr;
-    }
-
+    builder.WithName(name);
+    auto entry = std::make_shared<ScriptTimerEntry>();
     callback->AddRef();
-    ScriptTimerEntry entry;
-    entry.Callback = callback;
-    entry.OwnsCallbackRef = true;
-    entry.Loop = loop;
-    entry.ReturnsBool = loop;
-    entry.Name = name;
-    m_State->Timers.emplace(nativeTimer->GetId(), std::move(entry));
-    return ref;
+    entry->Callback = callback;
+    entry->Loop = loop;
+    return RegisterTimer(m_State, builder, tick, time, entry, ExecuteTimerCallback);
 }
 
 void ScriptTimerService::Release(ScriptDiagnostic *) {
     if (!m_State || !m_State->Active)
         return;
 
-    std::shared_ptr<ScriptTimerServiceState> releasedState = m_State;
+    auto releasedState = std::move(m_State);
     releasedState->Active = false;
     for (auto &entry : releasedState->Timers) {
         if (std::shared_ptr<Timer> timer = Timer::FindById(entry.first))
             timer->Cancel();
-        ReleaseScriptTimerObject(entry.second);
     }
     releasedState->Timers.clear();
-    m_State.reset();
 }
 
 size_t ScriptTimerService::GetActiveCount() const {
@@ -915,24 +868,30 @@ ScriptTimerRef *ScriptTimerService::AddTestTimerForRelease(const std::string &na
     if (!callback)
         callback = []() {};
 
-    std::shared_ptr<Timer> nativeTimer = Timer::Builder()
-        .WithName(name)
-        .WithDelayTicks(1000)
-        .AddToGroup("script:test")
-        .WithSimpleCallback(std::move(callback))
-        .Build(0, 0.0f);
-    if (!nativeTimer)
-        return nullptr;
+    Timer::Builder builder;
+    builder.WithName(name).WithDelayTicks(1000);
+    return RegisterTimer(m_State, builder, 0, 0.0f, std::make_shared<ScriptTimerEntry>(),
+                         [callback](const auto &, const auto &, Timer &) {
+                             callback();
+                             return false;
+                         });
+}
 
-    ScriptTimerEntry entry;
-    entry.Name = name;
-    ScriptTimerRef *ref = new (std::nothrow) ScriptTimerRef(m_State, nativeTimer->GetId());
-    if (!ref) {
-        nativeTimer->Cancel();
-        return nullptr;
-    }
-    m_State->Timers.emplace(nativeTimer->GetId(), std::move(entry));
-    return ref;
+ScriptTimerRef *ScriptTimerService::AddTestLoop(int repeats, Timer::LoopCallback callback,
+                                               asIScriptObject *object, bool failInsert) {
+    m_State->Active = true;
+    m_State->FailNextInsert = failInsert;
+    Timer::Builder builder;
+    builder.WithName("test-loop").WithType(Timer::LOOP).WithDelayTicks(1);
+    if (repeats > 0)
+        builder.WithRepeatCount(repeats);
+    auto entry = std::make_shared<ScriptTimerEntry>();
+    entry->Object = ScriptObjectHandle::Retain(object);
+    entry->Loop = true;
+    return RegisterTimer(m_State, builder, 0, 0.0f, entry,
+                         [callback](const auto &, const auto &, Timer &timer) {
+                             return callback(timer);
+                         });
 }
 #endif
 
