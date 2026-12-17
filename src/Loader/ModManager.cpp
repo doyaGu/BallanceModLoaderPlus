@@ -50,16 +50,15 @@ CKERROR ModManager::OnCKPlay() {
 }
 
 CKERROR ModManager::OnCKReset() {
-    const bool stopped = StopRuntime();
-    if (stopped && m_ModContext)
-        m_ModContext->ResetVirtoolsWorld();
-
-    return stopped ? CK_OK : CKERR_NOTINITIALIZED;
+    m_Runtime.RequestWorldReset();
+    return StopRuntime() ? CK_OK : CKERR_NOTINITIALIZED;
 }
 
 CKERROR ModManager::PreClearAll() {
-    if (m_ModContext)
+    if (m_ModContext) {
         m_ModContext->ResetVirtoolsWorld();
+        m_Runtime.WorldResetDone();
+    }
     return CK_OK;
 }
 
@@ -168,6 +167,7 @@ bool ModManager::ReleaseRuntime() {
         return false;
     }
     m_RenderHookAttached = false;
+    m_Runtime.FinishWorldReset([this] { m_ModContext->ResetVirtoolsWorld(); });
     return true;
 }
 

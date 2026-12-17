@@ -7,6 +7,23 @@ public:
     bool Running() const noexcept { return m_State == State::Running; }
     bool CleanupPending() const noexcept { return m_State == State::CleanupPending; }
 
+    void RequestWorldReset() noexcept {
+        m_ResetPending = true;
+        if (m_State == State::Stopped)
+            m_State = State::CleanupPending;
+    }
+
+    // PreClearAll may already have invalidated the world during a failed stop.
+    void WorldResetDone() noexcept { m_ResetPending = false; }
+
+    template <typename ResetFn>
+    void FinishWorldReset(ResetFn reset) {
+        if (m_ResetPending) {
+            reset();
+            WorldResetDone();
+        }
+    }
+
     template <typename StartFn, typename StopFn>
     bool Start(StartFn start, StopFn stop) {
         if (Running())
@@ -17,7 +34,7 @@ public:
             return false;
         m_State = State::Starting;
         try {
-            if (start()) {
+            if (start() && !m_ResetPending) {
                 m_State = State::Running;
                 return true;
             }
@@ -51,6 +68,7 @@ public:
 private:
     enum class State { Stopped, Starting, Running, Stopping, CleanupPending };
     State m_State = State::Stopped;
+    bool m_ResetPending = false;
 };
 
 } // namespace BML

@@ -58,3 +58,43 @@ TEST(BuiltinStartup, EveryPartialStartupUnwindsInReverseIncludingFailingStage) {
         EXPECT_TRUE(startup.Unwind([](Stage) { ADD_FAILURE(); }));
     }
 }
+
+TEST(RuntimeLifecycle, DeferredResetFinishesBeforeRestartAndOnlyOnce) {
+    for (bool retryOnFrame : {false, true}) {
+        BML::RuntimeLifecycle runtime;
+        int attempts = 0, resets = 0;
+        auto stop = [&] {
+            if (++attempts == 1)
+                return false;
+            runtime.FinishWorldReset([&] { ++resets; });
+            return true;
+        };
+        ASSERT_TRUE(runtime.Start([] { return true; }, stop));
+        runtime.RequestWorldReset();
+        EXPECT_FALSE(runtime.Stop(stop));
+        EXPECT_EQ(0, resets);
+        if (retryOnFrame)
+            ASSERT_TRUE(runtime.Stop(stop));
+        EXPECT_TRUE(runtime.Start([&] { return resets == 1; }, stop));
+        EXPECT_TRUE(runtime.Stop(stop));
+        EXPECT_EQ(1, resets);
+    }
+}
+
+TEST(RuntimeLifecycle, ResetWhileStoppedAndPreClearDuringCleanup) {
+    BML::RuntimeLifecycle runtime;
+    int resets = 0;
+    auto stop = [&] {
+        runtime.FinishWorldReset([&] { ++resets; });
+        return true;
+    };
+    runtime.RequestWorldReset();
+    EXPECT_TRUE(runtime.Stop(stop));
+    EXPECT_EQ(1, resets);
+    ASSERT_TRUE(runtime.Start([] { return true; }, stop));
+    runtime.RequestWorldReset();
+    EXPECT_FALSE(runtime.Stop([] { return false; }));
+    runtime.WorldResetDone();
+    EXPECT_TRUE(runtime.Stop(stop));
+    EXPECT_EQ(1, resets);
+}
