@@ -29,7 +29,15 @@ Assert-ContainsLiteral `
     -Message 'The Virtools SDK checkout must use the reviewed commit SHA.'
 Assert-ContainsLiteral `
     -Text $buildYaml `
-    -Expected 'CKANGELSCRIPT_RELEASE_SHA256:' `
-    -Message 'The CKAngelScript ZIP download must be checked against a fixed SHA-256 digest.'
+    -Expected 'CKANGELSCRIPT_REF: 303826b1de2c7d94763911355d4e35d1a407378e' `
+    -Message 'CKAngelScript must use the reviewed commit SHA.'
+Assert-ContainsLiteral `
+    -Text $buildYaml `
+    -Expected 'ANGELSCRIPT_SDK_SHA256: f029bea4e52c360c750d3a805b80f9317d177241fadbc8f93845e38355d11287' `
+    -Message 'The AngelScript SDK must use the reviewed SHA-256 digest.'
+Assert-ContainsLiteral `
+    -Text $buildYaml `
+    -Expected '-DCKAS_ANGELSCRIPT_SHA256=${{ env.ANGELSCRIPT_SDK_SHA256 }}' `
+    -Message 'CKAngelScript must validate the downloaded SDK.'
 
-Write-Host 'GitHub Actions, Virtools SDK, and CKAngelScript versions are fixed.'
+Write-Host 'GitHub Actions, Virtools SDK, CKAngelScript and AngelScript versions are fixed.'

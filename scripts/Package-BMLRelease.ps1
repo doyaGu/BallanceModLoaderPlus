@@ -169,7 +169,7 @@ BML+ script mods require CKAngelScript.
 
 This package installs the matching AngelScript.dll into BuildingBlocks next to
 BMLPlus.dll. Keep the two DLLs together when deploying this release. BML script
-support in this release requires CKAngelScript API v6, including source-section
+support requires AngelScript 2.39.0 and CKAngelScript API v6 or newer with source-section
 loading, object-handle arguments, script-array access,
 module import binding, module bytecode, transactional replacement, module graph,
 and module fingerprint features.
@@ -526,6 +526,18 @@ function Assert-CKAngelScriptHeaderFeature {
 
 function Assert-CKAngelScriptRuntimeCompatible {
     param([string]$RootDir)
+
+    $engineHeader = Join-Path $RootDir 'include\angelscript.h'
+    if (-not (Select-String -LiteralPath $engineHeader -CaseSensitive -Quiet -Pattern '^#\s*define\s+ANGELSCRIPT_VERSION_STRING\s+"2\.39\.0"\s*$')) {
+        throw 'BML script support requires AngelScript 2.39.0 headers.'
+    }
+    $manifestPath = Join-Path $RootDir 'share\CKAngelScript\CKAngelScript.runtime.json'
+    if (Test-Path -LiteralPath $manifestPath) {
+        $runtime = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        if ($runtime.angelscript_version -cne '2.39.0') {
+            throw 'BML script support requires an AngelScript 2.39.0 runtime.'
+        }
+    }
 
     $headerPath = Join-Path $RootDir 'include\CKAngelScript.h'
     $apiVersion = Get-CKAngelScriptHeaderApiVersion -HeaderPath $headerPath
