@@ -600,8 +600,7 @@ BML::Behavior::Internal::Status ModContext::RetireBehaviorState(
     });
     retire("Scripts", [&] { return m_BehaviorScripts.RetireOwner(ownerId); });
     retire("sessions", [&] {
-        m_BehaviorSessions.RetireOwner(ownerId);
-        return Status();
+        return m_BehaviorSessions.RetireOwner(ownerId);
     });
     return first;
 }
