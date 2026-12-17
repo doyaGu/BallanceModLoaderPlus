@@ -555,6 +555,7 @@ if (-not $SkipPlayer) {
         Add-SmokeCheck $checks 'bindings-unregister-clean' (-not (Test-SmokeTextContains $modLogText 'Failed to unregister BML AngelScript bindings')) 'BML AngelScript bindings must unregister cleanly'
         Add-SmokeCheck $checks 'script-summary' (Test-SmokeTextContains $modLogText 'BML script mod summary: capabilities') 'BML script mod summary: capabilities'
         Add-SmokeCheck $checks 'script-capabilities' (Test-SmokeTextContains $modLogText 'BML capability smoke: state=true clock=true highscore=true') 'BML capability smoke: state=true clock=true highscore=true'
+        Add-SmokeCheck $checks 'script-imgui-draw' (Test-SmokeTextContains $modLogText 'BML ImGui draw-list smoke: PASS') 'BML ImGui draw-list smoke: PASS'
         Add-SmokeCheck $checks 'script-menu-pages' (Test-SmokeTextContains $modLogText 'BML script menu pages: entry=true child=true') 'BML script menu pages: entry=true child=true'
         Add-SmokeCheck $checks 'script-raw-handle-validity' (Test-SmokeTextContains $modLogText 'BML raw handle validity smoke: live=true deleted=true') 'BML raw handle validity smoke: live=true deleted=true'
         Add-SmokeCheck $checks 'script-event-callback' (Test-SmokeTextContains $modLogText 'BML script event callback: exit_game') 'BML script event callback: exit_game'

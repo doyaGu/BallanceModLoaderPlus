@@ -3,6 +3,11 @@ from __future__ import annotations
 from .model import HandWrittenGlobalBinding, ObjectMethodBinding
 
 
+# Keep the declarations already published by BML when native ImGui changes them.
+SCRIPT_VOID_RETURNS = {"OpenPopup", "OpenPopupOnItemClick", "SetItemKeyOwner"}
+SCRIPT_PARAMETER_NAMES = {("TableSetupColumn", "user_data"): "user_id"}
+
+
 def script_friendly_global_bindings() -> list[HandWrittenGlobalBinding]:
     bindings = [
         HandWrittenGlobalBinding("bool Begin(const string &in name, ImGuiWindowFlags flags = ImGuiWindowFlags_None)", "BMLImGuiAS_BeginNoOpen"),
@@ -28,6 +33,7 @@ def script_friendly_global_bindings() -> list[HandWrittenGlobalBinding]:
         HandWrittenGlobalBinding("bool ComboText(const string &in label, int &inout current_item, const string &in newline_separated_items, int popup_max_height_in_items = -1)", "BMLImGuiAS_ComboText"),
         HandWrittenGlobalBinding("bool ListBoxText(const string &in label, int &inout current_item, const string &in newline_separated_items, int height_in_items = -1)", "BMLImGuiAS_ListBoxText"),
         HandWrittenGlobalBinding("bool ColorPicker4(const string &in label, ImVec4 &inout col, ImGuiColorEditFlags flags = ImGuiColorEditFlags_None)", "BMLImGuiAS_ColorPicker4NoRef"),
+        HandWrittenGlobalBinding("void SetColorEditOptions(ImGuiColorEditFlags flags)", "BMLImGuiAS_SetColorEditOptions"),
         HandWrittenGlobalBinding("void Image(CKTexture@ texture, const ImVec2 &in size, const ImVec2 &in uv0 = ImVec2(0,0), const ImVec2 &in uv1 = ImVec2(1,1))", "BMLImGuiAS_Image"),
         HandWrittenGlobalBinding("void ImageWithBg(CKTexture@ texture, const ImVec2 &in size, const ImVec2 &in uv0 = ImVec2(0,0), const ImVec2 &in uv1 = ImVec2(1,1), const ImVec4 &in bg_col = ImVec4(0,0,0,0), const ImVec4 &in tint_col = ImVec4(1,1,1,1))", "BMLImGuiAS_ImageWithBg"),
         HandWrittenGlobalBinding("bool ImageButton(const string &in id, CKTexture@ texture, const ImVec2 &in size, const ImVec2 &in uv0 = ImVec2(0,0), const ImVec2 &in uv1 = ImVec2(1,1), const ImVec4 &in bg_col = ImVec4(0,0,0,0), const ImVec4 &in tint_col = ImVec4(1,1,1,1))", "BMLImGuiAS_ImageButton"),

@@ -167,7 +167,7 @@ static bool ImGui_ImplCK2_ShouldUploadDrawSegment(const ImDrawCmd *commands,
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <Windows.h>
+#include <chrono>
 
 enum ImGui_ImplCK2_TextureFailure
 {
@@ -207,7 +207,6 @@ struct ImGui_ImplCK2_Data
     int TextureMaxHeight;
     ImGui_ImplCK2_TextureFailure LastTextureFailure;
     unsigned int LastTextureFailureCount;
-    ImU64 PerformanceFrequency;
     ImU64 TotalRenderTimeMicroseconds;
     ImU64 PeakRenderTimeMicroseconds;
     ImU64 RenderedFrameCount;
@@ -219,7 +218,7 @@ struct ImGui_ImplCK2_Data
     ImGui_ImplCK2_Data()
         : Context(NULL), RenderContext(NULL), FrameIndex(0), TextureMaxWidth(0), TextureMaxHeight(0),
           LastTextureFailure(ImGui_ImplCK2_TextureFailure_None), LastTextureFailureCount(0),
-          PerformanceFrequency(0), TotalRenderTimeMicroseconds(0), PeakRenderTimeMicroseconds(0),
+          TotalRenderTimeMicroseconds(0), PeakRenderTimeMicroseconds(0),
           RenderedFrameCount(0), TotalGeometryUploadFailureCount(0),
           TotalVertexBufferReleaseFailureCount(0), LastFrameMetrics{}
     {
@@ -267,6 +266,11 @@ static const VXRENDERSTATETYPE ImGui_ImplCK2_RenderStates[] = {
     VXRENDERSTATE_STENCILENABLE,
     VXRENDERSTATE_CLIPPING,
     VXRENDERSTATE_LIGHTING,
+    VXRENDERSTATE_ALPHAFUNC,
+    VXRENDERSTATE_ALPHAREF,
+    VXRENDERSTATE_ZFUNC,
+    VXRENDERSTATE_TEXTUREPERSPECTIVE,
+    VXRENDERSTATE_TEXTUREFACTOR,
 };
 
 class ImGui_ImplCK2_RenderStateBackup
@@ -929,14 +933,13 @@ static void ImGui_ImplCK2_RenderDrawDataInternal(ImDrawData *draw_data, ImGui_Im
 {
     CKRenderContext *dev = bd->RenderContext;
 
+    ImGui_ImplCK2_RenderStateBackup state_backup(dev);
     // Catch up with texture updates. Most of the times, the list will have 1 element with an OK status, aka nothing to do.
     // (This almost always points to ImGui::GetPlatformIO().Textures[] but is part of ImDrawData to allow overriding or disabling texture updates).
     if (draw_data->Textures != nullptr)
         for (ImTextureData *tex : *draw_data->Textures)
             if (tex->Status != ImTextureStatus_OK)
                 ImGui_ImplCK2_UpdateTexture(tex);
-
-    ImGui_ImplCK2_RenderStateBackup state_backup(dev);
 
     // Setup desired render state
     ImGui_ImplCK2_SetupRenderState(draw_data);
@@ -947,9 +950,9 @@ static void ImGui_ImplCK2_RenderDrawDataInternal(ImDrawData *draw_data, ImGui_Im
     ImVec2 clip_scale = draw_data->FramebufferScale; // (1,1) unless using retina display which are often (2,2)
 
     // Render command lists
-    metrics->DrawListCount = (unsigned int)draw_data->CmdListsCount;
+    metrics->DrawListCount = (unsigned int)draw_data->CmdLists.Size;
     ImGui_ImplCK2_TextureBindingState texture_binding{};
-    for (int n = 0; n < draw_data->CmdListsCount; n++)
+    for (int n = 0; n < draw_data->CmdLists.Size; n++)
     {
         const ImDrawList *cmd_list = draw_data->CmdLists[n];
         const ImDrawVert *vtx_buffer = cmd_list->VtxBuffer.Data;
@@ -1142,18 +1145,12 @@ void ImGui_ImplCK2_RenderDrawData(ImDrawData *draw_data)
     if (!bd || !bd->RenderContext)
         return;
 
-    LARGE_INTEGER start{};
-    const bool timing_available = bd->PerformanceFrequency != 0 && QueryPerformanceCounter(&start);
+    const auto start = std::chrono::steady_clock::now();
     ImGui_ImplCK2_FrameMetrics metrics{};
     ImGui_ImplCK2_RenderDrawDataInternal(draw_data, bd, fb_width, fb_height, &metrics);
 
-    LARGE_INTEGER end{};
-    if (timing_available && QueryPerformanceCounter(&end) && end.QuadPart >= start.QuadPart)
-    {
-        metrics.RenderTimeMicroseconds = (ImU64)(end.QuadPart - start.QuadPart) * 1000000ULL /
-                                         bd->PerformanceFrequency;
-    }
-
+    metrics.RenderTimeMicroseconds = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - start).count();
     bd->LastFrameMetrics = metrics;
     bd->TotalRenderTimeMicroseconds += metrics.RenderTimeMicroseconds;
     bd->TotalGeometryUploadFailureCount += metrics.GeometryUploadFailureCount;
@@ -1208,9 +1205,6 @@ bool ImGui_ImplCK2_Init(CKContext *context)
     bd->RenderContext = render_context;
     bd->TextureMaxWidth = texture_limits.Width;
     bd->TextureMaxHeight = texture_limits.Height;
-    LARGE_INTEGER performance_frequency{};
-    if (QueryPerformanceFrequency(&performance_frequency) && performance_frequency.QuadPart > 0)
-        bd->PerformanceFrequency = (ImU64)performance_frequency.QuadPart;
 
     if (texture_limits.UsedFallback)
         utils::OutputDebugA("BML CK2 renderer received invalid texture limits; using %dx%d\n",

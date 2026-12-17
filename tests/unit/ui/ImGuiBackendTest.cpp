@@ -37,6 +37,31 @@ unsigned int ImGui_ImplCK2_TestGetTextureRetryDelay(unsigned int failure_count);
 void ImGui_ImplCK2_TestCopyTextureRegion(bool use_colors, const ImU32 *src, int src_pitch,
                                          ImU32 *dst, int dst_pitch, int width, int height);
 
+TEST(ImGuiBackendTest, AcceptsDrawListGeneratedByImGui) {
+    ImGuiContext *previous = ImGui::GetCurrentContext();
+    ImGuiContext *context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(context);
+    ImGuiIO &io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(800, 600);
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasVtxOffset;
+    ImGui::NewFrame();
+    ImDrawList *list = ImGui::GetForegroundDrawList();
+    const ImVec2 points[] = {{16, 96}, {56, 96}, {56, 120}, {16, 120}};
+    list->AddRect(points[0], points[2], IM_COL32_WHITE, 4.0f, 2.0f, ImDrawFlags_RoundTopLeft);
+    list->AddPolyline(points, 4, IM_COL32_WHITE, 2.0f, ImDrawFlags_Closed);
+    ImGui::Render();
+
+    const ImDrawData *data = ImGui::GetDrawData();
+    EXPECT_EQ(data->CmdLists.Size, 1);
+    EXPECT_GT(data->TotalIdxCount, 0);
+    EXPECT_TRUE(ImGui_ImplCK2_TestShouldUploadDrawSegment(
+        list->CmdBuffer.Data, list->CmdBuffer.Size, list->IdxBuffer.Data,
+        list->IdxBuffer.Size, 0, list->VtxBuffer.Size));
+    ImGui::DestroyContext(context);
+    ImGui::SetCurrentContext(previous);
+}
+
 TEST(ImGuiBackendTest, UsesConservativeLimitsWhenDriverCapsAreUnavailable) {
     int width = 0;
     int height = 0;

@@ -3,6 +3,11 @@
 This page groups the public headers installed by the BML+ SDK by purpose. The
 installed `include/BML` directory defines the supported native API.
 
+This branch uses Dear ImGui 1.93.1. If your native mod calls ImGui directly
+or accesses its structures, rebuild it with the matching BML+ SDK. In particular,
+check the order of the thickness and flags arguments in draw list calls and
+use named flags instead of numeric values.
+
 ## Minimal entry point
 
 A native mod is a dynamic library that exports `BMLEntry` and normally uses the

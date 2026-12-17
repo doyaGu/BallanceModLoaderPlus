@@ -91,6 +91,7 @@ FRAME_INDEPENDENT_FUNCTIONS = {
     "ColorConvertHSVtoRGB",
     "ColorConvertRGBtoHSV",
     "ColorConvertU32ToFloat4",
+    "GetKeyName",
     "GetVersion",
 }
 
@@ -132,7 +133,8 @@ class SurfacePolicy:
             return SurfaceDecision(cimguiname, "imgui_internal")
         if item.get("templated"):
             return SurfaceDecision(cimguiname, "templated")
-        if "..." in str(item.get("args", "")):
+        # cimgui's zero-argument wrappers retain the original variadic signature.
+        if "..." in str(item.get("argsoriginal", item.get("args", ""))):
             return SurfaceDecision(cimguiname, "varargs")
         if funcname in UNSAFE_PUBLIC_FUNCTIONS:
             return SurfaceDecision(cimguiname, "platform lifecycle is owned by BML")
