@@ -159,6 +159,47 @@ TEST_F(BehaviorLiveAccessTest, ReadNodeStateReportsActiveBitsHighPortIndicesAndG
     EXPECT_EQ(deleted.Code, Error::InvalidState);
 }
 
+TEST_F(BehaviorLiveAccessTest, ReopenedOwnerDoesNotReviveClosedSession) {
+    auto *node = MakeFunction("StillLive");
+    ASSERT_NE(node, nullptr);
+    ASSERT_GE(node->AddInput("In"), 0);
+    auto *output = node->CreateOutputParameter("Count", CKPGUID_INT);
+    ASSERT_NE(output, nullptr);
+    int count = 7;
+    ASSERT_EQ(output->SetValue(&count, sizeof(count)), CK_OK);
+    node->ActivateInput(0, FALSE);
+    const auto generation = CurrentLayout(node);
+    const auto retired = sessionId;
+    sessions->CloseSession(retired);
+    sessionId = 0;
+    ASSERT_TRUE(sessions->OpenSession("mod.live", sessionId));
+    ASSERT_NE(retired, sessionId);
+
+    ActivateRequest request;
+    request.LayoutGeneration = generation;
+    request.InputIndex = 0;
+    request.ActivateNode = true;
+    LiveNodeState state;
+    EXPECT_EQ(Error::InvalidState, sessions->ReadNodeState(
+        retired, node, generation, std::nullopt, state).Code);
+    EXPECT_EQ(Error::InvalidState, sessions->ActivateNode(retired, node, request).Code);
+    EXPECT_FALSE(node->IsInputActive(0));
+
+    const SlotTarget slot{generation, Slot::At(SlotKind::OutputParameter, 0), SlotSource::Real, -1};
+    GraphValue value;
+    EXPECT_EQ(Error::InvalidState, sessions->ReadSlotValue(retired, node, slot, value).Code);
+    const Parameter::Binding next(Value::From(CKPGUID_INT, 23));
+    EXPECT_EQ(Error::InvalidState, sessions->WriteSlotValue(retired, node, slot, false, next).Code);
+    ASSERT_EQ(output->GetValue(&count), CK_OK);
+    EXPECT_EQ(7, count);
+
+    ASSERT_TRUE(sessions->ActivateNode(sessionId, node, request));
+    EXPECT_TRUE(node->IsInputActive(0));
+    ASSERT_TRUE(sessions->WriteSlotValue(sessionId, node, slot, false, next));
+    ASSERT_EQ(output->GetValue(&count), CK_OK);
+    EXPECT_EQ(23, count);
+}
+
 TEST_F(BehaviorLiveAccessTest, ActivateNodeSupportsInputParentAndSceneScriptReset) {
     CKBehavior *parent = MakeGraph("New Ball");
     CKBehavior *child = MakeFunction("physicalize new Ball");
@@ -677,7 +718,7 @@ TEST_F(BehaviorLiveAccessTest, ScopedLoadWindowSupportsNestedScopeAndHandlesDest
     }
 
     // Destroying the loaded script while EnterLoadWindow is active must never dereference
-    // a dangling CKBehavior* — both when ObjectsToBeDeleted runs and when destroyed directly.
+    // a dangling CKBehavior* both when ObjectsToBeDeleted runs and when destroyed directly.
     CKBehavior *doomedNotified = MakeGraph("DoomedNotified");
     CKBehavior *doomedDirect = MakeGraph("DoomedDirect");
     CKBehavior *unrelatedGraph = MakeGraph("UnrelatedGraph");
