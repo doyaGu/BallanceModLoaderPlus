@@ -2227,6 +2227,8 @@
 </code></pre></div>
 <p>关键规则：</p>
 <ul>
+<li>普通 <code>--dry-run</code> 只检查候选模块的声明，不执行全局初始化和入口类构造。使用 <code>--check-state</code> 时，如果需要迁移状态，会实际执行初始化、构造和迁移钩子，外部副作用无法回滚。</li>
+<li>热重载预检和脚本库检查需要 CKAngelScript 提供成对的 GC 抑制接口。缺少这两个接口的宿主只要满足其他要求（包括使用 AngelScript 2.39.0），仍可在启动时加载 Mod。</li>
 <li>编译失败或 metadata 失败时，如果旧 runtime 存在，旧 runtime 会继续运行。</li>
 <li>启动时首次编译失败时，修正文件后重启 Player，确保重新执行完整发现和依赖排序。</li>
 <li>运行中放入新的 <code>*.mod.as</code> 不会新增 mod。新增 mod 需要重启 Player。</li>

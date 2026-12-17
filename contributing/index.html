@@ -1162,9 +1162,13 @@ requires:</p>
 <li>CMake 3.14 or newer;</li>
 <li>Python 3.10 or newer;</li>
 <li>Virtools SDK 2.1;</li>
-<li>CKAngelScript API 6 or newer when script support is enabled; and</li>
+<li><a href="https://github.com/doyaGu/CKAngelScript/releases/tag/v0.6.0">CKAngelScript v0.6.0</a> (Win32, API 8, AngelScript 2.39.0) for script support, and</li>
 <li>all Git submodules from this repository.</li>
 </ul>
+<p>Extract <code>CKAngelScript-v0.6.0-Release.zip</code> and point <code>CKANGELSCRIPT_ROOT</code> at the extracted directory. Use a fresh
+build directory when upgrading to avoid cached header paths. Deploy both
+<code>AngelScript.dll</code> and <code>BMLPlus.dll</code> to <code>BuildingBlocks</code>. If the engine version
+differs, BML+ disables script mods and logs the reason.</p>
 <p>Clone the repository with its submodules:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">git</span> <span class="n">clone</span> <span class="p">-</span><span class="n">-recursive</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">doyaGu</span><span class="p">/</span><span class="n">BallanceModLoaderPlus</span><span class="p">.</span><span class="n">git</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nb">cd </span><span class="n">BallanceModLoaderPlus</span>
