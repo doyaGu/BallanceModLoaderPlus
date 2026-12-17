@@ -1,6 +1,7 @@
 #pragma once
 
 #include <BML/BMLAll.h>
+#include "FovAdjustment.h"
 
 MOD_EXPORT IMod *BMLEntry(IBML *bml);
 MOD_EXPORT void BMLExit(IMod *mod);
@@ -17,6 +18,12 @@ public:
     DECLARE_BML_VERSION;
 
     void OnLoad() override;
+    void OnUnload() override;
+    void OnPreResetLevel() override { RestoreFov(); }
+    void OnPreExitLevel() override { RestoreFov(); }
+    void OnPreNextLevel() override { RestoreFov(); }
+    void OnPreEndLevel() override { RestoreFov(); }
+    void OnDead() override { RestoreFov(); }
     void OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName, CK_CLASSID filterClass,
                       CKBOOL addToScene, CKBOOL reuseMeshes, CKBOOL reuseMaterials, CKBOOL dynamic,
                       XObjectArray *objArray, CKObject *masterObj) override;
@@ -27,6 +34,9 @@ public:
     void SetInactive() { m_BML->AddTimer(1ul, [this]() { m_IsActive = false; }); }
 
 private:
+    void RestoreFov();
+    FovAdjustment m_Adjustment;
+    CK_ID m_CameraId = 0;
     CKCamera *m_InGameCam = nullptr;
     CKDataArray *m_CurLevel = nullptr;
     CKBehavior *m_IngameScript = nullptr;

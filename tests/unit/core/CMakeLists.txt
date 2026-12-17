@@ -1,3 +1,5 @@
+add_bml_test(DynamicFovTest SOURCES DynamicFovTest.cpp)
+
 add_bml_test(RuntimeLifecycleTest SOURCES RuntimeLifecycleTest.cpp)
 
 add_bml_test(ResultTest
