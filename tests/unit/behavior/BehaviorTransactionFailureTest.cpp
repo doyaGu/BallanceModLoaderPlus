@@ -325,4 +325,85 @@ TEST_F(BehaviorTransactionFailure, SubmissionRetriesOnlyMissingScriptAndRestores
     EXPECT_TRUE(edits.CloseSubmission(owner, submission));
     EXPECT_EQ(energy->GetSubBehaviorCount(), 1);
 }
+TEST_F(BehaviorTransactionFailure, DeferredReplacementUpdatesRetainedGraphAndScriptLocals) {
+    Runtime runtime(context, Issue);
+    auto source = MakeCKGraphSource(context, runtime, Issue);
+    Installations edits(context, runtime, nullptr, *source,
+        [&](const ObjectRef &ref) { return context->GetObject(ref.Slot); }, Issue);
+    const SessionOwner owner{"mod", 1};
+    ASSERT_TRUE(edits.LoadScript("target", Issue(graph)));
+    auto *other = MakeGraph("other");
+    ASSERT_NE(other, nullptr);
+    ASSERT_TRUE(edits.LoadScript("other", Issue(other)));
+    auto invalid = std::make_shared<Program>();
+    invalid->RequireOne(NodePattern("missing"));
+    auto body = std::make_shared<Program>();
+    const Port local = body->AppendLocal(body->Graph(), "input", CKPGUID_INT);
+    body->Bind(local, Value::From(CKPGUID_INT, 7));
+    const auto symbols = [&](std::uint64_t binding) {
+        return Installations::SymbolMap{
+            {{binding, RootGraphScope, 2}, {Installations::SymbolKind::Port, {}, local}}};
+    };
+    for (bool script : {false, true}) {
+        SCOPED_TRACE(script);
+        std::uintptr_t id = 0;
+        const auto submit = [&](std::uint64_t binding, bool fail = false) {
+            std::vector<Installations::Target> targets;
+            std::vector<Installations::Rule> rules;
+            if (script)
+                rules.push_back({{"target"}, binding, body, symbols(binding)});
+            else
+                targets.push_back({Issue(graph), 0, binding, body, symbols(binding)});
+            if (fail) {
+                if (script)
+                    rules.push_back({{"other"}, binding + 1, invalid});
+                else
+                    targets.push_back({Issue(other), 0, binding + 1, invalid});
+            }
+            return id ? edits.ReplaceSubmission(owner, id, targets, rules)
+                      : edits.SubmitEdit(owner, "input", false, targets, rules, id);
+        };
+        ASSERT_TRUE(submit(1));
+        ASSERT_TRUE(edits.ProcessFrame());
+        ASSERT_EQ(graph->GetLocalParameterCount(), 1);
+        auto *original = graph->GetLocalParameter(0);
+        auto *manager = context->GetBehaviorManager();
+        auto *previous = std::exchange(manager->m_CurrentBehavior, graph);
+        const Status replaced = submit(2);
+        const Installations::PortQuery query{2, RootGraphScope, 2};
+        const Status first = edits.SetInputs(owner, id, {&query, 1}, Value::From(CKPGUID_INT, 11));
+        const Status updated = edits.SetInputs(owner, id, {&query, 1}, Value::From(CKPGUID_INT, 42));
+        manager->m_CurrentBehavior = previous;
+        ASSERT_TRUE(replaced) << replaced.Message;
+        ASSERT_TRUE(first) << first.Message;
+        ASSERT_TRUE(updated) << updated.Message;
+        ASSERT_TRUE(edits.ProcessFrame());
+        EXPECT_EQ(graph->GetLocalParameter(0), original);
+        int value = 0;
+        ASSERT_EQ(graph->GetLocalParameterValue(0, &value), CK_OK);
+        EXPECT_EQ(value, 42);
+
+        // A failed suffix must leave the earlier binding and its value intact.
+        previous = std::exchange(manager->m_CurrentBehavior, graph);
+        const Status queued = submit(3, true);
+        const Installations::PortQuery rejected{3, RootGraphScope, 2};
+        const Status changed = edits.SetInputs(owner, id, {&rejected, 1}, Value::From(CKPGUID_INT, 99));
+        manager->m_CurrentBehavior = previous;
+        ASSERT_TRUE(queued) << queued.Message;
+        ASSERT_TRUE(changed) << changed.Message;
+        edits.ProcessFrame();
+        Installations::SubmissionInfo info;
+        ASSERT_TRUE(edits.ReadSubmission(owner, id, info));
+        EXPECT_NE(info.ApplyFailure.Code, Error::None);
+        EXPECT_EQ(graph->GetLocalParameter(0), original);
+        ASSERT_EQ(graph->GetLocalParameterValue(0, &value), CK_OK);
+        EXPECT_EQ(value, 42);
+        ASSERT_TRUE(edits.SetSubmissionEnabled(owner, id, false));
+        ASSERT_TRUE(edits.SetSubmissionEnabled(owner, id, true));
+        ASSERT_TRUE(edits.ProcessFrame());
+        ASSERT_EQ(graph->GetLocalParameterValue(0, &value), CK_OK);
+        EXPECT_EQ(value, 42);
+        ASSERT_TRUE(edits.CloseSubmission(owner, id));
+    }
+}
 } // namespace

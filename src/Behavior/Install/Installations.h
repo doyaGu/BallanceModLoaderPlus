@@ -274,6 +274,8 @@ private:
         std::vector<Definition> Requested;
         std::vector<Definition> Applied;
         std::vector<Definition> Previous;
+        // SetInput calls made after Replace but before its safe point.
+        std::set<SymbolRef> PendingInputs;
         std::optional<std::size_t> RestoreFrom;
     };
 
@@ -396,6 +398,8 @@ private:
 
     template <class R>
     Status Reconcile(R &record);
+    template <class R>
+    Status UpdateRetainedInputs(R &record, std::size_t prefix);
     Status Fallback(PatchRecord &patch, std::size_t prefix,
                     const Status &requestedFailure);
     Status Fallback(PlanRecord &plan, std::size_t prefix,

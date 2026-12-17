@@ -316,6 +316,63 @@ Status Installations::Validate(const std::vector<Rule> &rules,
     return {};
 }
 
+// A retained scope skips PublishScope, so its new input overrides must be
+// applied explicitly. Wait until the candidate suffix has installed, then
+// update all retained locals atomically before publishing the new bindings.
+template <class R>
+Status Installations::UpdateRetainedInputs(R &record, std::size_t prefix) {
+    if (!prefix || record.PendingInputs.empty())
+        return {};
+
+    auto &values = *record.Requested.front().Values;
+    std::vector<CKEdit::LocalWrite> writes;
+    Inputs nativeValues;
+    for (std::size_t i = 0; i < prefix; ++i) {
+        const auto &target = record.Requested[i];
+        for (const auto &key : record.PendingInputs) {
+            if (key.Binding != target.Binding)
+                continue;
+            const auto &value = values.at(key);
+            const auto append = [&](const PatchRecord &patch, std::uint64_t binding) -> Status {
+                const auto found = patch.Symbols.find({binding, key.Scope, key.Handle});
+                if (found == patch.Symbols.end() || found->second.Kind != SymbolKind::Port ||
+                    found->second.ScopeIndex >= patch.Scopes.size())
+                    return Failure(Error::GraphChanged, "The retained Edit input is unavailable.");
+                const auto &port = found->second;
+                writes.push_back({&patch.Scopes[port.ScopeIndex].Value, port.PortValue, value});
+                return {};
+            };
+            if constexpr (R::IsPlan) {
+                const auto &selection = record.Selections[i];
+                std::vector<InstallationInfo> live;
+                Status status = m_Selections.ReadInstallations(
+                    record.Owner.Id, record.Owner.Generation, selection.Id, live);
+                if (!status)
+                    return status;
+                for (const auto &entry : live) {
+                    const auto *patch = Owned(m_Patches, static_cast<PatchId>(entry.Id), record.Owner);
+                    if (!patch)
+                        return Failure(Error::GraphChanged, "The retained installation is stale.");
+                    if (auto result = append(*patch, selection.Binding); !result)
+                        return result;
+                }
+                // Future instances of the retained selection use its original binding.
+                nativeValues.emplace(SymbolRef{selection.Binding, key.Scope, key.Handle}, value);
+            } else {
+                if (auto result = append(record, record.Applied[i].Binding); !result)
+                    return result;
+            }
+        }
+    }
+    Status status = m_Edit.WriteLocals(writes);
+    if (status) {
+        for (const auto &[key, value] : nativeValues)
+            values.erase(key);
+        values.merge(nativeValues);
+    }
+    return status;
+}
+
 // Moves one installation toward its goal: every rule of the requested
 // definition installed, or none. A replacement keeps the installed prefix it
 // shares with the request, restores the rest, and installs the new suffix. A
@@ -331,6 +388,7 @@ Status Installations::Reconcile(R &record) {
         Status status = Uninstall(record, 0);
         if (status) {
             record.Applied.clear();
+            record.PendingInputs.clear();
             record.Previous.clear();
             record.RestoreFrom.reset();
             ClearFailures(record);
@@ -378,6 +436,12 @@ Status Installations::Reconcile(R &record) {
     }
     if (prefix == record.Requested.size() &&
         prefix == record.Applied.size()) {
+        Status inputs = UpdateRetainedInputs(record, prefix);
+        record.PendingInputs.clear();
+        if (!inputs) {
+            record.PrimaryFailure = inputs;
+            return Fallback(record, prefix, inputs);
+        }
         record.Previous.clear();
         record.Recovery = InstallRecovery::None;
         Settle(record);
@@ -391,6 +455,11 @@ Status Installations::Reconcile(R &record) {
     const bool restoringPrevious =
         record.Recovery == InstallRecovery::Previous;
     Status status = InstallFrom(record, requested, prefix);
+    if (revision == record.Revision) {
+        if (status)
+            status = UpdateRetainedInputs(record, prefix);
+        record.PendingInputs.clear();
+    }
     if constexpr (!R::IsPlan) {
         if (!record.Owner || !record.Admission->IsOpen() ||
             record.Goal == InstallGoal::Closed) {
@@ -611,6 +680,7 @@ Status Installations::Redefine(R &record,
         record.Previous = record.Applied;
     values->swap(updated);
     record.DefinitionBindings = std::move(definitionBindings);
+    record.PendingInputs.clear();
     record.Requested = std::move(definitions);
     ++record.Revision;
     record.Recovery = InstallRecovery::None;
@@ -2399,29 +2469,33 @@ Status Installations::SetInputs(const SessionOwner &owner, std::uintptr_t id,
     status = ReadInstallations(*submission, live);
     if (!status)
         return status;
-    std::vector<std::pair<const Patch *, Port>> writes;
+    std::vector<CKEdit::LocalWrite> writes;
+    auto *exact = submission->Patch ? Owned(m_Patches, submission->Patch, owner) : nullptr;
+    auto *selection = submission->Plan ? Owned(m_Plans, submission->Plan, owner) : nullptr;
+    if (!exact && !selection)
+        return Failure(Error::OwnerInvalid, "The Behavior definition has retired.");
+    auto &pending = exact ? exact->PendingInputs : selection->PendingInputs;
+    auto pendingNext = pending;
     std::shared_ptr<Inputs> inputs;
     Inputs next;
     for (const auto &query : queries) {
         const SymbolRef key{query.Binding, query.Scope, query.Handle};
-        const auto findInput = [&](const auto &definitions) -> std::shared_ptr<Inputs> {
-            for (const auto &definition : definitions) {
+        const auto findInput = [&](const auto &record) -> std::shared_ptr<Inputs> {
+            for (const auto &definition : record.Requested) {
                 const auto symbol = definition.Symbols.find(key);
                 if (symbol == definition.Symbols.end() || symbol->second.Kind != SymbolKind::Port)
                     continue;
                 const auto &port = symbol->second.PortValue;
                 if (!query.Selector && port.Selector.Kind == SlotKind::Local &&
-                    port.Selector.ExpectedType == value.Type())
+                    port.Selector.ExpectedType == value.Type()) {
+                    if (record.SettledRevision != record.Revision && !record.Applied.empty())
+                        pendingNext.insert(key);
                     return definition.Values;
+                }
             }
             return {};
         };
-        std::shared_ptr<Inputs> storage;
-        if (submission->Patch) {
-            if (const auto *patch = Owned(m_Patches, submission->Patch, owner))
-                storage = findInput(patch->Requested);
-        } else if (const auto *plan = Owned(m_Plans, submission->Plan, owner))
-            storage = findInput(plan->Requested);
+        auto storage = exact ? findInput(*exact) : findInput(*selection);
         if (!storage || (inputs && inputs != storage))
             return Failure(Error::TypeMismatch, "An Edit input must be a declared Local of the same type.");
         if (!inputs) {
@@ -2454,13 +2528,15 @@ Status Installations::SetInputs(const SessionOwner &owner, std::uintptr_t id,
             if (!status)
                 return status;
             const SymbolRef native{resolved.Binding, resolved.Scope, resolved.Handle};
-            writes.emplace_back(&patch->Scopes[patch->Symbols.at(native).ScopeIndex].Value,
-                                std::move(port));
+            writes.push_back({&patch->Scopes[patch->Symbols.at(native).ScopeIndex].Value,
+                              std::move(port), value});
         }
     }
-    status = m_Edit.WriteLocals(writes, value);
-    if (status)
+    status = m_Edit.WriteLocals(writes);
+    if (status) {
         inputs->swap(next);
+        pending.swap(pendingNext);
+    }
     return status;
 }
 
