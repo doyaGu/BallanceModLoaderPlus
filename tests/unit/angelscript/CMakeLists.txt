@@ -15,6 +15,8 @@ if (BML_WITH_ANGELSCRIPT)
         )
     endif ()
 
+    add_bml_test(ScriptDependencyExchangeTest SOURCES ScriptDependencyExchangeTest.cpp)
+
     add_bml_test(ScriptServiceLifecycleTest
             SOURCES
             ScriptServiceLifecycleTest.cpp

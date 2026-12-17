@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "ScriptMod.h"
+#include "ScriptDependencyExchange.h"
 #include "ScriptSourceSnapshot.h"
 #include "ScriptStateBag.h"
 
@@ -68,6 +69,7 @@ struct ScriptModReloadCandidate::State {
     std::string OldVersion;
     ScriptStateBagHandle RollbackState;
     bool StateSaved = false;
+    ScriptDependencyExchange Dependencies;
     ScriptModDefinition OldDefinition;
     ScriptModEntry OldEntry;
     ScriptModRuntime OldRuntime;

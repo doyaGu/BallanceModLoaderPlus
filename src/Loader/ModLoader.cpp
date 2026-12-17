@@ -24,6 +24,7 @@
 #include "StringUtils.h"
 #if BML_ENABLE_ANGELSCRIPT
 #include "AngelScript/ScriptDevToolsService.h"
+#include "AngelScript/ScriptDependencyExchange.h"
 #include "AngelScript/ScriptMod.h"
 #include "AngelScript/ScriptModEntryScanner.h"
 #include "AngelScript/ScriptModHotReloadService.h"
@@ -890,7 +891,10 @@ int ModLoader::ClearDependencies(IMod *mod) {
 
     try {
         std::lock_guard<std::mutex> lock(m_StateMutex);
-        m_ModDependencies.erase(mod);
+        // Keep the slot available for a reload transaction until unregistration.
+        const auto entry = m_ModDependencies.find(mod);
+        if (entry != m_ModDependencies.end())
+            entry->second.clear();
         return BML_OK;
     } catch (...) {
         return BML_ERROR_FAIL;
@@ -1170,6 +1174,13 @@ IMod *ModLoader::LoadScriptMod(const BML::ScriptModLoadCandidate &candidate) {
         return nullptr;
     }
 
+    BML::ScriptDependencyExchange dependencies;
+    if (!dependencies.Prepare(loadResult.Definition)) {
+        m_Context.GetLogger()->Error("Could not prepare script Mod dependencies.");
+        if (Config *config = m_Context.GetConfig(scriptMod.get()))
+            m_Context.RemoveConfig(config);
+        return nullptr;
+    }
     m_ScriptMods.push_back(std::move(scriptMod));
     IMod *mod = m_ScriptMods.back().get();
     if (!RegisterMod(mod)) {
@@ -1179,7 +1190,7 @@ IMod *ModLoader::LoadScriptMod(const BML::ScriptModLoadCandidate &candidate) {
         return nullptr;
     }
 
-    RegisterScriptModDependencies(mod, loadResult.Definition);
+    ExchangeScriptDependencies(mod, dependencies);
     if (m_ScriptHotReload)
         m_ScriptHotReload->RegisterMod(static_cast<BML::ScriptMod *>(mod));
     return mod;
@@ -1187,28 +1198,9 @@ IMod *ModLoader::LoadScriptMod(const BML::ScriptModLoadCandidate &candidate) {
 #endif
 
 #if BML_ENABLE_ANGELSCRIPT
-void ModLoader::RegisterScriptModDependencies(IMod *mod, const BML::ScriptModDefinition &definition) {
-    if (!mod)
-        return;
-
-    for (const auto &dependency : definition.Dependencies) {
-        if (dependency.Id.empty())
-            continue;
-
-        if (dependency.Optional) {
-            RegisterOptionalDependency(mod,
-                                       dependency.Id.c_str(),
-                                       dependency.MinVersion.major,
-                                       dependency.MinVersion.minor,
-                                       dependency.MinVersion.patch);
-        } else {
-            RegisterDependency(mod,
-                               dependency.Id.c_str(),
-                               dependency.MinVersion.major,
-                               dependency.MinVersion.minor,
-                               dependency.MinVersion.patch);
-        }
-    }
+void ModLoader::ExchangeScriptDependencies(IMod *mod, BML::ScriptDependencyExchange &snapshot) {
+    std::lock_guard<std::mutex> lock(m_StateMutex);
+    snapshot.Exchange(m_ModDependencies[mod]);
 }
 #endif
 
@@ -1481,8 +1473,6 @@ bool ModLoader::PromoteFailedScriptModPlaceholder(BML::ScriptMod *mod,
     if (changedId)
         m_Context.RetireFailedModOwner(oldId);
 
-    ClearDependencies(mod);
-    RegisterScriptModDependencies(mod, candidate);
     return true;
 }
 #endif
@@ -1549,8 +1539,6 @@ void ModLoader::RestoreFailedScriptModPlaceholder(BML::ScriptMod *mod,
     if (changedId)
         m_Context.RetireFailedModOwner(currentId);
 
-    ClearDependencies(mod);
-    RegisterScriptModDependencies(mod, oldDefinition);
 }
 #endif
 

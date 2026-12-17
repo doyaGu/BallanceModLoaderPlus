@@ -29,6 +29,7 @@ class ScriptMod;
 class ScriptDevToolsService;
 class ScriptModHotReloadService;
 struct ScriptModDefinition;
+class ScriptDependencyExchange;
 struct ScriptModLoadCandidate;
 struct ScriptModReloadDiagnosticField;
 }
@@ -78,6 +79,7 @@ public:
     NewBallTypeMod *GetBallTypeMod() const { return m_BallTypeMod; }
 
 #if BML_ENABLE_ANGELSCRIPT
+    void ExchangeScriptDependencies(IMod *mod, BML::ScriptDependencyExchange &snapshot);
     bool ValidateScriptModReloadDependencies(const BML::ScriptMod *mod,
                                              const BML::ScriptModDefinition &candidate,
                                              std::string &diagnostic,
@@ -178,7 +180,6 @@ private:
                                   std::vector<BML::ScriptModLoadCandidate> &candidates,
                                   const ModPackageDirectories &packages);
     IMod *LoadScriptMod(const BML::ScriptModLoadCandidate &candidate);
-    void RegisterScriptModDependencies(IMod *mod, const BML::ScriptModDefinition &definition);
     void ProcessScriptModQueuedCallbacks();
     void ProcessScriptModFailureCleanup();
 #endif
