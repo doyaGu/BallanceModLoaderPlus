@@ -152,3 +152,18 @@ add_bml_test(BehaviorTextTest
         BehaviorTextTest.cpp
         ${BML_SOURCE_DIR}/Api/Behavior/Text.cpp
 )
+
+# The transaction fixture supplies Engine::Send and needs a real CK context.
+get_filename_component(behavior_sdk_root "${VIRTOOLS_SDK_INCLUDE_DIR}" DIRECTORY)
+if(EXISTS "${behavior_sdk_root}/Bin/CK2.dll")
+    get_target_property(behavior_sources BML SOURCES)
+    list(FILTER behavior_sources INCLUDE REGEX "^Behavior/.*[.]cpp$")
+    list(FILTER behavior_sources EXCLUDE REGEX "/(CKPrototypeSource|Message|Sessions|Script|ScriptHelper|Text2DView|PhysicsForce)[.]cpp$")
+    list(TRANSFORM behavior_sources PREPEND "${BML_SOURCE_DIR}/")
+    add_bml_test(BehaviorTransactionFailureTest
+            SOURCES BehaviorTransactionFailureTest.cpp ${behavior_sources}
+            DEPENDENCIES VirtoolsSDK::CK2 VirtoolsSDK::VxMath
+    )
+    set_tests_properties(BehaviorTransactionFailureTest PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${behavior_sdk_root}/Bin")
+endif()
