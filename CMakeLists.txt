@@ -100,6 +100,8 @@ if (BML_ENABLE_ANGELSCRIPT)
             "${CKANGELSCRIPT_ROOT}/include"
             "${CKANGELSCRIPT_ROOT}")
     if (CKANGELSCRIPT_INCLUDE_DIR AND CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR)
+        include(cmake/BMLScriptVersion.cmake)
+        bml_verify_angelscript_header("${CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR}/angelscript.h")
         file(STRINGS "${CKANGELSCRIPT_INCLUDE_DIR}/CKAngelScript.h"
                 CKANGELSCRIPT_API_VERSION_LINE
                 REGEX "^#define[ \t]+CKAS_API_VERSION[ \t]+[0-9]+")
@@ -135,7 +137,7 @@ if (BML_ENABLE_ANGELSCRIPT)
             endif ()
         endforeach ()
         set(BML_WITH_ANGELSCRIPT TRUE)
-        message(STATUS "BML AngelScript script support enabled")
+        message(STATUS "BML AngelScript ${BML_ANGELSCRIPT_VERSION} script support enabled")
     else ()
         message(FATAL_ERROR "BML AngelScript script support requires CKAngelScript and AngelScript headers")
     endif ()

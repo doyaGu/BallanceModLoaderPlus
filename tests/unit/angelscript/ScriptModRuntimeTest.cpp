@@ -10,6 +10,16 @@
 namespace BML {
 namespace {
 
+TEST(CKAngelScriptAdapterTest, RequiresMatchingAngelScriptRuntime) {
+    EXPECT_TRUE(CKAngelScriptAdapter::IsCompatibleAngelScriptVersion("2.39.0"));
+    EXPECT_TRUE(CKAngelScriptAdapter::IsCompatibleAngelScriptVersion("2.39.0 DEBUG"));
+    EXPECT_FALSE(CKAngelScriptAdapter::IsCompatibleAngelScriptVersion(nullptr));
+    EXPECT_FALSE(CKAngelScriptAdapter::IsCompatibleAngelScriptVersion(""));
+    EXPECT_FALSE(CKAngelScriptAdapter::IsCompatibleAngelScriptVersion("2.38.0"));
+    EXPECT_FALSE(CKAngelScriptAdapter::IsCompatibleAngelScriptVersion("2.39.01"));
+    EXPECT_FALSE(CKAngelScriptAdapter::IsCompatibleAngelScriptVersion("2.40.0"));
+}
+
 TEST(CKAngelScriptAdapterTest, NamesModuleFoundationFeatures) {
     EXPECT_STREQ("CKAS_FEATURE_MODULE_IMPORTS",
                  CKAngelScriptAdapter::FeatureName(CKAS_FEATURE_MODULE_IMPORTS));

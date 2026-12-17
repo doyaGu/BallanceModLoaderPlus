@@ -1,12 +1,16 @@
 #include "AngelScript/ScriptPreflight.h"
 #include <gtest/gtest.h>
 #include <memory>
+#include <string>
 
 namespace {
 int calls;
 int Count() { return ++calls; }
 
 TEST(ScriptPreflightEngine, InspectionDoesNotRunInitializersOrEntryConstructor) {
+    ASSERT_STREQ("2.39.0", ANGELSCRIPT_VERSION_STRING);
+    const std::string version = asGetLibraryVersion();
+    ASSERT_TRUE(version == "2.39.0" || version == "2.39.0 DEBUG") << version;
     calls = 0;
     auto close = [](asIScriptEngine *engine) { engine->ShutDownAndRelease(); };
     std::unique_ptr<asIScriptEngine, decltype(close)> engine(asCreateScriptEngine(), close);

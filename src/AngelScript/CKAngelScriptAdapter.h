@@ -13,11 +13,13 @@ public:
         MissingExport,
         MissingRuntime,
         VersionTooOld,
+        IncompatibleAngelScriptVersion,
         MissingFeature,
         Available
     };
 
     typedef CKAngelScript *(__cdecl *CKGetAngelScriptFn)(CKContext *);
+    typedef const char *(__cdecl *GetVersionFn)(CKAngelScript *);
     typedef CKDWORD(__cdecl *GetApiVersionFn)();
     typedef CKBOOL(__cdecl *HasFeatureFn)(CKAS_FEATURE);
     typedef void(__cdecl *InitResultFn)(CKAngelScriptResult *);
@@ -147,6 +149,7 @@ public:
 
     struct Api {
         CKGetAngelScriptFn GetAngelScript = nullptr;
+        GetVersionFn GetVersion = nullptr;
         GetApiVersionFn GetApiVersion = nullptr;
         HasFeatureFn HasFeature = nullptr;
         InitResultFn InitResult = nullptr;
@@ -234,6 +237,7 @@ public:
     const std::string &GetDiagnostic() const;
 
     static const char *StatusName(CKAS_STATUS status);
+    static bool IsCompatibleAngelScriptVersion(const char *version);
     static const char *FeatureName(CKAS_FEATURE feature);
     static std::string FormatResult(CKAS_STATUS status, const CKAngelScriptResult &result);
     static bool IsArrayOf(const Api &api, const void *array, const char *elementName, const char *elementNamespace);

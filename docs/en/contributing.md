@@ -39,8 +39,13 @@ requires:
 - CMake 3.14 or newer;
 - Python 3.10 or newer;
 - Virtools SDK 2.1;
-- CKAngelScript API 6 or newer when script support is enabled; and
+- CKAngelScript API 6 or newer built with AngelScript 2.39.0 for script support, and
 - all Git submodules from this repository.
+
+Point `CKANGELSCRIPT_ROOT` at the Win32 CKAngelScript installation. Use a fresh
+build directory when upgrading to avoid cached header paths. Deploy both
+`AngelScript.dll` and `BMLPlus.dll` to `BuildingBlocks`. If the engine version
+differs, BML+ disables script mods and logs the reason.
 
 Clone the repository with its submodules:
 

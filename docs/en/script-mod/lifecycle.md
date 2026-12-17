@@ -97,7 +97,8 @@ when possible.
 `--dry-run` checks compilation, metadata, compatibility, and required state
 hook declarations. It defers candidate global initialization and entry class
 construction until commit. Reload preflight and library checks require both GC
-suppression exports from CKAngelScript. Older hosts can still load mods at startup.
+suppression exports from CKAngelScript. Hosts without these exports can still
+load mods at startup if they meet the other requirements, including AngelScript 2.39.0.
 
 Adding `--check-state` calls the old `SaveState` and the candidate's migration/restore
 hooks. When migration is needed, this also runs candidate initializers and the

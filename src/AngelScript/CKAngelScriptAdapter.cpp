@@ -7,6 +7,9 @@
 
 #include <cstring>
 #include <sstream>
+#include <angelscript.h>
+
+static_assert(ANGELSCRIPT_VERSION == 23900, "BML requires AngelScript 2.39.0");
 
 static constexpr const char *kModuleName = "AngelScript.dll";
 static CKAngelScriptAdapter::GetStatusNameFn g_GetStatusName = nullptr;
@@ -122,18 +125,33 @@ bool CKAngelScriptAdapter::Refresh(CKContext *context) {
         }
     }
 
-    m_AngelScript = m_Api.GetAngelScript(context);
-    if (!m_AngelScript) {
+    CKAngelScript *angelScript = m_Api.GetAngelScript(context);
+    if (!angelScript) {
         SetUnavailable(State::MissingRuntime, "CKAngelScript manager is not available from this CK context.");
         return false;
     }
 
+    const char *version = m_Api.GetVersion(angelScript);
+    if (!IsCompatibleAngelScriptVersion(version)) {
+        SetUnavailable(State::IncompatibleAngelScriptVersion,
+                       std::string("BML requires AngelScript " ANGELSCRIPT_VERSION_STRING
+                                   " but CKAngelScript reports ") +
+                           (version && *version ? version : "an unknown version") + ".");
+        return false;
+    }
     if (needsValidation && !ValidateFeatures())
         return false;
 
+    m_AngelScript = angelScript;
     m_State = State::Available;
     m_Diagnostic.clear();
     return true;
+}
+
+bool CKAngelScriptAdapter::IsCompatibleAngelScriptVersion(const char *version) {
+    // asGetLibraryVersion appends " DEBUG" in debug builds.
+    return version && (std::strcmp(version, ANGELSCRIPT_VERSION_STRING) == 0 ||
+                       std::strcmp(version, ANGELSCRIPT_VERSION_STRING " DEBUG") == 0);
 }
 
 bool CKAngelScriptAdapter::IsAvailable() const {
@@ -285,6 +303,7 @@ bool CKAngelScriptAdapter::ResolveRequiredExports(void *moduleHandle) {
 
     const bool ok =
         Resolve(module, "CKGetAngelScript", m_Api.GetAngelScript, missing) &&
+        Resolve(module, "CKAngelScriptGetVersion", m_Api.GetVersion, missing) &&
         Resolve(module, "CKAngelScriptGetApiVersion", m_Api.GetApiVersion, missing) &&
         Resolve(module, "CKAngelScriptHasFeature", m_Api.HasFeature, missing) &&
         Resolve(module, "CKAngelScriptInitResult", m_Api.InitResult, missing) &&
@@ -390,6 +409,7 @@ bool CKAngelScriptAdapter::ValidateFeatures() {
 }
 
 void CKAngelScriptAdapter::SetUnavailable(State state, const std::string &diagnostic) {
+    m_AngelScript = nullptr;
     m_State = state;
     m_Diagnostic = diagnostic;
 }
