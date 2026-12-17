@@ -3,7 +3,7 @@
 #include <cstdio>
 
 void SRTimer::Reset() {
-    m_Time = 0.0;
+    m_Time = 0.0f;
     m_Running = false;
     m_Dirty = true;
 }
@@ -18,13 +18,13 @@ void SRTimer::Pause() {
 
 void SRTimer::Update(float deltaTimeMs) {
     if (m_Running) {
-        m_Time += (double)deltaTimeMs;
+        m_Time += deltaTimeMs;
         m_Dirty = true;
     }
 }
 
 float SRTimer::GetTime() const {
-    return (float)m_Time;
+    return m_Time;
 }
 
 bool SRTimer::IsRunning() const {
@@ -39,7 +39,7 @@ const char *SRTimer::GetFormattedTime() const {
 void SRTimer::UpdateFormattedTime() const {
     if (!m_Dirty) return;
 
-    int64_t totalMs = (int64_t)m_Time;
+    int64_t totalMs = static_cast<int64_t>(GetTime());
 
     int h = (int)(totalMs / 3600000);
     totalMs %= 3600000;

@@ -2,8 +2,6 @@
 
 #include "HUD/SRTimer.h"
 
-#include <cstring>
-
 class SRTimerTest : public ::testing::Test {
 protected:
     SRTimer timer;
@@ -79,13 +77,29 @@ TEST_F(SRTimerTest, NotRunningDoesNotAccumulate) {
 
 TEST_F(SRTimerTest, LongPlaySession) {
     timer.Start();
-    // Simulate 10 hours at 60fps (600,000 frames * 16.67ms)
-    for (int i = 0; i < 600000; ++i) {
+    float gameTime = 0.0f;
+    for (int frame = 0; frame < 600000; ++frame) {
         timer.Update(16.67f);
+        gameTime += 16.67f;
     }
-    // Should be approximately 10,002,000ms = ~2h 46m
-    // (600000 * 16.67 = 10,002,000ms)
-    float time = timer.GetTime();
-    EXPECT_GT(time, 9900000.0f);
-    EXPECT_LT(time, 10100000.0f);
+    EXPECT_EQ(gameTime, timer.GetTime());
+}
+
+TEST_F(SRTimerTest, MatchesGameFloatAccumulationAt264Hz) {
+    constexpr float deltaMs = 1000.0f / 264.0f;
+    float gameTime = 0.0f;
+    timer.Start();
+    for (int frame = 0; frame < 264 * 60; ++frame) {
+        gameTime += deltaMs;
+        timer.Update(deltaMs);
+    }
+    EXPECT_EQ(gameTime, timer.GetTime());
+}
+
+TEST_F(SRTimerTest, FormatsTheSameFloatReturnedAtMillisecondBoundary) {
+    timer.Start();
+    timer.Update(1024.0f);
+    timer.Update(0.99997f);
+    EXPECT_EQ(1025.0f, timer.GetTime());
+    EXPECT_STREQ("  00:00:01.025", timer.GetFormattedTime());
 }
