@@ -672,6 +672,14 @@ if ($IncludeAngelScript) {
     }
 }
 
+# Validate all runtime, update and SDK inputs before replacing existing packages.
+foreach ($path in @($releaseInstall, $debugInstall, $runtimeSource, (Join-Path $releaseBin 'Updater.exe'))) {
+    Assert-BMLReleaseBinaries -Path $path
+}
+if ($IncludeAngelScript) {
+    Assert-BMLReleaseBinaries -Path $ckasRuntimeDll
+}
+
 New-BMLCleanDirectory $output
 New-BMLCleanDirectory $zipContentsRoot
 

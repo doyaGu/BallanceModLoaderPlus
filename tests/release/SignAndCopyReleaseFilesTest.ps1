@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [string]$SourceRoot
+    [string]$SourceRoot,
+    [Parameter(Mandatory = $true)]
+    [string]$RuntimeDll
 )
 
 Set-StrictMode -Version Latest
@@ -37,7 +39,10 @@ function New-TestZip {
             $entry = $archive.CreateEntry($name)
             $stream = $entry.Open()
             try {
-                $bytes = [System.Text.Encoding]::UTF8.GetBytes([string]$Files[$name])
+                $bytes = $Files[$name]
+                if ($bytes -is [string]) {
+                    $bytes = [System.Text.Encoding]::UTF8.GetBytes($bytes)
+                }
                 $stream.Write($bytes, 0, $bytes.Length)
             } finally {
                 $stream.Dispose()
@@ -120,7 +125,7 @@ try {
     $updaterName = "BMLPlus-Update-$version.zip"
     $updaterPath = Join-Path $unsigned $updaterName
     New-TestZip -Path $updaterPath -Files @{
-        'BuildingBlocks/BMLPlus.dll' = 'release binary'
+        'BuildingBlocks/BMLPlus.dll' = [System.IO.File]::ReadAllBytes($RuntimeDll)
         'LICENSE' = 'license text'
     }
     $manifestName = "BMLPlus-Update-$version.manifest.json"

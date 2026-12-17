@@ -30,7 +30,14 @@ add_test(
         NAME SignAndCopyReleaseFilesTest
         COMMAND pwsh -NoLogo -NoProfile -File
                 "${CMAKE_CURRENT_SOURCE_DIR}/SignAndCopyReleaseFilesTest.ps1"
-                -SourceRoot "${PROJECT_SOURCE_DIR}"
+                -SourceRoot "${PROJECT_SOURCE_DIR}" -RuntimeDll "$<TARGET_FILE:BML>"
+)
+
+add_test(
+        NAME Win32ReleaseBinariesTest
+        COMMAND pwsh -NoLogo -NoProfile -File
+                "${CMAKE_CURRENT_SOURCE_DIR}/Win32ReleaseBinariesTest.ps1"
+                -SourceRoot "${PROJECT_SOURCE_DIR}" -RuntimeDll "$<TARGET_FILE:BML>"
 )
 
 if (NOT BML_ENABLE_BEHAVIOR_TEST_INTERFACE)

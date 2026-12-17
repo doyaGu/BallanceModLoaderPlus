@@ -48,6 +48,82 @@ function Get-BMLFileSha256 {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Assert-BMLWin32Image {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path,
+        [System.IO.Compression.ZipArchiveEntry]$Entry
+    )
+
+    $label = if ($Entry) { "$Path/$($Entry.FullName)" } else { $Path }
+    $extension = [System.IO.Path]::GetExtension($label)
+    if ($extension -notin @('.dll', '.bmodp', '.exe')) {
+        return
+    }
+
+    $stream = $null
+    try {
+        if ($Entry) {
+            # PEHeaders requires a seekable stream. Never extract a Mod onto disk.
+            $stream = [System.IO.MemoryStream]::new()
+            $inputStream = $Entry.Open()
+            try {
+                $inputStream.CopyTo($stream)
+            } finally {
+                $inputStream.Dispose()
+            }
+            $stream.Position = 0
+        } else {
+            $stream = [System.IO.File]::OpenRead($Path)
+        }
+
+        $headers = [System.Reflection.PortableExecutable.PEHeaders]::new($stream)
+        $coff = $headers.CoffHeader
+        if ($headers.IsCoffOnly -or $coff.NumberOfSections -lt 1 -or
+            -not ($coff.Characteristics -band [System.Reflection.PortableExecutable.Characteristics]::ExecutableImage)) {
+            throw 'Not an executable PE image.'
+        }
+        if ($coff.Machine -ne [System.Reflection.PortableExecutable.Machine]::I386 -or
+            $headers.PEHeader.Magic -ne [System.Reflection.PortableExecutable.PEMagic]::PE32) {
+            throw "Expected x86 PE32, found $($coff.Machine) $($headers.PEHeader.Magic)."
+        }
+        if ($headers.IsDll -ne ($extension -ne '.exe')) {
+            throw "DLL/EXE type does not match $extension."
+        }
+        foreach ($section in $headers.SectionHeaders) {
+            if ($section.SizeOfRawData -lt 0 -or $section.PointerToRawData -lt 0 -or
+                [long]$section.PointerToRawData + $section.SizeOfRawData -gt $stream.Length) {
+                throw "Invalid or truncated section $($section.Name)."
+            }
+        }
+    } catch {
+        throw "Invalid Win32 image '$label': $($_.Exception.Message)"
+    } finally {
+        if ($stream) {
+            $stream.Dispose()
+        }
+    }
+}
+
+function Assert-BMLReleaseBinaries {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    foreach ($file in Get-ChildItem -LiteralPath $Path -File -Recurse -Force -ErrorAction Stop) {
+        if ($file.Extension -eq '.zip' -and $file.Directory.Name -eq 'Mods') {
+            $archive = [System.IO.Compression.ZipFile]::OpenRead($file.FullName)
+            try {
+                foreach ($entry in $archive.Entries) {
+                    Assert-BMLWin32Image -Path $file.FullName -Entry $entry
+                }
+            } finally {
+                $archive.Dispose()
+            }
+        } else {
+            Assert-BMLWin32Image -Path $file.FullName
+        }
+    }
+}
+
 function Assert-BMLProductionRuntime {
     param(
         [Parameter(Mandatory = $true)]
@@ -58,6 +134,7 @@ function Assert-BMLProductionRuntime {
         throw "Production runtime is missing: $Path"
     }
 
+    Assert-BMLWin32Image -Path $Path
     $contents = [System.Text.Encoding]::ASCII.GetString(
         [System.IO.File]::ReadAllBytes([System.IO.Path]::GetFullPath($Path)))
     $privateInterfaceIds = @('bml.test.behavior')
@@ -250,6 +327,7 @@ function Assert-BMLUpdaterManifestMatchesPackage {
                 throw "Updater ZIP entry size does not match the manifest: $path"
             }
 
+            Assert-BMLWin32Image -Path $packagePath -Entry $entry
             $stream = $entry.Open()
             try {
                 $entryHash = Get-BMLStreamSha256 -Stream $stream
@@ -512,6 +590,7 @@ function Write-BMLSha256Sums {
 Export-ModuleMember -Function `
     Get-BMLReleaseFileNames, `
     Get-BMLFileSha256, `
+    Assert-BMLReleaseBinaries, `
     Assert-BMLProductionRuntime, `
     Assert-BMLReleaseFiles, `
     Assert-BMLUpdaterManifestMatchesPackage, `
