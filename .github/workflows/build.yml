@@ -19,7 +19,8 @@ env:
   BASE_BUILD_DIR: ${{ github.workspace }}\build
   BASE_DIST_DIR: ${{ github.workspace }}\dist
   VIRTOOLS_SDK_REF: 175bcb12d829c687359b90615be53524cdba0132
-  CKANGELSCRIPT_REF: 303826b1de2c7d94763911355d4e35d1a407378e
+  CKANGELSCRIPT_VERSION: v0.6.0
+  CKANGELSCRIPT_RELEASE_SHA256: 45d12655b9755b2415026e03d5db43e0c8f8c756f4196ef9a0ea064c12429217
   ANGELSCRIPT_SDK_SHA256: f029bea4e52c360c750d3a805b80f9317d177241fadbc8f93845e38355d11287
 
 jobs:
@@ -52,64 +53,28 @@ jobs:
   ckangelscript:
     runs-on: windows-latest
     steps:
-      - name: Checkout Virtools SDK
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          repository: doyaGu/Virtools-SDK-2.1
-          ref: ${{ env.VIRTOOLS_SDK_REF }}
-          path: Virtools-SDK-2.1
-
-      - name: Checkout CKAngelScript
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          repository: doyaGu/CKAngelScript
-          ref: ${{ env.CKANGELSCRIPT_REF }}
-          path: CKAngelScript
-          submodules: recursive
-
-      - name: Setup MSVC
-        uses: TheMrMilchmann/setup-msvc-dev@79dac248aac9d0059f86eae9d8b5bfab4e95e97c # v4.0.0
-        with:
-          arch: x86
-
-      - name: Prepare pinned DynCall
-        shell: pwsh
-        run: >
-          .\CKAngelScript\tools\Prepare-DynCall.ps1
-          -InstallRoot "${{ github.workspace }}\DynCall"
-          -WorkRoot "${{ env.BASE_BUILD_DIR }}\DynCall"
-          -Configuration Release
-
-      - name: Configure CKAngelScript for Win32
-        env:
-          CC: cl
-          CXX: cl
-        run: >
-          cmake -S CKAngelScript -B build/ckas -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DCKAS_RUNTIME=virtools
-          -DVIRTOOLS_SDK_PATH="${{ github.workspace }}\Virtools-SDK-2.1"
-          "-DCKAS_ANGELSCRIPT_VERSION=2.39.0"
-          "-DCKAS_ANGELSCRIPT_SHA256=${{ env.ANGELSCRIPT_SDK_SHA256 }}"
-          -DCKAS_ANGELSCRIPT_TLS_VERIFY=ON
-          -DCKAS_BUILD_CORE_TESTS=ON -DCKAS_INSTALL_DOCS=OFF
-          -DCKAS_ENABLE_DYNCALL=ON
-          -DDYNCALL_ROOT="${{ github.workspace }}\DynCall"
-          -DDYNCALLBACK_ROOT="${{ github.workspace }}\DynCall"
-          -DDYNLOAD_ROOT="${{ github.workspace }}\DynCall"
-
-      - name: Build and test CKAngelScript
+      - name: Download and verify the CKAngelScript Win32 release
         shell: pwsh
         run: |
-          cmake --build build/ckas --config Release --parallel
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ctest --test-dir build/ckas -C Release --output-on-failure --no-tests=error
-
-      - name: Stage runtime and matching engine test library
-        shell: pwsh
-        run: |
-          cmake --install build/ckas --config Release --prefix third-party/ckangelscript-release
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Copy-Item build/ckas/deps/angelscript/angelscript/projects/cmake/angelscript.lib third-party/ckangelscript-release/lib/engine-test.lib
+          $version = $env:CKANGELSCRIPT_VERSION
+          $archive = "CKAngelScript-$version-Release.zip"
+          $url = "https://github.com/doyaGu/CKAngelScript/releases/download/$version/$archive"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:CKANGELSCRIPT_RELEASE_SHA256) {
+            throw 'CKAngelScript release SHA-256 mismatch'
+          }
+          $root = 'third-party/ckangelscript-release'
+          Expand-Archive -LiteralPath $archive -DestinationPath $root
+          foreach ($file in 'include/CKAngelScript.h', 'include/angelscript.h', 'BuildingBlocks/AngelScript.dll') {
+            if (-not (Test-Path -LiteralPath "$root/$file" -PathType Leaf)) {
+              throw "Missing CKAngelScript release file $file"
+            }
+          }
+          $runtime = Get-Content -LiteralPath "$root/share/CKAngelScript/CKAngelScript.runtime.json" -Raw | ConvertFrom-Json
+          if ("v$($runtime.version)" -ne $version -or $runtime.angelscript_version -ne '2.39.0' -or
+              $runtime.runtime -ne 'virtools' -or $runtime.platform -ne 'windows' -or $runtime.architecture -ne 'x86') {
+            throw 'Unexpected CKAngelScript runtime manifest'
+          }
 
       - name: Upload CKAngelScript
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -177,6 +142,23 @@ jobs:
         with:
           arch: x86
 
+      - name: Build the standalone AngelScript library for preflight tests
+        if: matrix.name == 'Release'
+        shell: pwsh
+        env:
+          CC: cl
+          CXX: cl
+        run: |
+          $archive = "$env:RUNNER_TEMP\angelscript_2.39.0.zip"
+          Invoke-WebRequest -Uri 'https://www.angelcode.com/angelscript/sdk/files/angelscript_2.39.0.zip' -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:ANGELSCRIPT_SDK_SHA256) {
+            throw 'AngelScript SDK SHA-256 mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath build/engine-sdk
+          cmake -S build/engine-sdk/sdk/angelscript/projects/cmake -B build/engine-test -G Ninja -DCMAKE_BUILD_TYPE=Release -DAS_DISABLE_INSTALL=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build/engine-test --target angelscript
+
       - name: Configure CMake
         shell: pwsh
         run: |
@@ -184,7 +166,7 @@ jobs:
           $env:CXX = "cl"
           $engineTests = @()
           if ('${{ matrix.name }}' -eq 'Release') {
-            $engineTests += "-DBML_TEST_ANGELSCRIPT_LIBRARY=$env:GITHUB_WORKSPACE\third-party\ckangelscript-release\lib\engine-test.lib"
+            $engineTests += "-DBML_TEST_ANGELSCRIPT_LIBRARY=$env:GITHUB_WORKSPACE\build\engine-test\angelscript.lib"
           }
           cmake -G Ninja @engineTests -B "${{ env.BASE_BUILD_DIR }}\${{ matrix.name }}" `
             -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} `

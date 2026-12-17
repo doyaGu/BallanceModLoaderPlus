@@ -169,7 +169,7 @@ BML+ script mods require CKAngelScript.
 
 This package installs the matching AngelScript.dll into BuildingBlocks next to
 BMLPlus.dll. Keep the two DLLs together when deploying this release. BML script
-support requires AngelScript 2.39.0 and CKAngelScript API v6 or newer with source-section
+support requires AngelScript 2.39.0 and CKAngelScript API 8 with source-section
 loading, object-handle arguments, script-array access,
 module import binding, module bytecode, transactional replacement, module graph,
 and module fingerprint features.
@@ -532,17 +532,17 @@ function Assert-CKAngelScriptRuntimeCompatible {
         throw 'BML script support requires AngelScript 2.39.0 headers.'
     }
     $manifestPath = Join-Path $RootDir 'share\CKAngelScript\CKAngelScript.runtime.json'
-    if (Test-Path -LiteralPath $manifestPath) {
-        $runtime = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-        if ($runtime.angelscript_version -cne '2.39.0') {
-            throw 'BML script support requires an AngelScript 2.39.0 runtime.'
-        }
+    Assert-BMLPath -Path $manifestPath -Type Leaf
+    $runtime = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    if ($runtime.angelscript_version -cne '2.39.0' -or $runtime.runtime -cne 'virtools' -or
+        $runtime.platform -cne 'windows' -or $runtime.architecture -cne 'x86') {
+        throw 'BML script support requires the Virtools Win32 runtime with AngelScript 2.39.0.'
     }
 
     $headerPath = Join-Path $RootDir 'include\CKAngelScript.h'
     $apiVersion = Get-CKAngelScriptHeaderApiVersion -HeaderPath $headerPath
-    if ($apiVersion -lt 6) {
-        throw "CKAngelScript API version $apiVersion is too old. BML script support requires API version 6 or newer."
+    if ($apiVersion -ne 8) {
+        throw "CKAngelScript API version $apiVersion is incompatible. BML script support requires API 8."
     }
 
     foreach ($feature in @(

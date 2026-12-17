@@ -12,7 +12,7 @@ public:
         MissingModule,
         MissingExport,
         MissingRuntime,
-        VersionTooOld,
+        IncompatibleApiVersion,
         IncompatibleAngelScriptVersion,
         MissingFeature,
         Available

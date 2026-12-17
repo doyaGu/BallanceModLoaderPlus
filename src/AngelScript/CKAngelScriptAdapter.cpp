@@ -14,10 +14,6 @@ static_assert(ANGELSCRIPT_VERSION == 23900, "BML requires AngelScript 2.39.0");
 static constexpr const char *kModuleName = "AngelScript.dll";
 static CKAngelScriptAdapter::GetStatusNameFn g_GetStatusName = nullptr;
 
-// BML checks the C features and the engine ABI separately. API 8 ships with
-// AngelScript 2.39.0, as do some pre-0.6 hosts that still report API 7.
-static constexpr CKDWORD MinimumCkAngelScriptApiVersion = 6;
-
 static constexpr CKAS_FEATURE kRequiredFeatures[] = {
     CKAS_FEATURE_MODULE_LIFECYCLE,
     CKAS_FEATURE_RAW_ANGELSCRIPT_ACCESS,
@@ -112,12 +108,11 @@ bool CKAngelScriptAdapter::Refresh(CKContext *context) {
         g_GetStatusName = m_Api.GetStatusName;
 
         m_ApiVersion = m_Api.GetApiVersion();
-        if (m_ApiVersion < MinimumCkAngelScriptApiVersion) {
+        if (m_ApiVersion != CKAS_API_VERSION) {
             std::ostringstream message;
             message << "CKAngelScript API version " << m_ApiVersion
-                    << " is too old; BML requires version "
-                    << MinimumCkAngelScriptApiVersion << " or newer.";
-            SetUnavailable(State::VersionTooOld, message.str());
+                    << " is incompatible with BML. Expected API " << CKAS_API_VERSION << ".";
+            SetUnavailable(State::IncompatibleApiVersion, message.str());
             return false;
         }
     }

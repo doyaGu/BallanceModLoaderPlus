@@ -29,15 +29,27 @@ Assert-ContainsLiteral `
     -Message 'The Virtools SDK checkout must use the reviewed commit SHA.'
 Assert-ContainsLiteral `
     -Text $buildYaml `
-    -Expected 'CKANGELSCRIPT_REF: 303826b1de2c7d94763911355d4e35d1a407378e' `
-    -Message 'CKAngelScript must use the reviewed commit SHA.'
+    -Expected 'CKANGELSCRIPT_VERSION: v0.6.0' `
+    -Message 'CKAngelScript must use the reviewed release.'
+Assert-ContainsLiteral `
+    -Text $buildYaml `
+    -Expected 'CKANGELSCRIPT_RELEASE_SHA256: 45d12655b9755b2415026e03d5db43e0c8f8c756f4196ef9a0ea064c12429217' `
+    -Message 'CKAngelScript must use the reviewed release SHA-256 digest.'
+Assert-ContainsLiteral `
+    -Text $buildYaml `
+    -Expected '(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:CKANGELSCRIPT_RELEASE_SHA256' `
+    -Message 'Check the CKAngelScript ZIP before extracting it.'
 Assert-ContainsLiteral `
     -Text $buildYaml `
     -Expected 'ANGELSCRIPT_SDK_SHA256: f029bea4e52c360c750d3a805b80f9317d177241fadbc8f93845e38355d11287' `
     -Message 'The AngelScript SDK must use the reviewed SHA-256 digest.'
 Assert-ContainsLiteral `
     -Text $buildYaml `
-    -Expected '-DCKAS_ANGELSCRIPT_SHA256=${{ env.ANGELSCRIPT_SDK_SHA256 }}' `
-    -Message 'CKAngelScript must validate the downloaded SDK.'
+    -Expected '(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:ANGELSCRIPT_SDK_SHA256' `
+    -Message 'Verify the standalone AngelScript SDK used by preflight tests.'
+Assert-ContainsLiteral `
+    -Text $buildYaml `
+    -Expected '-DBML_TEST_ANGELSCRIPT_LIBRARY=$env:GITHUB_WORKSPACE\build\engine-test\angelscript.lib' `
+    -Message 'Release CI must still run the preflight tests with the real engine.'
 
 Write-Host 'GitHub Actions, Virtools SDK, CKAngelScript and AngelScript versions are fixed.'

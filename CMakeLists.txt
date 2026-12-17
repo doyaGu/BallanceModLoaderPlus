@@ -110,10 +110,8 @@ if (BML_ENABLE_ANGELSCRIPT)
         endif ()
         string(REGEX REPLACE ".*CKAS_API_VERSION[ \t]+([0-9]+).*" "\\1"
                 CKANGELSCRIPT_API_VERSION "${CKANGELSCRIPT_API_VERSION_LINE}")
-        # API 6 introduced the required C functions. Check AngelScript separately
-        # because pre-0.6 development builds also use 2.39.0 with API 7.
-        if (CKANGELSCRIPT_API_VERSION LESS 6)
-            message(FATAL_ERROR "BML AngelScript script support requires CKAngelScript API version 6 or newer")
+        if (NOT CKANGELSCRIPT_API_VERSION EQUAL 8)
+            message(FATAL_ERROR "BML script support requires CKAngelScript API 8 (v0.6.0)")
         endif ()
 
         file(STRINGS "${CKANGELSCRIPT_INCLUDE_DIR}/CKAngelScript.h"
