@@ -158,7 +158,8 @@ void HUDRuntime::OnMenuStart() {
 
 void HUDRuntime::OnLevelStart() {
     ApplySettings(OnLevelInit);
-    ResetSRTimer();
+    // Original BML clears the score here and leaves timing to counter and pause events.
+    m_SRTimer.ClearElapsed();
 }
 
 void HUDRuntime::OnLevelExit() {

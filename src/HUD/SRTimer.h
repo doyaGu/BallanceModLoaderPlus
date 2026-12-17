@@ -8,6 +8,7 @@ public:
     SRTimer() = default;
     ~SRTimer() = default;
 
+    void ClearElapsed();
     void Reset();
     void Start();
     void Pause();

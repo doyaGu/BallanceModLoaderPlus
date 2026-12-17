@@ -2,10 +2,14 @@
 
 #include <cstdio>
 
-void SRTimer::Reset() {
+void SRTimer::ClearElapsed() {
     m_Time = 0.0f;
-    m_Running = false;
     m_Dirty = true;
+}
+
+void SRTimer::Reset() {
+    ClearElapsed();
+    Pause();
 }
 
 void SRTimer::Start() {

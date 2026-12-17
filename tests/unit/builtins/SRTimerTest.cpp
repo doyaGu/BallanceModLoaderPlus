@@ -42,6 +42,29 @@ TEST_F(SRTimerTest, ResetClearsTime) {
     EXPECT_FALSE(timer.IsRunning());
 }
 
+TEST_F(SRTimerTest, LevelStartPreservesRunningCounter) {
+    timer.Start();
+    timer.Update(500.0f);
+    EXPECT_STREQ("  00:00:00.500", timer.GetFormattedTime());
+
+    timer.ClearElapsed();
+    EXPECT_TRUE(timer.IsRunning());
+    EXPECT_STREQ("  00:00:00.000", timer.GetFormattedTime());
+    timer.Update(16.5f);
+    EXPECT_EQ(16.5f, timer.GetTime());
+}
+
+TEST_F(SRTimerTest, LevelStartPreservesPausedCounter) {
+    timer.Start();
+    timer.Update(500.0f);
+    timer.Pause();
+
+    timer.ClearElapsed();
+    EXPECT_FALSE(timer.IsRunning());
+    timer.Update(16.5f);
+    EXPECT_EQ(0.0f, timer.GetTime());
+}
+
 TEST_F(SRTimerTest, FormattedTimeBasic) {
     timer.Start();
     // 1h 23m 45s 678ms = 5025678ms
