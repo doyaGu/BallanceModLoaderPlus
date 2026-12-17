@@ -2155,6 +2155,9 @@
 <h1 id="bml-mod-api">BML 原生 Mod API 总览<a class="headerlink" href="#bml-mod-api" title="Permanent link">&para;</a></h1>
 <p>本文按用途说明 BML SDK 安装后提供的公开头文件。原生公开接口以安装目录中的
 <code>include/BML</code> 为准。</p>
+<p>本分支使用 Dear ImGui 1.93.1。直接调用 ImGui 或访问其结构体的原生 Mod
+请使用配套的 BML+ SDK 重新编译。请检查绘制列表中线宽和标志参数的顺序，
+并使用具名枚举代替硬编码的标志数值。</p>
 <h2 id="_1">最小入口<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
 <p>原生 Mod 是导出 <code>BMLEntry</code> 的动态库，通常使用 <code>.bmodp</code> 扩展名：</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;BML/IMod.h&gt;</span>
@@ -2488,7 +2491,7 @@ Integer、Float、Boolean 基础解析。<code>ILogger</code> 提供三个日志
 <p>版本规则写在 <code>Interface.h</code> 里：结构体只能在末尾追加成员并提升次版本号，而
 <code>BML_IFACE_HAS</code> 用来询问正在运行的 Loader 有没有某个比 Mod 编译时的头文件更晚
 加入的成员。</p>
-<p><code>bml.behavior</code> 直接沿用 Virtools 的 Prototype、Layout、Setting、Pin、Local、In、
+<p><code>bml.behavior.v2</code> 直接沿用 Virtools 的 Prototype、Layout、Setting、Pin、Local、In、
 Out、Pout、Graph、Patch 与 Plan 词汇。C interface 是稳定的传输 seam；原生 C++
 Mod 通常应使用 <code>Behavior.hpp</code>，由它持有字符串、数组、callback、handle 和 Frame
 字节。完整的 ownership、线程、world reset、错误恢复与热路径规则见

@@ -1257,6 +1257,10 @@
 <h1 id="bml-native-mod-api-overview">BML+ native mod API overview<a class="headerlink" href="#bml-native-mod-api-overview" title="Permanent link">&para;</a></h1>
 <p>This page groups the public headers installed by the BML+ SDK by purpose. The
 installed <code>include/BML</code> directory defines the supported native API.</p>
+<p>This branch uses Dear ImGui 1.93.1. If your native mod calls ImGui directly
+or accesses its structures, rebuild it with the matching BML+ SDK. In particular,
+check the order of the thickness and flags arguments in draw list calls and
+use named flags instead of numeric values.</p>
 <h2 id="minimal-entry-point">Minimal entry point<a class="headerlink" href="#minimal-entry-point" title="Permanent link">&para;</a></h2>
 <p>A native mod is a dynamic library that exports <code>BMLEntry</code> and normally uses the
 <code>.bmodp</code> extension:</p>
@@ -1628,7 +1632,7 @@ checks in:</p>
 <p><code>Interface.h</code> documents the version rules: a struct grows only by appending a
 member and bumping its minor version, and <code>BML_IFACE_HAS</code> asks whether the
 running loader has a member added after the header the mod was built against.</p>
-<p><code>bml.behavior</code> deliberately uses Virtools' own Prototype, Layout, Setting, Pin,
+<p><code>bml.behavior.v2</code> deliberately uses Virtools' own Prototype, Layout, Setting, Pin,
 Local, In, Out, Pout, Graph, Patch, and Plan vocabulary. Its C interface is the
 stable transport seam; Native C++ Mods should normally use <code>Behavior.hpp</code>, which
 owns strings, arrays, callbacks, handles, and Frame bytes. See
