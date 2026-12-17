@@ -1164,10 +1164,8 @@ inline Result<Link> Graph::FindNextLink(
         return Result<Link>::Failure(BML_ERROR_INVALID_PARAMETER,
                                       std::move(status));
     }
-    for (Link link : Links()) {
+    for (Link link : Outgoing(source)) {
         const Port src = link.Source();
-        if (m_Data->Ports[src.m_Index].Node != source.m_Index)
-            continue;
         if (sourceOutIndex >= 0 &&
             (src.Kind() != SlotKind::Out || src.Index() != sourceOutIndex))
             continue;
@@ -1198,10 +1196,7 @@ inline Result<Link> Graph::FindNextLink(
         return Result<Link>::Failure(BML_ERROR_INVALID_PARAMETER,
                                       std::move(status));
     }
-    for (Link link : Links()) {
-        const Port src = link.Source();
-        if (src.m_Index != sourcePort.m_Index)
-            continue;
+    for (Link link : Outgoing(sourcePort)) {
         const Port dst = link.Target();
         const Node dstNode(m_Data, m_Data->Ports[dst.m_Index].Node);
         if (!targetName.empty() && dstNode.Name() != targetName)

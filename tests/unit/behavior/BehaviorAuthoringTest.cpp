@@ -3314,6 +3314,12 @@ TEST(BehaviorAuthoring, TraversesOutgoingLinksInVirtoolsSourceOrder) {
     ASSERT_EQ(graph.Links().size(), 2u);
     EXPECT_EQ(graph.Links()[0].Id(), 201u);
     EXPECT_EQ(graph.Links()[1].Id(), 202u);
+    auto fromNode = graph.FindNextLink(graph.Root());
+    auto fromPort = graph.FindNextLink(graph.Root().Out());
+    ASSERT_TRUE(fromNode);
+    ASSERT_TRUE(fromPort);
+    EXPECT_EQ(fromNode->Id(), 202u);
+    EXPECT_EQ(fromPort->Id(), 202u);
 
     const auto outgoing = graph.Outgoing(graph.Root().Out());
     ASSERT_EQ(outgoing.size(), 2u);
