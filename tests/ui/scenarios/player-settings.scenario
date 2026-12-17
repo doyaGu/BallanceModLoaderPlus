@@ -1,0 +1,6 @@
+name=player-settings
+test=player_settings_host_menu
+surface=mod-menu
+capture=PlayerSettings
+input=mod-list
+source=player/journeys/mod-menu/PlayerSettingsScenario.cpp

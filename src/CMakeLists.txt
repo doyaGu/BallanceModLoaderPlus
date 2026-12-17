@@ -349,12 +349,15 @@ set(BML_IMC_SOURCES
 )
 
 set(BML_MOD_MENU_PRIVATE_HEADERS
+        Host/BallancePlayerHostApi.h
         ModMenu/ModMenu.h
         ModMenu/ModsMenuEntry.h
         ModMenu/ModMenuPages.h
         ModMenu/ModMenuModel.h
         ModMenu/ModMenuPresentation.h
         ModMenu/ModMenuSession.h
+        ModMenu/PlayerHostBridge.h
+        ModMenu/PlayerHostPages.h
 )
 
 set(BML_MOD_MENU_SOURCES
@@ -364,6 +367,8 @@ set(BML_MOD_MENU_SOURCES
         ModMenu/ModMenuModel.cpp
         ModMenu/ModMenuPresentation.cpp
         ModMenu/ModMenuSession.cpp
+        ModMenu/PlayerHostBridge.cpp
+        ModMenu/PlayerHostPages.cpp
 )
 
 set(BML_UI_PRIVATE_HEADERS

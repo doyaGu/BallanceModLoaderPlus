@@ -85,6 +85,7 @@ namespace {
 ModMenuModel::ModMenuModel(ModContext &context) : m_Context(context) {}
 
 void ModMenuModel::OnOpen() {
+    (void) m_PlayerHost.ConnectProcessHost();
     m_Session.Revert();
     m_Session.ClearSelection();
     m_SelectedStamp.reset();
@@ -134,28 +135,44 @@ const ModMenuDetailsActionDocument *ModMenuModel::GetSelectedDetailsAction() con
     return m_Session.GetSelectedDetailsAction();
 }
 
+bool ModMenuModel::IsHostOwner(const ModMenuOwner &owner) const {
+    return owner.id == PlayerHostBridge::HostOwnerId &&
+           m_PlayerHost.IsAvailable() &&
+           m_PlayerHost.GetOwner() == owner;
+}
+
 bool ModMenuModel::IsCurrentOwner(const ModMenuOwner &owner) const {
+    if (owner.id == PlayerHostBridge::HostOwnerId)
+        return IsHostOwner(owner);
     IMod *mod = m_Context.FindMod(owner.id.c_str());
     return mod && MakeOwner(mod) == owner;
 }
 
 std::uint64_t ModMenuModel::GetPageRevision(const ModMenuOwner &owner) const {
+    if (IsHostOwner(owner))
+        return m_PlayerHost.GetPages().revision;
     return IsCurrentOwner(owner) ? m_Context.GetModMenuPages().Revision(owner.id) : 0;
 }
 
 ModMenuPageCatalog ModMenuModel::GetPages(const ModMenuOwner &owner) const {
+    if (IsHostOwner(owner))
+        return m_PlayerHost.GetPages();
     return IsCurrentOwner(owner) ? m_Context.GetModMenuPages().Snapshot(owner.id)
                                  : ModMenuPageCatalog{};
 }
 
 std::optional<ModMenuPageInfo> ModMenuModel::FindPage(
     const ModMenuOwner &owner, std::string_view id) const {
+    if (IsHostOwner(owner))
+        return m_PlayerHost.FindPage(id);
     return IsCurrentOwner(owner) ? m_Context.GetModMenuPages().Lookup(owner.id, id)
                                  : std::nullopt;
 }
 
 bool ModMenuModel::HasPage(const ModMenuOwner &owner,
                            const ModMenuPageKey &key) const {
+    if (IsHostOwner(owner))
+        return m_PlayerHost.HasPage(key);
     return key.owner == owner.id && IsCurrentOwner(owner) &&
            m_Context.GetModMenuPages().Contains(key);
 }
@@ -165,6 +182,8 @@ int ModMenuModel::EnterPage(const ModMenuOwner &owner, const ModMenuPageKey &key
     try {
         if (!HasPage(owner, key))
             return BML_ERROR_NOT_FOUND;
+        if (IsHostOwner(owner))
+            return m_PlayerHostPages.Enter(m_PlayerHost, key, reason);
         auto invocation = m_Context.LockModInvocation();
         return m_Context.GetModMenuPages().Enter(key, reason);
     } catch (const std::bad_alloc &) {
@@ -179,6 +198,8 @@ int ModMenuModel::DrawPage(const ModMenuOwner &owner, const ModMenuPageKey &key,
     try {
         if (!HasPage(owner, key))
             return BML_ERROR_NOT_FOUND;
+        if (IsHostOwner(owner))
+            return m_PlayerHostPages.Draw(m_PlayerHost, key, navigation);
         auto invocation = m_Context.LockModInvocation();
         return m_Context.GetModMenuPages().Draw(key, navigation);
     } catch (const std::bad_alloc &) {
@@ -193,6 +214,8 @@ int ModMenuModel::LeavePage(const ModMenuOwner &owner, const ModMenuPageKey &key
     try {
         if (!HasPage(owner, key))
             return BML_ERROR_NOT_FOUND;
+        if (IsHostOwner(owner))
+            return m_PlayerHostPages.Leave(m_PlayerHost, key, reason);
         auto invocation = m_Context.LockModInvocation();
         return m_Context.GetModMenuPages().Leave(key, reason);
     } catch (const std::bad_alloc &) {
@@ -206,6 +229,31 @@ void ModMenuModel::SynchronizeSelected(bool force) {
     const ModMenuOwner *selected = m_Session.GetSelectedMod();
     if (!selected)
         return;
+
+    if (selected->id == PlayerHostBridge::HostOwnerId) {
+        if (!IsHostOwner(*selected)) {
+            m_SelectedStamp.reset();
+            m_Session.Reconcile(std::nullopt);
+            return;
+        }
+        SourceStamp stamp;
+        stamp.owner = *selected;
+        if (!m_PlayerHost.QueryRevisions(stamp.schemaRevision, stamp.valueRevision, stamp.pageRevision)) {
+            m_SelectedStamp.reset();
+            m_Session.Reconcile(std::nullopt);
+            return;
+        }
+        if (!force && m_SelectedStamp && *m_SelectedStamp == stamp)
+            return;
+
+        ModMenuDocument document = m_PlayerHost.BuildDocument();
+        stamp.schemaRevision = document.schemaRevision;
+        stamp.valueRevision = document.valueRevision;
+        stamp.pageRevision = document.pageRevision;
+        if (m_Session.Reconcile(std::move(document)))
+            m_SelectedStamp = std::move(stamp);
+        return;
+    }
 
     IMod *mod = m_Context.FindMod(selected->id.c_str());
     if (!mod) {
@@ -378,9 +426,14 @@ ModMenuDocument ModMenuModel::BuildDocument(IMod *mod, const ModMenuOwner &owner
 }
 
 void ModMenuModel::RefreshMods() {
+    if (!m_PlayerHost.IsAvailable())
+        (void) m_PlayerHost.ConnectProcessHost();
+    const bool hostAvailable = m_PlayerHost.IsAvailable();
+
     const std::uint64_t registryRevision = m_Context.GetModRegistryRevision();
     bool changed = !m_ObservedModRegistryRevision ||
-                   *m_ObservedModRegistryRevision != registryRevision;
+                   *m_ObservedModRegistryRevision != registryRevision ||
+                   m_ObservedHostAvailable != hostAvailable;
 #if BML_ENABLE_ANGELSCRIPT
     if (!changed) {
         for (const ModListSource &source : m_ModSources) {
@@ -397,8 +450,9 @@ void ModMenuModel::RefreshMods() {
     const int count = m_Context.GetModCount();
     std::vector<ModMenuModSummary> mods;
     std::vector<ModListSource> sources;
-    mods.reserve(static_cast<std::size_t>(std::max(count, 0)));
+    mods.reserve(static_cast<std::size_t>(std::max(count, 0)) + (hostAvailable ? 1u : 0u));
     sources.reserve(static_cast<std::size_t>(std::max(count, 0)));
+    bool hostInserted = false;
     for (int index = 0; index < count; ++index) {
         IMod *mod = m_Context.GetMod(index);
         const ModMenuOwner owner = MakeOwner(mod);
@@ -412,11 +466,20 @@ void ModMenuModel::RefreshMods() {
             summary.name = owner.id;
         mods.push_back(std::move(summary));
         sources.push_back({mod, owner.registration, owner.contentGeneration});
+
+        // Present Ballance Player immediately after the built-in BML entry.
+        if (hostAvailable && !hostInserted && owner.id == "BML") {
+            mods.push_back({m_PlayerHost.GetOwner(), m_PlayerHost.GetDisplayName()});
+            hostInserted = true;
+        }
     }
+    if (hostAvailable && !hostInserted)
+        mods.push_back({m_PlayerHost.GetOwner(), m_PlayerHost.GetDisplayName()});
 
     m_Mods = std::move(mods);
     m_ModSources = std::move(sources);
     m_ObservedModRegistryRevision = registryRevision;
+    m_ObservedHostAvailable = hostAvailable;
 }
 
 bool ModMenuModel::Apply() {
@@ -426,6 +489,28 @@ bool ModMenuModel::Apply() {
         return !m_Session.IsDirty();
     }
     const ModMenuEditBatch &batch = prepared->GetBatch();
+
+    if (batch.owner.id == PlayerHostBridge::HostOwnerId) {
+        if (!IsHostOwner(batch.owner)) {
+            m_Error = "BallancePlayer host interface is no longer available.";
+            SynchronizeSelected(true);
+            return false;
+        }
+        std::uint64_t newValueRevision = 0;
+        std::string error;
+        if (!m_PlayerHost.ApplyEdits(batch, newValueRevision, error)) {
+            m_Error = std::move(error);
+            SynchronizeSelected(true);
+            return false;
+        }
+        m_Session.AcceptEdits(std::move(*prepared), newValueRevision);
+        if (m_SelectedStamp)
+            m_SelectedStamp->valueRevision = newValueRevision;
+        // Refresh descriptions / restart-pending indicators after saving.
+        SynchronizeSelected(true);
+        m_Error.clear();
+        return true;
+    }
 
     IMod *mod = m_Context.FindMod(batch.owner.id.c_str());
     if (!mod || MakeOwner(mod) != batch.owner) {

@@ -20,13 +20,18 @@ add_library(BehaviorCAbiCompile OBJECT BehaviorCAbiCompile.c)
 target_include_directories(BehaviorCAbiCompile PRIVATE "${BML_INCLUDE_DIR}")
 set_target_properties(BehaviorCAbiCompile PROPERTIES FOLDER "Tests")
 
+add_library(PlayerHostCAbiCompile OBJECT PlayerHostCAbiCompile.c)
+target_include_directories(PlayerHostCAbiCompile PRIVATE "${BML_SOURCE_DIR}")
+set_target_properties(PlayerHostCAbiCompile PROPERTIES FOLDER "Tests")
+
 if (MSVC)
     foreach(BML_ADVERSE_ABI_TARGET IN ITEMS
             ImcCAbiCompile
             BmlCAbiCompile
             CommandCppAbiCompile
             DataShareCppAbiCompile
-            BehaviorCAbiCompile)
+            BehaviorCAbiCompile
+            PlayerHostCAbiCompile)
         target_compile_options(${BML_ADVERSE_ABI_TARGET} PRIVATE /Gz /Zp1 /WX)
     endforeach()
 endif ()
