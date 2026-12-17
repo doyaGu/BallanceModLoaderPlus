@@ -3,6 +3,8 @@
 #include <vector>
 
 #include <BML/BMLAll.h>
+#include <BML/Behavior.hpp>
+#include "BallSwitch.h"
 
 MOD_EXPORT IMod *BMLEntry(IBML *bml);
 MOD_EXPORT void BMLExit(IMod *mod);
@@ -27,66 +29,38 @@ public:
     void OnProcess() override;
 
     void OnPostLoadLevel() override;
-    void OnStartLevel() override {
-        if (m_DualActive) {
-            m_BML->AddTimer(1ul, [this]() {
-                ResetDualBallMatrix();
-                PhysicalizeDualBall();
-            });
-        }
-    }
-
+    void OnStartLevel() override;
     void OnBallNavActive() override { m_BallNavActive = true; }
     void OnBallNavInactive() override { m_BallNavActive = false; }
-
-    void OnPostResetLevel() override {
-        if (m_DualActive) {
-            ReleaseDualBall();
-            m_DualBallType = 2;
-        }
-    }
-    void OnPostExitLevel() override {
-        if (m_DualActive) {
-            ReleaseDualBall();
-            ReleaseLevel();
-        }
-    }
-    void OnPostNextLevel() override {
-        if (m_DualActive) {
-            ReleaseDualBall();
-            ReleaseLevel();
-        }
-    }
-
-    void OnBallOff() override {
-        if (m_DualActive) {
-            int lifes;
-            m_Energy->GetElementValue(0, 1, &lifes);
-            m_BML->AddTimer(1000.0f, [this, lifes]() {
-                ReleaseDualBall();
-                if (lifes > 0) {
-                    ResetDualBallMatrix();
-                    PhysicalizeDualBall();
-                }
-            });
-        }
-    }
+    void OnPreResetLevel() override { CancelSwitch(); }
+    void OnPostResetLevel() override;
+    void OnPreExitLevel() override { CancelSwitch(); }
+    void OnPreNextLevel() override { CancelSwitch(); }
+    void OnPreEndLevel() override { CancelSwitch(); }
+    void OnPostExitLevel() override { ReleaseLevel(); }
+    void OnPostNextLevel() override { ReleaseLevel(); }
+    void OnPostEndLevel() override { ReleaseLevel(); }
+    void OnUnload() override;
+    void OnBallOff() override;
 
 private:
     void OnEditScript_Gameplay_Ingame(CKBehavior *script);
-
-    int GetCurrentSector();
+    bool ValidType(int type) const;
     int GetCurrentBallType();
-    void ReleaseDualBall();
-
-    void PhysicalizeDualBall();
-    void ResetDualBallMatrix();
+    bool ReleaseDualBall();
+    bool PhysicalizeDualBall();
+    bool ResetDualBallMatrix();
     void ReleaseLevel();
+    void CancelSwitch();
+    void ResumeCamera();
+    bool TransformBalls();
+    BallSwitch m_Switch;
+    CK_ID m_SwitchBall = 0;
+    VxVector m_From, m_To, m_CameraPosition;
 
     IProperty *m_SwitchKey = nullptr;
     bool m_DualActive = false;
     bool m_BallNavActive = false;
-    float m_SwitchProgress = 0.0f;
 
     std::vector<CK3dObject *> m_Balls;
     std::vector<CK3dObject *> m_DualBalls;
@@ -107,13 +81,14 @@ private:
     CKGroup *m_DepthTestCubes = nullptr;
 
     CK3dEntity *m_CamTarget = nullptr;
-    CK3dEntity *m_CamMF = nullptr;
     CK3dEntity *m_CamPos = nullptr;
     CKTargetCamera *m_InGameCam = nullptr;
 
-    CKBehavior *m_SetNewBall = nullptr;
-    CKBehavior *m_DynamicPos = nullptr;
-    CKBehavior *m_DeactivateBall = nullptr;
-    CKParameter *m_CurTrafo = nullptr;
-    CKParameter *m_NearestTrafo = nullptr;
+    BML::Behavior::Session m_Behaviors;
+    BML::Behavior::LiveNode m_SetNewBall;
+    BML::Behavior::LiveNode m_DynamicPos;
+    BML::Behavior::LiveNode m_PhysicsNewBall;
+    BML::Behavior::LiveNode m_DeactivateBall;
+    BML::Behavior::LiveSlot m_CurTrafo;
+    BML::Behavior::LiveSlot m_NearestTrafo;
 };
