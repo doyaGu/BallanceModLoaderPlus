@@ -16,6 +16,10 @@ protected:
         auto sr = hud.m_Window.AddVStack("sr", AnchorPoint::BottomLeft);
         value = sr->AddChildNamed("value", "  00:00:00.000");
         hud.m_SRElement = sr;
+        fps = hud.m_Window.AddText("fps", "FPS: 60", AnchorPoint::TopLeft);
+        hud.m_FPSElement = fps;
+        hud.m_FPSCounter = FpsCounter(1);
+        hud.SetFPSUpdateFrequency(3);
     }
 
     void TearDown() override {
@@ -30,7 +34,26 @@ protected:
 
     HUDRuntime hud;
     std::shared_ptr<HUDText> value;
+    std::shared_ptr<HUDText> fps;
 };
+
+TEST_F(HUDRuntimeTest, ShowsLatestHiddenFpsSampleBeforeNextSamplingInterval) {
+    Frame(0);
+    ASSERT_STREQ("FPS: 60", fps->GetText());
+    hud.ShowFPS(false);
+    ImGui::GetIO().DeltaTime = 1.0f / 32;
+    Frame(0);
+    Frame(0);
+    ASSERT_STREQ("FPS: 60", fps->GetText());
+
+    hud.ShowFPS(true);
+    ImGui::GetIO().DeltaTime = 1.0f / 64;
+    Frame(0);
+    EXPECT_STREQ("FPS: 32", fps->GetText());
+    Frame(0);
+    Frame(0);
+    EXPECT_STREQ("FPS: 64", fps->GetText());
+}
 
 TEST_F(HUDRuntimeTest, ShowsElapsedTimeOnFirstVisibleFrameWhilePaused) {
     hud.StartSRTimer();

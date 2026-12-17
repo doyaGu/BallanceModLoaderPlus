@@ -27,7 +27,7 @@ private:
     uint32_t m_UpdateFrequency;               // How often to update the average
     float m_CurrentAverageFps;                // Current average FPS
     mutable char m_FormattedFps[16] = {};     // Formatted FPS string
-    int m_LastFpsInt = 60;                    // Last integer FPS used for string
+    mutable int m_LastFpsInt = -1;            // No formatted sample yet
     bool m_Dirty = true;                      // Whether formatted FPS changed since last clear
 
     void RecalculateAverage();

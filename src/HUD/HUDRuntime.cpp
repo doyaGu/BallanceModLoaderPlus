@@ -144,8 +144,6 @@ void HUDRuntime::OnProcess(float frameDeltaSeconds, float gameDeltaMilliseconds)
     UpdateCheatState(m_BML && m_BML->IsCheatEnabled());
     UpdateTimerDisplay();
 
-    if (m_FPSCounter.IsDirty()) m_FPSCounter.ClearDirty();
-
     m_Window.OnProcess();
     m_Window.Render();
 }
@@ -241,6 +239,7 @@ void HUDRuntime::UpdateTimerDisplay() {
             if (m_FPSElement->IsVisible() &&
                 (m_FPSCounter.IsDirty() || std::strlen(textElement->GetText()) == 0)) {
                 textElement->SetText(m_FPSCounter.GetFormattedFps());
+                m_FPSCounter.ClearDirty();
             }
         }
     }
