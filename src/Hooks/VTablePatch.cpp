@@ -1,16 +1,52 @@
 #include "Hooks/VTablePatch.h"
-
-#include <cassert>
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <Windows.h>
+#include "Hooks/VTablePatchWin32PageQuery.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <limits>
 
 namespace {
+#ifdef BML_TEST
+    thread_local const VTablePatchTestHooks *g_TestHooks = nullptr;
+#endif
+
+    bool QueryPage(const void *address, BML::Hooks::Win32PageInfo &page) {
+#ifdef BML_TEST
+        if (g_TestHooks && g_TestHooks->Query) {
+            VTablePatchTestRegion injected{};
+            bool ok = false;
+            if (g_TestHooks->Query(address, injected, ok)) {
+                if (!ok)
+                    return false;
+                page.BaseAddress = injected.Begin;
+                page.RegionEnd = injected.End;
+                page.AllocationBase = injected.AllocationBase;
+                page.State = injected.Committed ? MEM_COMMIT : MEM_RESERVE;
+                page.Protect = static_cast<DWORD>(injected.Protection);
+                return true;
+            }
+        }
+#endif
+        return BML::Hooks::QueryWin32Page(address, page);
+    }
+
+    bool ChangeProtection(void *address, std::size_t size, DWORD protection, DWORD &oldProtection) {
+#ifdef BML_TEST
+        if (g_TestHooks && g_TestHooks->Protect) {
+            bool ok = false;
+            if (g_TestHooks->Protect(address, size, static_cast<int>(protection), ok)) {
+                if (ok) {
+                    BML::Hooks::Win32PageInfo page{};
+                    oldProtection = QueryPage(address, page) ? page.Protect : PAGE_READONLY;
+                }
+                return ok;
+            }
+        }
+#endif
+        return ::VirtualProtect(address, size, protection, &oldProtection) != FALSE;
+    }
+
     bool IsReadableProtection(DWORD protection) {
         if ((protection & (PAGE_GUARD | PAGE_NOACCESS)) != 0)
             return false;
@@ -54,19 +90,15 @@ namespace {
 
         std::uintptr_t cursor = begin;
         while (cursor < end) {
-            MEMORY_BASIC_INFORMATION memory = {};
-            if (::VirtualQuery(reinterpret_cast<const void *>(cursor), &memory, sizeof(memory)) == 0 ||
-                memory.State != MEM_COMMIT || !IsReadableProtection(memory.Protect)) {
+            BML::Hooks::Win32PageInfo page = {};
+            if (!QueryPage(reinterpret_cast<const void *>(cursor), page) ||
+                page.State != MEM_COMMIT || !IsReadableProtection(page.Protect)) {
                 return false;
             }
 
-            const std::uintptr_t regionBegin = reinterpret_cast<std::uintptr_t>(memory.BaseAddress);
-            if (memory.RegionSize > (std::numeric_limits<std::uintptr_t>::max)() - regionBegin)
+            if (page.RegionEnd <= cursor)
                 return false;
-            const std::uintptr_t regionEnd = regionBegin + memory.RegionSize;
-            if (regionEnd <= cursor)
-                return false;
-            cursor = (std::min)(regionEnd, end);
+            cursor = (std::min)(page.RegionEnd, end);
         }
 
         return true;
@@ -76,9 +108,9 @@ namespace {
         if (!address)
             return false;
 
-        MEMORY_BASIC_INFORMATION memory = {};
-        return ::VirtualQuery(address, &memory, sizeof(memory)) != 0 &&
-               memory.State == MEM_COMMIT && IsExecutableProtection(memory.Protect);
+        BML::Hooks::Win32PageInfo page = {};
+        return QueryPage(address, page) &&
+               page.State == MEM_COMMIT && IsExecutableProtection(page.Protect);
     }
 
     bool HasUniformProtection(const void *address, std::size_t size) {
@@ -90,8 +122,8 @@ namespace {
             return false;
         const std::uintptr_t end = begin + size;
 
-        MEMORY_BASIC_INFORMATION first = {};
-        if (::VirtualQuery(address, &first, sizeof(first)) == 0 || first.State != MEM_COMMIT ||
+        BML::Hooks::Win32PageInfo first = {};
+        if (!QueryPage(address, first) || first.State != MEM_COMMIT ||
             !IsReadableProtection(first.Protect)) {
             return false;
         }
@@ -100,20 +132,16 @@ namespace {
         const DWORD protection = first.Protect;
         std::uintptr_t cursor = begin;
         while (cursor < end) {
-            MEMORY_BASIC_INFORMATION memory = {};
-            if (::VirtualQuery(reinterpret_cast<const void *>(cursor), &memory, sizeof(memory)) == 0 ||
-                memory.State != MEM_COMMIT || memory.AllocationBase != allocationBase ||
-                memory.Protect != protection || !IsReadableProtection(memory.Protect)) {
+            BML::Hooks::Win32PageInfo page = {};
+            if (!QueryPage(reinterpret_cast<const void *>(cursor), page) ||
+                page.State != MEM_COMMIT || page.AllocationBase != allocationBase ||
+                page.Protect != protection || !IsReadableProtection(page.Protect)) {
                 return false;
             }
 
-            const std::uintptr_t regionBegin = reinterpret_cast<std::uintptr_t>(memory.BaseAddress);
-            if (memory.RegionSize > (std::numeric_limits<std::uintptr_t>::max)() - regionBegin)
+            if (page.RegionEnd <= cursor)
                 return false;
-            const std::uintptr_t regionEnd = regionBegin + memory.RegionSize;
-            if (regionEnd <= cursor)
-                return false;
-            cursor = (std::min)(regionEnd, end);
+            cursor = (std::min)(page.RegionEnd, end);
         }
 
         return true;
@@ -126,6 +154,17 @@ namespace {
         return result;
     }
 }
+
+#ifdef BML_TEST
+ScopedVTablePatchTestHooks::ScopedVTablePatchTestHooks(const VTablePatchTestHooks &hooks)
+    : m_Previous(g_TestHooks), m_Current(hooks) {
+    g_TestHooks = &m_Current;
+}
+
+ScopedVTablePatchTestHooks::~ScopedVTablePatchTestHooks() {
+    g_TestHooks = m_Previous;
+}
+#endif
 
 VTablePatch::~VTablePatch() {
     assert(!IsInstalled());
@@ -194,12 +233,13 @@ VTablePatchResult VTablePatch::Install(void *instance, const Request *requests, 
     }
 
     DWORD originalProtection = 0;
-    if (!::VirtualProtect(region, regionSize, PAGE_EXECUTE_READWRITE, &originalProtection))
+    if (!ChangeProtection(region, regionSize, PAGE_EXECUTE_READWRITE, originalProtection))
         return MakeResult(VTablePatchError::ProtectionChangeFailed);
 
     for (std::size_t i = 0; i < entries.size(); ++i) {
         if (vtable[entries[i].Slot] != entries[i].Original) {
-            const bool restored = ::VirtualProtect(region, regionSize, originalProtection, &originalProtection) != FALSE;
+            DWORD ignored = 0;
+            const bool restored = ChangeProtection(region, regionSize, originalProtection, ignored);
             return MakeResult(restored ? VTablePatchError::SlotChanged :
                                          VTablePatchError::ProtectionRestoreFailed,
                               i);
@@ -210,10 +250,10 @@ VTablePatchResult VTablePatch::Install(void *instance, const Request *requests, 
         vtable[entry.Slot] = entry.Replacement;
 
     DWORD writableProtection = 0;
-    if (!::VirtualProtect(region, regionSize, originalProtection, &writableProtection)) {
+    if (!ChangeProtection(region, regionSize, originalProtection, writableProtection)) {
         for (const Entry &entry : entries)
             vtable[entry.Slot] = entry.Original;
-        ::VirtualProtect(region, regionSize, originalProtection, &writableProtection);
+        (void)ChangeProtection(region, regionSize, originalProtection, writableProtection);
         return MakeResult(VTablePatchError::ProtectionRestoreFailed);
     }
 
@@ -248,7 +288,7 @@ VTablePatchResult VTablePatch::Remove() {
     }
 
     DWORD originalProtection = 0;
-    if (!::VirtualProtect(m_Region, m_RegionSize, PAGE_EXECUTE_READWRITE, &originalProtection))
+    if (!ChangeProtection(m_Region, m_RegionSize, PAGE_EXECUTE_READWRITE, originalProtection))
         return MakeResult(VTablePatchError::ProtectionChangeFailed);
 
     for (std::size_t i = 0; i < m_Entries.size(); ++i) {
@@ -261,7 +301,7 @@ VTablePatchResult VTablePatch::Remove() {
     }
 
     DWORD writableProtection = 0;
-    const bool restored = ::VirtualProtect(m_Region, m_RegionSize, originalProtection, &writableProtection) != FALSE;
+    const bool restored = ChangeProtection(m_Region, m_RegionSize, originalProtection, writableProtection);
     Clear();
     if (!restored)
         return MakeResult(VTablePatchError::ProtectionRestoreFailed);
