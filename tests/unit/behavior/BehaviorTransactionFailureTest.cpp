@@ -14,7 +14,7 @@ CKBehavior *foreignParent = nullptr;
 
 class FailingRegistry final : public std::pmr::memory_resource {
 public:
-    bool FailNext = true;
+    bool FailNext = false;
     unsigned Failures = 0;
 private:
     void *do_allocate(std::size_t bytes, std::size_t alignment) override {
@@ -193,6 +193,9 @@ TEST_F(BehaviorTransactionFailure, RegistryAllocationFailureLeavesGraphAndPatchK
     Node child;
     ASSERT_TRUE(editor.AddGraph(edit, "child", 0, child));
     Patch patch;
+    // MSVC debug iterators can allocate a container proxy during construction.
+    // Inject only at publication, after the editor and operation list exist.
+    registry.FailNext = true;
     const Status failed = editor.Apply(edit, patch);
     EXPECT_EQ(registry.Failures, 1u);
     EXPECT_EQ(failed.CkError, CKERR_OUTOFMEMORY);
