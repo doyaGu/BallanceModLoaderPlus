@@ -124,6 +124,32 @@ struct ScriptDevAction {
     std::string ModId;
     ScriptModReloadOptions ReloadOptions;
     bool WatchEnabled = false;
+
+    static bool ParseReload(const std::vector<std::string> &args, ScriptDevAction &action) {
+        action = {};
+        size_t i = 2;
+        if (i < args.size() && args[i] == "--id") {
+            if (++i == args.size() || args[i].empty())
+                return false;
+            action.ModId = args[i++];
+        } else if (i < args.size() && !args[i].empty() && args[i][0] != '-') {
+            if (args[i] != "all")
+                action.ModId = args[i];
+            ++i;
+        }
+        if (action.ModId.empty())
+            action.Kind = ScriptDevActionKind::ReloadAll;
+        auto &options = action.ReloadOptions;
+        for (; i < args.size(); ++i) {
+            if (args[i] == "--dry-run")
+                options.DryRun = true;
+            else if (args[i] == "--check-state")
+                options.CheckStateHooks = true;
+            else
+                return false;
+        }
+        return !options.CheckStateHooks || options.DryRun;
+    }
 };
 
 class ScriptDevToolsService final : public Bui::Window {

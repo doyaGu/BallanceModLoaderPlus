@@ -1437,27 +1437,10 @@ std::vector<std::string> ScriptDevToolsService::HandleCommand(const std::vector<
         return FormatResources(args[2]);
     }
     if (command == "reload") {
-        ScriptModReloadOptions options;
-        std::string target = "all";
-        size_t optionStart = 2;
-        if (args.size() >= 3 && !args[2].empty() && args[2][0] != '-') {
-            target = args[2];
-            optionStart = 3;
-        }
-        for (size_t i = optionStart; i < args.size(); ++i) {
-            if (args[i] == "--dry-run")
-                options.DryRun = true;
-            else if (args[i] == "--check-state")
-                options.CheckStateHooks = true;
-            else
-                return {"Usage: script reload [id|all] [--dry-run] [--check-state]"};
-        }
-        if (options.CheckStateHooks && !options.DryRun)
-            return {"Usage: script reload [id|all] --dry-run --check-state"};
         ScriptDevAction action;
-        action.Kind = target == "all" ? ScriptDevActionKind::ReloadAll : ScriptDevActionKind::Reload;
-        action.ModId = target == "all" ? "" : target;
-        action.ReloadOptions = options;
+        if (!ScriptDevAction::ParseReload(args, action))
+            return {"Usage: script reload [id|all|--id <id>] [--dry-run [--check-state]]"};
+        const auto &options = action.ReloadOptions;
         EnqueueAction(action);
         return {options.DryRun ? "Queued script reload dry-run request." : "Queued script reload request."};
     }
@@ -1503,7 +1486,9 @@ std::vector<std::string> ScriptDevToolsService::CompleteCommand(const std::vecto
         return GetScriptModIds();
     }
     if (args.size() == 3 && args[1] == "reload" && !args[2].empty() && args[2][0] == '-')
-        return {"--dry-run", "--check-state"};
+        return {"--id", "--dry-run", "--check-state"};
+    if (args.size() == 4 && args[1] == "reload" && args[2] == "--id")
+        return GetScriptModIds();
     if (args.size() == 3 && args[1] == "reload") {
         std::vector<std::string> ids = {"all"};
         std::vector<std::string> modIds = GetScriptModIds();

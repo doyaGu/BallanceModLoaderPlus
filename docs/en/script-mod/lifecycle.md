@@ -82,6 +82,7 @@ new mod or rebuild the dependency graph.
 ```text
 script reload all
 script reload <id>
+script reload --id <id>        # literal ID, including all or a leading dash
 script reload <id> --dry-run
 script reload <id> --dry-run --check-state
 script watch on

@@ -109,6 +109,7 @@ PRE_LOAD_LEVEL -> POST_LOAD_LEVEL -> START_LEVEL
 ```text
 script reload                  # 重载全部脚本 mod
 script reload <id>             # 重载一个脚本 mod
+script reload --id <id>        # 按原样指定 ID，包括 all 或以短横线开头的名称
 script reload <id> --dry-run
 script reload <id> --dry-run --check-state
 script diag <id>

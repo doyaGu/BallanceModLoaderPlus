@@ -1,6 +1,7 @@
 #include "AngelScript/ScriptAvailabilityLogLimiter.h"
 #include "AngelScript/ScriptModRuntime.h"
 #include "AngelScript/ScriptPreflight.h"
+#include "AngelScript/ScriptDevToolsService.h"
 
 #include <gtest/gtest.h>
 
@@ -9,6 +10,26 @@
 
 namespace BML {
 namespace {
+
+TEST(ScriptReloadCommandTest, DistinguishesLiteralIdsFromAllAndOptions) {
+    ScriptDevAction action;
+    ASSERT_TRUE(ScriptDevAction::ParseReload({"script", "reload"}, action));
+    EXPECT_EQ(action.Kind, ScriptDevActionKind::ReloadAll);
+    ASSERT_TRUE(ScriptDevAction::ParseReload({"script", "reload", "all"}, action));
+    EXPECT_EQ(action.Kind, ScriptDevActionKind::ReloadAll);
+    for (const char *id : {"all", "-x", "--dry-run"}) {
+        ASSERT_TRUE(ScriptDevAction::ParseReload({"script", "reload", "--id", id}, action));
+        EXPECT_EQ(action.Kind, ScriptDevActionKind::Reload);
+        EXPECT_EQ(action.ModId, id);
+        EXPECT_FALSE(action.ReloadOptions.DryRun);
+    }
+    ASSERT_TRUE(ScriptDevAction::ParseReload({"script", "reload", "foo", "--dry-run", "--check-state"}, action));
+    EXPECT_EQ(action.ModId, "foo");
+    EXPECT_TRUE(action.ReloadOptions.CheckStateHooks);
+    EXPECT_FALSE(ScriptDevAction::ParseReload({"script", "reload", "--id"}, action));
+    EXPECT_FALSE(ScriptDevAction::ParseReload({"script", "reload", "--id", ""}, action));
+    EXPECT_FALSE(ScriptDevAction::ParseReload({"script", "reload", "foo", "--check-state"}, action));
+}
 
 TEST(CKAngelScriptAdapterTest, SupportsOnlyVerifiedHostVersions) {
     EXPECT_FALSE(CKAngelScriptAdapter::IsCompatibleApiVersion(7));
