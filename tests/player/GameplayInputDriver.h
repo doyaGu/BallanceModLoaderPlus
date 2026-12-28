@@ -10,6 +10,7 @@ namespace BML::PlayerTest {
 // Navigation script reads, so scenarios and the pilot both speak in it.
 enum GameplayKey : std::uint32_t {
     GameplayKeyNone = 0,
+    GameplayKeyStone = 1u << 4,
     GameplayKeyLeft = 1u << 0,
     GameplayKeyRight = 1u << 1,
     GameplayKeyUp = 1u << 2,

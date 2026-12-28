@@ -20,11 +20,12 @@ struct DirectionKey {
     int VirtualKey;
 };
 
-constexpr std::array<DirectionKey, 4> kDirectionKeys{{
+constexpr std::array<DirectionKey, 5> kDirectionKeys{{
     {GameplayKeyLeft, CKKEY_LEFT, VK_LEFT},
     {GameplayKeyRight, CKKEY_RIGHT, VK_RIGHT},
     {GameplayKeyUp, CKKEY_UP, VK_UP},
     {GameplayKeyDown, CKKEY_DOWN, VK_DOWN},
+    {GameplayKeyStone, CKKEY_P, 'P'},
 }};
 
 } // namespace
@@ -83,7 +84,7 @@ void GameplayInputDriver::SetEnabled(bool enabled) noexcept {
 
 void GameplayInputDriver::SetMask(std::uint32_t mask) noexcept {
     m_RequestedMask = mask &
-        (GameplayKeyLeft | GameplayKeyRight | GameplayKeyUp | GameplayKeyDown);
+        (GameplayKeyLeft | GameplayKeyRight | GameplayKeyUp | GameplayKeyDown | GameplayKeyStone);
 }
 
 CKERROR __fastcall GameplayInputDriver::PreProcessHook(

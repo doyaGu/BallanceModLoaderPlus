@@ -474,12 +474,23 @@ void DebugUtilities::OnEditScript_Gameplay_Ingame(CKBehavior *script) {
     CKBehavior *newBall = FindFirstBB(ballMgr, "New Ball");
     m_PhysicsNewBall = FindFirstBB(newBall, "physicalize new Ball");
 
-    CKBehavior *trafoMgr = FindFirstBB(script, "Trafo Manager");
-    m_SetNewBall = FindFirstBB(trafoMgr, "set new Ball");
-    CKBehavior *sop = FindFirstBB(m_SetNewBall, "Switch On Parameter");
-    m_CurTrafo = sop->GetInputParameter(0)->GetDirectSource();
+    BindTransformation(script);
     m_CurLevel = m_BML->GetArrayByName("CurrentLevel");
     m_IngameParam = m_BML->GetArrayByName("IngameParameter");
+}
+
+void DebugUtilities::OnPostStartMenu() {
+    // Refresh only the replaced slots. Do not reinstall navigation links.
+    if (auto *script = m_BML->GetScriptByName("Gameplay_Ingame"))
+        BindTransformation(script);
+}
+
+void DebugUtilities::BindTransformation(CKBehavior *script) {
+    auto *manager = FindFirstBB(script, "Trafo Manager");
+    m_SetNewBall = manager ? FindFirstBB(manager, "set new Ball") : nullptr;
+    auto *sop = m_SetNewBall ? FindFirstBB(m_SetNewBall, "Switch On Parameter") : nullptr;
+    auto *pin = sop && sop->GetInputParameterCount() ? sop->GetInputParameter(0) : nullptr;
+    m_CurTrafo = pin ? pin->GetDirectSource() : nullptr;
 }
 
 void DebugUtilities::OnEditScript_Gameplay_Events(CKBehavior *script) {
@@ -496,7 +507,7 @@ void DebugUtilities::OnProcess_Suicide() {
 }
 
 void DebugUtilities::OnProcess_ChangeBall() {
-    if (m_ChangeBallCd != 0) {
+    if (!m_SetNewBall || !m_CurTrafo || m_ChangeBallCd != 0) {
         return;
     }
 

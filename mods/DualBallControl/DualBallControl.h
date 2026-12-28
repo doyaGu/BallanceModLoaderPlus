@@ -26,6 +26,7 @@ public:
     void OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName, CK_CLASSID filterClass,
                       CKBOOL addToScene, CKBOOL reuseMeshes, CKBOOL reuseMaterials, CKBOOL dynamic,
                       XObjectArray *objArray, CKObject *masterObj) override;
+    void OnPostStartMenu() override;
     void OnLoadScript(const char *filename, CKBehavior *script) override;
 
     void OnProcess() override;

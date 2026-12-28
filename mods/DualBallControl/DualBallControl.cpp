@@ -4,8 +4,12 @@
 namespace {
 bool RunPhysics(const BML::Behavior::Session &session, const BML::Behavior::Blocks::Physicalize::Options &options,
                 int input) {
+    // Physicalize also requires an owner for its lifecycle callback.
+    const auto owner = session.Reference(options.Target);
+    if (!owner)
+        return false;
     const auto block = BML::Behavior::Blocks::Physicalize::Make(session, options);
-    return block && block.Value().Call(BML::Behavior::Selector::At(input), BML::Behavior::Ignore());
+    return block && block.Value().Call(owner.Value(), BML::Behavior::Selector::At(input), BML::Behavior::Ignore());
 }
 
 bool Unphysicalize(const BML::Behavior::Session &session, CK3dEntity *target) {
@@ -147,6 +151,12 @@ void DualBallControl::OnLoadObject(const char *filename, CKBOOL isMap, const cha
         m_CamPos = {m_Behaviors, m_BML->Get3dEntityByName("Cam_Pos")};
         m_InGameCam = {m_Behaviors, m_BML->GetTargetCameraByName("InGameCam")};
     }
+}
+
+void DualBallControl::OnPostStartMenu() {
+    // Ball registration may replace the transformation slots after LoadScript.
+    if (auto *script = m_BML->GetScriptByName("Gameplay_Ingame"))
+        OnEditScript_Gameplay_Ingame(script);
 }
 
 void DualBallControl::OnLoadScript(const char *filename, CKBehavior *script) {

@@ -123,6 +123,12 @@ bml_add_player_test(RejectedEntryInspectorTest
         RejectedEntryInspectorTest.cpp
 )
 
+bml_add_player_test(BallControlTest
+        BallControlTest.cpp
+        GameplayInputDriver.cpp
+        ${BML_PLAYER_PROBE_SOURCES}
+)
+
 # A real Native Mod consumer for the public C++ authoring facades. The ordinary
 # Player runner covers registration, dispatch, shared data, and cleanup; the UI
 # mod-menu scenario additionally enters and draws the contributed page.
