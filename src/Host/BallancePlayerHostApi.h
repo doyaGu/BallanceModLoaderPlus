@@ -44,15 +44,15 @@ extern "C" {
 
 #define BP_HOST_ENTRY_SYMBOL       "BP_GetHostInterface"
 
-#define BP_HOST_INTERFACE_ID       "ballance-player.host"
+#define BP_HOST_INTERFACE_ID       "player.host"
 #define BP_HOST_INTERFACE_MAJOR    1
 #define BP_HOST_INTERFACE_MINOR    0
 
-#define BP_CONFIG_INTERFACE_ID     "ballance-player.config"
+#define BP_CONFIG_INTERFACE_ID     "player.config"
 #define BP_CONFIG_INTERFACE_MAJOR  1
 #define BP_CONFIG_INTERFACE_MINOR  0
 
-#define BP_DISPLAY_INTERFACE_ID    "ballance-player.display"
+#define BP_DISPLAY_INTERFACE_ID    "player.display"
 #define BP_DISPLAY_INTERFACE_MAJOR 1
 #define BP_DISPLAY_INTERFACE_MINOR 0
 
@@ -107,7 +107,7 @@ BP_HOST_EXPORT bp_int32_t BP_CDECL BP_GetHostInterface(
     const void **outInterface);
 
 /* ============================================================================
- * 1. ballance-player.host (v1.0)
+ * 1. player.host (v1.0)
  * ============================================================================ */
 
 typedef enum BP_HostCapability {
@@ -196,10 +196,19 @@ typedef struct BP_HostInterface {
     /* Schedules graceful shutdown and relaunch after releasing the instance mutex.
      * Returns BP_ERROR_BUSY if a restart is already scheduled. */
     bp_int32_t (BP_CDECL *RequestRestart)(const BP_RestartRequest *request);
+    /* Static UTF-8 JSON from .bphost. Installation state is main-thread only. */
+    const char *(BP_CDECL *GetCapabilities)(void);
+    bp_int32_t (BP_CDECL *HasInstallationLock)(void);
+    /* Main thread. Step returns BP_ERROR_BUSY to keep pumping events without
+       advancing CK. NotifyExit runs once, before engine shutdown. */
+    bp_int32_t (BP_CDECL *RegisterCleanup)(void *owner,
+        bp_int32_t (BP_CDECL *step)(void *), void (BP_CDECL *notifyExit)(void *));
+    bp_int32_t (BP_CDECL *CompleteCleanup)(void *owner);
 } BP_HostInterface;
+#define BP_HOST_INTERFACE_1_0_SIZE BP_STRUCT_END(BP_HostInterface, CompleteCleanup)
 
 /* ============================================================================
- * 2. ballance-player.config (v1.0)
+ * 2. player.config (v1.0)
  * ============================================================================ */
 
 typedef enum BP_ValueType {
@@ -226,7 +235,7 @@ typedef enum BP_SettingFlags {
     BP_SETTING_ONE_SHOT          = 1u << 3, /* Auto-reset after next startup (ManualSetup) */
     BP_SETTING_HAS_RANGE         = 1u << 4, /* MinIntValue / MaxIntValue are valid */
     BP_SETTING_READ_ONLY         = 1u << 5, /* Cannot be modified via Config::ApplyEdits */
-    BP_SETTING_DISPLAY_COUPLED   = 1u << 6, /* Prefer ballance-player.display for UX */
+    BP_SETTING_DISPLAY_COUPLED   = 1u << 6, /* Prefer player.display for UX */
     BP_SETTING_FLAGS_FORCE_32BIT = 0x7fffffff
 } BP_SettingFlags;
 
@@ -392,7 +401,7 @@ typedef struct BP_ConfigInterface {
 } BP_ConfigInterface;
 
 /* ============================================================================
- * 3. ballance-player.display (v1.0)
+ * 3. player.display (v1.0)
  * ============================================================================ */
 
 typedef enum BP_DisplayModeFilter {
@@ -405,6 +414,8 @@ typedef enum BP_DisplayModeFlags {
     BP_DISPLAY_MODE_NONE        = 0,
     BP_DISPLAY_MODE_WIDESCREEN  = 1u << 0, /* Aspect ratio != 4:3 */
     BP_DISPLAY_MODE_HIGH_RES    = 1u << 1, /* Width > 1600 */
+    /* Active driver and live dimensions/depth. ALL matches the native index,
+       DEDUP marks its group. A custom window need not match any entry. */
     BP_DISPLAY_MODE_CURRENT     = 1u << 2,
     BP_DISPLAY_MODE_FORCE_32BIT = 0x7fffffff
 } BP_DisplayModeFlags;
@@ -446,10 +457,10 @@ typedef struct BP_DisplayState {
     bp_uint64_t Revision;
     bp_int32_t Driver;           /* Active runtime driver */
     bp_int32_t PersistentDriver; /* Saved driver (may differ until restart) */
-    bp_int32_t NativeScreenMode;
-    bp_int32_t Width;
-    bp_int32_t Height;
-    bp_int32_t Bpp;
+    bp_int32_t NativeScreenMode; /* May be a desktop fallback for a custom window */
+    bp_int32_t Width;            /* Active dimensions, in logical window units on SDL */
+    bp_int32_t Height;           /* Use player.config for saved dimensions and depth */
+    bp_int32_t Bpp;              /* Resolved runtime color depth */
     bp_int32_t RefreshRate;
     bp_int32_t FullScreen;       /* Desired / persistent fullscreen state */
     bp_int32_t RenderFullScreen; /* Actual CKRenderContext::IsFullScreen() (0 during Alt+Tab suspend) */

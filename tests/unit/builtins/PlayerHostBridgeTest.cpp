@@ -400,6 +400,28 @@ namespace {
     };
 } // namespace
 
+// Resolve through the executable with names independent of the private header.
+extern "C" __declspec(dllexport) bp_int32_t BP_CDECL BP_GetHostInterface(
+    const char *id, bp_uint16_t major, const void **out) {
+    if (major != 1)
+        return BP_ERROR_VERSION_MISMATCH;
+    if (!std::strcmp(id, "player.host"))
+        *out = &kMockHost;
+    else if (!std::strcmp(id, "player.config"))
+        *out = &kMockConfig;
+    else if (!std::strcmp(id, "player.display"))
+        *out = &kMockDisplay;
+    else
+        return BP_ERROR_NOT_FOUND;
+    return BP_OK;
+}
+
+TEST(PlayerHostBridgeTest, DiscoversReleasedPlayerInterfaces) {
+    BallancePlayerBridge bridge;
+    ASSERT_TRUE(bridge.ConnectProcessHost());
+    EXPECT_TRUE(bridge.HasDisplay());
+}
+
 TEST(PlayerHostBridgeTest, GracefulDegradationWithoutHost) {
     BallancePlayerBridge bridge;
     EXPECT_FALSE(bridge.IsAvailable());
