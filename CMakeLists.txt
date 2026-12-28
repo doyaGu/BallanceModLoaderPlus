@@ -110,8 +110,8 @@ if (BML_ENABLE_ANGELSCRIPT)
         endif ()
         string(REGEX REPLACE ".*CKAS_API_VERSION[ \t]+([0-9]+).*" "\\1"
                 CKANGELSCRIPT_API_VERSION "${CKANGELSCRIPT_API_VERSION_LINE}")
-        if (NOT CKANGELSCRIPT_API_VERSION EQUAL 8)
-            message(FATAL_ERROR "BML script support requires CKAngelScript API 8 (v0.6.0)")
+        if (NOT CKANGELSCRIPT_API_VERSION MATCHES "^[89]$")
+            message(FATAL_ERROR "BML script support requires CKAngelScript API 8 or 9")
         endif ()
 
         file(STRINGS "${CKANGELSCRIPT_INCLUDE_DIR}/CKAngelScript.h"

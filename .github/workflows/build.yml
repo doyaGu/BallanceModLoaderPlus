@@ -19,8 +19,8 @@ env:
   BASE_BUILD_DIR: ${{ github.workspace }}\build
   BASE_DIST_DIR: ${{ github.workspace }}\dist
   VIRTOOLS_SDK_REF: 175bcb12d829c687359b90615be53524cdba0132
-  CKANGELSCRIPT_VERSION: v0.6.0
-  CKANGELSCRIPT_RELEASE_SHA256: 45d12655b9755b2415026e03d5db43e0c8f8c756f4196ef9a0ea064c12429217
+  CKANGELSCRIPT_VERSION: v0.7.0
+  CKANGELSCRIPT_RELEASE_SHA256: 094d218cad0984a3f5212d6616a262f5135c9977d1fac37d661b29d16a2ecf77
   ANGELSCRIPT_SDK_SHA256: f029bea4e52c360c750d3a805b80f9317d177241fadbc8f93845e38355d11287
 
 jobs:
@@ -57,7 +57,7 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:CKANGELSCRIPT_VERSION
-          $archive = "CKAngelScript-$version-Release.zip"
+          $archive = "CKAngelScript-$($version.TrimStart('v'))-virtools-windows-x86.zip"
           $url = "https://github.com/doyaGu/CKAngelScript/releases/download/$version/$archive"
           Invoke-WebRequest -Uri $url -OutFile $archive
           if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:CKANGELSCRIPT_RELEASE_SHA256) {

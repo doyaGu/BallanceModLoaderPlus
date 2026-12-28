@@ -108,10 +108,10 @@ bool CKAngelScriptAdapter::Refresh(CKContext *context) {
         g_GetStatusName = m_Api.GetStatusName;
 
         m_ApiVersion = m_Api.GetApiVersion();
-        if (m_ApiVersion != CKAS_API_VERSION) {
+        if (!IsCompatibleApiVersion(m_ApiVersion)) {
             std::ostringstream message;
             message << "CKAngelScript API version " << m_ApiVersion
-                    << " is incompatible with BML. Expected API " << CKAS_API_VERSION << ".";
+                    << " is incompatible with BML. Expected API 8 or 9.";
             SetUnavailable(State::IncompatibleApiVersion, message.str());
             return false;
         }

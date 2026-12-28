@@ -36,10 +36,10 @@ BML+ 是 Virtools CK2 使用的 32 位 Windows 插件。构建 Loader 需要：
 - CMake 3.14 或更新版本；
 - Python 3.10 或更新版本；
 - Virtools SDK 2.1；
-- 启用脚本支持时使用 Win32 版 [CKAngelScript v0.6.0](https://github.com/doyaGu/CKAngelScript/releases/tag/v0.6.0)（API 8，AngelScript 2.39.0）；
+- 启用脚本支持时使用 Win32 版 [CKAngelScript v0.7.0](https://github.com/doyaGu/CKAngelScript/releases/tag/v0.7.0)（API 9，AngelScript 2.39.0）；
 - 本仓库的全部 Git 子模块。
 
-解压 `CKAngelScript-v0.6.0-Release.zip`，将 `CKANGELSCRIPT_ROOT` 指向解压目录。升级时请使用新的
+解压 `CKAngelScript-0.7.0-virtools-windows-x86.zip`，将 `CKANGELSCRIPT_ROOT` 指向解压目录。升级时请使用新的
 构建目录，避免 CMake 沿用旧头文件路径。部署时同时更新 `BuildingBlocks` 中的
 `AngelScript.dll` 和 `BMLPlus.dll`。引擎版本不匹配时，BML+ 会停用脚本 Mod 并记录原因。
 

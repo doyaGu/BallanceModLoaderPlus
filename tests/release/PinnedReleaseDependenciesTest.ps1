@@ -29,11 +29,11 @@ Assert-ContainsLiteral `
     -Message 'The Virtools SDK checkout must use the reviewed commit SHA.'
 Assert-ContainsLiteral `
     -Text $buildYaml `
-    -Expected 'CKANGELSCRIPT_VERSION: v0.6.0' `
+    -Expected 'CKANGELSCRIPT_VERSION: v0.7.0' `
     -Message 'CKAngelScript must use the reviewed release.'
 Assert-ContainsLiteral `
     -Text $buildYaml `
-    -Expected 'CKANGELSCRIPT_RELEASE_SHA256: 45d12655b9755b2415026e03d5db43e0c8f8c756f4196ef9a0ea064c12429217' `
+    -Expected 'CKANGELSCRIPT_RELEASE_SHA256: 094d218cad0984a3f5212d6616a262f5135c9977d1fac37d661b29d16a2ecf77' `
     -Message 'CKAngelScript must use the reviewed release SHA-256 digest.'
 Assert-ContainsLiteral `
     -Text $buildYaml `

@@ -169,7 +169,7 @@ BML+ script mods require CKAngelScript.
 
 This package installs the matching AngelScript.dll into BuildingBlocks next to
 BMLPlus.dll. Keep the two DLLs together when deploying this release. BML script
-support requires AngelScript 2.39.0 and CKAngelScript API 8 with source-section
+support requires AngelScript 2.39.0 and CKAngelScript API 8 or 9 with source-section
 loading, object-handle arguments, script-array access,
 module import binding, module bytecode, transactional replacement, module graph,
 and module fingerprint features.
@@ -541,8 +541,8 @@ function Assert-CKAngelScriptRuntimeCompatible {
 
     $headerPath = Join-Path $RootDir 'include\CKAngelScript.h'
     $apiVersion = Get-CKAngelScriptHeaderApiVersion -HeaderPath $headerPath
-    if ($apiVersion -ne 8) {
-        throw "CKAngelScript API version $apiVersion is incompatible. BML script support requires API 8."
+    if ($apiVersion -notin 8, 9) {
+        throw "CKAngelScript API version $apiVersion is incompatible. BML script support requires API 8 or 9."
     }
 
     foreach ($feature in @(

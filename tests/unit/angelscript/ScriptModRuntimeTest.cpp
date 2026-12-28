@@ -10,6 +10,13 @@
 namespace BML {
 namespace {
 
+TEST(CKAngelScriptAdapterTest, SupportsOnlyVerifiedHostVersions) {
+    EXPECT_FALSE(CKAngelScriptAdapter::IsCompatibleApiVersion(7));
+    EXPECT_TRUE(CKAngelScriptAdapter::IsCompatibleApiVersion(8));
+    EXPECT_TRUE(CKAngelScriptAdapter::IsCompatibleApiVersion(9));
+    EXPECT_FALSE(CKAngelScriptAdapter::IsCompatibleApiVersion(10));
+}
+
 TEST(CKAngelScriptAdapterTest, RequiresMatchingAngelScriptRuntime) {
     EXPECT_TRUE(CKAngelScriptAdapter::IsCompatibleAngelScriptVersion("2.39.0"));
     EXPECT_TRUE(CKAngelScriptAdapter::IsCompatibleAngelScriptVersion("2.39.0 DEBUG"));
