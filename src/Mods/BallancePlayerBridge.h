@@ -26,6 +26,7 @@ struct PlayerDisplayModeOption {
 };
 
 struct PlayerDisplayDraft {
+    BP_DisplayState baseline{}; // Saved values and the revision at the start of editing.
     std::uint64_t observedRevision = 0;
     std::vector<PlayerDisplayDriverOption> drivers;
     std::vector<PlayerDisplayModeOption> modes;

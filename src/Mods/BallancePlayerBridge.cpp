@@ -601,7 +601,6 @@ void BallancePlayerBridge::ReloadModesForSelectedDriver(int preferredWidth,
 
     m_DisplayDraft.modes.reserve(modeCount);
     int exactMatch = -1;
-    int resMatch = -1;
     for (bp_uint32_t i = 0; i < modeCount; ++i) {
         BP_DisplayModeInfo info{};
         info.StructSize = sizeof(info);
@@ -619,33 +618,30 @@ void BallancePlayerBridge::ReloadModesForSelectedDriver(int preferredWidth,
         opt.label = FormatModeLabel(info);
 
         const int pos = static_cast<int>(m_DisplayDraft.modes.size());
-        if (opt.width == preferredWidth && opt.height == preferredHeight) {
-            if (resMatch < 0)
-                resMatch = pos;
-            if (opt.bpp == preferredBpp)
-                exactMatch = pos;
-        }
+        if (opt.width == preferredWidth && opt.height == preferredHeight && opt.bpp == preferredBpp)
+            exactMatch = pos;
         m_DisplayDraft.modes.push_back(std::move(opt));
     }
 
-    if (exactMatch >= 0)
-        m_DisplayDraft.selectedModePos = exactMatch;
-    else if (resMatch >= 0)
-        m_DisplayDraft.selectedModePos = resMatch;
-    else
-        m_DisplayDraft.selectedModePos = 0;
+    if (exactMatch < 0) {
+        // A custom window size need not correspond to any enumerated mode.
+        const auto &base = m_DisplayDraft.baseline;
+        PlayerDisplayModeOption placeholder;
+        placeholder.width = preferredWidth;
+        placeholder.height = preferredHeight;
+        placeholder.bpp = preferredBpp;
+        placeholder.label = driverIndex == base.PersistentDriver
+            ? std::to_string(preferredWidth) + "x" + std::to_string(preferredHeight) +
+              "x" + std::to_string(preferredBpp) + " (saved)"
+            : "Select a resolution";
+        exactMatch = static_cast<int>(m_DisplayDraft.modes.size());
+        m_DisplayDraft.modes.push_back(std::move(placeholder));
+    }
+    m_DisplayDraft.selectedModePos = exactMatch;
 }
 
 void BallancePlayerBridge::RevertGraphicsDraft() {
-    m_DisplayDraft.drivers.clear();
-    m_DisplayDraft.modes.clear();
-    m_DisplayDraft.selectedDriverPos = 0;
-    m_DisplayDraft.selectedModePos = 0;
-    m_DisplayDraft.fullscreen = false;
-    m_DisplayDraft.dirty = false;
-    m_DisplayDraft.statusMessage.clear();
-    m_DisplayDraft.errorMessage.clear();
-
+    m_DisplayDraft = {};
     if (!HasDisplay())
         return;
 
@@ -655,7 +651,27 @@ void BallancePlayerBridge::RevertGraphicsDraft() {
         return;
 
     m_DisplayDraft.observedRevision = state.Revision;
-    m_DisplayDraft.fullscreen = (state.FullScreen != 0);
+    auto &base = m_DisplayDraft.baseline;
+    auto read = [&](const char *key, bp_int32_t &value, bool boolean = false) {
+        bp_uint32_t index = 0;
+        BP_SettingState setting{};
+        setting.StructSize = sizeof(setting);
+        if (!BP_IFACE_HAS(m_Config, BP_ConfigInterface, FindSetting) ||
+            m_Config->FindSetting("Graphics", key, &index) != BP_OK ||
+            m_Config->GetSettingState(index, &setting) != BP_OK ||
+            setting.PersistentValue.Type != (boolean ? BP_VALUE_BOOL : BP_VALUE_INT))
+            return false;
+        value = boolean ? setting.PersistentValue.Data.BoolValue : setting.PersistentValue.Data.IntValue;
+        return true;
+    };
+    if (!state.Revision || !read("Width", base.Width) || !read("Height", base.Height) ||
+        !read("BitsPerPixel", base.Bpp) || !read("FullScreen", base.FullScreen, true)) {
+        m_DisplayDraft.errorMessage = "Could not read saved display settings.";
+        return;
+    }
+    base.PersistentDriver = state.PersistentDriver;
+    base.Revision = state.Revision;
+    m_DisplayDraft.fullscreen = base.FullScreen != 0;
     m_DisplayDraft.transitionPending = (state.TransitionPending != 0);
     m_DisplayDraft.restartRequired = (state.PersistentDriver != state.Driver) || IsRestartRequired();
     if (state.LastApplyStatus != BP_OK && state.LastApplyMessage[0] != '\0')
@@ -680,7 +696,12 @@ void BallancePlayerBridge::RevertGraphicsDraft() {
         }
     }
 
-    ReloadModesForSelectedDriver(state.Width, state.Height, state.Bpp);
+    if (m_DisplayDraft.drivers.empty() ||
+        m_DisplayDraft.drivers[m_DisplayDraft.selectedDriverPos].driverIndex != base.PersistentDriver) {
+        m_DisplayDraft.drivers.push_back({base.PersistentDriver, "Saved driver (unavailable)", {}});
+        m_DisplayDraft.selectedDriverPos = static_cast<int>(m_DisplayDraft.drivers.size()) - 1;
+    }
+    ReloadModesForSelectedDriver(base.Width, base.Height, base.Bpp);
 }
 
 void BallancePlayerBridge::SelectGraphicsDriver(int driverPos) {
@@ -689,20 +710,9 @@ void BallancePlayerBridge::SelectGraphicsDriver(int driverPos) {
     if (driverPos == m_DisplayDraft.selectedDriverPos)
         return;
 
-    int prevW = 640;
-    int prevH = 480;
-    int prevBpp = 32;
-    if (!m_DisplayDraft.modes.empty() &&
-        m_DisplayDraft.selectedModePos >= 0 &&
-        m_DisplayDraft.selectedModePos < static_cast<int>(m_DisplayDraft.modes.size())) {
-        const auto &cur = m_DisplayDraft.modes[static_cast<std::size_t>(m_DisplayDraft.selectedModePos)];
-        prevW = cur.width;
-        prevH = cur.height;
-        prevBpp = cur.bpp;
-    }
-
+    const auto &base = m_DisplayDraft.baseline;
     m_DisplayDraft.selectedDriverPos = driverPos;
-    ReloadModesForSelectedDriver(prevW, prevH, prevBpp);
+    ReloadModesForSelectedDriver(base.Width, base.Height, base.Bpp);
     m_DisplayDraft.dirty = true;
     m_DisplayDraft.errorMessage.clear();
     m_DisplayDraft.statusMessage.clear();
@@ -736,25 +746,38 @@ bool BallancePlayerBridge::ApplyGraphicsDraft() {
 
     BP_DisplayApplyRequest req{};
     req.StructSize = sizeof(req);
-    req.ExpectedRevision = 0;
-    req.ApplyFlags = BP_APPLY_DEFAULT;
-    req.FieldMask = BP_DISPLAY_FIELD_FULLSCREEN;
-    req.FullScreen = m_DisplayDraft.fullscreen ? 1 : 0;
-
-    if (!m_DisplayDraft.drivers.empty() &&
-        m_DisplayDraft.selectedDriverPos >= 0 &&
-        m_DisplayDraft.selectedDriverPos < static_cast<int>(m_DisplayDraft.drivers.size())) {
-        req.FieldMask |= BP_DISPLAY_FIELD_DRIVER;
-        req.Driver = m_DisplayDraft.drivers[static_cast<std::size_t>(m_DisplayDraft.selectedDriverPos)].driverIndex;
+    const auto &base = m_DisplayDraft.baseline;
+    if (!base.Revision || m_DisplayDraft.transitionPending) {
+        m_DisplayDraft.errorMessage = "Display settings are unavailable or a transition is pending.";
+        return false;
     }
-    if (!m_DisplayDraft.modes.empty() &&
-        m_DisplayDraft.selectedModePos >= 0 &&
-        m_DisplayDraft.selectedModePos < static_cast<int>(m_DisplayDraft.modes.size())) {
-        const auto &m = m_DisplayDraft.modes[static_cast<std::size_t>(m_DisplayDraft.selectedModePos)];
-        req.FieldMask |= BP_DISPLAY_FIELD_MODE;
-        req.Width = m.width;
-        req.Height = m.height;
-        req.Bpp = m.bpp;
+    req.ExpectedRevision = base.Revision;
+    req.ApplyFlags = BP_APPLY_DEFAULT;
+    req.FullScreen = m_DisplayDraft.fullscreen ? 1 : 0;
+    if (req.FullScreen != base.FullScreen)
+        req.FieldMask |= BP_DISPLAY_FIELD_FULLSCREEN;
+    req.Driver = m_DisplayDraft.drivers[m_DisplayDraft.selectedDriverPos].driverIndex;
+    if (req.Driver != base.PersistentDriver)
+        req.FieldMask |= BP_DISPLAY_FIELD_DRIVER;
+    if (!m_DisplayDraft.modes.empty()) {
+        const auto &mode = m_DisplayDraft.modes[m_DisplayDraft.selectedModePos];
+        if (mode.nativeModeIndex < 0 && req.Driver != base.PersistentDriver) {
+            m_DisplayDraft.errorMessage = "Select a resolution for the new driver.";
+            return false;
+        }
+        if (mode.width != base.Width || mode.height != base.Height || mode.bpp != base.Bpp) {
+            req.FieldMask |= BP_DISPLAY_FIELD_MODE;
+            req.Width = mode.width;
+            req.Height = mode.height;
+            req.Bpp = mode.bpp;
+        }
+    } else if (req.Driver != base.PersistentDriver) {
+        m_DisplayDraft.errorMessage = "No modes available for the new driver.";
+        return false;
+    }
+    if (!req.FieldMask) {
+        RevertGraphicsDraft();
+        return true;
     }
 
     BP_DisplayApplyResult res{};
@@ -765,7 +788,7 @@ bool BallancePlayerBridge::ApplyGraphicsDraft() {
         return false;
     }
 
-    m_DisplayDraft.observedRevision = res.NewDisplayRevision;
+    RevertGraphicsDraft();
     m_DisplayDraft.dirty = false;
     m_DisplayDraft.transitionPending = (res.Deferred != 0);
     m_DisplayDraft.restartRequired = (res.RestartRequired != 0) || IsRestartRequired();

@@ -1,3 +1,4 @@
+#define BALLANCE_PLAYER_HOST_EXPORTS
 #include "Mods/BallancePlayerBridge.h"
 #include "ModMenu/ModMenuSession.h"
 #include "ModMenu/ModMenuSettings.h"
@@ -26,6 +27,9 @@ namespace {
         bool unlockWidescreen = false;
         bool cliOverriddenBorderless = true;
 
+        bp_uint32_t fieldMask = 0;
+        int liveWidth = 0;
+        bool pending = false;
         int activeDriver = 0;
         int persistentDriver = 0;
         int width = 1024;
@@ -173,6 +177,15 @@ namespace {
     }
 
     bp_int32_t BP_CDECL MockFindSetting(const char *section, const char *key, bp_uint32_t *outIdx) {
+        if (!std::strcmp(section, "Graphics")) {
+            const char *keys[] = {"Width", "Height", "BitsPerPixel", "FullScreen"};
+            for (bp_uint32_t i = 0; i < 4; ++i) {
+                if (!std::strcmp(key, keys[i])) {
+                    *outIdx = 8 + i;
+                    return BP_OK;
+                }
+            }
+        }
         for (bp_uint32_t i = 0; i < 8; ++i) {
             BP_SettingSchema s{};
             s.StructSize = sizeof(s);
@@ -197,6 +210,14 @@ namespace {
         std::memset(out, 0, sizeof(*out));
         out->StructSize = sizeof(*out);
         switch (idx) {
+        case 8: case 9: case 10:
+            out->PersistentValue.Type = BP_VALUE_INT;
+            out->PersistentValue.Data.IntValue = idx == 8 ? g_State->width : idx == 9 ? g_State->height : g_State->bpp;
+            return BP_OK;
+        case 11:
+            out->PersistentValue.Type = BP_VALUE_BOOL;
+            out->PersistentValue.Data.BoolValue = g_State->fullscreen;
+            return BP_OK;
         case 0:
             out->RuntimeValue.Type = out->PersistentValue.Type = out->StartupValue.Type = BP_VALUE_BOOL;
             out->RuntimeValue.Data.BoolValue = out->PersistentValue.Data.BoolValue = g_State->verbose ? 1 : 0;
@@ -300,7 +321,8 @@ namespace {
         out->Revision = g_State->displayRev;
         out->Driver = g_State->activeDriver;
         out->PersistentDriver = g_State->persistentDriver;
-        out->Width = g_State->width;
+        out->Width = g_State->liveWidth ? g_State->liveWidth : g_State->width;
+        out->TransitionPending = g_State->pending;
         out->Height = g_State->height;
         out->Bpp = g_State->bpp;
         out->RefreshRate = 60;
@@ -357,6 +379,9 @@ namespace {
     }
 
     bp_int32_t BP_CDECL MockApplyDisplay(const BP_DisplayApplyRequest *req, BP_DisplayApplyResult *res) {
+        if (req->ExpectedRevision != g_State->displayRev)
+            return BP_ERROR_CONFLICT;
+        g_State->fieldMask = req->FieldMask;
         if (req->FieldMask & BP_DISPLAY_FIELD_DRIVER)
             g_State->persistentDriver = req->Driver;
         if (req->FieldMask & BP_DISPLAY_FIELD_MODE) {
@@ -496,6 +521,48 @@ TEST(PlayerHostBridgeTest, BuildsSettingsSnapshotEnrichesNotesAndAppliesChoiceEd
     EXPECT_NE(postSnapshot.diagnostic.find("Restart Ballance Player"), std::string::npos);
 }
 
+TEST(PlayerHostBridgeTest, CustomWindowAndSavedModeSurviveFullscreenOnlyEdit) {
+    MockHostState state;
+    g_State = &state;
+    state.width = 1377;
+    state.liveWidth = 1024;
+    BallancePlayerBridge bridge;
+    bridge.AttachInterfaces(&kMockHost, &kMockConfig, &kMockDisplay);
+    bridge.EnterGraphicsPage();
+    const auto &draft = bridge.GetDisplayDraft();
+    ASSERT_EQ(draft.modes.at(draft.selectedModePos).width, 1377);
+    bridge.SetGraphicsFullscreen(true);
+    ASSERT_TRUE(bridge.ApplyGraphicsDraft());
+    EXPECT_EQ(state.fieldMask, BP_DISPLAY_FIELD_FULLSCREEN);
+    EXPECT_EQ(state.width, 1377);
+    EXPECT_TRUE(state.fullscreen);
+}
+
+TEST(PlayerHostBridgeTest, DirtyGraphicsDraftCannotOverwriteANewerRevision) {
+    MockHostState state;
+    g_State = &state;
+    BallancePlayerBridge bridge;
+    bridge.AttachInterfaces(&kMockHost, &kMockConfig, &kMockDisplay);
+    bridge.EnterGraphicsPage();
+    bridge.SelectGraphicsMode(1);
+    ++state.displayRev;
+    state.pending = true;
+    bridge.SynchronizeGraphicsDraft();
+    EXPECT_FALSE(bridge.ApplyGraphicsDraft());
+    state.pending = false;
+    ++state.displayRev;
+    bridge.SynchronizeGraphicsDraft();
+    EXPECT_FALSE(bridge.ApplyGraphicsDraft());
+    EXPECT_TRUE(bridge.GetDisplayDraft().dirty);
+    EXPECT_FALSE(bridge.GetDisplayDraft().errorMessage.empty());
+    EXPECT_EQ(state.width, 1024);
+    bridge.RevertGraphicsDraft();
+    bridge.SelectGraphicsMode(1);
+    ASSERT_TRUE(bridge.ApplyGraphicsDraft());
+    EXPECT_EQ(state.fieldMask, BP_DISPLAY_FIELD_MODE);
+    EXPECT_EQ(state.width, 1920);
+}
+
 TEST(PlayerHostBridgeTest, GraphicsDraftWorkflowAndActions) {
     MockHostState state;
     g_State = &state;
@@ -510,7 +577,10 @@ TEST(PlayerHostBridgeTest, GraphicsDraftWorkflowAndActions) {
 
     // Switch driver -> reloads mode list for driver 1
     bridge.SelectGraphicsDriver(1);
-    ASSERT_EQ(bridge.GetDisplayDraft().modes.size(), 1u);
+    ASSERT_EQ(bridge.GetDisplayDraft().modes.size(), 2u);
+    EXPECT_FALSE(bridge.ApplyGraphicsDraft());
+    EXPECT_EQ(state.fieldMask, 0u);
+    bridge.SelectGraphicsMode(0);
     EXPECT_EQ(bridge.GetDisplayDraft().modes[0].width, 1280);
     EXPECT_TRUE(bridge.GetDisplayDraft().dirty);
 
