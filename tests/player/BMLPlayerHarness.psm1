@@ -263,6 +263,9 @@ function Copy-TestFile {
         [string]$Destination
     )
 
+    # Staging replaces Mods, including pre-existing companion source directories.
+    [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName(
+        [System.IO.Path]::GetFullPath($Destination))) | Out-Null
     for ($attempt = 1; $attempt -le 10; ++$attempt) {
         try {
             Copy-Item -LiteralPath $Source -Destination $Destination -Force

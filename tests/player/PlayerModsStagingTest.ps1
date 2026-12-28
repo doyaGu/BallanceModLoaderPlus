@@ -32,6 +32,11 @@ try {
         throw 'Player Mods staging did not provide an empty Mods directory.'
     }
 
+    $companion = Join-Path $nestedDirectory 'test.as'
+    Copy-TestFile -Source $PSCommandPath -Destination $companion
+    if ((Get-FileHash $companion).Hash -ne (Get-FileHash $PSCommandPath).Hash) {
+        throw 'Nested script companion was not staged.'
+    }
     Set-Content -LiteralPath (Join-Path $modsDirectory 'Test.bmodp') `
         -Value 'test' -NoNewline
     & $module {

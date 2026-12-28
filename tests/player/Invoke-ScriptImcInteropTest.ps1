@@ -68,38 +68,21 @@ if ($debugArtifact) {
     throw "Script IMC Player test requires Release or RelWithDebInfo artifacts; Debug artifact: $debugArtifact"
 }
 
-# A single-file script Mod reads companion sources from a directory matching
-# its stem. The harness restores every file; this runner only creates/removes
-# the empty container when the install did not already have one.
-$scriptResourceDirectory = Join-Path ([System.IO.Path]::GetFullPath($BallanceRoot)) `
-    'ModLoader\Mods\ScriptImcInterop'
-$createdResourceDirectory = -not (Test-Path -LiteralPath $scriptResourceDirectory)
-if ($createdResourceDirectory) {
-    New-Item -ItemType Directory -Path $scriptResourceDirectory | Out-Null
-}
-
-try {
-    $run = Invoke-BMLPlayerRun -BallanceRoot $BallanceRoot -LoaderDll $BuildDll `
-        -Install @(
-            @{ Source = $DriverMod
-               Destination = 'ModLoader\Mods\PlayerFlowDriver.bmodp' },
-            @{ Source = $NativeMod
-               Destination = 'ModLoader\Mods\ScriptImcInteropTest.bmodp' },
-            @{ Source = $AngelScriptDll
-               Destination = 'BuildingBlocks\AngelScript.dll' },
-            @{ Source = $ScriptMod
-               Destination = 'ModLoader\Mods\ScriptImcInterop.mod.as' },
-            @{ Source = $ScriptFacade
-               Destination = 'ModLoader\Mods\ScriptImcInterop\test_scriptinterop_imc.as' }
-        ) `
-        -ArtifactsDirectory $ArtifactsDirectory -PlayerWidth $PlayerWidth `
-        -PlayerHeight $PlayerHeight -TimeoutSeconds $TimeoutSeconds
-} finally {
-    if ($createdResourceDirectory -and
-        (Test-Path -LiteralPath $scriptResourceDirectory)) {
-        Remove-Item -LiteralPath $scriptResourceDirectory
-    }
-}
+$run = Invoke-BMLPlayerRun -BallanceRoot $BallanceRoot -LoaderDll $BuildDll `
+    -Install @(
+        @{ Source = $DriverMod
+           Destination = 'ModLoader\Mods\PlayerFlowDriver.bmodp' },
+        @{ Source = $NativeMod
+           Destination = 'ModLoader\Mods\ScriptImcInteropTest.bmodp' },
+        @{ Source = $AngelScriptDll
+           Destination = 'BuildingBlocks\AngelScript.dll' },
+        @{ Source = $ScriptMod
+           Destination = 'ModLoader\Mods\ScriptImcInterop.mod.as' },
+        @{ Source = $ScriptFacade
+           Destination = 'ModLoader\Mods\ScriptImcInterop\test_scriptinterop_imc.as' }
+    ) `
+    -ArtifactsDirectory $ArtifactsDirectory -PlayerWidth $PlayerWidth `
+    -PlayerHeight $PlayerHeight -TimeoutSeconds $TimeoutSeconds
 
 $flow = Get-BMLPlayerFlowChecks -Run $run -Probes @('ScriptImcInteropTest')
 $checks = $flow.Checks
