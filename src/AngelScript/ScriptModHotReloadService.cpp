@@ -22,6 +22,7 @@ namespace BML {
 namespace {
 constexpr auto kDebounceDelay = std::chrono::milliseconds(500);
 constexpr auto kRetryDelay = std::chrono::milliseconds(100);
+constexpr unsigned kMaxWatchRetries = 5;
 constexpr auto kBlockedNoticeDelay = std::chrono::seconds(1);
 
 bool SamePathInsensitive(const std::wstring &left, const std::wstring &right) {
@@ -410,6 +411,7 @@ void ScriptModHotReloadService::Start() {
 
 void ScriptModHotReloadService::Stop() {
     m_Started = false;
+    m_WatchRetry = 0;
     m_Watcher.StopAll();
     m_ActiveWatches.clear();
     m_Pending.clear();
@@ -421,6 +423,8 @@ void ScriptModHotReloadService::Process() {
         return;
 
     if (m_AutomaticEnabled) {
+        if (m_WatchRetry && std::chrono::steady_clock::now() >= m_WatchRetryAt)
+            RebuildWatches(m_WatchRetry);
         const std::vector<ScriptFileWatcherWin32::Event> events = m_Watcher.DrainEvents();
         const uint64_t watcherDroppedEvents = m_Watcher.GetDroppedEventCount();
         ScriptModReloadOptions automaticOptions;
@@ -667,7 +671,9 @@ void ScriptModHotReloadService::RefreshRegisteredModOrder() {
     m_Mods = std::move(ordered);
 }
 
-void ScriptModHotReloadService::RebuildWatches() {
+void ScriptModHotReloadService::RebuildWatches(unsigned retry) {
+    // Recompute demand on each attempt. A stop or the last consumer leaving cancels it.
+    m_WatchRetry = 0;
     if (!m_Started || !m_AutomaticEnabled) {
         m_Watcher.StopAll();
         m_ActiveWatches.clear();
@@ -693,7 +699,8 @@ void ScriptModHotReloadService::RebuildWatches() {
             AddDesiredWatch(desired, utils::GetDirectoryW(entry.SourcePath), false);
         } else if (entry.SourceKind == ScriptModEntrySourceKind::SingleFile) {
             AddDesiredWatch(desired, utils::GetDirectoryW(entry.EntryPath), false);
-            AddDesiredWatch(desired, entry.ResourceRootDirectory, true);
+            if (!entry.ResourceRootDirectory.empty() && utils::DirectoryExistsW(entry.ResourceRootDirectory))
+                AddDesiredWatch(desired, entry.ResourceRootDirectory, true);
         } else {
             AddDesiredWatch(desired, entry.RootDirectory, true);
         }
@@ -703,7 +710,7 @@ void ScriptModHotReloadService::RebuildWatches() {
     if (watchMods)
         AddDesiredWatch(desired, GetModsRoot(), false);
     const std::wstring scriptLibsRoot = watchLibraries ? GetScriptLibsRoot() : std::wstring{};
-    if (!scriptLibsRoot.empty() && utils::DirectoryExistsW(scriptLibsRoot))
+    if (!scriptLibsRoot.empty())
         AddDesiredWatch(desired, scriptLibsRoot, true);
 
     for (auto it = m_ActiveWatches.begin(); it != m_ActiveWatches.end();) {
@@ -725,7 +732,13 @@ void ScriptModHotReloadService::RebuildWatches() {
             m_ActiveWatches.emplace(entry.first, entry.second);
             if (entry.second.Root == scriptLibsRoot)
                 CheckNewLibraryWatch();
-        } else if (m_DevTools) {
+            continue;
+        }
+        if (retry < kMaxWatchRetries) {
+            m_WatchRetry = retry + 1;
+            m_WatchRetryAt = std::chrono::steady_clock::now() + kRetryDelay * (1u << retry);
+        }
+        if (m_DevTools && (retry == 0 || retry == kMaxWatchRetries)) {
             m_DevTools->PublishEvent(ScriptDevEventSeverity::Warn,
                                                          "ScriptWatchFailed",
                                                          "",

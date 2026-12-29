@@ -80,7 +80,7 @@ private:
 
     ScriptMod *FindMod(const std::string &id) const;
     void RefreshRegisteredModOrder();
-    void RebuildWatches();
+    void RebuildWatches(unsigned retry = 0);
     void CheckNewLibraryWatch();
     void ClearAutomaticPendingReloads();
     void QueueReloadNow(ScriptMod *mod, const ScriptModReloadOptions &options, const std::string &reason);
@@ -138,6 +138,8 @@ private:
     std::unordered_map<std::string, PendingReload> m_Pending;
     std::unordered_map<std::string, PendingLibraryReload> m_PendingLibraries;
     std::unordered_map<std::wstring, WatchSpec> m_ActiveWatches;
+    unsigned m_WatchRetry = 0;
+    std::chrono::steady_clock::time_point m_WatchRetryAt{};
     std::unordered_set<std::wstring> m_ReportedNewModRoots;
     ScriptFileWatcherWin32 m_Watcher;
     uint64_t m_LastWatcherDroppedEvents = 0;
