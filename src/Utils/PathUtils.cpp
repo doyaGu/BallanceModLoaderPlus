@@ -16,6 +16,7 @@
 #endif
 #include <Windows.h>
 #include <Shlwapi.h>
+#include <winternl.h>
 #pragma comment(lib, "Shlwapi.lib")
 #include <zip.h>
 
@@ -44,6 +45,38 @@ namespace utils {
         private:
             HANDLE m_Handle;
         };
+
+        // A directory watcher without FILE_SHARE_WRITE can prevent MoveFileExW
+        // from reopening the parent. A native rename with a null root and just
+        // the leaf name stays in the temporary file's directory.
+        bool TryRenameSibling(const std::wstring &temporary, const std::wstring &destination,
+                              bool replaceExisting) {
+            using SetInformation = NTSTATUS (NTAPI *)(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS);
+            static const auto setInformation = reinterpret_cast<SetInformation>(
+                ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "NtSetInformationFile"));
+            if (!setInformation)
+                return false;
+
+            const auto leaf = GetFileNameW(destination);
+            if (leaf.empty() || leaf.find(L':') != std::wstring::npos)
+                return false;
+            ScopedFile file(::CreateFileW(temporary.c_str(), DELETE, 0, nullptr, OPEN_EXISTING,
+                                          FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+            if (file.Get() == INVALID_HANDLE_VALUE)
+                return false;
+
+            const auto bytes = static_cast<DWORD>(leaf.size() * sizeof(wchar_t));
+            std::vector<unsigned char> buffer(sizeof(FILE_RENAME_INFO) + bytes);
+            auto *info = reinterpret_cast<FILE_RENAME_INFO *>(buffer.data());
+            info->ReplaceIfExists = replaceExisting;
+            info->RootDirectory = nullptr;
+            info->FileNameLength = bytes;
+            leaf.copy(info->FileName, leaf.size());
+
+            IO_STATUS_BLOCK result{};
+            constexpr auto rename = static_cast<FILE_INFORMATION_CLASS>(10); // FileRenameInformation
+            return setInformation(file.Get(), &result, info, static_cast<ULONG>(buffer.size()), rename) == 0;
+        }
 
         struct PendingReplacement {
             std::wstring Path;
@@ -1245,12 +1278,15 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
         const DWORD flags = MOVEFILE_WRITE_THROUGH | (replaceExisting ? MOVEFILE_REPLACE_EXISTING : 0);
         constexpr unsigned attempts = 12;
         for (unsigned attempt = 0; attempt < attempts; ++attempt) {
-            if (::MoveFileExW(replacement.Path.c_str(), destination.c_str(), flags)) {
+            const BOOL moved = ::MoveFileExW(replacement.Path.c_str(), destination.c_str(), flags);
+            if (!moved)
+                error = ::GetLastError();
+            if (moved || (error == ERROR_SHARING_VIOLATION &&
+                          TryRenameSibling(replacement.Path, destination, replaceExisting))) {
                 replacement.Owned = false;
                 error = ERROR_SUCCESS;
                 return true;
             }
-            error = ::GetLastError();
             // A reader without FILE_SHARE_DELETE can also cause ACCESS_DENIED.
             if (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION &&
                 error != ERROR_LOCK_VIOLATION)
