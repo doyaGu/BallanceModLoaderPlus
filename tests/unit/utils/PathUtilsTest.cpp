@@ -600,6 +600,87 @@ TEST_F(PathUtilsTest, Utf8TextPreservesMixedLineEndingsOnUnicodePaths) {
     EXPECT_EQ(utils::ReadTextFileUtf8(utf8), content);
 }
 
+// Reproduce a Mod watching Configs while holding the directory open for
+// read sharing only. The directory handle outlives every save attempt.
+class WatchedDirectoryTest : public PathUtilsTest {
+protected:
+    void SetUp() override {
+        PathUtilsTest::SetUp();
+        notification = ::FindFirstChangeNotificationW(testDirW.c_str(), FALSE, FILE_NOTIFY_CHANGE_LAST_WRITE);
+        ASSERT_NE(notification, INVALID_HANDLE_VALUE);
+        directory = ::CreateFileW(testDirW.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                  OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        ASSERT_NE(directory, INVALID_HANDLE_VALUE);
+    }
+
+    void TearDown() override {
+        if (directory != INVALID_HANDLE_VALUE)
+            ::CloseHandle(directory);
+        if (notification != INVALID_HANDLE_VALUE)
+            ::FindCloseChangeNotification(notification);
+        PathUtilsTest::TearDown();
+    }
+
+    void ExpectOnlyFile(const std::wstring &path, const std::string &expected) {
+        std::string bytes;
+        ASSERT_TRUE(utils::ReadFileBytesW(path, bytes));
+        EXPECT_EQ(bytes, expected);
+        EXPECT_EQ(utils::ListFilesW(testDirW).size(), 1u);
+    }
+
+private:
+    HANDLE notification = INVALID_HANDLE_VALUE;
+    HANDLE directory = INVALID_HANDLE_VALUE;
+};
+
+TEST_F(WatchedDirectoryTest, AtomicCreateAndReplacePublishTheCompleteFile) {
+    const auto path = utils::CombinePathW(testDirW, L"\u914D\u7F6E.cfg");
+    std::uint32_t error = ERROR_INVALID_DATA;
+    ASSERT_TRUE(utils::WriteFileBytesAtomicW(path, "first", error, false)) << error;
+    EXPECT_EQ(error, ERROR_SUCCESS);
+    ExpectOnlyFile(path, "first");
+
+    const std::string replacement("new\0value", 9);
+    ASSERT_TRUE(utils::WriteFileBytesAtomicW(path, replacement, error)) << error;
+    EXPECT_EQ(error, ERROR_SUCCESS);
+    ExpectOnlyFile(path, replacement);
+}
+
+TEST_F(WatchedDirectoryTest, AtomicCreateCannotOverwriteAnExistingConfig) {
+    const auto path = CreateTestFileW(L"BML.cfg", L"original");
+    std::uint32_t error = ERROR_SUCCESS;
+    EXPECT_FALSE(utils::WriteFileBytesAtomicW(path, "new", error, false));
+    EXPECT_NE(error, ERROR_SUCCESS);
+    ExpectOnlyFile(path, "original");
+}
+
+TEST_F(WatchedDirectoryTest, ReplacementRespectsOpenReadersAndCanRetryAfterClose) {
+    const auto path = CreateTestFileW(L"DebugUtilities.cfg", L"original");
+    std::uint32_t error = ERROR_SUCCESS;
+    for (DWORD sharing : {FILE_SHARE_READ, FILE_SHARE_READ | FILE_SHARE_DELETE}) {
+        SCOPED_TRACE(sharing);
+        HANDLE reader = ::CreateFileW(path.c_str(), GENERIC_READ, sharing, nullptr,
+                                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        ASSERT_NE(reader, INVALID_HANDLE_VALUE);
+        EXPECT_FALSE(utils::WriteFileBytesAtomicW(path, "new", error));
+        EXPECT_NE(error, ERROR_SUCCESS);
+        ::CloseHandle(reader);
+        ExpectOnlyFile(path, "original");
+    }
+    ASSERT_TRUE(utils::WriteFileBytesAtomicW(path, "new", error)) << error;
+    ExpectOnlyFile(path, "new");
+}
+
+TEST_F(WatchedDirectoryTest, ReplacementPreservesReadOnlyConfig) {
+    const auto path = CreateTestFileW(L"BML.cfg", L"original");
+    ASSERT_TRUE(::SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_READONLY));
+    std::uint32_t error = ERROR_SUCCESS;
+    EXPECT_FALSE(utils::WriteFileBytesAtomicW(path, "new", error));
+    EXPECT_NE(error, ERROR_SUCCESS);
+    EXPECT_TRUE(::SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL));
+    ExpectOnlyFile(path, "original");
+}
+
 TEST_F(PathUtilsTest, AtomicReplacementRetriesShortSharingConflict) {
     const auto path = utils::CombinePathW(testDirW, L"settings.cfg");
     std::uint32_t error;
