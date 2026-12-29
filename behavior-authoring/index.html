@@ -1860,8 +1860,7 @@ the graph-local operations. A graph scope is a cheap value. Mutating operations
 return another value, so a chain beginning with the temporary returned by
 <code>Root()</code> can be retained safely. Every scope and symbol remains valid only while
 its Edit exists. A parent graph may connect only the child's public ports;
-internal ports from different scopes cannot be connected. <code>AddGraph(name,
-priority)</code> creates a real graph-backed child, and the nested scope defines its
+internal ports from different scopes cannot be connected. <code>AddGraph(name, priority)</code> creates a real graph-backed child, and the nested scope defines its
 public interface and body in the same transaction. The root and every nested
 scope are validated together and restored in child-before-parent order.</p>
 <p><code>Edit::Node</code>, <code>Edit::Port</code>, <code>Edit::Link</code>, and <code>Edit::Path</code> are authoring symbols,
