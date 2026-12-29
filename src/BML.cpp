@@ -32,7 +32,7 @@ PLUGIN_EXPORT int CKGetPluginInfoCount() {
 }
 
 PLUGIN_EXPORT CKPluginInfo *CKGetPluginInfo(int Index) {
-    g_PluginInfo[0].m_Author = "Kakuty";
+    g_PluginInfo[0].m_Author = "doyaGu";
     g_PluginInfo[0].m_Description = "Building blocks for hooking";
     g_PluginInfo[0].m_Extension = "";
     g_PluginInfo[0].m_Type = CKPLUGIN_BEHAVIOR_DLL;
@@ -42,7 +42,7 @@ PLUGIN_EXPORT CKPluginInfo *CKGetPluginInfo(int Index) {
     g_PluginInfo[0].m_GUID = CKGUID(0x3a086b4d, 0x2f4a4f01);
     g_PluginInfo[0].m_Summary = "Building blocks for hooking";
 
-    g_PluginInfo[1].m_Author = "Kakuty";
+    g_PluginInfo[1].m_Author = "doyaGu";
     g_PluginInfo[1].m_Description = "Mod Manager";
     g_PluginInfo[1].m_Extension = "";
     g_PluginInfo[1].m_Type = CKPLUGIN_MANAGER_DLL;

@@ -16,7 +16,7 @@ public:
     const char *GetID() override { return "DebugUtilities"; }
     const char *GetVersion() override { return "0.3.2"; }
     const char *GetName() override { return "Debug Utilities"; }
-    const char *GetAuthor() override { return "Gamepiaynmo & Kakuty"; }
+    const char *GetAuthor() override { return "Gamepiaynmo & doyaGu"; }
     const char *GetDescription() override { return "Ballance Debug Utilities."; }
     DECLARE_BML_VERSION;
 

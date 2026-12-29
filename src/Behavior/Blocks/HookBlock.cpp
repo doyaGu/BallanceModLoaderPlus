@@ -70,7 +70,7 @@ CKObjectDeclaration *Declaration() {
     declaration->SetType(CKDLL_BEHAVIORPROTOTYPE);
     declaration->SetGuid(HOOKS_HOOKBLOCK_GUID);
     declaration->SetAuthorGuid(CKGUID(0x3a086b4d, 0x2f4a4f01));
-    declaration->SetAuthorName("Kakuty");
+    declaration->SetAuthorName("doyaGu");
     declaration->SetVersion(0x00010000);
     declaration->SetCreationFunction(CreatePrototype);
     declaration->SetCompatibleClassId(CKCID_BEOBJECT);

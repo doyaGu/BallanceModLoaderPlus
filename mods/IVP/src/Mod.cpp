@@ -142,7 +142,7 @@ public:
     const char *GetID() override { return IVP_MOD_ID; }
     const char *GetVersion() override { return IVP_VERSION; }
     const char *GetName() override { return "IVP"; }
-    const char *GetAuthor() override { return "Kakuty"; }
+    const char *GetAuthor() override { return "doyaGu"; }
     const char *GetDescription() override {
         return "Retail-locked IVP API and native physics object bridge";
     }

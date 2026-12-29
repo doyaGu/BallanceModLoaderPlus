@@ -50,7 +50,7 @@ namespace {
             return BP_ERROR_INVALID_ARGUMENT;
         outInfo->HostName = "BallancePlayer";
         outInfo->VersionString = "1.0.0.0";
-        outInfo->Author = "Kakuty";
+        outInfo->Author = "doyaGu";
         outInfo->Description = "Test player host";
         outInfo->VersionMajor = 1;
         outInfo->VersionMinor = 0;
