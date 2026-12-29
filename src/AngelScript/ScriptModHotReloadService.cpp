@@ -674,10 +674,8 @@ void ScriptModHotReloadService::RebuildWatches() {
     }
 
     std::unordered_map<std::wstring, WatchSpec> desired;
-    AddDesiredWatch(desired, GetModsRoot(), false);
-    const std::wstring scriptLibsRoot = GetScriptLibsRoot();
-    if (!scriptLibsRoot.empty() && utils::DirectoryExistsW(scriptLibsRoot))
-        AddDesiredWatch(desired, scriptLibsRoot, true);
+    bool watchMods = false;
+    bool watchLibraries = false;
     for (auto &record : m_Mods) {
         if (!record.Mod)
             continue;
@@ -686,6 +684,9 @@ void ScriptModHotReloadService::RebuildWatches() {
         if (record.Policy != ScriptModReloadPolicy::Auto)
             continue;
 
+        watchMods = true;
+        if (!record.Mod->GetDefinition().SourceLibraries.empty())
+            watchLibraries = true;
         const ScriptModEntry &entry = record.Mod->GetEntry();
         if (entry.SourceKind == ScriptModEntrySourceKind::ZipPackage) {
             AddDesiredWatch(desired, utils::GetDirectoryW(entry.SourcePath), false);
@@ -695,6 +696,15 @@ void ScriptModHotReloadService::RebuildWatches() {
         } else {
             AddDesiredWatch(desired, entry.RootDirectory, true);
         }
+    }
+
+    // The parent reports moves and replacements of watched script directories.
+    if (watchMods)
+        AddDesiredWatch(desired, GetModsRoot(), false);
+    if (watchLibraries) {
+        const std::wstring scriptLibsRoot = GetScriptLibsRoot();
+        if (!scriptLibsRoot.empty() && utils::DirectoryExistsW(scriptLibsRoot))
+            AddDesiredWatch(desired, scriptLibsRoot, true);
     }
 
     for (auto it = m_ActiveWatches.begin(); it != m_ActiveWatches.end();) {
