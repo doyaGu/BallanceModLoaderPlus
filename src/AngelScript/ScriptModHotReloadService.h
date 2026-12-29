@@ -81,6 +81,7 @@ private:
     ScriptMod *FindMod(const std::string &id) const;
     void RefreshRegisteredModOrder();
     void RebuildWatches();
+    void CheckNewLibraryWatch();
     void ClearAutomaticPendingReloads();
     void QueueReloadNow(ScriptMod *mod, const ScriptModReloadOptions &options, const std::string &reason);
     void QueueReloadDebounced(ScriptMod *mod, const ScriptModReloadOptions &options, const std::string &reason);

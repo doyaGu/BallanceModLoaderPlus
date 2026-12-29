@@ -13,6 +13,7 @@
 #include "ScriptLibraryServices.h"
 #include "ScriptModHotReloadPathFilter.h"
 #include "ScriptSourceSnapshotBuilder.h"
+#include "Utils/CryptoUtils.h"
 #include "Utils/PathUtils.h"
 #include "Utils/StringUtils.h"
 
@@ -701,11 +702,9 @@ void ScriptModHotReloadService::RebuildWatches() {
     // The parent reports moves and replacements of watched script directories.
     if (watchMods)
         AddDesiredWatch(desired, GetModsRoot(), false);
-    if (watchLibraries) {
-        const std::wstring scriptLibsRoot = GetScriptLibsRoot();
-        if (!scriptLibsRoot.empty() && utils::DirectoryExistsW(scriptLibsRoot))
-            AddDesiredWatch(desired, scriptLibsRoot, true);
-    }
+    const std::wstring scriptLibsRoot = watchLibraries ? GetScriptLibsRoot() : std::wstring{};
+    if (!scriptLibsRoot.empty() && utils::DirectoryExistsW(scriptLibsRoot))
+        AddDesiredWatch(desired, scriptLibsRoot, true);
 
     for (auto it = m_ActiveWatches.begin(); it != m_ActiveWatches.end();) {
         const auto desiredIt = desired.find(it->first);
@@ -724,6 +723,8 @@ void ScriptModHotReloadService::RebuildWatches() {
             continue;
         if (m_Watcher.Watch(entry.second.Root, entry.second.Recursive)) {
             m_ActiveWatches.emplace(entry.first, entry.second);
+            if (entry.second.Root == scriptLibsRoot)
+                CheckNewLibraryWatch();
         } else if (m_DevTools) {
             m_DevTools->PublishEvent(ScriptDevEventSeverity::Warn,
                                                          "ScriptWatchFailed",
@@ -733,6 +734,30 @@ void ScriptModHotReloadService::RebuildWatches() {
                                                          "Failed to watch script mod directory.",
                                                          {{"recursive", entry.second.Recursive ? "true" : "false"}});
         }
+    }
+}
+
+void ScriptModHotReloadService::CheckNewLibraryWatch() {
+    // Watch() has armed the first read. Cover edits between source capture and that read.
+    std::unordered_map<std::wstring, std::string> hashes;
+    std::vector<ScriptLibraryReloadPackage> changed;
+    for (const auto &record : m_Mods) {
+        if (!record.Mod || record.Policy != ScriptModReloadPolicy::Auto)
+            continue;
+        for (const auto &source : record.Mod->GetDefinition().SourceDependencies) {
+            if (!source.LibraryOwned)
+                continue;
+            auto [it, inserted] = hashes.try_emplace(source.PhysicalPath);
+            if (inserted)
+                it->second = utils::Sha256FileHex(source.PhysicalPath);
+            if (it->second.empty() || it->second != source.ContentHash)
+                AddLibraryPackage(changed, source.LibraryId, source.LibraryVersion);
+        }
+    }
+    if (!changed.empty()) {
+        ScriptModReloadOptions options;
+        options.Automatic = true;
+        QueueLibraryReloadDebounced(changed, options, "library changed before watch");
     }
 }
 
