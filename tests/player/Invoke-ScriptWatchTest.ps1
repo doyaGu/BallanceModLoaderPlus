@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$BuildBin,
     [Parameter(Mandatory)][string]$AngelScriptDll,
     [Parameter(Mandatory)][string]$ArtifactsDirectory,
-    [ValidateSet('Empty', 'Manual', 'Mixed', 'Auto')][string[]]$Cases = @('Empty', 'Manual', 'Mixed', 'Auto')
+    [ValidateSet('Empty', 'Manual', 'Mixed', 'Auto', 'Race', 'Same', 'Established', 'Repair', 'Lock', 'LockToggle', 'LockDrop')]
+    [string[]]$Cases = @('Empty', 'Manual', 'Mixed', 'Auto', 'Race', 'Same', 'Established', 'Repair', 'Lock', 'LockToggle', 'LockDrop')
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -26,6 +27,8 @@ Set-Content "$fixtures/manual.as" $manualEntry -Encoding ascii
 Set-Content "$fixtures/standalone.as" ($entry + "`n" + 'string Sample() { return "standalone"; }') -Encoding ascii
 Set-Content "$fixtures/api.as" 'string Sample() { return "library1"; }' -Encoding ascii
 Set-Content "$fixtures/next.as" 'string Sample() { return "library2"; }' -Encoding ascii
+Set-Content "$fixtures/final.as" 'string Sample() { return "library3"; }' -Encoding ascii
+Set-Content "$fixtures/invalid.as" 'string Sample() { bad syntax }' -Encoding ascii
 
 foreach ($case in $Cases) {
     $install = @(
@@ -35,28 +38,44 @@ foreach ($case in $Cases) {
         @{ Source = "$fixtures/api.as"; Destination = 'ModLoader/ScriptLibs/bml.watch.test/1.0.0/api.as' }
     )
     $manual = [int]($case -in 'Manual', 'Mixed')
-    $auto = [int]($case -in 'Auto', 'Mixed')
+    $auto = [int]($case -notin 'Empty', 'Manual')
+    $edit = $auto -and !$manual
     if ($manual) {
         $install += @{ Source = "$fixtures/manual.as"; Destination = 'ModLoader/Mods/Manual/main.mod.as' }
     }
     if ($auto) {
         $install += @{ Source = "$fixtures/standalone.as"; Destination = 'ModLoader/Mods/Watch/main.mod.as' }
     }
-    $envVars = @{ BML_TEST_WATCH_FIXTURES = '' }
-    if ($case -eq 'Auto') { $envVars.BML_TEST_WATCH_FIXTURES = $fixtures }
+    $envVars = @{ BML_TEST_WATCH_FIXTURES = ''; BML_TEST_WATCH_CASE = $case }
+    if ($edit) { $envVars.BML_TEST_WATCH_FIXTURES = $fixtures }
     $run = Invoke-BMLPlayerRun -BallanceRoot $BallanceRoot -LoaderDll "$BuildBin/BMLPlus.dll" `
         -Install $install -Environment $envVars -ArtifactsDirectory "$ArtifactsDirectory/$case" `
         -PlayerWidth 800 -PlayerHeight 600 -TimeoutSeconds 60
     $checks = (Get-BMLPlayerFlowChecks -Run $run -Probes @('ScriptWatchTest')).Checks
     # The directory Mod needs its parent and itself. Only an auto consumer adds ScriptLibs.
-    $expected = if ($case -eq 'Auto') { 2, 0, 2, 3, 3, 2 } elseif ($auto) { 2, 0, 2 } else { 0, 0, 0 }
+    $expected = if ($case -eq 'LockDrop') { 2, 0, 2, 2, 2 }
+                elseif ($case -in 'Lock', 'LockToggle') { 2, 0, 2, 2, 3, 2 }
+                elseif ($edit) { 2, 0, 2, 3, 3, 2 }
+                elseif ($auto) { 2, 0, 2 }
+                else { 0, 0, 0 }
     $mods = $manual + $auto
     for ($i = 0; $i -lt $expected.Count; ++$i) {
         $mode = if ($i -eq 1) { 'off' } else { 'on' }
-        $libs = [int]($manual -or $i -in 3, 4)
+        $libs = [int]($manual -or $i -eq 3 -or ($i -eq 4 -and $case -ne 'LockDrop'))
         $checks["Sample$i"] = $run.ModLoaderLog -match (
             "Watch sample ${i}: script hot reload: mods=$mods auto=$auto .*sourceLibs=$libs " +
             "automatic=$mode watches=$($expected[$i]) .*loaded=$mods failed=0")
+    }
+    if ($edit) {
+        $loads = [regex]::Matches($run.ModLoaderLog, 'Execute Command: watch_sample (\w+)')
+        $sequence = ($loads | ForEach-Object { $_.Groups[1].Value }) -join ','
+        $checks['LoadSequence'] = if ($case -eq 'LockDrop') { $sequence -eq 'standalone,library1,standalone' }
+                                  else { $sequence -eq 'standalone,library1,library2,library3,standalone' }
+        $failures = [regex]::Matches($run.ModLoaderLog, 'Script mod bml.watch hot reload failed:')
+        $checks['ReloadFailures'] = $failures.Count -eq [int]($case -eq 'Repair')
+    }
+    if ($case -eq 'LockToggle') {
+        $checks['Stopped'] = $run.ModLoaderLog -match 'Watch sample 4: .*automatic=off watches=0 '
     }
     $failed = @($checks.Keys | Where-Object { -not $checks[$_] })
     if ($failed.Count) { throw "$case failed: $($failed -join ', ') ($($run.Trace))" }
