@@ -25,8 +25,16 @@ def main() -> None:
     behavior = source / "Behavior"
     facade = source / "Api" / "ExecuteBB.cpp"
     public = root / "include" / "BML"
-    if not facade.is_file():
-        fail("ExecuteBB API facade is missing")
+    helper = source / "Api" / "ScriptHelper.cpp"
+    if not facade.is_file() or not helper.is_file():
+        fail("ExecuteBB or ScriptHelper API facade is missing")
+    if "BML/ScriptHelper.h" not in includes(helper):
+        fail("ScriptHelper must build against its public declaration")
+    for include in includes(helper):
+        if include.startswith(("Loader/", "Api/", "BML/Behavior")) or (
+            include.startswith("Behavior/") and not include.startswith("Behavior/Engine/")
+        ):
+            fail(f"ScriptHelper depends on managed Behavior services: {include}")
     recipes = public / "BB"
     headers = [public / "ExecuteBB.h", public / "ScriptHelper.h", public / "Behavior.h",
                public / "Behavior.hpp", public / "BehaviorDescription.hpp",
@@ -85,9 +93,7 @@ def main() -> None:
                 path.name in {"Host.h", "World.cpp"} and include == "Loader/ModContext.h"
             ):
                 fail(f"Behavior module depends outward in {path.relative_to(root)}: {include}")
-            if include == "BML/ExecuteBB.h" or (
-                include == "BML/ScriptHelper.h" and path.name != "ScriptHelper.cpp"
-            ):
+            if include in {"BML/ExecuteBB.h", "BML/ScriptHelper.h"}:
                 fail(f"Behavior runtime depends on a legacy wrapper in {path.relative_to(root)}")
 
     for path in (behavior / "Calls.cpp", behavior / "World.cpp", behavior / "World.h"):

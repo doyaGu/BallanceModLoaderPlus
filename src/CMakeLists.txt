@@ -190,6 +190,7 @@ set(BML_API_SOURCES
         Api/Interfaces.cpp
         Api/InterfaceRegistry.cpp
         Api/ObjectRefs.cpp
+        Api/ScriptHelper.cpp
 )
 
 set(BML_DATA_SHARE_PRIVATE_HEADERS
@@ -461,7 +462,6 @@ set(BML_BEHAVIOR_SOURCES
         Behavior/Calls.cpp
         Behavior/World.cpp
         Behavior/NamedBlocks.cpp
-        Behavior/ScriptHelper.cpp
 )
 
 set(BML_PRIVATE_HEADERS
