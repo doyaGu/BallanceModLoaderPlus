@@ -886,20 +886,23 @@ int ImcRuntime::RegisterRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
         m_State->ReleaseClientRef(owned);
         return BML_ERROR_INVALID_PARAMETER;
     }
-    std::unique_lock lock(m_State->RpcMutex);
-    if (m_State->RpcHandlers.find(rpcId) != m_State->RpcHandlers.end()) {
-        m_State->ReleaseClientRef(owned);
-        return BML_ERROR_ALREADY_EXISTS;
-    }
+    // A self-closed provider can still be awaiting physical removal. Transfer
+    // this acquisition to a fresh registration so queued calls keep their old stamp.
+    BML_ImcClient retired = nullptr;
     try {
-        m_State->RpcHandlers.emplace(rpcId,
-            RpcHandlerEntry{++m_State->NextRegistration, owned, handler, userdata, execution});
-        m_State->AddClientRef(owned);
+        std::unique_lock lock(m_State->RpcMutex);
+        auto [it, inserted] = m_State->RpcHandlers.try_emplace(rpcId);
+        if (!inserted && it->second.IsActive()) {
+            m_State->ReleaseClientRef(owned);
+            return BML_ERROR_ALREADY_EXISTS;
+        }
+        retired = it->second.Owner;
+        it->second = {++m_State->NextRegistration, owned, handler, userdata, execution};
     } catch (...) {
         m_State->ReleaseClientRef(owned);
         return BML_ERROR_OUT_OF_MEMORY;
     }
-    m_State->ReleaseClientRef(owned);
+    m_State->ReleaseClientRef(retired);
     return BML_OK;
 }
 

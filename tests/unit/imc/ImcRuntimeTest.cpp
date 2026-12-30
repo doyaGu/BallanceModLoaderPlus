@@ -1134,6 +1134,71 @@ TEST_F(ImcRuntimeTest, ScriptPollDistinguishesPendingFromBusyAtSubmissionAndComp
     m_Runtime.SetInvocationGate(nullptr);
 }
 
+TEST_F(ImcRuntimeTest, SelfClosedRpcCanBeReplacedWhileAnotherCallbackIsActive) {
+    using namespace std::chrono_literals;
+    BML_ImcRpcId rpc{}, blocking{};
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "replace", &rpc), BML_OK);
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Consumer, "independent", &blocking), BML_OK);
+    HeldRpc held;
+    BML_ImcRpcRegistrationOptions options = BML_IMC_RPC_REGISTRATION_OPTIONS_INIT;
+    options.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Consumer, blocking, &options, HeldRpc::Handle, &held), BML_OK);
+    struct Provider {
+        BML::ImcRuntime &Runtime;
+        BML_ImcClient Client;
+        int Calls = 0;
+    } original{m_Runtime, m_Provider};
+    auto retire = [](BML_ImcRpcId, const BML_ImcMessage *, BML_ImcResponse *, void *data) {
+        auto &p = *static_cast<Provider *>(data);
+        ++p.Calls;
+        return p.Runtime.CloseClient(p.Client);
+    };
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, retire, &original), BML_OK);
+    std::atomic<int> replacements{0};
+    auto replace = [&] {
+        return m_Runtime.RegisterRpc(m_Consumer, rpc, nullptr, CountingRpc, &replacements);
+    };
+    EXPECT_EQ(replace(), BML_ERROR_ALREADY_EXISTS);
+    BML_ImcFuture oldRequest{}, other{};
+    ASSERT_EQ(std::async(std::launch::async, [&] {
+        return m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &oldRequest);
+    }).get(), BML_OK);
+    auto running = std::async(std::launch::async, [&] {
+        return m_Runtime.CallRpc(m_Consumer, blocking, nullptr, nullptr, &other);
+    });
+    ASSERT_EQ(held.Entered.get_future().wait_for(2s), std::future_status::ready);
+    auto invoke = [&] {
+        BML_ImcFuture result{};
+        ASSERT_EQ(m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &result), BML_OK);
+        EXPECT_EQ(m_Runtime.FutureAwait(result, 0), BML_OK);
+        EXPECT_EQ(m_Runtime.FutureRelease(result), BML_OK);
+    };
+    invoke();
+    m_Provider = nullptr;
+    int available = 1;
+    EXPECT_EQ(m_Runtime.IsRpcAvailable(m_Consumer, rpc, &available), BML_OK);
+    EXPECT_EQ(available, 0);
+    EXPECT_EQ(replace(), BML_OK);
+    EXPECT_EQ(replace(), BML_ERROR_ALREADY_EXISTS);
+    m_Runtime.Pump();
+    EXPECT_EQ(m_Runtime.FutureAwait(oldRequest, 0), BML_ERROR_IMC_ENDPOINT_NOT_FOUND);
+    EXPECT_EQ(m_Runtime.FutureRelease(oldRequest), BML_OK);
+    EXPECT_EQ(original.Calls, 1);
+    EXPECT_EQ(replacements.load(), 0);
+    invoke();
+    EXPECT_EQ(replacements.load(), 1);
+    held.Resume.set_value();
+    EXPECT_EQ(running.get(), BML_OK);
+    EXPECT_EQ(m_Runtime.FutureAwait(other, 0), BML_OK);
+    EXPECT_EQ(m_Runtime.FutureRelease(other), BML_OK);
+    m_Runtime.Pump();
+    EXPECT_EQ(m_Runtime.IsRpcAvailable(m_Consumer, rpc, &available), BML_OK);
+    EXPECT_EQ(available, 1);
+    invoke();
+    EXPECT_EQ(replacements.load(), 2);
+    EXPECT_EQ(replace(), BML_ERROR_ALREADY_EXISTS);
+}
+
 TEST_F(ImcRuntimeTest, QueuedRpcKeepsOriginalRegistrationWhenEndpointIsReplaced) {
     BML_ImcRpcId rpc = BML_IMC_INVALID_ID;
     ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/restart", &rpc), BML_OK);
