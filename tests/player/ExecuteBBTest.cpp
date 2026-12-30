@@ -1,4 +1,6 @@
 #include <BML/ExecuteBB.h>
+#include <BML/Guids/Hooks.h>
+#include <BML/ScriptHelper.h>
 #include <BML/Gui/Input.h>
 #include <BML/Gui/Label.h>
 #include <BML/IBML.h>
@@ -257,17 +259,43 @@ private:
             send->GetInputParameterObject(1) != m_Body)
             return false;
 
+        auto legacyLayout = [](CKBehavior *bb) {
+            return bb && bb->GetPrototypeGuid() == HOOKS_HOOKBLOCK_GUID &&
+                   bb->GetLocalParameterCount() == 3 &&
+                   bb->GetLocalParameter(0)->GetGUID() == CKPGUID_POINTER &&
+                   bb->GetLocalParameter(1)->GetGUID() == CKPGUID_POINTER &&
+                   bb->GetLocalParameter(2)->GetGUID() == CKPGUID_BOOL;
+        };
+        auto *raw = ScriptHelper::CreateBB(root, HOOKS_HOOKBLOCK_GUID);
+        if (!legacyLayout(raw) || !raw->CreateInput("In") ||
+            !raw->CreateOutput("A") || !raw->CreateOutput("B"))
+            return false;
+        raw->ActivateInput(0);
+        raw->Execute(0);
+        if (!raw->IsOutputActive(0) || !raw->IsOutputActive(1))
+            return false;
+
         auto *hook = ExecuteBB::CreateHookBlock(root, [](const CKBehaviorContext *frame, void *arg) {
             auto *self = static_cast<ExecuteBBTest *>(arg);
             self->m_HookSeen = frame->Behavior;
             return int(CKBR_GENERICERROR);
         }, this, 2, 2);
-        if (!hook || hook->GetParent() != root || hook->GetInputCount() != 2 ||
-            hook->GetOutputCount() != 2 || hook->GetLocalParameterCount() != 3)
+        void *argument = nullptr;
+        if (!legacyLayout(hook) || hook->GetParent() != root || hook->GetInputCount() != 2 ||
+            hook->GetOutputCount() != 2 || hook->GetLocalParameterValue(1, &argument) != CK_OK ||
+            argument != this)
             return false;
         hook->ActivateInput(1);
         hook->Execute(0);
         if (m_HookSeen != hook || !hook->IsOutputActive(0) || !hook->IsOutputActive(1))
+            return false;
+        CKBOOL automatic = FALSE;
+        hook->SetLocalParameterValue(2, &automatic, sizeof automatic);
+        hook->ActivateOutput(0, FALSE);
+        hook->ActivateOutput(1, FALSE);
+        hook->ActivateInput(0);
+        hook->Execute(0);
+        if (hook->IsOutputActive(0) || hook->IsOutputActive(1))
             return false;
         auto count = root->GetSubBehaviorCount();
         return !ExecuteBB::CreateHookBlock(root, nullptr, nullptr, -1, 0) &&

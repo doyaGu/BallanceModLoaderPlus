@@ -19,6 +19,9 @@ using namespace GraphDetail;
 using Token = uint64_t;
 using Ref = BML_ObjectRef;
 
+// Keep the shipped HookBlock prototype and its three locals intact.
+const CKGUID managedHookGuid(0x650a8b2d, 0x445cfbea);
+
 struct Listener {
     Token patch;
     Callback callback;
@@ -748,7 +751,7 @@ CKBehavior *Hook(Token key, CKBehavior *graph, CKBehaviorLink *edge, CKBehaviorI
             return !n || Detach(n, key);
         });
         if (!node) {
-            node = NewNode(graph, HOOKS_HOOKBLOCK_GUID);
+            node = NewNode(graph, cb.legacy ? HOOKS_HOOKBLOCK_GUID : managedHookGuid);
             if (!node)
                 return nullptr;
             *token = Save(node);
@@ -757,8 +760,10 @@ CKBehavior *Hook(Token key, CKBehavior *graph, CKBehaviorLink *edge, CKBehaviorI
             p.graph = Save(graph);
             p.custom = custom;
             node->SetName(const_cast<char *>(name));
-            CKBOOL pass = edge != nullptr || cb.legacy;
-            node->SetLocalParameterValue(0, &pass, sizeof(pass));
+            if (!cb.legacy) {
+                CKBOOL pass = edge != nullptr;
+                node->SetLocalParameterValue(0, &pass, sizeof(pass));
+            }
             for (unsigned i = 0; i < inputs; ++i)
                 if (!node->CreateInput("In"))
                     return nullptr;
@@ -796,13 +801,12 @@ void Disable(Listener &listener) {
 }
 int Execute(const CKBehaviorContext &context) {
     auto *node = context.Behavior;
-    CKBOOL pass = FALSE;
-    node->GetLocalParameterValue(0, &pass);
-    // ExecuteBB's raw hooks preserve every outgoing flow even on copies
-    // without callback bindings. Managed custom hooks have no such locals.
-    const bool legacy = pass && node->GetLocalParameterCount() == 3 &&
-                        node->GetLocalParameter(1)->GetGUID() == CKPGUID_POINTER &&
-                        node->GetLocalParameter(2)->GetGUID() == CKPGUID_BOOL;
+    // Unbound legacy blocks (including copies) pass every output. A managed
+    // copy retains only its flow policy, never the original callback.
+    const bool legacy = node->GetPrototypeGuid() == HOOKS_HOOKBLOCK_GUID;
+    CKBOOL pass = TRUE;
+    if (!legacy)
+        node->GetLocalParameterValue(0, &pass);
     int legacyResult = CKBR_OK;
     const int rc = Guard([&] {
         std::vector<uint8_t> inputs(node->GetInputCount()), outputs(node->GetOutputCount());
@@ -863,11 +867,17 @@ int Execute(const CKBehaviorContext &context) {
             node->ActivateOutput(i);
     return legacyResult;
 }
-CKERROR Prototype(CKBehaviorPrototype **out) {
-    auto *p = CreateCKBehaviorPrototype("HookBlock");
+template <bool legacy> CKERROR Prototype(CKBehaviorPrototype **out) {
+    auto *p = CreateCKBehaviorPrototype(legacy ? "HookBlock" : "BML Behavior Hook");
     if (!p)
         return CKERR_OUTOFMEMORY;
-    p->DeclareLocalParameter("Pass through", CKPGUID_BOOL);
+    if constexpr (legacy) {
+        p->DeclareLocalParameter("Callback Binding", CKPGUID_POINTER);
+        p->DeclareLocalParameter("Argument", CKPGUID_POINTER);
+        p->DeclareLocalParameter("Auto Activate Outputs", CKPGUID_BOOL);
+    } else {
+        p->DeclareLocalParameter("Pass through", CKPGUID_BOOL);
+    }
     p->SetBehaviorFlags(
         static_cast<CK_BEHAVIOR_FLAGS>(CKBEHAVIOR_VARIABLEINPUTS | CKBEHAVIOR_VARIABLEOUTPUTS));
     p->SetFlags(CK_BEHAVIORPROTOTYPE_NORMAL);
@@ -1200,20 +1210,25 @@ GraphRuntime::Window::~Window() {
 bool GraphRuntime::Editing() noexcept {
     return state.current || state.restoring;
 }
-void GraphRuntime::Register(XObjectDeclarationArray *registry) {
-    auto *decl = CreateCKObjectDeclaration("HookBlock");
+static void RegisterHook(XObjectDeclarationArray *registry, CKSTRING name, CKGUID guid,
+                         CKDLL_CREATEPROTOFUNCTION create) {
+    auto *decl = CreateCKObjectDeclaration(name);
     if (!decl)
         return;
     decl->SetDescription("Behavior hook");
     decl->SetCategory("Hook");
     decl->SetType(CKDLL_BEHAVIORPROTOTYPE);
-    decl->SetGuid(HOOKS_HOOKBLOCK_GUID);
+    decl->SetGuid(guid);
     decl->SetAuthorGuid(CKGUID(0x3a086b4d, 0x2f4a4f01));
     decl->SetAuthorName("doyaGu");
     decl->SetVersion(0x00010000);
-    decl->SetCreationFunction(Prototype);
+    decl->SetCreationFunction(create);
     decl->SetCompatibleClassId(CKCID_BEOBJECT);
     CKStoreDeclaration(registry, decl);
+}
+void GraphRuntime::Register(XObjectDeclarationArray *registry) {
+    RegisterHook(registry, "HookBlock", HOOKS_HOOKBLOCK_GUID, Prototype<true>);
+    RegisterHook(registry, "BML Behavior Hook", managedHookGuid, Prototype<false>);
 }
 void GraphRuntime::Drain() {
     if (state.pending)

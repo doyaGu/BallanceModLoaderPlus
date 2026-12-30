@@ -243,8 +243,8 @@ CKBehavior *ExecuteBBAdapter::CreateHook(CKBehavior *parent, Callback callback, 
             return nullptr;
         hook.release(); // Transferred to the graph, also on rollback.
         CKBOOL automatic = TRUE;
-        auto *data = bb->CreateLocalParameter("Argument", CKPGUID_POINTER);
-        auto *activate = bb->CreateLocalParameter("Auto Activate Outputs", CKPGUID_BOOL);
+        auto *data = bb->GetLocalParameter(1);
+        auto *activate = bb->GetLocalParameter(2);
         if (!data || !activate || data->SetValue(&arg, sizeof(arg)) != CK_OK ||
             activate->SetValue(&automatic, sizeof(automatic)) != CK_OK)
             return nullptr;
