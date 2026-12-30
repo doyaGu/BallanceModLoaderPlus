@@ -874,7 +874,7 @@ function Get-BMLPlayerFlowChecks {
         CleanShutdown = $log.Contains('Goodbye!') -and
             -not $log.Contains('Failed to retire Behavior') -and
             -not $log.Contains('Failed to unload mod') -and
-            -not $log.Contains('Failed to leave the current Behavior Plan world')
+            -not $log.Contains('Failed to resolve a Mod id during Behavior cleanup.')
         NaturalLevelFlow = $postStartIndex -ge 0 -and
             $preLoadIndex -gt $postStartIndex -and
             $postLoadIndex -gt $preLoadIndex -and

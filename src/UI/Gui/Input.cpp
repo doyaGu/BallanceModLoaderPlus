@@ -1,24 +1,20 @@
 #include "BML/Gui/Input.h"
 
 #include "Loader/ModContext.h"
-#include "Behavior/Blocks/Text2DView.h"
 
 using namespace BGui;
 
 CKMaterial *g_Caret = nullptr;
 
-namespace {
-// The caret is drawn by the same Block the Label owns, so the field asks the
-// Text2D module for the Slots it needs instead of numbering the parameters.
-BML::Behavior::Internal::Text2DView::View Text(CKBehavior *block) {
-    return {block ? block->GetCKContext() : nullptr, block};
-}
-} // namespace
-
 Input::Input(const char *name) : Label(name) {
     m_2dEntity->UseSourceRect();
-    Text(m_Text2d).SetCaretMaterial(::g_Caret);
-    Text(m_Text2d).SetText("\b");
+    auto *pin = m_Text2d && m_Text2d->GetInputParameterCount() > 8 ? m_Text2d->GetInputParameter(8) : nullptr;
+    auto *caret = pin ? pin->GetRealSource() : nullptr;
+    if (caret && caret->GetGUID() == CKPGUID_MATERIAL) {
+        CK_ID id = ::g_Caret ? ::g_Caret->GetID() : 0;
+        caret->SetValue(&id, sizeof id);
+    }
+    Label::SetText("\b");
 }
 
 void Input::InvokeCallback(CKDWORD key) {
@@ -88,7 +84,7 @@ void Input::OnCharTyped(CKDWORD key) {
         InvokeCallback(key);
         std::string str = m_Text;
         str.insert(m_Caret, 1, '\b');
-        Text(m_Text2d).SetText(str.c_str());
+        Label::SetText(str.c_str());
     }
 }
 
@@ -99,7 +95,7 @@ const char *Input::GetText() {
 void Input::SetText(const char *text) {
     m_Text = text;
     m_Caret = m_Text.size();
-    Text(m_Text2d).SetText((m_Text + '\b').c_str());
+    Label::SetText((m_Text + '\b').c_str());
 }
 
 void Input::GetFocus() {

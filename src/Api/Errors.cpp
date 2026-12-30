@@ -47,6 +47,19 @@ const char *BML_CDECL BML_GetErrorString(int errorCode) {
         case BML_ERROR_BUFFER_TOO_SMALL:
             return "Caller buffer is too small for the complete result";
 
+        case BML_ERROR_AMBIGUOUS:
+            return "More than one item matches the lookup";
+        case BML_ERROR_REQUIRES_CONTINUATION:
+            return "Behavior requires another frame";
+        case BML_ERROR_INVALID_OWNER:
+            return "Invalid behavior owner";
+        case BML_ERROR_INVALID_TARGET:
+            return "Invalid behavior target";
+        case BML_ERROR_NOT_READY:
+            return "Task result is not ready";
+        case BML_ERROR_ROLLBACK_CONFLICT:
+            return "Another edit prevents behavior restoration";
+
         /* Mod-specific error codes */
         case BML_ERROR_MOD_LOAD_FAILED:
             return "Failed to load mod";

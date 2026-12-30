@@ -172,9 +172,6 @@ set(BML_LOADER_SOURCES
 )
 
 set(BML_API_PRIVATE_HEADERS
-        Api/Behavior/Codec.h
-        Api/Behavior/Text.h
-        Api/BehaviorApi.h
         Api/BuiltinCapabilities.h
         Api/CommandApi.h
         Api/ExecuteBBAdapter.h
@@ -183,12 +180,6 @@ set(BML_API_PRIVATE_HEADERS
 )
 
 set(BML_API_SOURCES
-        Api/Behavior/Codec.cpp
-        Api/Behavior/Edits.cpp
-        Api/Behavior/Frames.cpp
-        Api/Behavior/Payload.cpp
-        Api/Behavior/Table.cpp
-        Api/Behavior/Text.cpp
         Api/BmlApi.cpp
         Api/BuiltinCapabilities.cpp
         Api/CommandApi.cpp
@@ -200,11 +191,6 @@ set(BML_API_SOURCES
         Api/InterfaceRegistry.cpp
         Api/ObjectRefs.cpp
 )
-
-if (BML_ENABLE_BEHAVIOR_TEST_INTERFACE)
-    list(APPEND BML_API_PRIVATE_HEADERS Api/BehaviorTestApi.h)
-    list(APPEND BML_API_SOURCES Api/BehaviorTestApi.cpp)
-endif ()
 
 set(BML_DATA_SHARE_PRIVATE_HEADERS
         DataShare/DataShare.h
@@ -451,94 +437,31 @@ set(BML_HOOK_SOURCES
 )
 
 set(BML_BEHAVIOR_PRIVATE_HEADERS
-        Behavior/Core/Hash.h
-        Behavior/Core/Layout.h
-        Behavior/Core/ObjectRef.h
-        Behavior/Core/Parameter.h
-        Behavior/Core/Status.h
-        Behavior/Core/Value.h
-
-        Behavior/Engine/Access.h
-        Behavior/Engine/Graph.h
-        Behavior/Engine/Message.h
-        Behavior/Engine/Pout.h
+        Behavior/Calls.h
+        Behavior/Detached.h
+        Behavior/Engine/Attach.h
         Behavior/Engine/Scope.h
-
-        Behavior/Install/Installations.h
-        Behavior/Install/Selection.h
-
-        Behavior/Block.h
-        Behavior/Callback.h
-        Behavior/CKEdit.h
-        Behavior/Execution.h
-        Behavior/FrameStore.h
-        Behavior/Graph.h
-        Behavior/Edit/Journal.h
-        Behavior/Edit/Ops.h
-        Behavior/Edit/Program.h
-        Behavior/Edit/Transaction.h
-        Behavior/Lifecycle.h
-        Behavior/Pattern.h
-        Behavior/PrototypeCatalog.h
-        Behavior/Relations.h
-        Behavior/Runtime.h
-        Behavior/Script.h
-        Behavior/Sessions.h
-        Behavior/Topology.h
-        Behavior/Watch.h
-
-        Behavior/Blocks/Hook.h
-        Behavior/Blocks/HookBlock.h
-        Behavior/Blocks/PhysicsForce.h
-        Behavior/Blocks/Text2DView.h
+        Behavior/GraphDraft.inl
+        Behavior/GraphRun.inl
+        Behavior/Hooks.inl
+        Behavior/LoadFile.h
+        Behavior/ManagedBlocks.inl
+        Behavior/NamedBlocks.h
+        Behavior/Patches.inl
+        Behavior/Ports.inl
+        Behavior/Runs.inl
+        Behavior/Scene.h
+        Behavior/Scripts.inl
+        Behavior/Snapshots.inl
+        Behavior/World.h
+        Behavior/Host.h
 )
 
 set(BML_BEHAVIOR_SOURCES
-        Behavior/Core/Layout.cpp
-        Behavior/Core/Parameter.cpp
-        Behavior/Core/Status.cpp
-        Behavior/Core/Value.cpp
-
-        Behavior/Engine/Access.cpp
-        Behavior/Engine/Graph.cpp
-        Behavior/Engine/Message.cpp
-        Behavior/Engine/Pout.cpp
-
-        Behavior/Install/Installations.cpp
-        Behavior/Install/Selection.cpp
-
-        Behavior/Block.cpp
-        Behavior/Callback.cpp
-        Behavior/CKEdit.cpp
-        Behavior/CKGraph.cpp
-        Behavior/CKPrototypeSource.cpp
-        Behavior/Execution.cpp
-        Behavior/FrameStore.cpp
-        Behavior/Edit/Journal.cpp
-        Behavior/Edit/Ops.cpp
-        Behavior/Edit/Ops/Interface.cpp
-        Behavior/Edit/Ops/Link.cpp
-        Behavior/Edit/Ops/Overlay.cpp
-        Behavior/Edit/Ops/Structure.cpp
-        Behavior/Edit/Ops/Value.cpp
-        Behavior/Edit/Program.cpp
-        Behavior/Edit/Revert.cpp
-        Behavior/Edit/Transaction.cpp
-        Behavior/Lifecycle.cpp
-        Behavior/Pattern.cpp
-        Behavior/PrototypeCatalog.cpp
-        Behavior/Relations.cpp
-        Behavior/Runtime.cpp
-        Behavior/Script.cpp
+        Behavior/Calls.cpp
+        Behavior/World.cpp
+        Behavior/NamedBlocks.cpp
         Behavior/ScriptHelper.cpp
-        Behavior/Sessions.cpp
-        Behavior/Topology.cpp
-        Behavior/Watch.cpp
-
-        Behavior/Blocks/Hook.cpp
-        Behavior/Blocks/HookBlock.cpp
-        Behavior/Blocks/PhysicsForce.cpp
-        Behavior/Blocks/Text2DView.cpp
 )
 
 set(BML_PRIVATE_HEADERS
@@ -599,7 +522,7 @@ if (BML_WITH_ANGELSCRIPT)
             AngelScript/AngelScriptImGuiBindings.h
             AngelScript/ScriptApiSurface.h
             AngelScript/ScriptBehavior.h
-            AngelScript/ScriptBehaviorBindings.inc
+            AngelScript/ScriptBehaviorSupport.h
             AngelScript/ScriptAngelScriptHandle.h
             AngelScript/ScriptAvailabilityLogLimiter.h
             AngelScript/ScriptCallbackDispatcher.h
@@ -698,7 +621,10 @@ if (BML_WITH_ANGELSCRIPT)
     set(BML_ANGELSCRIPT_BEHAVIOR_PROJECTION
             AngelScript/ScriptBehavior.h
             AngelScript/ScriptBehavior.cpp
-            AngelScript/ScriptBehaviorBindings.inc
+            AngelScript/ScriptBehaviorSupport.h
+            AngelScript/Behavior/Execution.inl
+            AngelScript/Behavior/Graphs.inl
+            AngelScript/Behavior/Factories.inl
             AngelScript/ScriptHookBlockService.h
             AngelScript/ScriptHookBlockService.cpp
     )
@@ -706,7 +632,12 @@ if (BML_WITH_ANGELSCRIPT)
         set(BML_PROJECTION_PATH "${CMAKE_CURRENT_SOURCE_DIR}/${BML_PROJECTION_FILE}")
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BML_PROJECTION_PATH}")
         file(STRINGS "${BML_PROJECTION_PATH}" BML_PROJECTION_INCLUDES
-                REGEX "^[ \t]*#[ \t]*include[ \t]*\"(Behavior/|BML/Behavior/Detail/)")
+                REGEX "^[ \t]*#[ \t]*include[ \t]*\"(Behavior/|BML/Detail/)")
+        # The legacy HookBlockRef::BorrowBlock bridge alone must convert a
+        # verified live reference back to the CKBehavior returned by 0.3.x.
+        if (BML_PROJECTION_FILE STREQUAL "AngelScript/ScriptHookBlockService.cpp")
+            list(REMOVE_ITEM BML_PROJECTION_INCLUDES "#include \"Behavior/World.h\"")
+        endif ()
         if (BML_PROJECTION_INCLUDES)
             message(FATAL_ERROR
                     "${BML_PROJECTION_FILE} includes a Behavior internal or Detail header: "
@@ -791,7 +722,6 @@ target_compile_definitions(BML
         BML_EXPORTS IMGUI_EXPORT
         _WIN32_WINNT=0x0A00 WINVER=0x0A00
         BML_ENABLE_ANGELSCRIPT=$<BOOL:${BML_WITH_ANGELSCRIPT}>
-        BML_ENABLE_BEHAVIOR_TEST_INTERFACE=$<BOOL:${BML_ENABLE_BEHAVIOR_TEST_INTERFACE}>
         BML_ENABLE_UI_AUTOMATION=$<BOOL:${BML_BUILD_UI_AUTOMATION}>
 )
 

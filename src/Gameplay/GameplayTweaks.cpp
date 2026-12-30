@@ -4,54 +4,47 @@
 #include <utility>
 
 #include "BML/Guids/TT_ParticleSystems_RT.h"
-#include "BML/IBML.h"
-#include "BML/IConfig.h"
-#include "BML/ILogger.h"
+#include "Behavior/Calls.h"
+#include "Behavior/World.h"
+#include "Gameplay/ScriptTarget.h"
+#include "Loader/ModContext.h"
+#include "Config/Config.h"
+#include "Logging/Logger.h"
 
 namespace {
-namespace Behavior = BML::Behavior;
+using namespace BML;
+using namespace BML::GameScript;
 
-Behavior::Edit LanternAlphaTest(bool enabled) {
-    Behavior::Edit edit;
-    auto mapping = edit.Root()
-        .Require("set Mapping and Textures")
-        .Graph();
-    auto lantern = mapping.Require("Set Mat Laterne").Graph();
-    const auto alpha = lantern.Require("Set Alpha Test");
-    lantern.Bind(alpha.Pin(0, CKPGUID_BOOL), enabled);
-    return edit;
+Result<Patch> Overclock(const BehaviorService &b, const GraphSnapshot &ingame,
+                        const GraphSnapshot &energy) {
+    auto manager = Child(ingame, "BallManager");
+    auto deactivate = Child(manager, "Deactivate Ball");
+    auto spawn = Child(manager, "New Ball");
+    auto pieces = deactivate.FindUnique("reset Ballpieces").ValueOr({});
+    auto leaving = deactivate.NextLink(pieces);
+    auto unphysicalize = pieces;
+    for (int i = 0; i < 3; ++i)
+        unphysicalize = deactivate.Next(unphysicalize).ValueOr({});
+    auto physicalize = spawn.FindUnique("physicalize new Ball").ValueOr({});
+    auto prior = physicalize;
+    for (int i = 0; i < 3; ++i)
+        prior = spawn.Previous(prior).ValueOr({});
+    auto entering = spawn.PreviousLink(prior);
+    auto delay = energy.FindFirst("Delayer").ValueOr({});
+    auto beforeDelay = energy.PreviousLink(delay);
+    auto afterDelay = energy.NextLink(delay);
+    if (!leaving || !unphysicalize.IsValid() || !entering || !beforeDelay || !afterDelay)
+        return Result<Patch>::Failure(BML_ERROR_NOT_FOUND);
+
+    auto remove = deactivate.Edit(), add = spawn.Edit(), life = energy.Edit();
+    remove.Reconnect(*leaving, leaving->From(), unphysicalize.In(1));
+    add.Reconnect(*entering, entering->From(), physicalize.In(0));
+    life.Reconnect(*beforeDelay, beforeDelay->From(), afterDelay->To());
+    return b.Commit({remove, add, life}, "Overclock");
 }
+} // namespace
 
-Behavior::Edit OverclockIngame() {
-    Behavior::Edit edit;
-    auto manager = edit.Root().Require("BallManager").Graph();
-
-    auto deactivate = manager.Require("Deactivate Ball").Graph();
-    const auto pieces = deactivate.Require("reset Ballpieces");
-    const auto afterPieces = deactivate.Next(pieces);
-    const auto beforeUnphysicalize = deactivate.Next(afterPieces);
-    const auto unphysicalize = deactivate.Next(beforeUnphysicalize);
-    deactivate.Redirect(deactivate.Leaving(pieces), unphysicalize.In(1));
-
-    auto newBall = manager.Require("New Ball").Graph();
-    const auto physicalize = newBall.Require("physicalize new Ball");
-    auto beforePhysicalize = newBall.Previous(physicalize);
-    beforePhysicalize = newBall.Previous(beforePhysicalize);
-    beforePhysicalize = newBall.Previous(beforePhysicalize);
-    newBall.Redirect(newBall.Entering(beforePhysicalize), physicalize.In(0));
-    return edit;
-}
-
-Behavior::Edit OverclockEnergy() {
-    Behavior::Edit edit;
-    auto root = edit.Root();
-    const auto delay = root.Require("Delayer");
-    root.Redirect(root.Entering(delay), root.Leaving(delay));
-    return edit;
-}
-}
-
-void GameplayTweaks::InitConfig(IConfig &config) {
+void GameplayTweaks::InitConfig(::IConfig &config) {
     m_LanternAlphaTest = config.GetProperty("Tweak", "LanternAlphaTest");
     m_FixLifeBall = config.GetProperty("Tweak", "FixLifeBallFreeze");
     m_Overclock = config.GetProperty("Tweak", "Overclock");
@@ -67,8 +60,7 @@ void GameplayTweaks::InitConfig(IConfig &config) {
     m_Overclock->SetDefaultBoolean(false);
 }
 
-bool GameplayTweaks::OnModifyConfig(const char *category, const char *key,
-                                    IProperty *property) {
+bool GameplayTweaks::OnModifyConfig(const char *category, const char *key, ::IProperty *property) {
     if (!property || std::strcmp(category ? category : "", "Tweak") != 0)
         return false;
     if (property == m_LanternAlphaTest &&
@@ -76,120 +68,140 @@ bool GameplayTweaks::OnModifyConfig(const char *category, const char *key,
         ApplyLanternAlphaTest(property->GetBoolean());
         return true;
     }
-    if (property == m_Overclock &&
-        std::strcmp(key ? key : "", "Overclock") == 0) {
-        // The Plan outlives each world, so a change made in the menu must
-        // reach it too; it applies once the next level's scripts load.
-        (void) ApplyOverclock(property->GetBoolean(), true);
-        return true;
-    }
-    if (property == m_FixLifeBall &&
-        std::strcmp(key ? key : "", "FixLifeBallFreeze") == 0) {
-        const bool enabled = property->GetBoolean();
-        if (SetPlanEnabled(m_ExtraLifePlan, enabled,
-                           "Life-ball freeze fix", true) && m_Logger) {
-            m_Logger->Info(enabled
-                ? "Requested the Life-ball freeze fix Plan"
-                : "Requested restoration of the Life-ball freeze fix Plan");
-        }
+    if ((property == m_Overclock && !std::strcmp(key ? key : "", "Overclock")) ||
+        (property == m_FixLifeBall && !std::strcmp(key ? key : "", "FixLifeBallFreeze"))) {
+        m_Pending = true;
+        OnProcess();
         return true;
     }
     return false;
 }
 
-void GameplayTweaks::OnLoad(IBML &bml, ILogger &logger) {
+void GameplayTweaks::OnLoad(ModContext &bml, ILogger &logger) {
     m_BML = &bml;
     m_Logger = &logger;
+}
 
-    auto session = Behavior::Session::Open(reinterpret_cast<uintptr_t>(bml.FindMod("BML")));
-    if (!session) {
-        m_Logger->Warn("Behavior authoring is unavailable: %s",
-                       session.GetStatus().Message.empty()
-                           ? "could not open the BML session"
-                           : session.GetStatus().Message.c_str());
+void GameplayTweaks::OnLoadScript(CKBehavior *script) {
+    if (!m_BML || !script || !script->GetName())
         return;
-    }
-    m_Behavior = session.Take();
-
-    const bool lanternEnabled = m_LanternAlphaTest &&
-        m_LanternAlphaTest->GetBoolean();
-    Behavior::Edit lanternEdit = LanternAlphaTest(lanternEnabled);
-    auto lantern = m_Behavior.Plan(
-        "Lantern alpha test",
-        Behavior::On(Behavior::Scripts::One("Levelinit_build"),
-                     lanternEdit));
-    if (lantern)
-        m_LanternPlan = lantern.Take();
-    else
-        m_Logger->Warn("Lantern alpha-test Plan is unavailable: %s",
-            lantern.GetStatus().Message.empty()
-                ? "Behavior Plan creation failed"
-                : lantern.GetStatus().Message.c_str());
-
-    Behavior::Edit ingame = OverclockIngame();
-    Behavior::Edit energy = OverclockEnergy();
-    auto overclock = m_Behavior.Plan(
-        "Overclock",
-        Behavior::On(Behavior::Scripts::One("Gameplay_Ingame"),
-                     ingame),
-        Behavior::On(Behavior::Scripts::One("Gameplay_Energy"),
-                     energy));
-    if (overclock) {
-        m_OverclockPlan = overclock.Take();
-        if (!m_Overclock || !m_Overclock->GetBoolean()) {
-            (void) SetPlanEnabled(m_OverclockPlan, false,
-                                  "Overclock", true);
-        }
+    auto &refs = m_BML->ObjectRefs();
+    std::string_view name(script->GetName());
+    if (name == "P_Extra_Life_Particle_Blob Script" || name == "P_Extra_Life_Particle_Fizz Script") {
+        for (auto &item : m_LifeBalls)
+            if (refs.Resolve(item.script) == script)
+                return;
+        m_LifeBalls.push_back({refs.Issue(script), {}});
     } else {
-        m_Logger->Warn("Overclock Plan is unavailable: %s",
-            overclock.GetStatus().Message.empty()
-                ? "Behavior Plan creation failed"
-                : overclock.GetStatus().Message.c_str());
+        auto *ref = name == "Gameplay_Ingame" ? &m_Ingame :
+                    name == "Gameplay_Energy" ? &m_Energy :
+                    name == "Levelinit_build" ? &m_Level : nullptr;
+        if (!ref || refs.Resolve(*ref) == script)
+            return;
+        if (ref == &m_Ingame || ref == &m_Energy)
+            m_ReplaceOverclock = true;
+        if (!UniqueGameScript(m_BML->GetCKContext(), script)) {
+            m_Logger->Warn("Ambiguous gameplay script: %s", script->GetName());
+            *ref = {};
+        } else {
+            *ref = refs.Issue(script);
+        }
+    }
+    m_Pending = true;
+    OnProcess();
+}
+
+void GameplayTweaks::OnProcess() {
+    // Close can defer undo during a hook. Keep the request queued until we can
+    // restore the old connections and inspect the surviving graph in one pass.
+    if (!m_BML || !m_Pending || !BehaviorRuntime::CanEditNow())
+        return;
+    m_Pending = false;
+    auto b = GraphRuntime::System(m_BML->GetCKContext());
+    auto reconcile = [&](Patch &patch, bool enabled, const char *name, auto install) {
+        if (patch.IsValid() == enabled)
+            return;
+        int rc;
+        if (!enabled) {
+            rc = patch.Close().Code();
+        } else {
+            auto result = install();
+            rc = result.Code();
+            if (result)
+                patch = result.Take();
+        }
+        if (rc == BML_ERROR_BUSY)
+            m_Pending = true;
+        else if (rc)
+            m_Logger->Warn("Cannot %s %s (%d)", enabled ? "apply" : "undo", name, rc);
+    };
+
+    auto level = b.Inspect(m_Level);
+    reconcile(m_Lantern, bool(level), "lantern alpha test", [&]() -> Result<Patch> {
+        auto graph = Child(Child(*level, "set Mapping and Textures"), "Set Mat Laterne");
+        auto alpha = graph.FindUnique("Set Alpha Test");
+        if (!alpha)
+            return Result<Patch>::Failure(alpha.Code());
+        auto edit = graph.Edit();
+        auto input = alpha->Pin(0);
+        auto storage = edit.AddLocal("Lantern Alpha Test", m_LanternAlphaTest->GetBoolean(), Access::ReadWrite);
+        edit.Disconnect(input);
+        edit.BindTo(storage, input);
+        auto patch = b.Commit(edit, "Lantern alpha test");
+        if (patch) {
+            auto ref = patch->Resolve(storage);
+            if (!ref)
+                return Result<Patch>::Failure(ref.Code());
+            m_LanternInput = *ref;
+        }
+        return patch;
+    });
+    if (m_ReplaceOverclock) {
+        auto closed = m_OverclockPatch.Close();
+        m_ReplaceOverclock = !closed;
+        m_Pending |= GraphRuntime::RestorePending(closed.Code());
+    }
+    if (!m_ReplaceOverclock) {
+        auto ingame = b.Inspect(m_Ingame);
+        auto energy = b.Inspect(m_Energy);
+        reconcile(m_OverclockPatch, ingame && energy && m_Overclock->GetBoolean(),
+                  "Overclock", [&] { return Overclock(b, *ingame, *energy); });
     }
 
-    Behavior::Edit lifeBall;
-    auto lifeGraph = lifeBall.Root();
-    const auto emitter = lifeGraph.Require(
-        "SphericalParticleSystem",
-        TT_PARTICLESYSTEMS_RT_SPHERICALPARTICLESYSTEM);
-    lifeGraph.Bind(
-        lifeGraph.AppendPin(emitter, "Real-Time Mode", CKPGUID_BOOL), true);
-    lifeGraph.Bind(
-        lifeGraph.AppendPin(emitter, "DeltaTime", CKPGUID_FLOAT), 20.0f);
-    auto extraLife = m_Behavior.Plan(
-        "Life-ball freeze fix",
-        Behavior::On(
-            Behavior::Scripts::Each("P_Extra_Life_Particle_Blob Script"),
-            lifeBall),
-        Behavior::On(
-            Behavior::Scripts::Each("P_Extra_Life_Particle_Fizz Script"),
-            lifeBall));
-    if (extraLife) {
-        m_ExtraLifePlan = extraLife.Take();
-        if (!m_FixLifeBall || !m_FixLifeBall->GetBoolean()) {
-            (void) SetPlanEnabled(m_ExtraLifePlan, false,
-                                  "Life-ball freeze fix", true);
+    for (auto it = m_LifeBalls.begin(); it != m_LifeBalls.end();) {
+        auto root = b.Inspect(it->script);
+        if (!root) {
+            it = m_LifeBalls.erase(it);
+            continue;
         }
-    } else {
-        m_Logger->Warn("Life-ball freeze Plan is unavailable: %s",
-            extraLife.GetStatus().Message.empty()
-                ? "Behavior Plan creation failed"
-                : extraLife.GetStatus().Message.c_str());
+        reconcile(it->patch, m_FixLifeBall->GetBoolean(), "life-ball fix", [&]() -> Result<Patch> {
+            auto emitter = root->FindUnique("SphericalParticleSystem",
+                Type(TT_PARTICLESYSTEMS_RT_SPHERICALPARTICLESYSTEM));
+            if (!emitter)
+                return Result<Patch>::Failure(emitter.Code());
+            auto edit = root->Edit();
+            edit.Set(edit.AppendPin(*emitter, "Real-Time Mode", BML_BehaviorBoolType()), true);
+            edit.Set(edit.AppendPin(*emitter, "DeltaTime", BML_BehaviorFloatType()), 20.0f);
+            return b.Commit(edit, "Life ball particles");
+        });
+        ++it;
     }
 }
 
 void GameplayTweaks::OnUnload() {
-    ClosePlan(m_ExtraLifePlan, "Life-ball freeze fix");
-    ClosePlan(m_OverclockPlan, "Overclock");
-    ClosePlan(m_LanternPlan, "Lantern alpha test");
-    m_Behavior.Reset();
+    m_LifeBalls.clear();
+    m_OverclockPatch = {};
+    m_Lantern = {};
+    m_LanternInput = {};
+    m_Level = m_Ingame = m_Energy = {};
+    m_Pending = m_ReplaceOverclock = false;
     m_Logger = nullptr;
     m_BML = nullptr;
 }
 
 void GameplayTweaks::OnExitGame() {
-    // Plans retain their definitions across the world reset and reconcile
-    // against the next matching scripts. No per-world Patch collection exists.
+    // The world invalidates its patches. Keep the preferences for the next script loads.
+    m_Pending = true;
 }
 
 void GameplayTweaks::ApplyLanternAlphaTest(bool enabled) {
@@ -200,81 +212,9 @@ void GameplayTweaks::ApplyLanternAlphaTest(bool enabled) {
         material->SetAlphaFunc(VXCMP_GREATEREQUAL);
         material->SetAlphaRef(0);
     }
-    if (m_LanternPlan)
-        (void) ApplyLanternScript(enabled, true);
-}
-
-bool GameplayTweaks::ApplyLanternScript(bool enabled,
-                                        bool warnIfUnavailable) {
-    if (!m_LanternPlan)
-        return false;
-    Behavior::Edit edit = LanternAlphaTest(enabled);
-    auto replaced = m_LanternPlan.Replace(Behavior::On(
-        Behavior::Scripts::One("Levelinit_build"),
-        edit));
-    if (!replaced) {
-        if (warnIfUnavailable && m_Logger)
-            m_Logger->Warn("Lantern alpha-test graph could not be edited: %s",
-                replaced.GetStatus().Message.empty()
-                    ? "Behavior Plan replacement failed"
-                    : replaced.GetStatus().Message.c_str());
-        return false;
-    }
-    if (m_Logger)
-        m_Logger->Info(
-            "Requested a lantern alpha-test Plan update");
-    return true;
-}
-
-bool GameplayTweaks::ApplyOverclock(bool enabled, bool warnIfUnavailable) {
-    if (!m_OverclockPlan) {
-        if (enabled && warnIfUnavailable && m_Logger)
-            m_Logger->Warn("Overclock Plan is unavailable");
-        return !enabled;
-    }
-    if (!SetPlanEnabled(m_OverclockPlan, enabled, "Overclock",
-                        warnIfUnavailable)) {
-        return false;
-    }
-    if (m_Logger)
-        m_Logger->Info(enabled
-            ? "Requested the Overclock Behavior Plan"
-            : "Requested restoration of the Overclock Behavior Plan");
-    return true;
-}
-
-bool GameplayTweaks::SetPlanEnabled(Behavior::Plan &plan, bool enabled,
-                                    const char *name,
-                                    bool warnIfUnavailable) {
-    if (!plan) {
-        if (enabled && warnIfUnavailable && m_Logger) {
-            m_Logger->Warn("%s Plan is unavailable", name);
-        }
-        return false;
-    }
-
-    auto changed = enabled ? plan.Enable() : plan.Disable();
-    if (changed)
-        return true;
-
-    if (warnIfUnavailable && m_Logger) {
-        m_Logger->Warn("%s Plan could not change state: %s", name,
-                       changed.GetStatus().Message.empty()
-                           ? "Behavior Plan state change failed"
-                           : changed.GetStatus().Message.c_str());
-    }
-    return false;
-}
-
-void GameplayTweaks::ClosePlan(Behavior::Plan &plan, const char *name) {
-    if (!plan)
-        return;
-
-    auto closed = plan.Close();
-    if (!closed && m_Logger) {
-        m_Logger->Error("Failed to restore the %s Plan: %s", name,
-                        closed.GetStatus().Message.empty()
-                            ? "Behavior Plan close failed"
-                            : closed.GetStatus().Message.c_str());
+    if (m_BML && m_Lantern.IsValid()) {
+        auto changed = m_LanternInput.Set(enabled);
+        if (!changed)
+            m_Logger->Warn("Could not update the lantern alpha-test input (%d)", changed.Code());
     }
 }

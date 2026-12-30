@@ -46,12 +46,7 @@ enum PoutIndex {
     PoutText,
     PoutVec2,
     PoutVector,
-    PoutQuaternion,
-    PoutEuler,
     PoutRect,
-    PoutColor,
-    PoutBox,
-    PoutMatrix,
     PoutObject,
     PoutTarget,
 };
@@ -63,12 +58,7 @@ enum PinIndex {
     PinText,
     PinVec2,
     PinVector,
-    PinQuaternion,
-    PinEuler,
     PinRect,
-    PinColor,
-    PinBox,
-    PinMatrix,
     PinObject,
 };
 
@@ -92,18 +82,7 @@ bool SetStaticValues(CKBehavior *behavior) {
     const float real = 1.5f;
     const Vx2DVector vec2(4.0f, 5.0f);
     const VxVector vec3(1.0f, 2.0f, 3.0f);
-    const VxQuaternion quaternion(0.1f, 0.2f, 0.3f, 0.4f);
-    const float euler[3] = {0.5f, 0.6f, 0.7f};
     const VxRect rect(1.0f, 2.0f, 3.0f, 4.0f);
-    const VxColor color(0.2f, 0.4f, 0.6f, 0.8f);
-    const VxBbox box(VxVector(-1.0f, -2.0f, -3.0f),
-                     VxVector(4.0f, 5.0f, 6.0f));
-    VxMatrix matrix;
-    for (int row = 0; row < 4; ++row) {
-        for (int column = 0; column < 4; ++column)
-            matrix[row][column] = static_cast<float>(row * 10 + column);
-    }
-
     CKParameterOut *text = behavior
         ? behavior->GetOutputParameter(PoutText) : nullptr;
     return behavior &&
@@ -113,12 +92,7 @@ bool SetStaticValues(CKBehavior *behavior) {
         text && text->SetStringValue("transport") == CK_OK &&
         behavior->SetOutputParameterValue(PoutVec2, &vec2) == CK_OK &&
         behavior->SetOutputParameterValue(PoutVector, &vec3) == CK_OK &&
-        behavior->SetOutputParameterValue(PoutQuaternion, &quaternion) == CK_OK &&
-        behavior->SetOutputParameterValue(PoutEuler, euler) == CK_OK &&
         behavior->SetOutputParameterValue(PoutRect, &rect) == CK_OK &&
-        behavior->SetOutputParameterValue(PoutColor, &color) == CK_OK &&
-        behavior->SetOutputParameterValue(PoutBox, &box) == CK_OK &&
-        behavior->SetOutputParameterValue(PoutMatrix, &matrix) == CK_OK &&
         behavior->SetOutputParameterObject(PoutObject, nullptr) == CK_OK;
 }
 
@@ -431,12 +405,7 @@ CKERROR CreatePrototype(CKBehaviorPrototype **prototype) {
     created->DeclareOutParameter("Text", CKPGUID_STRING, "");
     created->DeclareOutParameter("Vec2", CKPGUID_2DVECTOR, "0,0");
     created->DeclareOutParameter("Vector", CKPGUID_VECTOR, "0,0,0");
-    created->DeclareOutParameter("Quaternion", CKPGUID_QUATERNION);
-    created->DeclareOutParameter("Euler", CKPGUID_EULERANGLES);
     created->DeclareOutParameter("Rect", CKPGUID_RECT);
-    created->DeclareOutParameter("Color", CKPGUID_COLOR);
-    created->DeclareOutParameter("Box", CKPGUID_BOX);
-    created->DeclareOutParameter("Matrix", CKPGUID_MATRIX);
     created->DeclareOutParameter("Object", CKPGUID_BEOBJECT);
     created->DeclareOutParameter("Target", CKPGUID_BEOBJECT);
     created->DeclareInParameter("Bool", CKPGUID_BOOL, "FALSE");
@@ -445,12 +414,7 @@ CKERROR CreatePrototype(CKBehaviorPrototype **prototype) {
     created->DeclareInParameter("Text", CKPGUID_STRING, "");
     created->DeclareInParameter("Vec2", CKPGUID_2DVECTOR, "0,0");
     created->DeclareInParameter("Vector", CKPGUID_VECTOR, "0,0,0");
-    created->DeclareInParameter("Quaternion", CKPGUID_QUATERNION);
-    created->DeclareInParameter("Euler", CKPGUID_EULERANGLES);
     created->DeclareInParameter("Rect", CKPGUID_RECT);
-    created->DeclareInParameter("Color", CKPGUID_COLOR);
-    created->DeclareInParameter("Box", CKPGUID_BOX);
-    created->DeclareInParameter("Matrix", CKPGUID_MATRIX);
     created->DeclareInParameter("Object", CKPGUID_BEOBJECT);
     created->DeclareSetting("Retry", CKPGUID_BOOL, "FALSE");
     created->DeclareSetting("Extended Layout", CKPGUID_BOOL, "FALSE");

@@ -69,7 +69,7 @@ target_link_libraries(BehaviorHeadersCompile PRIVATE
         VirtoolsSDK::CK2 VirtoolsSDK::VxMath)
 target_compile_definitions(BehaviorHeadersCompile PRIVATE "BML_EXPORTS")
 set_target_properties(BehaviorHeadersCompile PROPERTIES FOLDER "Tests")
-set_property(TARGET BehaviorHeadersCompile PROPERTY CXX_STANDARD 17)
+set_property(TARGET BehaviorHeadersCompile PROPERTY CXX_STANDARD 20)
 
 # Every named Block adapter must compile through its own installed include.
 set(BML_BEHAVIOR_BLOCK_HEADER_COMPILE_SOURCES)
@@ -87,7 +87,7 @@ endforeach()
 set(BML_BEHAVIOR_BLOCK_WINDOWS_FIRST_SOURCE
         "${CMAKE_CURRENT_BINARY_DIR}/behavior-block-public-headers/WindowsFirst.cpp")
 file(WRITE "${BML_BEHAVIOR_BLOCK_WINDOWS_FIRST_SOURCE}"
-        "#include <Windows.h>\n#include <BML/Behavior/Blocks.hpp>\n")
+        "#include <Windows.h>\n#include <BML/BB/Physics.hpp>\n")
 list(APPEND BML_BEHAVIOR_BLOCK_HEADER_COMPILE_SOURCES
         "${BML_BEHAVIOR_BLOCK_WINDOWS_FIRST_SOURCE}")
 add_library(BehaviorBlockHeadersCompile OBJECT
@@ -98,7 +98,7 @@ target_link_libraries(BehaviorBlockHeadersCompile PRIVATE
         VirtoolsSDK::CK2 VirtoolsSDK::VxMath)
 target_compile_definitions(BehaviorBlockHeadersCompile PRIVATE "BML_EXPORTS")
 set_target_properties(BehaviorBlockHeadersCompile PROPERTIES FOLDER "Tests")
-set_property(TARGET BehaviorBlockHeadersCompile PROPERTY CXX_STANDARD 17)
+set_property(TARGET BehaviorBlockHeadersCompile PROPERTY CXX_STANDARD 20)
 
 if (MSVC AND EXISTS "${BML_DUMPBIN}")
     add_test(

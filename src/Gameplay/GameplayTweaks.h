@@ -3,7 +3,8 @@
 
 #include "BML/Behavior.hpp"
 
-class IBML;
+class CKBehavior;
+class ModContext;
 class IConfig;
 class ILogger;
 class IProperty;
@@ -13,29 +14,31 @@ public:
     void InitConfig(IConfig &config);
     bool OnModifyConfig(const char *category, const char *key, IProperty *property);
 
-    void OnLoad(IBML &bml, ILogger &logger);
+    void OnLoad(ModContext &bml, ILogger &logger);
+    void OnLoadScript(CKBehavior *script);
+    void OnProcess();
     void OnUnload();
     void OnExitGame();
 
 private:
     void ApplyLanternAlphaTest(bool enabled);
-    bool ApplyLanternScript(bool enabled, bool warnIfUnavailable);
-    bool ApplyOverclock(bool enabled, bool warnIfUnavailable);
-    bool SetPlanEnabled(BML::Behavior::Plan &plan, bool enabled,
-                        const char *name, bool warnIfUnavailable);
-    void ClosePlan(BML::Behavior::Plan &plan, const char *name);
-
-    IBML *m_BML = nullptr;
+    ModContext *m_BML = nullptr;
     ILogger *m_Logger = nullptr;
 
     IProperty *m_LanternAlphaTest = nullptr;
     IProperty *m_FixLifeBall = nullptr;
     IProperty *m_Overclock = nullptr;
 
-    BML::Behavior::Session m_Behavior;
-    BML::Behavior::Plan m_LanternPlan;
-    BML::Behavior::Plan m_OverclockPlan;
-    BML::Behavior::Plan m_ExtraLifePlan;
+    BML_ObjectRef m_Level{}, m_Ingame{}, m_Energy{};
+    BML::Patch m_Lantern, m_OverclockPatch;
+    BML::PortRef m_LanternInput;
+    struct LifeBall {
+        BML_ObjectRef script;
+        BML::Patch patch;
+    };
+    std::vector<LifeBall> m_LifeBalls;
+    bool m_Pending = false;
+    bool m_ReplaceOverclock = false;
 };
 
 #endif // BML_GAMEPLAYTWEAKS_H

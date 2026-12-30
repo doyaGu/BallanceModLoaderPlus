@@ -18,12 +18,9 @@
 #include <iterator>
 
 #include "Api/BuiltinCapabilities.h"
-#include "Api/BehaviorApi.h"
+#include "Behavior/Calls.h"
 #include "Api/CommandApi.h"
 #include "Api/InterfaceRegistry.h"
-#if BML_ENABLE_BEHAVIOR_TEST_INTERFACE
-#include "Api/BehaviorTestApi.h"
-#endif
 #include "Loader/ModContext.h"
 
 #include <intrin.h>
@@ -436,13 +433,65 @@ struct InterfaceEntry {
     const void *Interface;
 };
 
+int BML_CDECL AcquireBehaviorContext(uintptr_t mod, BML_ModContextHandle *out) {
+    if (!out || !mod)
+        return BML_ERROR_INVALID_PARAMETER;
+    *out = 0;
+    const auto caller = _ReturnAddress();
+    try {
+        ModContextLease host;
+        if (!host || !host->AreModsLoaded())
+            return BML_ERROR_FROZEN;
+        if (!host->IsMainThread())
+            return BML_ERROR_WRONG_THREAD;
+        auto id = host->GetModLoader().GetBehaviorOwnerId(caller, mod);
+        if (!id.empty())
+            *out = host->BehaviorOwner(id);
+        return *out ? BML_OK : BML_ERROR_ACCESS_DENIED;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+}
+
+template <class T, class F>
+int BehaviorObject(BML_ModContextHandle token, T *out, F fn) {
+    if (!out)
+        return BML_ERROR_INVALID_PARAMETER;
+    *out = {};
+    ModContextLease host;
+    if (!host)
+        return BML_ERROR_FROZEN;
+    if (!host->IsMainThread())
+        return BML_ERROR_WRONG_THREAD;
+    if (!host->HasBehaviorOwner(token))
+        return BML_ERROR_INVALID_HANDLE;
+    return fn(*host);
+}
+
+const BML_BehaviorContextInterface kBehaviorContext = {
+    BML_IFACE_HEADER(BML_BehaviorContextInterface, BML_BEHAVIOR_CONTEXT_ID, BML_BEHAVIOR_CONTEXT_MAJOR, 0),
+    AcquireBehaviorContext,
+    [](BML_ModContextHandle token, uint32_t id, BML_ObjectRef *out) {
+        return BehaviorObject(token, out, [&](ModContext &host) {
+            *out = host.ObjectRefs().Issue(host.GetCKContext()->GetObject(id));
+            return host.ObjectRefs().Resolve(*out) ? BML_OK : BML_ERROR_OBJECT_INVALID;
+        });
+    },
+    [](BML_ModContextHandle token, BML_ObjectRef ref, uint32_t *out) {
+        return BehaviorObject(token, out, [&](ModContext &host) {
+            auto *object = host.ObjectRefs().Resolve(ref);
+            if (!object)
+                return BML_ERROR_OBJECT_INVALID;
+            *out = object->GetID();
+            return BML_OK;
+        });
+    }
+};
+
 const InterfaceEntry kInterfaces[] = {
-#if BML_ENABLE_BEHAVIOR_TEST_INTERFACE
-    {BML_BEHAVIOR_TEST_INTERFACE_ID, BML_BEHAVIOR_TEST_INTERFACE_MAJOR,
-     &BML::Api::BehaviorTestInterface()},
-#endif
     {BML_BEHAVIOR_INTERFACE_ID, BML_BEHAVIOR_INTERFACE_MAJOR,
-     &BML::Api::BehaviorInterface()},
+     &BML::BehaviorRuntime::Calls()},
+    {BML_BEHAVIOR_CONTEXT_ID, BML_BEHAVIOR_CONTEXT_MAJOR, &kBehaviorContext},
     {BML_COMMAND_INTERFACE_ID, BML_COMMAND_INTERFACE_MAJOR,
      &BML::Api::CommandInterface()},
     {BML_GAMEPLAY_INTERFACE_ID, BML_GAMEPLAY_INTERFACE_MAJOR, &kGameplayInterface},

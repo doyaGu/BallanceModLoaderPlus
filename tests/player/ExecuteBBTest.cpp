@@ -220,9 +220,58 @@ private:
                              std::fabs(m_ReleasedX - kReleasedX) <= kReleaseTolerance &&
                              m_PhysicalizeSeen && m_UnphysicalizeSeen;
         m_GuiPassed = CheckGui();
-        const bool passed = physics && m_GuiPassed;
-        Report(passed, passed ? "completed"
-                              : physics ? "gui-mismatch" : "result-mismatch");
+        if (!physics || !m_GuiPassed) {
+            Report(false, physics ? "gui-mismatch" : "result-mismatch");
+            return;
+        }
+        const bool graph = CheckCreatedBlocks();
+        Report(graph, graph ? "completed" : "created-blocks-mismatch");
+    }
+
+    bool CheckCreatedBlocks() {
+        auto *ck = m_Body->GetCKContext();
+        auto *root = CKBehavior::Cast(ck->CreateObject(
+            CKCID_BEHAVIOR, "__BML_ExecuteBB_Graph", CK_OBJECTCREATION_DYNAMIC));
+        if (!root)
+            return false;
+        root->UseGraph();
+        root->SetType(CKBEHAVIORTYPE_SCRIPT);
+        if (m_Body->AddScript(root) != CK_OK) {
+            ck->DestroyObject(root);
+            return false;
+        }
+        // The raw factories allow an initially empty target. The caller wires
+        // these nodes after creation, independently of the managed Call API.
+        auto *ball = ExecuteBB::CreatePhysicalizeBall(root);
+        auto *convex = ExecuteBB::CreatePhysicalizeConvex(root);
+        auto *concave = ExecuteBB::CreatePhysicalizeConcave(root);
+        auto *force = ExecuteBB::CreateSetPhysicsForce(root);
+        auto *impulse = ExecuteBB::CreatePhysicsImpulse(root);
+        auto *wake = ExecuteBB::CreatePhysicsWakeUp(root);
+        auto *load = ExecuteBB::CreateObjectLoad(root);
+        auto *send = ExecuteBB::CreateSendMessage(root, "__BML_ExecuteBB", m_Body);
+        if (!ball || ball->GetInputParameterCount() != 13 ||
+            !convex || convex->GetInputParameterCount() != 12 ||
+            !concave || concave->GetInputParameterCount() != 12 ||
+            !force || !impulse || !wake || !load || !send ||
+            send->GetInputParameterObject(1) != m_Body)
+            return false;
+
+        auto *hook = ExecuteBB::CreateHookBlock(root, [](const CKBehaviorContext *frame, void *arg) {
+            auto *self = static_cast<ExecuteBBTest *>(arg);
+            self->m_HookSeen = frame->Behavior;
+            return int(CKBR_GENERICERROR);
+        }, this, 2, 2);
+        if (!hook || hook->GetParent() != root || hook->GetInputCount() != 2 ||
+            hook->GetOutputCount() != 2 || hook->GetLocalParameterCount() != 3)
+            return false;
+        hook->ActivateInput(1);
+        hook->Execute(0);
+        if (m_HookSeen != hook || !hook->IsOutputActive(0) || !hook->IsOutputActive(1))
+            return false;
+        auto count = root->GetSubBehaviorCount();
+        return !ExecuteBB::CreateHookBlock(root, nullptr, nullptr, -1, 0) &&
+               root->GetSubBehaviorCount() == count;
     }
 
     // A BGui Label owns a 2D Text Block in Level_Init, and an Input draws its
@@ -313,6 +362,7 @@ private:
 
     Phase m_Phase = Phase::Idle;
     CK3dObject *m_Body = nullptr;
+    CKBehavior *m_HookSeen = nullptr;
     float m_InitialX = 0.0f;
     float m_PushStartX = 0.0f;
     float m_PushedX = 0.0f;

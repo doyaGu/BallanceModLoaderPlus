@@ -11,7 +11,7 @@
 #include <angelscript.h>
 
 #include "Api/ObjectRefs.h"
-#include "BML/Behavior.hpp"
+#include "Behavior/World.h"
 #include "ScriptBehavior.h"
 #include "ScriptFunctionSupport.h"
 #include "ScriptMod.h"
@@ -26,10 +26,10 @@ struct ScriptHookBlockEntry {
     unsigned int Id = 0;
     unsigned int Generation = 0;
     std::string Name;
-    Behavior::ObjectRef OwnerScript{};
-    Behavior::ObjectRef Block{};
-    std::optional<Behavior::Instance> Instance;
-    Behavior::Patch Placement;
+    BML_ObjectRef OwnerScript{};
+    BML_ObjectRef Block{};
+    Patch Placement;
+    bool Inserted = false;
     bool Enabled = true;
     bool AutoActivateOutputs = true;
     bool Retiring = false;
@@ -80,7 +80,6 @@ public:
     ModContext *Context = nullptr;
     ScriptMod *Owner = nullptr;
     ScriptModContextView *ContextView = nullptr;
-    // Owns the Session every Hook Block of this Script Mod is placed through.
     const ScriptBehaviorService *BehaviorService = nullptr;
     bool Active = false;
     unsigned int NextId = 1;
@@ -97,22 +96,8 @@ static void RecordHookBlockDiagnostic(const std::shared_ptr<ScriptHookBlockServi
         state->Owner->RecordScriptDiagnostic(MakeScriptDiagnostic(ScriptDiagnosticPhase::Runtime, message));
 }
 
-static bool SameObject(Behavior::ObjectRef left, Behavior::ObjectRef right) noexcept {
-    return left.Domain == right.Domain && left.Slot == right.Slot &&
-           left.Generation == right.Generation;
-}
-
-static const Behavior::Session *GetBehaviorSession(const std::shared_ptr<ScriptHookBlockServiceState> &state) {
-    if (!state || !state->Active || !state->Owner || !state->BehaviorService)
-        return nullptr;
-    const Behavior::Session *session = state->BehaviorService->GetSession();
-    if (!session)
-        RecordHookBlockDiagnostic(state, "The Script Mod's Behavior session is not open.");
-    return session;
-}
-
 static CKBehavior *ResolveBehavior(const std::shared_ptr<ScriptHookBlockServiceState> &state,
-                                   Behavior::ObjectRef reference) {
+                                   BML_ObjectRef reference) {
     if (!state || !state->Context || !reference.Domain)
         return nullptr;
     CKObject *object = state->Context->ObjectRefs().Resolve(reference);
@@ -120,142 +105,39 @@ static CKBehavior *ResolveBehavior(const std::shared_ptr<ScriptHookBlockServiceS
         ? static_cast<CKBehavior *>(object) : nullptr;
 }
 
-static void ActivateAllOutputs(CKBehavior *block) {
-    if (!block)
-        return;
-    for (int i = 0; i < block->GetOutputCount(); ++i)
-        block->ActivateOutput(i);
-}
-
-static Behavior::Node FindNode(const Behavior::Graph &graph, Behavior::ObjectRef object) {
-    for (Behavior::Node node : graph.Nodes()) {
-        if (SameObject(node.Object(), object))
-            return node;
+// Logical snapshots retain CK's link order, excluding transparent Hook BBs.
+// Match the exact CK endpoints supplied through the existing script API.
+static LinkView FindEdge(const GraphSnapshot &snapshot, CKBehavior *owner, CKBehavior *source,
+                         CKBehavior *target, int sourceOutput, int targetInput) {
+    const auto links = snapshot.Links();
+    size_t index = 0;
+    for (int i = 0; i < owner->GetSubBehaviorLinkCount(); ++i) {
+        GraphDetail::Edge edge{};
+        if (!GraphRuntime::Api()->Endpoints(owner->GetSubBehaviorLink(i), &edge))
+            continue;
+        if (index >= links.size())
+            break;
+        auto *from = edge.from->GetOwner();
+        auto *to = edge.to->GetOwner();
+        if ((!source || from == source) && (!target || to == target) &&
+            (sourceOutput < 0 || (IsIndexInRange(sourceOutput, from->GetOutputCount()) &&
+                                  from->GetOutput(sourceOutput) == edge.from)) &&
+            (targetInput < 0 || (IsIndexInRange(targetInput, to->GetInputCount()) &&
+                                 to->GetInput(targetInput) == edge.to)))
+            return links[index];
+        ++index;
     }
     return {};
 }
 
-static bool PlaceHookBlock(
-    const std::shared_ptr<ScriptHookBlockServiceState> &state,
-    ScriptHookBlockEntry &entry, CKBehavior *source, CKBehavior *target,
-    int sourceOutput, int targetInput, const char *operation) {
-    const Behavior::Session *session = GetBehaviorSession(state);
-    if (!session || !entry.OwnerScript.Domain || !entry.Block.Domain)
-        return false;
-
-    auto graph = session->Inspect(entry.OwnerScript, Behavior::View::Logical);
-    auto sourceRef = source
-        ? session->Reference(source)
-        : Behavior::Result<Behavior::ObjectRef>::Failure(BML_ERROR_NOT_FOUND);
-    auto targetRef = target
-        ? session->Reference(target)
-        : Behavior::Result<Behavior::ObjectRef>::Failure(BML_ERROR_NOT_FOUND);
-    if (!graph || (source && !sourceRef) || (target && !targetRef)) {
-        const Behavior::Status &failure = !graph
-            ? graph.GetStatus()
-            : source && !sourceRef ? sourceRef.GetStatus()
-                                   : targetRef.GetStatus();
-        std::string message = std::string(operation) +
-            " could not inspect the requested Behavior graph";
-        if (!failure.Message.empty()) {
-            message += ": " + failure.Message;
-        } else {
-            message += ".";
-        }
-        RecordHookBlockDiagnostic(state, message);
-        return false;
-    }
-
-    const Behavior::Node blockNode = FindNode(graph.Value(), entry.Block);
-    const Behavior::Node sourceNode = source
-        ? FindNode(graph.Value(), sourceRef.Value()) : Behavior::Node{};
-    const Behavior::Node targetNode = target
-        ? FindNode(graph.Value(), targetRef.Value()) : Behavior::Node{};
-    if (!blockNode || (source && !sourceNode) || (target && !targetNode)) {
-        RecordHookBlockDiagnostic(
-            state, std::string(operation) +
-                " received a Block outside its owner Graph.");
-        return false;
-    }
-
-    Behavior::Link selected;
-    if (sourceNode && IsIndexInRange(sourceOutput, source->GetOutputCount())) {
-        for (Behavior::Link link : graph->Outgoing(sourceNode.Out(sourceOutput))) {
-            if (targetNode && link.Target().Node() != targetNode.Id())
-                continue;
-            if (targetInput >= 0 && link.Target().Index() != targetInput)
-                continue;
-            selected = link;
-            break;
-        }
-    } else if (targetNode && IsIndexInRange(targetInput, target->GetInputCount())) {
-        for (Behavior::Link link : graph->Incoming(
-                 targetNode.In(targetInput))) {
-            if (sourceOutput >= 0 && link.Source().Index() != sourceOutput)
-                continue;
-            selected = link;
-            break;
-        }
-    }
-    if (!selected) {
-        RecordHookBlockDiagnostic(state, std::string(operation) + " could not find the requested Behavior Link.");
-        return false;
-    }
-
-    Behavior::Edit edit;
-    auto root = edit.Root();
-    root.Splice(root.Use(selected), root.Use(blockNode));
-    auto applied = graph->Apply(entry.Name + " placement", edit);
-    if (!applied) {
-        RecordHookBlockDiagnostic(
-            state, applied.GetStatus().Message.empty()
-                ? std::string(operation) + " could not apply its Behavior Patch."
-                : applied.GetStatus().Message);
-        return false;
-    }
-    entry.Placement = applied.Take();
-    return true;
-}
-
-// Restores the graph before the Block goes away: the Placement Patch first,
-// then the Instance, which removes the Block at a later safe point. Returns
-// false while either one is still closing.
 static bool CloseHookBlock(const std::shared_ptr<ScriptHookBlockServiceState> &state,
                            ScriptHookBlockEntry &entry) {
-    if (entry.Placement) {
-        auto closed = entry.Placement.Close();
-        if (!closed) {
-            RecordHookBlockDiagnostic(
-                state, closed.GetStatus().Message.empty()
-                    ? "The HookBlock Behavior Patch could not be restored."
-                    : closed.GetStatus().Message);
-            return false;
-        }
-        if (closed.Value() == Behavior::CloseState::Closing)
-            return false;
-    }
-    if (entry.Instance) {
-        auto closed = entry.Instance->Close();
-        if (!closed) {
-            RecordHookBlockDiagnostic(
-                state, closed.GetStatus().Message.empty()
-                    ? "The HookBlock Behavior Instance could not be closed."
-                    : closed.GetStatus().Message);
-            return false;
-        }
-        if (closed.Value() == Behavior::CloseState::Closing)
-            return false;
-        entry.Instance.reset();
-    }
-    return true;
-}
-
-static const Behavior::Status &PatchFailure(const Behavior::PatchInfo &info) {
-    if (info.ApplyFailure.Error != Behavior::Error::None)
-        return info.ApplyFailure;
-    if (info.RestoreFailure.Error != Behavior::Error::None)
-        return info.RestoreFailure;
-    return info.LastStatus;
+    if (!entry.Placement.IsValid())
+        return true;
+    auto closed = entry.Placement.Close();
+    if (!closed && !GraphRuntime::RestorePending(closed.Code()))
+        RecordHookBlockDiagnostic(state, "Cannot restore HookBlock patch.");
+    return closed || !entry.Placement.IsValid();
 }
 
 static ScriptHookBlockEntry *FindHookBlockEntry(const std::shared_ptr<ScriptHookBlockServiceState> &state,
@@ -307,22 +189,8 @@ static void ProcessHookBlockPlacements(const std::shared_ptr<ScriptHookBlockServ
         return;
 
     for (const auto &[id, owned] : state->Entries) {
-        if (!owned || owned->Retiring || !owned->Placement)
-            continue;
-
-        auto info = owned->Placement.Info();
-        if (info && (info->State == Behavior::PatchState::Pending ||
-                     info->State == Behavior::PatchState::Active)) {
-            continue;
-        }
-
-        const Behavior::Status *status = info
-            ? &PatchFailure(info.Value()) : &info.GetStatus();
-        RecordHookBlockDiagnostic(
-            state, status->Message.empty()
-                ? "A HookBlock placement failed before it became active."
-                : status->Message);
-        (void) RetireHookBlockEntry(state, id, owned->Generation);
+        if (owned && !owned->Retiring && !owned->Placement.IsValid())
+            (void) RetireHookBlockEntry(state, id, owned->Generation);
     }
 }
 
@@ -373,26 +241,25 @@ public:
     // The Block leaves its Outs to this callback, which activates them as the
     // entry's Auto Activate Outputs setting says. A retiring or released entry
     // passes the activation through without running the script.
-    Behavior::HookResult Invoke(const Behavior::HookEvent &source) {
-        std::shared_ptr<ScriptHookBlockServiceState> state = m_State.lock();
-        CKBehavior *block = ResolveBehavior(state, source.Block);
-        if (!block)
-            return Behavior::HookResult::Fault;
-        ScriptHookBlockEntry *entry = ResolveHookBlockEntry(state, m_Id, m_Generation);
+    void Invoke(HookContext &source) {
+        auto state = m_State.lock();
+        auto *entry = ResolveHookBlockEntry(state, m_Id, m_Generation);
         if (!entry) {
-            ActivateAllOutputs(block);
-            return Behavior::HookResult::Ok;
+            (void)source.ActivateAllOutputs();
+            return;
         }
+        auto *block = ResolveBehavior(state, entry->Block);
+        if (!block)
+            return;
         bool activate = entry->AutoActivateOutputs;
         if (!entry->Enabled || !m_Function || !state->ContextView ||
             (state->Owner && !state->Owner->CanDispatchScriptServiceCallback())) {
             if (activate)
-                ActivateAllOutputs(block);
-            return Behavior::HookResult::Ok;
+                (void)source.ActivateAllOutputs();
+            return;
         }
 
-        ScriptHookBlockEventView event(
-            block, ResolveBehavior(state, source.Script), source.DeltaTime);
+        ScriptHookBlockEventView event(block, ResolveBehavior(state, entry->OwnerScript), source);
         HookBlockFunctionCallArgs args = {state->ContextView, &event, CKBR_OK};
         ScriptFunctionCall call;
         call.Function = m_Function;
@@ -407,29 +274,25 @@ public:
         call.UserData = &args;
 
         ScriptDiagnostic diagnostic;
-        if (!ExecuteScriptFunction(call, diagnostic)) {
+        const bool ok = ExecuteScriptFunction(call, diagnostic);
+        event.Expire();
+        if (!ok) {
             // A faulted callback closes this Hook Block's admission, and the
             // Block passes every later activation through.
             if (ScriptHookBlockEntry *failed = FindHookBlockEntry(state, m_Id, m_Generation))
                 failed->Enabled = false;
             if (state->Owner)
                 state->Owner->SetLoadFailure(diagnostic);
-            return Behavior::HookResult::Fault;
+            return;
         }
 
         // The callback may have changed the setting or retired the entry.
         if (ScriptHookBlockEntry *current = FindHookBlockEntry(state, m_Id, m_Generation))
             activate = current->AutoActivateOutputs;
-        // Script HookBlocks have always activated their Outs after the
-        // callback, even when it returned a CKBR error code. The Block still
-        // returns an error code, which CK2 discards for a sub-behavior.
         if (activate)
-            ActivateAllOutputs(block);
-        if ((args.Result & CKBR_GENERICERROR) == CKBR_GENERICERROR)
-            return Behavior::HookResult::Error;
-        return (args.Result & CKBR_ACTIVATENEXTFRAME) != 0
-            ? Behavior::HookResult::AgainNextFrame
-            : Behavior::HookResult::Ok;
+            (void)source.ActivateAllOutputs();
+        if ((args.Result & CKBR_ACTIVATENEXTFRAME) != 0 && !(args.Result & CKBR_GENERICERROR))
+            block->Activate(TRUE);
     }
 
 private:
@@ -461,7 +324,8 @@ static std::unique_ptr<ScriptHookBlockEntry> CreateHookBlockEntry(
     asIScriptFunction *callback,
     const std::string &name,
     int inputCount,
-    int outputCount) {
+    int outputCount, CKBehavior *source = nullptr, CKBehavior *target = nullptr,
+    int sourceOutput = -1, int targetInput = -1) {
     if (!state || !state->Active || !state->Owner || !ownerScript || !callback)
         return nullptr;
 
@@ -469,8 +333,7 @@ static std::unique_ptr<ScriptHookBlockEntry> CreateHookBlockEntry(
         RecordHookBlockDiagnostic(state, "HookBlock registration requires BML::HookBlockCallback.");
         return nullptr;
     }
-    const Behavior::Session *session = GetBehaviorSession(state);
-    if (!session)
+    if (!state->BehaviorService || !state->BehaviorService->Handle())
         return nullptr;
 
     std::unique_ptr<ScriptHookBlockEntry> entry(new (std::nothrow) ScriptHookBlockEntry());
@@ -490,76 +353,73 @@ static std::unique_ptr<ScriptHookBlockEntry> CreateHookBlockEntry(
         RecordHookBlockDiagnostic(state, "HookBlock callback binding failed.");
         return nullptr;
     }
-    const Behavior::Hook hook(
-        [function](const Behavior::HookEvent &event) {
-            return function->Invoke(event);
-        });
-    Behavior::HookBlock shape;
-    shape.Inputs = std::max(1, inputCount);
-    shape.Outputs = std::max(1, outputCount);
-    shape.ActivatesOutputs = false;
-    auto spawned = session->SpawnIn(ownerScript, hook, shape);
-    if (!spawned) {
-        RecordHookBlockDiagnostic(
-            state, spawned.GetStatus().Message.empty()
-                ? "HookBlock creation failed."
-                : spawned.GetStatus().Message);
+    auto service = Context(state->BehaviorService->Handle()).Behavior();
+    entry->OwnerScript = state->Context->ObjectRefs().Issue(ownerScript);
+    auto snapshot = service.Inspect(entry->OwnerScript);
+    if (!snapshot) {
+        RecordHookBlockDiagnostic(state, "Cannot inspect HookBlock script.");
         return nullptr;
     }
-    entry->Instance.emplace(spawned.Take());
-
-    auto shown = entry->Instance->Inspect(Behavior::View::Live);
-    auto owner = session->Reference(ownerScript);
-    CKBehavior *block = shown ? ResolveBehavior(state, shown->Root().Object()) : nullptr;
-    if (!block || !owner) {
-        (void) CloseHookBlock(state, *entry);
-        RecordHookBlockDiagnostic(state, "HookBlock creation failed.");
+    auto edit = snapshot->Edit();
+    auto node = edit.CreateHook(entry->Name, std::max(1, inputCount), std::max(1, outputCount),
+                                [function](HookContext &frame) { function->Invoke(frame); });
+    if (source || target) {
+        auto link = FindEdge(*snapshot, ownerScript, source, target, sourceOutput, targetInput);
+        if (!link.IsValid()) {
+            RecordHookBlockDiagnostic(state, "Cannot find requested HookBlock link.");
+            return nullptr;
+        }
+        edit.Insert(link, node);
+        entry->Inserted = true;
+    }
+    auto patch = service.Commit(edit, entry->Name);
+    if (!patch) {
+        RecordHookBlockDiagnostic(state, "Cannot commit HookBlock patch.");
         return nullptr;
     }
-    entry->Block = shown->Root().Object();
-    entry->OwnerScript = owner.Value();
-    block->SetName((CKSTRING) entry->Name.c_str());
+    auto live = patch->Resolve(node);
+    auto *block = live ? GraphRuntime::Native(*live) : nullptr;
+    entry->Block = state->Context->ObjectRefs().Issue(block);
+    if (!entry->Block.Domain) {
+        RecordHookBlockDiagnostic(state, "Cannot resolve created HookBlock.");
+        return nullptr;
+    }
+    entry->Placement = std::move(*patch);
     return entry;
 }
 
 } // namespace
 
 ScriptHookBlockEventView::ScriptHookBlockEventView(CKBehavior *block, CKBehavior *ownerScript,
-                                                   float deltaTime)
-    : m_Block(block),
-      m_OwnerScript(ownerScript ? ownerScript : (block ? block->GetOwnerScript() : nullptr)),
-      m_DeltaTime(deltaTime) {}
+                                                   HookContext &frame)
+    : m_Block(block), m_OwnerScript(ownerScript), m_DeltaTime(frame.DeltaTime()),
+      m_Frame(std::make_shared<HookContext *>(&frame)) {}
 
 int ScriptHookBlockEventView::GetBlockId() const {
-    return m_Block ? static_cast<int>(m_Block->GetID()) : 0;
+    return IsValid() ? static_cast<int>(m_Block->GetID()) : 0;
 }
 
 std::string ScriptHookBlockEventView::GetBlockName() const {
-    CKSTRING name = m_Block ? m_Block->GetName() : nullptr;
+    CKSTRING name = IsValid() ? m_Block->GetName() : nullptr;
     return name ? name : "";
 }
 
 int ScriptHookBlockEventView::GetInputCount() const {
-    return m_Block ? m_Block->GetInputCount() : 0;
+    return IsValid() ? m_Block->GetInputCount() : 0;
 }
 
 int ScriptHookBlockEventView::GetOutputCount() const {
-    return m_Block ? m_Block->GetOutputCount() : 0;
+    return IsValid() ? m_Block->GetOutputCount() : 0;
 }
 
 bool ScriptHookBlockEventView::ActivateOutput(int index) const {
-    if (!m_Block || !IsIndexInRange(index, m_Block->GetOutputCount()))
-        return false;
-    m_Block->ActivateOutput(index);
-    return true;
+    return IsValid() && IsIndexInRange(index, m_Block->GetOutputCount()) &&
+           (*m_Frame)->ActivateOutput(index);
 }
 
 void ScriptHookBlockEventView::ActivateAllOutputs() const {
-    if (!m_Block)
-        return;
-    const int count = m_Block->GetOutputCount();
-    for (int i = 0; i < count; ++i)
-        m_Block->ActivateOutput(i);
+    if (IsValid())
+        (void)(*m_Frame)->ActivateAllOutputs();
 }
 
 ScriptHookBlockRef::ScriptHookBlockRef(std::weak_ptr<ScriptHookBlockServiceState> state,
@@ -581,10 +441,7 @@ bool ScriptHookBlockRef::IsValid() const {
 
 bool ScriptHookBlockRef::IsInstalled() const {
     ScriptHookBlockEntry *entry = ResolveHookBlockEntry(m_State.lock(), m_Id, m_Generation);
-    if (!entry || !entry->Placement)
-        return false;
-    const auto info = entry->Placement.Info();
-    return info && info->State == Behavior::PatchState::Active;
+    return entry && entry->Inserted && entry->Placement.IsValid();
 }
 
 bool ScriptHookBlockRef::IsEnabled() const {
@@ -687,19 +544,10 @@ ScriptHookBlockRef *ScriptHookBlockService::InsertAfter(CKBehavior *ownerScript,
                                                         const std::string &name,
                                                         int sourceOutput,
                                                         int targetInput) {
-    if (!m_State)
+    if (!m_State || !source)
         return nullptr;
-
-    std::unique_ptr<ScriptHookBlockEntry> entry = CreateHookBlockEntry(m_State, ownerScript, callback, name, 1, 1);
-    if (!entry)
-        return nullptr;
-
-    if (!PlaceHookBlock(m_State, *entry, source, nullptr,
-                        sourceOutput, targetInput,
-                        "InsertHookBlockAfter")) {
-        RetireUnregisteredHookBlock(m_State, std::move(entry));
-        return nullptr;
-    }
+    auto entry = CreateHookBlockEntry(m_State, ownerScript, callback, name, 1, 1,
+                                      source, nullptr, sourceOutput, targetInput);
     return RegisterHookBlockEntry(m_State, std::move(entry));
 }
 
@@ -709,19 +557,10 @@ ScriptHookBlockRef *ScriptHookBlockService::InsertBefore(CKBehavior *ownerScript
                                                          const std::string &name,
                                                          int sourceOutput,
                                                          int targetInput) {
-    if (!m_State)
+    if (!m_State || !target)
         return nullptr;
-
-    std::unique_ptr<ScriptHookBlockEntry> entry = CreateHookBlockEntry(m_State, ownerScript, callback, name, 1, 1);
-    if (!entry)
-        return nullptr;
-
-    if (!PlaceHookBlock(m_State, *entry, nullptr, target,
-                        sourceOutput, targetInput,
-                        "InsertHookBlockBefore")) {
-        RetireUnregisteredHookBlock(m_State, std::move(entry));
-        return nullptr;
-    }
+    auto entry = CreateHookBlockEntry(m_State, ownerScript, callback, name, 1, 1,
+                                      nullptr, target, sourceOutput, targetInput);
     return RegisterHookBlockEntry(m_State, std::move(entry));
 }
 
@@ -732,19 +571,10 @@ ScriptHookBlockRef *ScriptHookBlockService::InsertBetween(CKBehavior *ownerScrip
                                                           const std::string &name,
                                                           int sourceOutput,
                                                           int targetInput) {
-    if (!m_State)
+    if (!m_State || !source || !target)
         return nullptr;
-
-    std::unique_ptr<ScriptHookBlockEntry> entry = CreateHookBlockEntry(m_State, ownerScript, callback, name, 1, 1);
-    if (!entry)
-        return nullptr;
-
-    if (!PlaceHookBlock(m_State, *entry, source, target,
-                        sourceOutput, targetInput,
-                        "InsertHookBlockBetween")) {
-        RetireUnregisteredHookBlock(m_State, std::move(entry));
-        return nullptr;
-    }
+    auto entry = CreateHookBlockEntry(m_State, ownerScript, callback, name, 1, 1,
+                                      source, target, sourceOutput, targetInput);
     return RegisterHookBlockEntry(m_State, std::move(entry));
 }
 

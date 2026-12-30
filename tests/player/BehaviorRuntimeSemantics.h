@@ -5,7 +5,7 @@
 #include <string>
 
 class CK3dObject;
-class CKContext;
+class IMod;
 
 struct BehaviorRuntimeSemanticsResult {
     bool Passed = false;
@@ -21,7 +21,7 @@ struct BehaviorRuntimeSemanticsResult {
 
 class BehaviorRuntimeSemantics final {
 public:
-    BehaviorRuntimeSemantics(CKContext *context, CK3dObject *owner);
+    BehaviorRuntimeSemantics(IMod *mod, CK3dObject *owner);
     ~BehaviorRuntimeSemantics();
 
     BehaviorRuntimeSemantics(const BehaviorRuntimeSemantics &) = delete;

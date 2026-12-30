@@ -1,55 +1,46 @@
-#ifndef BML_API_EXECUTEBBADAPTER_H
-#define BML_API_EXECUTEBBADAPTER_H
+#pragma once
 
-#include <cstdint>
-#include <string>
+#include <map>
+#include <memory>
 #include <utility>
-#include <vector>
 
-#include "Behavior/Block.h"
-#include "BML/Behavior/Blocks/ObjectLoad.hpp"
-#include "BML/Behavior/Blocks/PhysicsForce.hpp"
-#include "Behavior/Blocks/PhysicsForce.h"
-#include "Behavior/Sessions.h"
+#include "CKAll.h"
+#include "BML/BB/Objects.hpp"
+#include "BML/BB/Physics.hpp"
 
 namespace BML {
+namespace NamedBlocks { struct Block; }
 
-// Adapts the exported ExecuteBB free-function API to the Behavior module and owns
-// the state needed by operations that outlive one call. Its Runs belong to the
-// Loader's Session, which retires with the built-in Mod.
+// The 0.3.x Create* exports return mutable, graph-owned CK nodes, including
+// nodes with unbound targets. Keep that contract separate from Call/Spawn.
 class ExecuteBBAdapter final {
 public:
-    ExecuteBBAdapter(Behavior::Internal::Sessions &sessions,
-                     Behavior::Internal::PhysicsForce::Sessions &physicsForce)
-        : m_Sessions(sessions), m_PhysicsForce(physicsForce) {}
+    explicit ExecuteBBAdapter(CKContext *context);
+    ~ExecuteBBAdapter();
 
-    // Opens the Loader's Session for the built-in Mod's owner.
-    Behavior::Internal::Status Open(const std::string &ownerId);
-
-    Behavior::Internal::RunResult Run(CKBeObject *owner, const Behavior::Internal::BlockSpec &spec,
-                            int input = 0);
-    Behavior::Internal::RunResult SetPhysicsForce(
-        const Behavior::Blocks::PhysicsForce::Options &options);
-    Behavior::Internal::RunResult UnsetPhysicsForce(CK3dEntity *target);
-    // The returned array belongs to the load's Block, which stays open until
-    // the next load replaces it.
-    std::pair<XObjectArray *, CKObject *> LoadObjects(
-        const Behavior::Blocks::ObjectLoad::Options &options, bool rename);
-    CKBehavior *CreateUnmanaged(CKBehavior *parent, const Behavior::Internal::BlockSpec &spec);
-    void ProcessFrame();
+    std::pair<XObjectArray *, CKObject *> LoadObjects(const BB::LoadOptions &options, bool rename);
     void Reset();
 
+    CKBehavior *CreateLabel(CKBehavior *parent, CK2dEntity *target, int font);
+    void DestroyLabel(CKBehavior *node);
+    CKBehavior *CreateText(CKBehavior *parent, CK2dEntity *target, int font, const char *text = "",
+                           int align = 0, VxRect margin = {2, 2, 2, 2}, Vx2DVector offset = {0, 0},
+                           Vx2DVector pindent = {0, 0}, CKMaterial *bgmat = nullptr,
+                           float caretsize = .1f, CKMaterial *caretmat = nullptr, int flags = 1, uint64_t *lifetime = nullptr);
+    CKBehavior *CreatePhysicalize(CKBehavior *parent, CK3dEntity *target, BB::Shape shape,
+                                  const BB::PhysicsOptions &options);
+    CKBehavior *CreateForce(CKBehavior *parent, CK3dEntity *target, const BB::ForceOptions &options,
+                            bool impulse);
+    CKBehavior *CreateWakeUp(CKBehavior *parent, CK3dEntity *target);
+    CKBehavior *CreateObjectLoad(CKBehavior *parent, const BB::LoadOptions &options);
+    CKBehavior *CreateSend(CKBehavior *parent, const char *message, CKBeObject *dest);
+    using Callback = int(BML_CDECL *)(const CKBehaviorContext *, void *);
+    CKBehavior *CreateHook(CKBehavior *parent, Callback callback, void *arg, int inputs, int outputs);
+
 private:
-    Behavior::Internal::Sessions &m_Sessions;
-    Behavior::Internal::PhysicsForce::Sessions &m_PhysicsForce;
-    std::uintptr_t m_Session = 0;
-    std::uintptr_t m_LastObjectLoad = 0;
-    std::vector<std::uintptr_t> m_Tasks;
-    // Never reset: an object that survives a world reset keeps its suffix, so
-    // a later load must not hand the same one out again.
+    CKContext *m_Context;
+    std::unique_ptr<NamedBlocks::Block> m_LastLoad;
     unsigned int m_LoadCount = 0;
+    std::map<CKBehavior *, uint64_t> m_Labels;
 };
-
 } // namespace BML
-
-#endif // BML_API_EXECUTEBBADAPTER_H

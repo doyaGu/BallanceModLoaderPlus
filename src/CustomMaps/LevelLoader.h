@@ -1,13 +1,16 @@
 #ifndef BML_CUSTOMMAPS_LEVELLOADER_H
 #define BML_CUSTOMMAPS_LEVELLOADER_H
 
-#include <optional>
 #include <string>
 #include <string_view>
 
 #include "BML/Behavior.hpp"
 
+#include "CustomMaps/LevelWrites.h"
+
+class CKBehavior;
 class CKDataArray;
+class ModContext;
 
 namespace CustomMap {
 
@@ -22,14 +25,13 @@ public:
         Transaction(const Transaction &) = delete;
         Transaction &operator=(const Transaction &) = delete;
 
-        [[nodiscard]] explicit operator bool() const noexcept;
-        [[nodiscard]] BML::Behavior::Result<void> Stage(
+        [[nodiscard]] BML::Result<void> Stage(
             std::string_view mapFile, int level,
-            CKDataArray *currentLevel) const;
-        [[nodiscard]] BML::Behavior::Result<void> Rollback(
-            CKDataArray *currentLevel) const;
-        [[nodiscard]] BML::Behavior::Result<void> ClearRoute() const;
-        [[nodiscard]] BML::Behavior::ObjectRef LoadNode() const noexcept { return m_LoadNode; }
+            CKDataArray *currentLevel);
+        [[nodiscard]] BML::Result<void> Rollback(
+            CKDataArray *currentLevel);
+        [[nodiscard]] BML::Result<void> ClearRoute() const;
+        [[nodiscard]] BML_ObjectRef LoadNode() const noexcept { return m_LoadNode; }
 
     private:
         struct Snapshot {
@@ -39,61 +41,27 @@ public:
             bool LoadCustom = false;
         };
 
-        Transaction(BML::Behavior::Plan::Instance instance,
-                    BML::Behavior::Edit::Port mapFile,
-                    BML::Behavior::Edit::Port levelRow,
-                    BML::Behavior::Edit::Port loadCustom,
-                    BML::Behavior::ObjectRef loadNode, Snapshot previous);
-
-        BML::Behavior::Plan::Instance m_Instance;
-        BML::Behavior::Edit::Port m_MapFile;
-        BML::Behavior::Edit::Port m_LevelRow;
-        BML::Behavior::Edit::Port m_LoadCustom;
-        BML::Behavior::ObjectRef m_LoadNode{};
+        ModContext *m_Context = nullptr;
+        BML::PortRef m_MapFile, m_LevelRow, m_LoadCustom;
+        BML_ObjectRef m_LoadNode{}, m_Table{};
+        LevelWrites m_Writes;
         Snapshot m_Previous;
 
         friend class LevelLoader;
     };
 
-    [[nodiscard]] BML::Behavior::Result<void> Install(
-        BML::Behavior::Session &behavior);
-    [[nodiscard]] BML::Behavior::Result<void> Refresh();
-    [[nodiscard]] BML::Behavior::Result<Transaction> Begin(
-        CKDataArray *currentLevel) const;
-    [[nodiscard]] BML::Behavior::Result<BML::Behavior::CloseState> Close();
-
-    void Invalidate() noexcept;
-    [[nodiscard]] bool IsReady() const noexcept;
-    [[nodiscard]] bool IsRetiring() const noexcept;
+    void Install(ModContext &context, CKBehavior *script);
+    [[nodiscard]] BML::Result<void> Refresh();
+    [[nodiscard]] BML::Result<Transaction> Begin(CKDataArray *currentLevel) const;
+    [[nodiscard]] BML::Result<void> Close();
+    [[nodiscard]] bool IsReady() const noexcept { return !m_Pending && m_Patch.IsValid(); }
 
 private:
-    template <class T>
-    [[nodiscard]] static BML::Behavior::Result<T> Read(
-        const BML::Behavior::Plan::Instance &instance,
-        const BML::Behavior::Edit::Port &port, std::string_view name);
-
-    [[nodiscard]] static BML::Behavior::Status AddContext(
-        BML::Behavior::Status status, std::string message);
-    [[nodiscard]] static BML::Behavior::Result<void> AddContext(
-        BML::Behavior::Result<void> result, std::string message);
-
-    template <class T = void>
-    [[nodiscard]] static BML::Behavior::Result<T> Failure(
-        int code, BML::Behavior::Error error, std::string message);
-
-    static void RememberFirstFailure(
-        BML::Behavior::Result<void> &result,
-        BML::Behavior::Result<void> candidate);
-    void ClearPorts();
-
-    BML::Behavior::Plan m_Plan;
-    BML::Behavior::Edit::Node m_LoadNode;
-    std::optional<BML::Behavior::Plan::Instance> m_Instance;
-    BML::Behavior::Edit::Port m_MapFile;
-    BML::Behavior::Edit::Port m_LevelRow;
-    BML::Behavior::Edit::Port m_LoadCustom;
-    bool m_Retiring = false;
-    bool m_ClosePending = false;
+    ModContext *m_Context = nullptr;
+    BML_ObjectRef m_Script{}, m_LoadNode{};
+    BML::PortRef m_MapFile, m_LevelRow, m_LoadCustom;
+    BML::Patch m_Patch;
+    bool m_Pending = false;
 };
 
 } // namespace CustomMap

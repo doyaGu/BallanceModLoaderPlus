@@ -1,24 +1,27 @@
-#ifndef BML_GAMEEVENTHOOKS_H
-#define BML_GAMEEVENTHOOKS_H
+#pragma once
 
+#include <array>
+#include <memory>
 #include "BML/Behavior.hpp"
 
-class IBML;
+class CKBehavior;
+class ModContext;
 class ILogger;
-class IMessageReceiver;
 
 class GameEventHooks {
 public:
-    void OnLoad(IBML &bml, ILogger &logger);
+    void OnLoad(ModContext &bml, ILogger &logger);
+    void OnLoadScript(CKBehavior *script);
+    void OnProcess();
     void OnUnload();
 
 private:
-    void RejectPlan(const char *reason) const;
-
-    BML::Behavior::Session m_Behavior;
-    BML::Behavior::Plan m_Plan;
-    IMessageReceiver *m_Receiver = nullptr;
+    struct Target {
+        BML_ObjectRef script{};
+        std::shared_ptr<BML::Patch> patch;
+        bool pending = false;
+    };
+    std::array<Target, 4> m_Targets;
+    ModContext *m_Receiver = nullptr;
     ILogger *m_Logger = nullptr;
 };
-
-#endif // BML_GAMEEVENTHOOKS_H

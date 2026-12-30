@@ -1,9 +1,11 @@
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include <gtest/gtest.h>
 
 #include "CustomMaps/CustomMapLoad.h"
+#include "CustomMaps/LevelWrites.h"
 #include "CustomMaps/MapMenuState.h"
 #include "UI/MenuOperations.h"
 
@@ -199,3 +201,42 @@ TEST(CustomMapLoadPathTest, DistinguishesFullSourcePathAndAttempt) {
 }
 
 } // namespace
+
+TEST(LevelWritesTest, OnlyCompensatesCompletedWritesInReverseIncludingDispatchFailure) {
+    using Writes = CustomMap::LevelWrites;
+    using Result = BML::Result<void>;
+    for (int rejected = 0; rejected <= Writes::Count; ++rejected) {
+        Writes writes;
+        int count = 0;
+        auto result = writes.Stage([&](Writes::Field field) {
+            EXPECT_EQ(field, count);
+            if (field == rejected)
+                return Result::Failure(BML_ERROR_FAIL);
+            ++count;
+            return Result::Success();
+        });
+        EXPECT_EQ(!!result, rejected == Writes::Count);
+        EXPECT_EQ(count, rejected);
+        auto restored = writes.Rollback([&](Writes::Field field) {
+            EXPECT_EQ(field, --count);
+            return field == Writes::Row ? Result::Failure(BML_ERROR_OBJECT_INVALID) : Result::Success();
+        });
+        EXPECT_EQ(restored.Code(), rejected > Writes::Row ? BML_ERROR_OBJECT_INVALID : BML_OK);
+        EXPECT_EQ(count, 0);
+    }
+}
+
+TEST(LevelWritesTest, RestoreExceptionStillCompensatesEarlierWrites) {
+    using Writes = CustomMap::LevelWrites;
+    using Result = BML::Result<void>;
+    Writes writes;
+    ASSERT_TRUE(writes.Stage([](Writes::Field) { return Result::Success(); }));
+    int count = Writes::Count;
+    EXPECT_FALSE(writes.Rollback([&](Writes::Field field) {
+        EXPECT_EQ(field, --count);
+        if (field == Writes::Custom)
+            throw std::runtime_error("route invalidated");
+        return Result::Success();
+    }));
+    EXPECT_EQ(count, 0);
+}

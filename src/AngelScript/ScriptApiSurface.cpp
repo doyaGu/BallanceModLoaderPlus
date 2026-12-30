@@ -1,5 +1,6 @@
 #include "ScriptApiSurface.h"
 
+#include "BML/Behavior.h"
 #include "BML/IConfig.h"
 #include "BML/InputHook.h"
 #include "BML/ModMenu.h"
@@ -56,6 +57,12 @@ static const ScriptIntegerConstantDescriptor kErrorConstants[] = {
     {"const int ERROR_BUFFER_TOO_SMALL", BML_ERROR_BUFFER_TOO_SMALL},
     {"const int ERROR_IMC_SCHEMA_MISMATCH", BML_ERROR_IMC_SCHEMA_MISMATCH},
     {"const int ERROR_IMC_TARGET_EXECUTION_FAILED", BML_ERROR_IMC_TARGET_EXECUTION_FAILED},
+    {"const int ERROR_AMBIGUOUS", BML_ERROR_AMBIGUOUS},
+    {"const int ERROR_REQUIRES_CONTINUATION", BML_ERROR_REQUIRES_CONTINUATION},
+    {"const int ERROR_INVALID_OWNER", BML_ERROR_INVALID_OWNER},
+    {"const int ERROR_INVALID_TARGET", BML_ERROR_INVALID_TARGET},
+    {"const int ERROR_NOT_READY", BML_ERROR_NOT_READY},
+    {"const int ERROR_ROLLBACK_CONFLICT", BML_ERROR_ROLLBACK_CONFLICT},
 };
 
 static const ScriptEnumValueDescriptor kGameEventValues[] = {
@@ -294,6 +301,7 @@ static const ScriptEventMemberDescriptor kLoadObjectEventMembers[] = {
 static const ScriptEventMemberDescriptor kLoadScriptEventMembers[] = {
     {"string get_Filename() const", "string LoadScriptEvent::get_Filename() const"},
     {"int get_ScriptId() const", "int LoadScriptEvent::get_ScriptId() const"},
+    {"ObjectRef get_Script() const property", "ObjectRef LoadScriptEvent::get_Script() const"},
     {"CKBehavior@ BorrowScript() const", "CKBehavior@ LoadScriptEvent::BorrowScript() const"},
 };
 

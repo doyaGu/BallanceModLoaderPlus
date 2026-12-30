@@ -171,55 +171,14 @@ bml_add_player_test(BehaviorScriptHookTest
         ${BML_PLAYER_PROBE_SOURCES}
 )
 
-# This fixture exercises CK2 semantics through private sources recompiled into
-# the Mod. It is deliberately separate from production-composition probes.
+# The runtime probe exercises the shipped Loader through the same public
+# interface and fixture plugins as external Mods.
 bml_add_player_test(BehaviorRuntimeSemanticsTest
         BehaviorRuntimeSemanticsTest.cpp
         BehaviorRuntimeSemantics.cpp
         BehaviorRuntimeSemantics.h
         BehaviorLifecycleFixtureApi.h
         ${BML_PLAYER_PROBE_SOURCES}
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Block.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Callback.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/CKEdit.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/CKGraph.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Edit/Journal.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Edit/Program.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Edit/Ops.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Edit/Ops/Interface.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Edit/Ops/Link.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Edit/Ops/Overlay.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Edit/Ops/Structure.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Edit/Ops/Value.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Edit/Revert.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Edit/Transaction.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Execution.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/FrameStore.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Lifecycle.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Core/Layout.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Core/Parameter.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/PrototypeCatalog.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Pattern.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Relations.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Runtime.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Sessions.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Topology.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Core/Status.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Core/Value.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Watch.cpp
-
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Blocks/Hook.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Blocks/HookBlock.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Blocks/PhysicsForce.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Blocks/Text2DView.cpp
-
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Engine/Access.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Engine/Graph.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Engine/Message.cpp
-        ${PROJECT_SOURCE_DIR}/src/Behavior/Engine/Pout.cpp
-)
-target_include_directories(BehaviorRuntimeSemanticsTest PRIVATE
-        ${PROJECT_SOURCE_DIR}/src
 )
 
 bml_add_player_test(BehaviorTransportTest
@@ -235,19 +194,12 @@ bml_add_player_test(BehaviorDeletionTest
         ${BML_PLAYER_PROBE_SOURCES}
 )
 
-if (BML_ENABLE_BEHAVIOR_TEST_INTERFACE)
-    bml_add_player_test(BehaviorPatchTest
-            BehaviorPatchTest.cpp
-            BehaviorLifecycleFixtureApi.h
-            ${BML_PLAYER_PROBE_SOURCES}
-    )
-    # This Mod links the normal import library and reaches Patches owned by BMLPlus.dll.
-    target_include_directories(BehaviorPatchTest PRIVATE ${PROJECT_SOURCE_DIR}/src)
-endif ()
+bml_add_player_test(BehaviorPatchTest
+        BehaviorPatchTest.cpp
+        BehaviorLifecycleFixtureApi.h
+        ${BML_PLAYER_PROBE_SOURCES}
+)
 
-# The published Script, Plan, and Hook facade, authored the way a Mod would
-# author it. The Script is created, edited, activated, and retired entirely
-# through the public Behavior interface.
 bml_add_player_test(BehaviorFacadeTest
         BehaviorFacadeTest.cpp
         BehaviorLifecycleFixtureApi.h

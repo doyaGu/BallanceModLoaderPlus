@@ -1,267 +1,278 @@
 #include "Gameplay/GameEventHooks.h"
-
-#include <cstdint>
-#include <utility>
-
-#include "BML/IBML.h"
-#include "BML/ILogger.h"
-#include "BML/IMessageReceiver.h"
+#include <algorithm>
+#include "Behavior/Calls.h"
+#include "Behavior/World.h"
+#include "Gameplay/ScriptTarget.h"
+#include "Loader/ModContext.h"
+#include "Logging/Logger.h"
 
 namespace {
-namespace Behavior = BML::Behavior;
-using Receiver = IMessageReceiver;
+using namespace BML;
+using Event = void (ModContext::*)();
+constexpr std::array names{"Event_handler", "Gameplay_Ingame", "Gameplay_Energy", "Gameplay_Events"};
 
-template<void (Receiver::*Method)()>
-Behavior::Hook Callback(Receiver *receiver) {
-    return Behavior::Hook([receiver] { (receiver->*Method)(); });
+using Edits = std::vector<Edit>;
+
+auto Notify(ModContext &context, Event event) {
+    return [&context, event](HookContext &) { (context.*event)(); };
 }
 
-Behavior::Edit::Node WaitMessage(Behavior::Edit::Graph graph,
-                                 CKMessageType message) {
-    Behavior::NodePattern pattern("Wait Message");
-    pattern.Pin(0, Behavior::Value::As(
-        CKPGUID_MESSAGE, static_cast<std::int32_t>(message)));
-    return graph.Require(std::move(pattern));
+// A Post notification belongs to the last node of the original chain.
+// Preserve a graph exit edge and its delay. Only unconnected outputs need a Tap.
+int After(const GraphSnapshot &graph, Edit &edit, NodeView node, auto notify) {
+    auto tail = graph.FindEndOfChain(node.Out(0));
+    if (!tail)
+        return tail.Code();
+    auto *last = GraphRuntime::Native(*tail);
+    if (!last || (last != GraphRuntime::Native(node) && last->GetOutputCount() != 1))
+        return BML_ERROR_AMBIGUOUS;
+    auto output = tail->Out(0);
+    auto edge = graph.NextLink(output);
+    if (edge)
+        edit.Hook(*edge, notify);
+    else if (edge.Code() == BML_ERROR_NOT_FOUND)
+        edit.Tap(output, notify);
+    else
+        return edge.Code();
+    return BML_OK;
 }
 
-Behavior::Edit::Node Advance(Behavior::Edit::Graph graph,
-                             Behavior::Edit::Node node, int count) {
-    while (count-- > 0)
-        node = graph.Next(node);
-    return node;
+NodeView WaitFor(const GraphSnapshot &graph, ModContext &context, const char *name) {
+    if (!context.GetMessageManager())
+        return {};
+    auto message = context.GetMessageManager()->AddMessageType(const_cast<CKSTRING>(name));
+    NodeView match;
+    for (auto node : graph.FindAll("Wait Message")) {
+        auto *n = GraphRuntime::Native(node);
+        auto *pin = n && n->GetInputParameterCount() ? n->GetInputParameter(0) : nullptr;
+        auto *source = pin ? pin->GetRealSource() : nullptr;
+        CKMessageType value{};
+        if (!source || source->GetGUID() != CKPGUID_MESSAGE || source->GetDataSize() != sizeof value ||
+            n->GetInputParameterValue(0, &value) != CK_OK || value != message)
+            continue;
+        if (match.IsValid())
+            return {};
+        match = node;
+    }
+    return match;
 }
 
-Behavior::Edit::Node Branch(Behavior::Edit::Graph graph,
-                            Behavior::Edit::Node dispatch, int output) {
-    return graph.Next(dispatch.Out(output));
+int MenuEvents(const GraphSnapshot &root, Edits &edits, ModContext &context) {
+    NodeView dispatch;
+    for (auto node : root.FindAll("Switch On Message")) {
+        auto *n = GraphRuntime::Native(node);
+        if (!n || n->GetInputCount() != 2 || n->GetOutputCount() != 11 ||
+            n->GetInputParameterCount() != 11 || n->GetOutputParameterCount())
+            continue;
+        if (dispatch.IsValid())
+            return BML_ERROR_AMBIGUOUS;
+        dispatch = node;
+    }
+    if (!dispatch.IsValid())
+        return BML_ERROR_NOT_FOUND;
+
+    auto edit = root.Edit();
+    auto branch = [&](unsigned n, unsigned steps = 0) {
+        auto node = root.Next(dispatch.Out(n)).ValueOr({});
+        for (unsigned j = 0; j < steps; ++j)
+            node = root.Next(node).ValueOr({});
+        return node;
+    };
+    auto before = [&](NodeView node, Event event) {
+        edit.HookAfter(node, Notify(context, event));
+    };
+    int status = BML_OK;
+    auto after = [&](unsigned n, Event event) {
+        if (!status)
+            status = After(root, edit, branch(n), Notify(context, event));
+    };
+    before(branch(0), &ModContext::OnPreStartMenu);
+    after(0, &ModContext::OnPostStartMenu);
+    before(branch(1), &ModContext::OnExitGame);
+    before(branch(2, 2), &ModContext::OnPreLoadLevel);
+    after(2, &ModContext::OnPostLoadLevel);
+    after(3, &ModContext::OnStartLevel);
+    after(4, &ModContext::OnPostResetLevel);
+    after(5, &ModContext::OnPauseLevel);
+    after(6, &ModContext::OnUnpauseLevel);
+
+    auto collision = root.FindUnique("DeleteCollisionSurfaces");
+    if (!collision)
+        return collision.Code();
+    auto exits = root.Next(*collision).ValueOr({});
+    before(branch(7, 4), &ModContext::OnPreExitLevel);
+    before(root.Next(exits.Out(0)).ValueOr({}), &ModContext::OnPostExitLevel);
+    before(branch(8, 4), &ModContext::OnPreNextLevel);
+    before(root.Next(exits.Out(1)).ValueOr({}), &ModContext::OnPostNextLevel);
+    after(9, &ModContext::OnDead);
+    before(branch(10), &ModContext::OnPreEndLevel);
+    if (status)
+        return status;
+    edits.push_back(edit);
+
+    auto reset = GameScript::Child(root, "reset Level");
+    auto first = reset.Next(reset.In(0)).ValueOr({});
+    auto pre = reset.Edit();
+    pre.HookAfter(reset.Next(first).ValueOr({}), Notify(context, &ModContext::OnPreResetLevel));
+    edits.push_back(pre);
+
+    // All activators converge on one sink. Simultaneous signals are consumed
+    // once, just like the original shared graph output.
+    auto score = GameScript::Child(root, "Highscore");
+    auto activators = score.FindAll("Activate Script");
+    if (activators.empty())
+        return BML_ERROR_NOT_FOUND;
+    auto end = score.Edit();
+    auto done = end.CreateHook("PostEndLevel", 1, 0, Notify(context, &ModContext::OnPostEndLevel));
+    for (auto &child : activators)
+        end.Flow(child.Out(0), done.In(0));
+    edits.push_back(end);
+    return BML_OK;
 }
 
-Behavior::Edit BaseEventHandler(Receiver *receiver) {
-    Behavior::Edit edit;
-    auto root = edit.Root();
-    Behavior::NodePattern dispatchPattern("Switch On Message");
-    dispatchPattern.Ins(2).Outs(11).Pins(11).Pouts(0);
-    const auto dispatch = root.Require(std::move(dispatchPattern));
-
-    const auto startMenu = Branch(root, dispatch, 0);
-    root.Before(root.Leaving(startMenu),
-                Callback<&Receiver::OnPreStartMenu>(receiver));
-    root.After(startMenu.Out(),
-               Callback<&Receiver::OnPostStartMenu>(receiver));
-
-    const auto exitGame = Branch(root, dispatch, 1);
-    root.Before(root.Leaving(exitGame),
-                Callback<&Receiver::OnExitGame>(receiver));
-
-    const auto loadLevel = Branch(root, dispatch, 2);
-    root.Before(root.Leaving(Advance(root, loadLevel, 2)),
-                Callback<&Receiver::OnPreLoadLevel>(receiver));
-    root.After(loadLevel.Out(),
-               Callback<&Receiver::OnPostLoadLevel>(receiver));
-    root.After(Branch(root, dispatch, 3).Out(),
-               Callback<&Receiver::OnStartLevel>(receiver));
-
-    auto reset = root.Require("reset Level").Graph();
-    const auto resetFirst = reset.Next(reset.Root().In(0));
-    const auto resetSecond = reset.Next(resetFirst);
-    reset.Before(reset.Leaving(resetSecond),
-                 Callback<&Receiver::OnPreResetLevel>(receiver));
-    root.After(Branch(root, dispatch, 4).Out(),
-               Callback<&Receiver::OnPostResetLevel>(receiver));
-    root.After(Branch(root, dispatch, 5).Out(),
-               Callback<&Receiver::OnPauseLevel>(receiver));
-    root.After(Branch(root, dispatch, 6).Out(),
-               Callback<&Receiver::OnUnpauseLevel>(receiver));
-
-    const auto exitBranches = root.Next(
-        root.Require("DeleteCollisionSurfaces"));
-    root.Before(root.Leaving(Advance(root, Branch(root, dispatch, 7), 4)),
-                Callback<&Receiver::OnPreExitLevel>(receiver));
-    root.Before(root.Leaving(root.Next(exitBranches, 0)),
-                Callback<&Receiver::OnPostExitLevel>(receiver));
-    root.Before(root.Leaving(Advance(root, Branch(root, dispatch, 8), 4)),
-                Callback<&Receiver::OnPreNextLevel>(receiver));
-    root.Before(root.Leaving(root.Next(exitBranches, 1)),
-                Callback<&Receiver::OnPostNextLevel>(receiver));
-    root.After(Branch(root, dispatch, 9).Out(),
-               Callback<&Receiver::OnDead>(receiver));
-
-    const auto highscoreNode = root.Require("Highscore");
-    root.Before(root.Leaving(Branch(root, dispatch, 10)),
-                Callback<&Receiver::OnPreEndLevel>(receiver));
-    auto highscore = highscoreNode.Graph();
-    const auto completed = highscore.AppendOut("Out");
-    highscore.Flow(highscore.Each("Activate Script").Out(), completed);
-    root.Tap(highscoreNode.Out("Out"),
-             Callback<&Receiver::OnPostEndLevel>(receiver));
-    return edit;
+void Navigation(const GraphSnapshot &graph, Edits &edits, ModContext &context,
+                const char *on, Event active, const char *off, Event inactive) {
+    auto edit = graph.Edit();
+    edit.Tap(WaitFor(graph, context, on).Out(0), Notify(context, active));
+    edit.Tap(WaitFor(graph, context, off).Out(0), Notify(context, inactive));
+    edits.push_back(edit);
 }
 
-Behavior::Edit GameplayIngame(Receiver *receiver,
-                              CKMessageType cameraOn,
-                              CKMessageType cameraOff,
-                              CKMessageType ballOn,
-                              CKMessageType ballOff) {
-    Behavior::Edit edit;
-    auto root = edit.Root();
-    auto camera = root.Require("CamNav On/Off").Graph();
-    camera.Tap(WaitMessage(camera, cameraOn).Out(),
-               Callback<&Receiver::OnCamNavActive>(receiver));
-    camera.Tap(WaitMessage(camera, cameraOff).Out(),
-               Callback<&Receiver::OnCamNavInactive>(receiver));
-    auto ball = root.Require("BallNav On/Off").Graph();
-    ball.Tap(WaitMessage(ball, ballOn).Out(),
-             Callback<&Receiver::OnBallNavActive>(receiver));
-    ball.Tap(WaitMessage(ball, ballOff).Out(),
-             Callback<&Receiver::OnBallNavInactive>(receiver));
-    return edit;
-}
+int Install(const GraphSnapshot &root, Edits &edits, ModContext &context, size_t target) {
+    if (target == 0)
+        return MenuEvents(root, edits, context);
+    if (target == 1) {
+        Navigation(GameScript::Child(root, "CamNav On/Off"), edits, context,
+                   "CamNav activate", &ModContext::OnCamNavActive,
+                   "CamNav deactivate", &ModContext::OnCamNavInactive);
+        Navigation(GameScript::Child(root, "BallNav On/Off"), edits, context,
+                   "BallNav activate", &ModContext::OnBallNavActive,
+                   "BallNav deactivate", &ModContext::OnBallNavInactive);
+        return BML_OK;
+    }
 
-Behavior::Edit GameplayEnergy(Receiver *receiver,
-                              CKMessageType lifeUpMessage,
-                              CKMessageType ballOffMessage,
-                              CKMessageType subLifeMessage,
-                              CKMessageType extraPointMessage) {
-    Behavior::Edit edit;
-    auto root = edit.Root();
-    const auto dispatch = root.Require("Switch On Message");
-    root.Before(root.Leaving(dispatch, 3),
-                Callback<&Receiver::OnCounterActive>(receiver));
-    root.Before(root.Leaving(dispatch, 1),
-                Callback<&Receiver::OnCounterInactive>(receiver));
-
-    const auto lifeUpWait = WaitMessage(root, lifeUpMessage);
-    const auto addLife = root.Next(
-        lifeUpWait.Out(), Behavior::NodePattern("add Life"));
-    const auto lifeUp = root.To(lifeUpWait.Out(), addLife);
-    root.Before(lifeUp, Callback<&Receiver::OnPreLifeUp>(receiver));
-    root.After(addLife.Out(), Callback<&Receiver::OnPostLifeUp>(receiver));
-
-    const auto ballOffWait = WaitMessage(root, ballOffMessage);
-    const auto delay = root.Next(
-        ballOffWait.Out(), Behavior::NodePattern("Delayer"));
-    root.Before(root.To(ballOffWait.Out(), delay),
-                Callback<&Receiver::OnBallOff>(receiver));
-
-    const auto subLifeWait = WaitMessage(root, subLifeMessage);
-    const auto subLife = root.Next(
-        subLifeWait.Out(), Behavior::NodePattern("sub Life"));
-    const auto subtract = root.To(subLifeWait.Out(), subLife);
-    root.Before(subtract, Callback<&Receiver::OnPreSubLife>(receiver));
-    root.After(subLife.Out(), Callback<&Receiver::OnPostSubLife>(receiver));
-
-    const auto extraPointWait = WaitMessage(root, extraPointMessage);
-    const auto show = root.Next(
-        extraPointWait.Out(), Behavior::NodePattern("Show"));
-    root.Before(root.To(extraPointWait.Out(), show),
-                Callback<&Receiver::OnExtraPoint>(receiver));
-    return edit;
-}
-
-Behavior::Edit GameplayEvents(Receiver *receiver,
-                              CKMessageType checkpointMessage,
-                              CKMessageType gameOverMessage,
-                              CKMessageType levelFinishMessage) {
-    Behavior::Edit edit;
-    auto root = edit.Root();
-
-    const auto checkpointWait = WaitMessage(root, checkpointMessage);
-    const auto resetpoint = root.Next(
-        checkpointWait.Out(), Behavior::NodePattern("set Resetpoint"));
-    const auto checkpoint = root.To(checkpointWait.Out(), resetpoint);
-    root.Before(checkpoint,
-                Callback<&Receiver::OnPreCheckpointReached>(receiver));
-    root.After(resetpoint.Out(),
-               Callback<&Receiver::OnPostCheckpointReached>(receiver));
-
-    const auto gameOverWait = WaitMessage(root, gameOverMessage);
-    const auto gameOverSend = root.Next(
-        gameOverWait.Out(), Behavior::NodePattern("Send Message"));
-    root.Before(root.To(gameOverWait.Out(), gameOverSend),
-                Callback<&Receiver::OnGameOver>(receiver));
-    const auto levelFinishWait = WaitMessage(root, levelFinishMessage);
-    const auto levelFinishSend = root.Next(
-        levelFinishWait.Out(), Behavior::NodePattern("Send Message"));
-    root.Before(root.To(levelFinishWait.Out(), levelFinishSend),
-                Callback<&Receiver::OnLevelFinish>(receiver));
-    return edit;
+    int status = BML_OK;
+    auto edit = root.Edit();
+    auto message = [&](const char *name, const char *next, Event pre, Event post = nullptr) {
+        if (status)
+            return;
+        auto port = WaitFor(root, context, name).Out(0);
+        auto edge = root.NextLink(port, next);
+        if (!edge) {
+            status = edge.Code();
+            return;
+        }
+        edit.Hook(*edge, Notify(context, pre));
+        if (post)
+            status = After(root, edit, root.Next(port, next).ValueOr({}), Notify(context, post));
+    };
+    if (target == 2) {
+        auto dispatch = root.FindUnique("Switch On Message");
+        if (!dispatch)
+            return dispatch.Code();
+        edit.Hook(root.NextLink(dispatch->Out(3)).ValueOr({}), Notify(context, &ModContext::OnCounterActive));
+        edit.Hook(root.NextLink(dispatch->Out(1)).ValueOr({}), Notify(context, &ModContext::OnCounterInactive));
+        message("Life_Up", "add Life", &ModContext::OnPreLifeUp, &ModContext::OnPostLifeUp);
+        message("Ball Off", "Delayer", &ModContext::OnBallOff);
+        message("Sub Life", "sub Life", &ModContext::OnPreSubLife, &ModContext::OnPostSubLife);
+        message("Extrapoint", "Show", &ModContext::OnExtraPoint);
+    } else {
+        message("Checkpoint reached", "set Resetpoint", &ModContext::OnPreCheckpointReached,
+                &ModContext::OnPostCheckpointReached);
+        message("Game Over", "Send Message", &ModContext::OnGameOver);
+        message("Level_Finish", "Send Message", &ModContext::OnLevelFinish);
+    }
+    edits.push_back(edit);
+    return status;
 }
 } // namespace
 
-void GameEventHooks::OnLoad(IBML &bml, ILogger &logger) {
+void GameEventHooks::OnLoad(ModContext &bml, ILogger &logger) {
     m_Receiver = &bml;
     m_Logger = &logger;
-    CKMessageManager *messages = bml.GetMessageManager();
-    if (!messages) {
-        RejectPlan("the Virtools message manager is unavailable");
+}
+
+void GameEventHooks::OnLoadScript(CKBehavior *script) {
+    if (!m_Receiver || !script || !script->GetName())
+        return;
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (std::strcmp(names[i], script->GetName()))
+            continue;
+        auto &target = m_Targets[i];
+        if (!UniqueGameScript(m_Receiver->GetCKContext(), script)) {
+            m_Logger->Error("Ambiguous game event script: %s", names[i]);
+            target.script = {};
+            target.pending = true;
+            OnProcess();
+            return;
+        }
+        if (m_Receiver->ObjectRefs().Resolve(target.script) == script && target.patch && target.patch->IsValid())
+            return;
+        target.script = m_Receiver->ObjectRefs().Issue(script);
+        target.pending = true;
+        OnProcess();
         return;
     }
+}
 
-    auto opened = Behavior::Session::Open(reinterpret_cast<uintptr_t>(bml.FindMod("BML")));
-    if (!opened) {
-        RejectPlan(opened.GetStatus().Message.empty()
-            ? "the Behavior interface is unavailable"
-            : opened.GetStatus().Message.c_str());
+void GameEventHooks::OnProcess() {
+    if (!m_Receiver || !BehaviorRuntime::CanEditNow() ||
+        std::none_of(m_Targets.begin(), m_Targets.end(), [](const auto &t) { return t.pending; }))
         return;
+    // Event_handler is available before Gameplay.nmo. Install every graph
+    // ready at this point atomically, without delaying the initial menu.
+    for (auto &target : m_Targets) {
+        if (!target.pending || !target.patch)
+            continue;
+        auto previous = target.patch;
+        auto retired = previous->Close();
+        if (!retired && GraphRuntime::RestorePending(retired.Code()))
+            return;
+        for (auto &slot : m_Targets)
+            if (slot.patch == previous) {
+                slot.patch.reset();
+                slot.pending = slot.script.Domain != 0 && bool(retired);
+            }
+        if (!retired) {
+            m_Logger->Error("Cannot retire game event hooks (%d)", retired.Code());
+            return;
+        }
     }
-    m_Behavior = opened.Take();
-
-    Behavior::Edit eventHandler = BaseEventHandler(m_Receiver);
-    Behavior::Edit ingame = GameplayIngame(
-        m_Receiver,
-        messages->AddMessageType("CamNav activate"),
-        messages->AddMessageType("CamNav deactivate"),
-        messages->AddMessageType("BallNav activate"),
-        messages->AddMessageType("BallNav deactivate"));
-    Behavior::Edit energy = GameplayEnergy(
-        m_Receiver,
-        messages->AddMessageType("Life_Up"),
-        messages->AddMessageType("Ball Off"),
-        messages->AddMessageType("Sub Life"),
-        messages->AddMessageType("Extrapoint"));
-    Behavior::Edit events = GameplayEvents(
-        m_Receiver,
-        messages->AddMessageType("Checkpoint reached"),
-        messages->AddMessageType("Game Over"),
-        messages->AddMessageType("Level_Finish"));
-
-    auto plan = m_Behavior.Plan(
-        "Game event hooks",
-        Behavior::On(Behavior::Scripts::One("Event_handler"), eventHandler),
-        Behavior::On(Behavior::Scripts::One("Gameplay_Ingame"), ingame),
-        Behavior::On(Behavior::Scripts::One("Gameplay_Energy"), energy),
-        Behavior::On(Behavior::Scripts::One("Gameplay_Events"), events));
-    if (!plan) {
-        RejectPlan(plan.GetStatus().Message.empty()
-            ? "the game-event Plan could not be created"
-            : plan.GetStatus().Message.c_str());
+    auto b = GraphRuntime::System(m_Receiver->GetCKContext());
+    Edits edits;
+    int code = BML_OK;
+    size_t index = 0;
+    for (size_t i = 0; i < names.size(); ++i) {
+        auto &target = m_Targets[i];
+        if (!target.pending || !target.script.Domain)
+            continue;
+        index = i;
+        auto root = b.Inspect(target.script);
+        code = root ? Install(*root, edits, *m_Receiver, i) : root.Code();
+        if (code)
+            break;
+    }
+    std::shared_ptr<Patch> patch;
+    if (!code && !edits.empty()) {
+        auto result = b.Commit(edits, "Game events");
+        code = result.Code();
+        if (result)
+            patch = std::make_shared<Patch>(result.Take());
+    }
+    if (code == BML_ERROR_BUSY)
         return;
-    }
-    m_Plan = plan.Take();
-    if (m_Logger)
-        m_Logger->Info(
-            "Created the game lifecycle hook Plan");
+    if (code)
+        m_Logger->Error("Cannot install game event hooks for %s (%d)", names[index], code);
+    for (auto &target : m_Targets)
+        if (target.pending) {
+            if (target.script.Domain)
+                target.patch = patch;
+            target.pending = false;
+        }
 }
 
 void GameEventHooks::OnUnload() {
-    if (m_Plan) {
-        auto closed = m_Plan.Close();
-        if (!closed && m_Logger) {
-            m_Logger->Error(
-                "Failed to restore the game lifecycle hook Plan: %s",
-                closed.GetStatus().Message.empty()
-                    ? "Behavior Plan close failed"
-                    : closed.GetStatus().Message.c_str());
-        }
-    }
-    m_Behavior.Reset();
+    m_Targets = {};
     m_Logger = nullptr;
     m_Receiver = nullptr;
-}
-
-void GameEventHooks::RejectPlan(const char *reason) const {
-    if (m_Logger) {
-        m_Logger->Error("Game event hooks are unavailable: %s",
-                        reason ? reason : "unknown reason");
-    }
 }

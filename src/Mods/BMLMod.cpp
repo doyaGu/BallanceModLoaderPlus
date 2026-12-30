@@ -1,7 +1,9 @@
 #include "Mods/BMLMod.h"
+#include "Behavior/World.h"
 
 #include <algorithm>
 #include <bitset>
+#include <stdexcept>
 #include <vector>
 
 #include "BML/Bui.h"
@@ -32,7 +34,6 @@
 #endif
 
 namespace Ui = BML::UI;
-namespace Behavior = BML::Behavior;
 
 namespace {
 constexpr std::size_t GameFontRoleCount = static_cast<std::size_t>(BML::GameFont::Count);
@@ -74,29 +75,27 @@ void ConfigureFontChoiceEditors(IProperty *primary, IProperty *fallbacks,
     SetChoiceEditor(fallbacks, fallbackChoices);
 }
 
-void CollectGameFontRoles(const Behavior::Graph &graph,
-                          BML::GameFontCatalog &catalog,
+void CollectGameFontRoles(const BML::GraphSnapshot &graph, BML::GameFontCatalog &catalog,
                           BoundGameFontRoles &boundRoles) {
-    for (const Behavior::Node node : graph.Nodes()) {
-        if (node.Index() < 0)
+    for (auto &node : graph.Nodes()) {
+        if (node.Name() != "TT CreateFontEx") {
+            if (auto child = node.Inspect())
+                CollectGameFontRoles(*child, catalog, boundRoles);
             continue;
-        if (node.Name() == "TT CreateFontEx") {
-            auto runtimeName = graph.Read(node.Pin(0));
-            auto font = graph.Read(node.Pout(0));
-            const auto *name = runtimeName
-                ? std::get_if<std::string>(&runtimeName->Data) : nullptr;
-            const auto *handle = font
-                ? std::get_if<std::int32_t>(&font->Data) : nullptr;
-            BML::GameFont role = BML::GameFont::None;
-            if (name && handle && catalog.Bind(*name, *handle, &role))
-                boundRoles.set(static_cast<std::size_t>(role));
         }
-
-        if (!node.IsGraph())
+        auto input = node.Pin(0).Ref();
+        if (!input)
             continue;
-        auto nested = graph.Inspect(node);
-        if (nested)
-            CollectGameFontRoles(nested.Value(), catalog, boundRoles);
+        auto name = input->Get<std::string>();
+        // Font indices are typed CK parameters, not ordinary integer outputs.
+        auto *font = BML::GraphRuntime::Native(node);
+        int handle{};
+        BML::GameFont role = BML::GameFont::None;
+        if (name && font && font->GetOutputParameterCount() && font->GetOutputParameter(0) &&
+            font->GetOutputParameter(0)->GetDataSize() == sizeof(handle) &&
+            font->GetOutputParameterValue(0, &handle) == CK_OK &&
+            catalog.Bind(*name, handle, &role))
+            boundRoles.set(static_cast<std::size_t>(role));
     }
 }
 
@@ -162,15 +161,6 @@ void BMLMod::OnLoad() try {
     m_CKContext = m_BML->GetCKContext();
     m_TimeManager = m_BML->GetTimeManager();
 
-    auto behavior = Behavior::Session::Open(reinterpret_cast<uintptr_t>(static_cast<IMod *>(this)));
-    if (behavior)
-        m_Behavior = behavior.Take();
-    else
-        GetLogger()->Warn("Behavior authoring is unavailable to the built-in Mod: %s",
-                          behavior.GetStatus().Message.empty()
-                              ? "could not open the BML session"
-                              : behavior.GetStatus().Message.c_str());
-
     // Configure AnsiPalette to use the ModLoader directory for config/themes
     AnsiPalette::SetLoaderDirProvider([]() -> std::wstring {
         return BML_GetModContext()->GetDirectory(BML_DIR_LOADER);
@@ -184,23 +174,22 @@ void BMLMod::OnLoad() try {
     m_Startup.Enter(Stage::Gui);
     InitGUI();
     m_Startup.Enter(Stage::Maps);
-    if (ModContext *context = GetRuntimeContext()) {
-        m_CustomMaps.OnLoad(*m_BML, *GetLogger(),
-                            context->GetDirectory(BML_DIR_GAME),
-                            context->GetDirectory(BML_DIR_LOADER),
-                            context->GetDirectory(BML_DIR_TEMP));
-    } else {
-        GetLogger()->Error("Built-in Custom Maps requires the loader runtime context");
-    }
+    auto *context = GetRuntimeContext();
+    if (!context)
+        throw std::runtime_error("Built-in gameplay services require the loader runtime context");
+    m_CustomMaps.OnLoad(*context, *GetLogger(),
+                        context->GetDirectory(BML_DIR_GAME),
+                        context->GetDirectory(BML_DIR_LOADER),
+                        context->GetDirectory(BML_DIR_TEMP));
     m_Startup.Enter(Stage::Events);
-    m_GameEventHooks.OnLoad(*m_BML, *GetLogger());
+    m_GameEventHooks.OnLoad(*context, *GetLogger());
     m_Startup.Enter(Stage::Tweaks);
-    m_GameplayTweaks.OnLoad(*m_BML, *GetLogger());
+    m_GameplayTweaks.OnLoad(*context, *GetLogger());
     m_Startup.Enter(Stage::Console);
-    m_Console.OnLoad(*m_BML, BML_GetModContext()->GetCommandContext(), *GetLogger());
+    m_Console.OnLoad(*m_BML, context->GetCommandContext(), *GetLogger());
     m_Startup.Enter(Stage::Hud);
     m_HUD.OnLoad(*m_BML);
-    m_BML->RegisterCommand(new BMLCommand(GetRuntimeContext()));
+    m_BML->RegisterCommand(new BMLCommand(context));
     m_BML->RegisterCommand(new FontCommand(GetFontCommandContext()));
     m_BML->RegisterCommand(new CheatCommand());
     m_BML->RegisterCommand(new HUDCommand(&m_HUD));
@@ -208,8 +197,7 @@ void BMLMod::OnLoad() try {
     m_BML->RegisterCommand(new ScriptCommand());
 
     m_Startup.Enter(Stage::Capabilities);
-    if (ModContext *context = GetRuntimeContext())
-        RegisterBuiltinCapabilities(*this, context->ObjectRefs(), GetLogger());
+    RegisterBuiltinCapabilities(*this, context->ObjectRefs(), GetLogger());
 } catch (...) {
     // The loader only calls OnUnload on Mods whose OnLoad returned.
     UnwindStartup(false);
@@ -242,7 +230,6 @@ void BMLMod::UnwindStartup(bool saveSettings) {
             break;
         case Stage::Behavior:
             m_ModsMenuEntry.Unload();
-            m_Behavior.Reset();
             break;
         case Stage::None: break;
         }
@@ -264,16 +251,22 @@ void BMLMod::OnLoadObject(const char *filename, CKBOOL isMap, const char *master
 }
 
 void BMLMod::OnLoadScript(const char *filename, CKBehavior *script) {
+    if (!script || !script->GetName())
+        return;
+    m_GameEventHooks.OnLoadScript(script);
+    m_GameplayTweaks.OnLoadScript(script);
     m_CustomMaps.OnLoadScript(script);
 
     if (!strcmp(script->GetName(), "Menu_Init"))
         OnEditScript_Menu_MenuInit(script);
 
     if (!strcmp(script->GetName(), "Menu_Options"))
-        m_ModsMenuEntry.Load(m_Behavior, script, *m_BML, *GetLogger());
+        m_ModsMenuEntry.Load(script, *GetRuntimeContext(), *GetLogger());
 }
 
 void BMLMod::OnProcess() {
+    m_GameEventHooks.OnProcess();
+    m_GameplayTweaks.OnProcess();
     m_ModsMenuEntry.OnProcess();
     m_HUD.OnProcess(ImGui::GetIO().DeltaTime, m_TimeManager->GetLastDeltaTime());
     OnProcess_Menu();
@@ -604,26 +597,10 @@ void BMLMod::AcquireGameFonts() {
         return;
     }
 
-    if (!m_Behavior) {
-        GetLogger()->Warn("Cannot acquire Game Fonts: Behavior authoring is unavailable");
-        return;
-    }
-
-    auto menu = m_Behavior.Inspect(menuInit, Behavior::View::Live);
-    if (!menu) {
-        GetLogger()->Warn("Cannot inspect Menu_Init while acquiring Game Fonts: %s",
-                          menu.GetStatus().Message.c_str());
-        return;
-    }
-    auto fontsNode = menu->Find(Behavior::Named("Fonts", 0));
-    if (!fontsNode) {
-        GetLogger()->Warn("Cannot acquire Game Fonts: Menu_Init/Fonts was not found");
-        return;
-    }
-    auto fonts = menu->Inspect(fontsNode.Value());
+    auto root = BML::GraphRuntime::System(m_CKContext).Inspect(context->ObjectRefs().Issue(menuInit));
+    auto fonts = root.ValueOr({}).FindFirst("Fonts").ValueOr({}).Inspect();
     if (!fonts) {
-        GetLogger()->Warn("Cannot inspect Menu_Init/Fonts while acquiring Game Fonts: %s",
-                          fonts.GetStatus().Message.c_str());
+        GetLogger()->Warn("Cannot acquire Game Fonts: Menu_Init/Fonts was not found");
         return;
     }
 

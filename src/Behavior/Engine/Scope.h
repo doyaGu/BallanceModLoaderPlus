@@ -3,7 +3,7 @@
 
 #include "CKAll.h"
 
-namespace BML::Behavior::Internal::Engine {
+namespace BML::GraphDetail {
 
 // CKBehavior::CallCallbackFunction overwrites CKContext::m_BehaviorContext
 // and does not restore it. BML-driven Execute and callback calls therefore
@@ -65,6 +65,14 @@ private:
     CKDWORD m_SavedDeferDestroy;
 };
 
-} // namespace BML::Behavior::Internal::Engine
+inline int Send(CKContext *ck, CKBehavior *node, CKDWORD message,
+                const CKBehaviorContext *frame = nullptr) {
+    if (!ck || !node)
+        return CKERR_INVALIDOBJECT;
+    Scope scope(ck, node, frame);
+    return node->CallCallbackFunction(message);
+}
+
+} // namespace BML::GraphDetail
 
 #endif // BML_BEHAVIOR_ENGINE_SCOPE_H

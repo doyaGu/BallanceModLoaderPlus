@@ -31,13 +31,8 @@
 #include "UI/GameFontCatalog.h"
 #include "ModMenu/ModMenuPages.h"
 #include "ModMenu/ModMenuSettings.h"
-#include "Behavior/Runtime.h"
-#include "Behavior/Script.h"
-#include "Behavior/Sessions.h"
-#include "Behavior/Install/Installations.h"
-#include "Behavior/PrototypeCatalog.h"
+#include <unordered_map>
 #include "Api/ExecuteBBAdapter.h"
-#include "Behavior/Blocks/PhysicsForce.h"
 #include "Hooks/HookLifecycle.h"
 
 // The ids themselves are public, since BML_GetLoaderPath takes them. This name
@@ -322,28 +317,16 @@ public:
     void ExitGame() override;
 
     BML::ObjectRefs &ObjectRefs() noexcept { return m_ObjectRefs; }
-    BML::Behavior::Internal::Sessions &BehaviorSessions() noexcept {
-        return m_BehaviorSessions;
-    }
-    BML::Behavior::Internal::Scripts &BehaviorScripts() noexcept {
-        return m_BehaviorScripts;
-    }
-    BML::Behavior::Internal::Installations &BehaviorInstallations() noexcept {
-        return m_BehaviorInstallations;
-    }
-    BML::Behavior::Internal::PrototypeCatalog &BehaviorPrototypes() noexcept {
-        return m_BehaviorPrototypes;
-    }
     BML::ExecuteBBAdapter &ExecuteBB() noexcept { return m_ExecuteBB; }
-    BML::Behavior::Internal::PhysicsForce::Sessions &PhysicsForce() noexcept {
-        return m_PhysicsForce;
-    }
     void VirtoolsObjectsToBeDeleted(const CK_ID *ids, int count);
-    void BehaviorScriptLoaded(CKBehavior *script);
     void ProcessVirtoolsFrame();
     void ResetVirtoolsWorld();
-    BML::Behavior::Internal::Status RetireBehaviorOwner(
-        const std::string &ownerId);
+    uint64_t LoaderContextHandle() const noexcept { return m_LoaderToken; }
+    bool IsLoaderOwnerActive() const noexcept { return m_LoaderToken != 0; }
+    uint64_t BehaviorOwner(IMod *mod);
+    uint64_t BehaviorOwner(const std::string &id);
+    bool HasBehaviorOwner(uint64_t token) const noexcept;
+    bool RetireBehaviorOwner(IMod *mod) noexcept;
     BML::GameFontCatalog &GetGameFonts() noexcept { return m_GameFonts; }
     const BML::GameFontCatalog &GetGameFonts() const noexcept { return m_GameFonts; }
     BML::UI::FontRuntime *GetUiFontRuntime() noexcept {
@@ -484,17 +467,7 @@ private:
     std::wstring GetShellEnvironmentPath() const;
     void LoadShellEnvironment();
 
-    enum class BehaviorRetirement {
-        // Runs every step and reports the first failure to the caller.
-        Report,
-        // Runs every step and logs each failure for the Mod.
-        Log,
-        // Logs the first failed step and stops there, so the owner stays
-        // registered and its unload can be retried.
-        Unload,
-    };
-    BML::Behavior::Internal::Status RetireBehaviorState(
-        const std::string &ownerId, BehaviorRetirement mode) noexcept;
+    bool RetireBehaviorState(const std::string &ownerId) noexcept;
     bool CleanupModRegistrations(const std::string &ownerId) noexcept;
     bool CanScheduleTimer() const;
     using ModDataPathKey = std::pair<int, std::string>;
@@ -509,12 +482,8 @@ private:
     enum class GamePhase { FrontEnd, Transitioning, ActiveLevel, PausedLevel };
     GamePhase m_GamePhase = GamePhase::FrontEnd;
     BML::ObjectRefs m_ObjectRefs;
-    BML::Behavior::Internal::PrototypeCatalog m_BehaviorPrototypes;
-    BML::Behavior::Internal::Runtime m_Behaviors;
-    BML::Behavior::Internal::Sessions m_BehaviorSessions;
-    BML::Behavior::Internal::Installations m_BehaviorInstallations;
-    BML::Behavior::Internal::Scripts m_BehaviorScripts;
-    BML::Behavior::Internal::PhysicsForce::Sessions m_PhysicsForce;
+    const uint64_t m_LoaderToken;
+    std::unordered_map<std::string, uint64_t> m_BehaviorOwners;
     BML::ExecuteBBAdapter m_ExecuteBB;
     BML::GameFontCatalog m_GameFonts;
     ModMenuPages m_ModMenuPages;

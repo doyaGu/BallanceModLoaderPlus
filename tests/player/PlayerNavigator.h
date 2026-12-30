@@ -1,7 +1,5 @@
 #pragma once
 
-#include <BML/Behavior.hpp>
-
 #include "CKAll.h"
 
 #include <chrono>
@@ -90,7 +88,6 @@ private:
 
     IBML *m_BML = nullptr;
     ILogger *m_Logger = nullptr;
-    Behavior::Session m_Behavior;
     const char *m_Error = "menu-timeout";
     int m_MenuFrames = 0;
     bool m_MenuReady = false;

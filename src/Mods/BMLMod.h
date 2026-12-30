@@ -6,7 +6,6 @@
 #include "BML/IMod.h"
 #include "Mods/BuiltinStartup.h"
 #include "BML/IBML.h"
-#include "BML/Behavior.hpp"
 
 #include "Console/Console.h"
 #include "CustomMaps/CustomMaps.h"
@@ -139,7 +138,6 @@ private:
     GameEventHooks m_GameEventHooks;
     GameplayTweaks m_GameplayTweaks;
     Console m_Console;
-    BML::Behavior::Session m_Behavior;
     ModsMenuEntry m_ModsMenuEntry;
 
     std::string m_ImGuiIniFilename;

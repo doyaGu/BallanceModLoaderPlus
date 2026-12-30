@@ -1,6 +1,7 @@
 #include "PlayerNavigator.h"
 
 #include <BML/IBML.h>
+#include <BML/ScriptHelper.h>
 #include <BML/ILogger.h>
 #include <BML/InputHook.h>
 
@@ -9,94 +10,9 @@
 
 namespace BML::PlayerTest {
 
-namespace {
-
-struct LocatedNode {
-    Behavior::Node Node;
-    CKBehavior *Native = nullptr;
-
-    [[nodiscard]] explicit operator bool() const noexcept {
-        return Native != nullptr && static_cast<bool>(Node);
-    }
-};
-
-CKBehavior *NativeChild(CKBehavior *parent, const Behavior::Node &node) {
-    const int index = node.Index();
-    return parent && index >= 0 && index < parent->GetSubBehaviorCount()
-        ? parent->GetSubBehavior(index) : nullptr;
-}
-
-int PortCount(const Behavior::Node &node, Behavior::SlotKind kind) {
-    int count = 0;
-    for (Behavior::Port port : node.Ports()) {
-        if (port.Kind() == kind)
-            ++count;
-    }
-    return count;
-}
-
-bool Matches(const Behavior::Node &node, const char *name,
-             int inputCount, int outputCount,
-             int pinCount, int poutCount) {
-    return (!name || node.Name() == name) &&
-        (inputCount < 0 ||
-         PortCount(node, Behavior::SlotKind::In) == inputCount) &&
-        (outputCount < 0 ||
-         PortCount(node, Behavior::SlotKind::Out) == outputCount) &&
-        (pinCount < 0 ||
-         PortCount(node, Behavior::SlotKind::Pin) == pinCount) &&
-        (poutCount < 0 ||
-         PortCount(node, Behavior::SlotKind::Pout) == poutCount);
-}
-
-LocatedNode FindFirst(Behavior::Session &session, CKBehavior *root,
-                      const char *name, bool recursively,
-                      int inputCount = -1, int outputCount = -1,
-                      int pinCount = -1, int poutCount = -1) {
-    auto inspected = session.Inspect(root);
-    if (!inspected)
-        return {};
-    Behavior::Graph graph = inspected.Take();
-    for (Behavior::Node node : graph.Nodes()) {
-        CKBehavior *native = NativeChild(root, node);
-        if (!native)
-            continue;
-        if (recursively && node.IsGraph()) {
-            LocatedNode nested = FindFirst(
-                session, native, name, true, inputCount, outputCount,
-                pinCount, poutCount);
-            if (nested)
-                return nested;
-        }
-        if (Matches(node, name, inputCount, outputCount, pinCount, poutCount))
-            return {node, native};
-    }
-    return {};
-}
-
-Behavior::Node NodeById(const Behavior::Graph &graph, std::uint64_t id) {
-    for (Behavior::Node node : graph.Nodes()) {
-        if (node.Id() == id)
-            return node;
-    }
-    return {};
-}
-
-} // namespace
-
 void PlayerNavigator::Attach(IBML *bml, ILogger *logger) {
     m_BML = bml;
     m_Logger = logger;
-    auto opened = Behavior::Session::Open();
-    if (opened) {
-        m_Behavior = opened.Take();
-    } else {
-        m_Error = "behavior-session-unavailable";
-        if (m_Logger) {
-            m_Logger->Error("Player graph navigation: session=false code=%d",
-                            opened.Code());
-        }
-    }
 }
 
 void PlayerNavigator::OnPostStartMenu() {
@@ -136,7 +52,7 @@ PlayerNavigator::Step PlayerNavigator::OpenLevelMenu() {
         return Step::Pending;
     }
 
-    LocatedNode start = FindFirst(m_Behavior, menuMain, "Start", false, 1, 1);
+    CKBehavior *start = ScriptHelper::FindFirstBB(menuMain, "Start", false, 1, 1);
     if (!start) {
         m_Error = "menu-start-path-not-found";
         return Step::Failed;
@@ -145,8 +61,8 @@ PlayerNavigator::Step PlayerNavigator::OpenLevelMenu() {
     // Menu.nmo: Main Menu.Button 1 pressed -> Menu_Main/Start.In 0.
     // Activate the click's proven downstream seam and leave the original
     // Activate Script graph to open Menu_Start.
-    start.Native->ActivateInput(0);
-    start.Native->Activate();
+    start->ActivateInput(0);
+    start->Activate();
     m_MenuOpened = true;
     m_Logger->Info("Player menu: opened=true path=Menu_Main/Start.In0");
     return Step::Done;
@@ -160,55 +76,27 @@ PlayerNavigator::Step PlayerNavigator::ChooseLevel() {
         return Step::Pending;
     }
 
-    LocatedNode levelMenu = FindFirst(
-        m_Behavior, menuScript, "Start Menu", false, 1, 2);
+    CKBehavior *levelMenu = ScriptHelper::FindFirstBB(menuScript, "Start Menu", false, 1, 2);
     if (!levelMenu) {
         m_Error = "level-menu-path-not-found";
         return Step::Failed;
     }
-    auto inspected = m_Behavior.Inspect(levelMenu.Native);
-    if (!inspected) {
-        m_Error = "level-menu-inspection-failed";
-        return Step::Failed;
-    }
-    Behavior::Graph levelMenuGraph = inspected.Take();
-
     CKBehavior *buttonBehavior = nullptr;
-    Behavior::Node buttonNode;
-    for (Behavior::Node node : levelMenuGraph.Nodes()) {
-        CKBehavior *candidate = NativeChild(levelMenu.Native, node);
-        if (!candidate || node.Name() != "TT PushButton2" ||
-            !node.Out(2) || !candidate->GetTargetParameter()) {
-            continue;
-        }
-        CKParameter *targetSource =
-            candidate->GetTargetParameter()->GetRealSource();
-        CKObject *targetObject = targetSource
-            ? targetSource->GetValueObject() : nullptr;
-        if (targetObject == levelButton) {
+    ScriptHelper::FindBB(levelMenu, [&](CKBehavior *candidate) {
+        auto *pin = candidate->GetTargetParameter();
+        auto *source = pin ? pin->GetRealSource() : nullptr;
+        if (candidate->GetOutputCount() > 2 && source && source->GetValueObject() == levelButton)
             buttonBehavior = candidate;
-            buttonNode = node;
-            break;
-        }
-    }
+        return buttonBehavior == nullptr;
+    }, "TT PushButton2");
     if (!buttonBehavior) {
         m_Error = "level-button-path-not-found";
         return Step::Failed;
     }
 
-    Behavior::Node selectorNode;
-    Behavior::Port selectorInput;
-    for (Behavior::Link link : levelMenuGraph.Outgoing(buttonNode.Out(2))) {
-        Behavior::Port target = link.Target();
-        Behavior::Node candidate = NodeById(levelMenuGraph, target.Node());
-        if (candidate && candidate.Name() == "Parameter Selector") {
-            selectorNode = candidate;
-            selectorInput = target;
-            break;
-        }
-    }
-    CKBehavior *selector = NativeChild(levelMenu.Native, selectorNode);
-    if (!selector || !selectorInput || selectorInput.Index() != 0) {
+    CKBehavior *selector = ScriptHelper::FindNextBB(
+        levelMenu, buttonBehavior->GetOutput(2), "Parameter Selector", 0);
+    if (!selector) {
         m_Error = "level-button-link-mismatch";
         return Step::Failed;
     }
@@ -216,7 +104,7 @@ PlayerNavigator::Step PlayerNavigator::ChooseLevel() {
     // Menu.nmo: M_Start_But_01.Mouse Down -> Parameter Selector.In 0.
     // Deliver exactly that link's effect; the selector and every following
     // message/test/load block remain the shipped graph's responsibility.
-    selector->ActivateInput(selectorInput.Index());
+    selector->ActivateInput(0);
     selector->Activate();
     m_LevelChosen = true;
     m_Logger->Info(
@@ -226,15 +114,15 @@ PlayerNavigator::Step PlayerNavigator::ChooseLevel() {
 
 PlayerNavigator::Step PlayerNavigator::ReturnToMenu() {
     CKBehavior *script = m_BML->GetScriptByName("Event_handler");
-    LocatedNode dispatch = FindFirst(m_Behavior, script, "Switch On Message", false);
+    CKBehavior *dispatch = script ? ScriptHelper::FindFirstBB(script, "Switch On Message") : nullptr;
     CKMessageManager *messages = m_BML->GetMessageManager();
     if (!dispatch || !messages || !script->GetOwner()) {
         m_Error = "exit-level-handler-unavailable";
         return Step::Failed;
     }
-    for (int index = 0; index < dispatch.Native->GetInputParameterCount(); ++index) {
+    for (int index = 0; index < dispatch->GetInputParameterCount(); ++index) {
         CKMessageType type = -1;
-        if (dispatch.Native->GetInputParameterValue(index, &type) != CK_OK)
+        if (dispatch->GetInputParameterValue(index, &type) != CK_OK)
             continue;
         const char *name = messages->GetMessageTypeName(type);
         if (!name || std::strcmp(name, "Exit Level") != 0)
@@ -253,33 +141,22 @@ void PlayerNavigator::DiscoverTutorialKeys() {
     if (m_TutorialKeysInspected)
         return;
     m_TutorialRoot = m_BML->GetScriptByName("Gameplay_Tutorial");
-    LocatedNode action = m_TutorialRoot ? FindFirst(
-        m_Behavior, m_TutorialRoot, "Tut continue/exit", true) : LocatedNode{};
-    m_TutorialAction = action.Native;
+    CKBehavior *action = m_TutorialRoot ? ScriptHelper::FindFirstBB(m_TutorialRoot, "Tut continue/exit", true) : nullptr;
+    m_TutorialAction = action;
     if (!action)
         return;
 
     m_TutorialKeysInspected = true;
     std::vector<std::pair<CKBehavior *, CKKEYBOARD>> keys;
-    auto actionGraphResult = m_Behavior.Inspect(m_TutorialAction);
-    if (!actionGraphResult)
-        return;
-    Behavior::Graph actionGraph = actionGraphResult.Take();
-    for (Behavior::Node node : actionGraph.Nodes()) {
-        CKBehavior *child = NativeChild(m_TutorialAction, node);
-        Behavior::Port keyPin = node.Pin(0);
-        if (!child || node.Name() != "Key" || !keyPin) {
-            continue;
-        }
-        auto observed = actionGraph.Read(keyPin);
-        CKKEYBOARD key = static_cast<CKKEYBOARD>(0);
-        const std::int32_t *value = observed
-            ? std::get_if<std::int32_t>(&observed->Data) : nullptr;
-        if (observed && observed->Type == CKPGUID_KEY && value) {
-            key = static_cast<CKKEYBOARD>(*value);
+    ScriptHelper::FindBB(m_TutorialAction, [&](CKBehavior *child) {
+        auto *pin = child->GetInputParameterCount() ? child->GetInputParameter(0) : nullptr;
+        auto *source = pin ? pin->GetRealSource() : nullptr;
+        CKKEYBOARD key{};
+        if (source && source->GetGUID() == CKPGUID_KEY && source->GetDataSize() == sizeof key &&
+            child->GetInputParameterValue(0, &key) == CK_OK)
             keys.emplace_back(child, key);
-        }
-    }
+        return true;
+    }, "Key");
     if (keys.size() >= 2) {
         m_TutorialContinueBlock = keys[0].first;
         m_TutorialExitBlock = keys[1].first;
@@ -289,13 +166,10 @@ void PlayerNavigator::DiscoverTutorialKeys() {
         CollectBehaviorsByName(
             m_TutorialExitBlock, "Key Event", m_TutorialExitEvents);
     }
-    m_TutorialWait = FindFirst(
-        m_Behavior, m_TutorialAction, "wait for continue", true).Native;
+    m_TutorialWait = ScriptHelper::FindFirstBB(m_TutorialAction, "wait for continue", true);
     m_TutorialChapter = m_TutorialAction->GetParent();
-    m_TutorialText = FindFirst(
-        m_Behavior, m_TutorialRoot, "Tutorial Text", true).Native;
-    m_TutorialTextBlock = m_TutorialText ? FindFirst(
-        m_Behavior, m_TutorialText, "2D Text", true).Native : nullptr;
+    m_TutorialText = ScriptHelper::FindFirstBB(m_TutorialRoot, "Tutorial Text", true);
+    m_TutorialTextBlock = m_TutorialText ? ScriptHelper::FindFirstBB(m_TutorialText, "2D Text", true) : nullptr;
     m_Logger->Info(
         "Gameplay tutorial keys: count=%d exit_declared=%s "
         "continue=%u exit=%u",
@@ -309,19 +183,10 @@ void PlayerNavigator::CollectBehaviorsByName(
     CKBehavior *root, const char *name, std::vector<CKBehavior *> &found) {
     if (!root || !name)
         return;
-    auto inspected = m_Behavior.Inspect(root);
-    if (!inspected)
-        return;
-    Behavior::Graph graph = inspected.Take();
-    for (Behavior::Node node : graph.Nodes()) {
-        CKBehavior *child = NativeChild(root, node);
-        if (!child)
-            continue;
-        if (node.Name() == name)
-            found.push_back(child);
-        if (node.IsGraph())
-            CollectBehaviorsByName(child, name, found);
-    }
+    ScriptHelper::FindBB(root, [&](CKBehavior *child) {
+        found.push_back(child);
+        return true;
+    }, name, true);
 }
 
 void PlayerNavigator::ObserveTutorialInput(InputHook *input) {

@@ -14,6 +14,7 @@ class asIScriptFunction;
 
 namespace BML {
 
+class HookContext;
 class ScriptBehaviorService;
 class ScriptHookBlockServiceState;
 class ScriptMod;
@@ -22,16 +23,17 @@ class ScriptModContextView;
 class ScriptHookBlockEventView {
 public:
     ScriptHookBlockEventView() = default;
-    ScriptHookBlockEventView(CKBehavior *block, CKBehavior *ownerScript, float deltaTime);
+    ScriptHookBlockEventView(CKBehavior *block, CKBehavior *ownerScript, HookContext &frame);
 
-    bool IsValid() const { return m_Block != nullptr; }
+    bool IsValid() const { return m_Frame && *m_Frame; }
+    void Expire() { *m_Frame = nullptr; }
     int GetBlockId() const;
     std::string GetBlockName() const;
     float GetDeltaTime() const { return m_DeltaTime; }
     int GetInputCount() const;
     int GetOutputCount() const;
-    CKBehavior *BorrowBlock() const { return m_Block; }
-    CKBehavior *BorrowOwnerScript() const { return m_OwnerScript; }
+    CKBehavior *BorrowBlock() const { return IsValid() ? m_Block : nullptr; }
+    CKBehavior *BorrowOwnerScript() const { return IsValid() ? m_OwnerScript : nullptr; }
     bool ActivateOutput(int index) const;
     void ActivateAllOutputs() const;
 
@@ -39,6 +41,7 @@ private:
     CKBehavior *m_Block = nullptr;
     CKBehavior *m_OwnerScript = nullptr;
     float m_DeltaTime = 0.0f;
+    std::shared_ptr<HookContext *> m_Frame;
 };
 
 class ScriptHookBlockRef {
@@ -74,8 +77,7 @@ public:
     ScriptHookBlockService();
     ~ScriptHookBlockService();
 
-    // Hook Blocks are placed through the Behavior session that behavior owns,
-    // so behavior must outlive every call except Release and ProcessFrame.
+    // Close patches before the script releases its Behavior owner.
     bool Bind(ModContext *context, ScriptMod *owner, ScriptModContextView *contextView,
               const ScriptBehaviorService *behavior);
     ScriptHookBlockRef *Create(CKBehavior *ownerScript,

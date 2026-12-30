@@ -20,12 +20,13 @@ Other focused runners are `Invoke-BehaviorAcceptanceTest.ps1`,
 `Invoke-NoExitModTest.ps1`,
 `Invoke-PublicAuthoringTest.ps1`, and `Invoke-ScriptImcInteropTest.ps1`. Read
 each runner's required build targets before invoking it. `GameplayRouteTest`
-is not part of the 0.3.14 release scope and reports SKIPPED while its authored
-route is under review; a skipped result is never release evidence.
+reports SKIPPED while its authored route is under review. This result does
+not count toward release verification.
 
-The full Behavior acceptance runner requires a dedicated instrumented build
-configured with `-DBML_ENABLE_BEHAVIOR_TEST_INTERFACE=ON`. This private bridge
-is disabled by default and must not be used for release packages.
+The full Behavior acceptance runner exercises the public C and C++ interfaces
+in a release loader, plus the script bindings when AngelScript is enabled.
+Build both fixture plugins, all six Behavior probe Mods and PlayerFlowDriver.
+The C probe rejects the old major before invoking the new function table.
 
 `Invoke-BehaviorDeletionTest.ps1` needs only `PlayerFlowDriver` and
 `BehaviorDeletionTest`. It accepts an ordinary release loader with or without
@@ -33,7 +34,7 @@ AngelScript; no private bridge or fixture DLL is needed. The probe exercises
 mixed deferred deletion through the shipped BGui and Behavior interfaces,
 including Instance cleanup, nested graphs, root and owner deletion, deletion of
 an edited dynamic graph, orphan Links with surviving source IOs, journal-owned
-value snapshots, parked Nodes and their incident Links, replacement originals,
+value snapshots, nested graph additions, atomic patch replacements,
 and copied port and Link relations. It checks retained CK objects, not just
 stale interface handles, then returns through the
 game's Exit Level message before exiting. The full Behavior acceptance runner

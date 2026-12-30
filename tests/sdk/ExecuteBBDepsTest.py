@@ -9,7 +9,7 @@ def fail(message: str) -> None:
 
 def includes(path: Path) -> set[str]:
     return set(re.findall(
-        r'^\s*#include\s+"([^"]+)"',
+        r'^\s*#include\s+["<]([^" >]+)[">]',
         path.read_text(encoding="utf-8"),
         flags=re.MULTILINE,
     ))
@@ -24,55 +24,35 @@ def main() -> None:
     source = root / "src"
     behavior = source / "Behavior"
     facade = source / "Api" / "ExecuteBB.cpp"
-    block_names = {
-        "ObjectLoad",
-        "Physicalize",
-        "PhysicsForce",
-        "PhysicsImpulse",
-        "PhysicsWakeUp",
-        "SendMessage",
-        "Text2D",
-    }
-
+    public = root / "include" / "BML"
     if not facade.is_file():
         fail("ExecuteBB API facade is missing")
-    public_blocks = root / "include" / "BML" / "Behavior" / "Blocks"
-    for name in block_names:
-        header = public_blocks / f"{name}.hpp"
+    recipes = public / "BB"
+    headers = [public / "ExecuteBB.h", public / "ScriptHelper.h", public / "Behavior.h",
+               public / "Behavior.hpp", public / "BehaviorDescription.hpp",
+               public / "BehaviorEdit.hpp", public / "Detail/Api.hpp", recipes / "Text.h"]
+    for name in ("Logics", "Physics", "Force", "Objects", "Messages", "Recipe"):
+        headers.extend((recipes / f"{name}.h", recipes / f"{name}.hpp"))
+    for header in headers:
         if not header.is_file():
-            fail(f"{name} public Building Block adapter is missing")
+            fail(f"{header.name} public Building Block adapter is missing")
         content = header.read_text(encoding="utf-8")
         if "BML_BEHAVIOR_INTERNAL" in content:
-            fail(f"{name} public adapter has a private compile mode")
-        private_includes = {
-            include for include in includes(header)
-            if include.startswith("Behavior/")
-        }
-        if private_includes:
-            fail(
-                f"{name} public adapter includes private Behavior headers: "
-                + ", ".join(sorted(private_includes))
-            )
-    for name in ("HookBlock", "PhysicsForce", "Text2DView"):
-        for suffix in (".h", ".cpp"):
-            if not (behavior / "Blocks" / f"{name}{suffix}").is_file():
-                fail(f"{name} private Building Block module is missing {suffix}")
-            if (behavior / f"{name}{suffix}").exists():
-                fail(f"{name} private Building Block module remains at Behavior root")
-    if (behavior / "Blocks.h").exists():
-        fail("the obsolete private Building Block umbrella remains")
-    for legacy in ("Specs.h", "Specs.cpp", "Forces.h", "Forces.cpp"):
+            fail(f"{header.name} public adapter has a private compile mode")
+        for include in includes(header):
+            if include.startswith(("Behavior/", "Loader/", "Api/")):
+                fail(f"{header.name} includes private header {include}")
+    for legacy in ("Blocks", "Blocks.h", "Specs.h", "Specs.cpp", "Forces.h", "Forces.cpp",
+                   "Sessions.h", "Sessions.cpp"):
         if (behavior / legacy).exists():
-            fail(f"mechanism-based Behavior bucket still exists: Behavior/{legacy}")
+            fail(f"obsolete Behavior module remains: Behavior/{legacy}")
 
     required = {
         "BML/ExecuteBB.h",
         "Loader/ModContext.h",
         "UI/GameFontCatalog.h",
         "Api/ExecuteBBAdapter.h",
-        "Behavior/Blocks/HookBlock.h",
-        "Behavior/Block.h",
-        "BML/Behavior/Blocks.hpp",
+        "Behavior/World.h",
     }
     missing = required - includes(facade)
     if missing:
@@ -98,37 +78,21 @@ def main() -> None:
                 f"{path.relative_to(root)}: {match.group(0)}"
             )
     for path in behavior.rglob("*"):
-        if path.suffix not in {".h", ".cpp"}:
+        if path.suffix not in {".h", ".cpp", ".inl"}:
             continue
-        leaks = {
-            include for include in includes(path)
-            if include.startswith("Loader/") or include.startswith("Api/")
-        }
-        if leaks:
-            fail(
-                f"Behavior module depends outward in {path.relative_to(root)}: "
-                + ", ".join(sorted(leaks))
-            )
-        content = path.read_text(encoding="utf-8")
-        if "BML_ObjectRef" in content or '"BML/Types.h"' in content:
-            fail(
-                f"Behavior module leaks the public object-reference seam in "
-                f"{path.relative_to(root)}"
-            )
+        for include in includes(path):
+            if include.startswith(("Api/", "Loader/")) and not (
+                path.name in {"Host.h", "World.cpp"} and include == "Loader/ModContext.h"
+            ):
+                fail(f"Behavior module depends outward in {path.relative_to(root)}: {include}")
+            if include == "BML/ExecuteBB.h" or (
+                include == "BML/ScriptHelper.h" and path.name != "ScriptHelper.cpp"
+            ):
+                fail(f"Behavior runtime depends on a legacy wrapper in {path.relative_to(root)}")
 
-    runtime_files = (behavior / "Runtime.h", behavior / "Runtime.cpp")
-    block_headers = {
-        "BML/Behavior/Blocks.hpp",
-        "Behavior/Blocks/HookBlock.h",
-        "Behavior/Blocks/PhysicsForce.h",
-        "Behavior/Blocks/Text2DView.h",
-    }
-    leaks = set().union(*(includes(path) for path in runtime_files)) & block_headers
-    if leaks:
-        fail(
-            "Behavior Runtime depends on concrete Building Block modules: "
-            + ", ".join(sorted(leaks))
-        )
+    for path in (behavior / "Calls.cpp", behavior / "World.cpp", behavior / "World.h"):
+        if any(name.startswith("BML/BB/") for name in includes(path)):
+            fail(f"{path.name} depends directly on a concrete Building Block recipe")
 
 
 if __name__ == "__main__":

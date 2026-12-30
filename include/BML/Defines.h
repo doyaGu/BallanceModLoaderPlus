@@ -171,6 +171,12 @@
 #define BML_ERROR_UNAVAILABLE                (-18)  /**< Requested state exists, but cannot be read in this state */
 #define BML_ERROR_OBJECT_INVALID             (-19)  /**< Object reference is stale, or names the wrong kind of object */
 #define BML_ERROR_BUFFER_TOO_SMALL           (-20)  /**< Caller buffer cannot hold the complete result */
+#define BML_ERROR_AMBIGUOUS                  (-21)  /**< Multiple items match a unique lookup */
+#define BML_ERROR_REQUIRES_CONTINUATION      (-22)  /**< A synchronous call needs another frame */
+#define BML_ERROR_INVALID_OWNER              (-23)  /**< Invalid behavior execution owner */
+#define BML_ERROR_INVALID_TARGET             (-24)  /**< Invalid behavior target */
+#define BML_ERROR_NOT_READY                  (-25)  /**< A task result is not yet available */
+#define BML_ERROR_ROLLBACK_CONFLICT          (-26)  /**< Another edit prevents restoration */
 
 /* Mod-specific error codes */
 #define BML_ERROR_MOD_LOAD_FAILED           (-100) /**< Failed to load mod */

@@ -20,6 +20,10 @@
 
 namespace BML::ScriptStringInterop {
 
+inline void *GenericObject(asIScriptGeneric *gen) {
+    return gen->GetObject();
+}
+
 bool ReadStringObject(asIScriptEngine *engine, const void *object, std::string &out);
 bool AssignStringObject(asIScriptEngine *engine, void *object, const std::string &value);
 bool SetReturnString(asIScriptGeneric *gen, const std::string &value);

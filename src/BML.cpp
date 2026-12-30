@@ -7,7 +7,7 @@
 
 #include "CKContext.h"
 
-#include "Behavior/Blocks/HookBlock.h"
+#include "Behavior/World.h"
 #include "Loader/ModManager.h"
 #include "HookUtils.h"
 
@@ -62,7 +62,7 @@ void RegisterBehaviorDeclarations(XObjectDeclarationArray *reg) {
         utils::OutputDebugA("Fatal: Unable to initialize BML process hooks.\n");
         return;
     }
-    BML::Behavior::Internal::HookBlock::Register(reg);
+    BML::GraphRuntime::Register(reg);
 }
 
 static LPVOID g_CreateCKBehaviorPrototypeRunTimeTarget = nullptr;

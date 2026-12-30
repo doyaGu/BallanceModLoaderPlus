@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -31,6 +32,10 @@ public:
 private:
     CKContext *m_Context;
     CKDWORD m_Previous;
+};
+
+struct ProbePort : CKBehaviorIO {
+    static int Outgoing(CKBehaviorIO *port) { return (port->*(&ProbePort::m_Links)).Size(); }
 };
 
 struct ObjectIdentity {
@@ -146,12 +151,9 @@ public:
 
     void OnLoad() override {
         BML::PlayerTest::ProbeReport::Reset();
-        auto opened = BML::Behavior::Session::Open();
-        if (!opened) {
-            Finish(false, "session");
-            return;
-        }
-        m_Session = opened.Take();
+        m_Context = BML::Context(this);
+        if (!m_Context.Handle())
+            Finish(false, "context");
     }
 
     void OnProcess() override {
@@ -173,10 +175,11 @@ public:
         case Case::Owner: created = DeleteGraph(context, true); break;
         case Case::EntityOwner: created = DeleteGraph(context, true, CKCID_3DOBJECT); break;
         case Case::DynamicGraph: created = DeleteDynamicGraph(context); break;
-        case Case::OrphanSource: created = DeleteOrphanSource(context); break;
+        case Case::OrphanSource: created = DeleteOrphanSource(context, false); break;
+        case Case::OwnerFirst: created = DeleteOrphanSource(context, true); break;
         case Case::ValueCopies:
-        case Case::ParkedGraph:
-        case Case::ParkedReplacement: created = DeleteJournalObjects(context); break;
+        case Case::NestedGraph:
+        case Case::Replacement: created = DeleteJournalObjects(context); break;
         case Case::Copy: created = DeleteCopy(context); break;
         case Case::Complete: Finish(true, "complete"); return;
         }
@@ -205,7 +208,7 @@ public:
         m_Instances.clear();
         m_Script.reset();
         m_Patch.reset();
-        m_Session.Reset();
+        m_Context = {};
         CKContext *context = m_BML->GetCKContext();
         for (auto object = m_Pending.rbegin(); object != m_Pending.rend(); ++object) {
             if (IsLive(context, *object))
@@ -222,7 +225,7 @@ public:
 private:
     enum class Case {
         Labels, Instances, Graph, Root, Owner, EntityOwner, DynamicGraph,
-        OrphanSource, ValueCopies, ParkedGraph, ParkedReplacement, Copy, Complete
+        OrphanSource, OwnerFirst, ValueCopies, NestedGraph, Replacement, Copy, Complete
     };
 
     const char *Name() const {
@@ -235,9 +238,10 @@ private:
         case Case::EntityOwner: return "entity-owner";
         case Case::DynamicGraph: return "dynamic-graph";
         case Case::OrphanSource: return "orphan-source";
+        case Case::OwnerFirst: return "orphan-owner-first";
         case Case::ValueCopies: return "value-copies";
-        case Case::ParkedGraph: return "parked-graph";
-        case Case::ParkedReplacement: return "parked-replacement";
+        case Case::NestedGraph: return "nested-graph";
+        case Case::Replacement: return "replacement";
         case Case::Copy: return "copy";
         case Case::Complete: return "complete";
         }
@@ -275,6 +279,9 @@ private:
             balls.push_back(ball->GetID());
             auto label = std::make_unique<BGui::Label>("__BML_Peer_Label");
             label->SetText("Peer");
+            const char *text = label->GetText();
+            if (!text || std::strcmp(text, "Peer") != 0)
+                return false;
             labels.push_back(std::move(label));
         }
         DeferredDeletion deferred(context);
@@ -292,10 +299,10 @@ private:
             if (!owner)
                 return false;
             owners.push_back(owner->GetID());
-            auto reference = m_Session.Reference(owner);
+            auto reference = m_Context.Reference(owner->GetID());
             if (!reference)
                 return false;
-            auto created = m_Session.Use(VT_LOGICS_DELAYER).Spawn(reference.Value());
+            auto created = m_Context.Behavior().WithOwner(*reference).Spawn(Delayer());
             if (!created)
                 return false;
             m_Instances.push_back(created.Take());
@@ -309,16 +316,22 @@ private:
         return true;
     }
 
-    BML::Behavior::Edit GraphBody() {
-        BML::Behavior::Edit body;
-        auto graph = body.Root();
-        const auto nested = graph.AddGraph("Nested").Graph();
-        const auto input = nested.AppendIn("In");
-        const auto output = nested.AppendOut("Out");
+    BML::Block Delayer() const {
+        const CKGUID type = VT_LOGICS_DELAYER;
+        return BML::Block({type.d1, type.d2});
+    }
+
+    BML::Graph GraphBody() const {
+        BML::Graph nested("Nested");
+        auto input = nested.AddInput("In");
+        auto output = nested.AddOutput("Out");
         nested.Flow(input, output);
-        (void) nested.AppendLocal(nested.Root(), "State", CKPGUID_INT);
-        (void) nested.Add(m_Session.Use(VT_LOGICS_DELAYER));
-        return body;
+        nested.AddLocal("State", 0);
+        nested.Add(Delayer());
+        BML::Graph graph("__BML_Deletion_Script");
+        graph.AddInput("Start");
+        graph.Add(nested);
+        return graph;
     }
 
     bool CreateGraph(CKContext *context, bool dynamicOwner, CKBeObject *&owner,
@@ -326,9 +339,10 @@ private:
         owner = CreateObject(context, dynamicOwner, type);
         if (!owner)
             return false;
-        auto created = m_Session.CreateScript(owner, "__BML_Deletion_Script", GraphBody());
+        auto created = m_Context.Behavior().WithOwner(
+            m_Context.Reference(owner->GetID()).ValueOr({})).CreateScript(GraphBody());
         if (!created) {
-            GetLogger()->Error("Behavior deletion setup: %s", created.GetStatus().Message.c_str());
+            GetLogger()->Error("Behavior deletion setup (%d)", created.Code());
             return false;
         }
         m_Script.emplace(created.Take());
@@ -345,10 +359,12 @@ private:
         root->SetType(CKBEHAVIORTYPE_SCRIPT);
         if (owner->AddScript(root) != CK_OK)
             return false;
-        auto graph = m_Session.Inspect(root);
+        auto graph = m_Context.Behavior().Inspect(m_Context.Reference(root->GetID()).ValueOr({}));
         if (!graph)
             return false;
-        auto applied = graph->Apply("deletion-dynamic-graph", GraphBody());
+        auto edit = graph->Edit();
+        edit.Add(GraphBody());
+        auto applied = m_Context.Behavior().Commit(edit, "deletion-dynamic-graph");
         if (!applied)
             return false;
         m_Patch.emplace(applied.Take());
@@ -381,7 +397,7 @@ private:
         return true;
     }
 
-    bool DeleteOrphanSource(CKContext *context) {
+    bool DeleteOrphanSource(CKContext *context, bool ownerFirst) {
         CKBeObject *owner = CreateObject(context);
         auto *root = CKBehavior::Cast(context->CreateObject(
             CKCID_BEHAVIOR, "__BML_Deletion_DynamicGraph", CK_OBJECTCREATION_DYNAMIC));
@@ -399,21 +415,28 @@ private:
         // The ordinary native child survives its dynamic parent. Unlike
         // authored Nodes, it is not owned by the Patch's retirement journal.
         m_NativeSurvivors = {{source->GetID(), source}, {input->GetID(), input}, {output->GetID(), output}};
-        auto graph = m_Session.Inspect(root);
+        auto graph = m_Context.Behavior().Inspect(m_Context.Reference(root->GetID()).ValueOr({}));
         if (!graph)
             return false;
-        BML::Behavior::Edit edit;
-        const auto node = edit.Root().Require("Source");
-        edit.Root().Flow(node.Out(), node.In(), 1);
-        auto applied = graph->Apply("deletion-orphan-source", edit);
+        auto edit = graph->Edit();
+        auto node = graph->FindUnique("Source").ValueOr({});
+        edit.Flow(node.Out(0), node.In(0), 1, BML::FlowMode::AllowCycle);
+        auto applied = m_Context.Behavior().Commit(edit, "deletion-orphan-source");
         if (!applied) {
-            GetLogger()->Error("Behavior deletion setup: %s", applied.GetStatus().Message.c_str());
+            GetLogger()->Error("Behavior deletion setup (%d)", applied.Code());
             return false;
         }
         m_Patch.emplace(applied.Take());
+        if (ProbePort::Outgoing(output) != 1)
+            return false;
         DeferredDeletion deferred(context);
+        // Preparing a dynamic link must not leak a dynamic dependency scope
+        // and exclude an ordinary owner queued after it. Exercise both orders.
+        if (ownerFirst)
+            context->DestroyObject(owner);
         context->DestroyObject(root);
-        context->DestroyObject(owner);
+        if (!ownerFirst)
+            context->DestroyObject(owner);
         return true;
     }
 
@@ -426,43 +449,31 @@ private:
         root->SetType(CKBEHAVIORTYPE_SCRIPT);
         if (owner->AddScript(root) != CK_OK)
             return false;
-        BML::Behavior::Edit body;
-        if (m_Case == Case::ParkedGraph) {
-            auto *node = CKBehavior::Cast(context->CreateObject(CKCID_BEHAVIOR, "Parked"));
-            if (!node)
-                return false;
-            node->UseGraph();
-            CKBehaviorIO *entry = root->CreateInput("In");
-            CKBehaviorIO *exit = root->CreateOutput("Out");
-            CKBehaviorIO *input = node->CreateInput("In");
-            CKBehaviorIO *output = node->CreateOutput("Out");
-            if (!entry || !exit || !input || !output || root->AddSubBehavior(node) != CK_OK)
-                return false;
-            // Remove parks incident native Links and temporary endpoint IOs
-            // outside the graph. Root deletion must retire those as well.
-            for (const auto &endpoints : {std::pair(entry, input), std::pair(output, exit)}) {
-                auto *link = CKBehaviorLink::Cast(context->CreateObject(CKCID_BEHAVIORLINK));
-                if (!link || link->SetInBehaviorIO(endpoints.first) != CK_OK ||
-                    link->SetOutBehaviorIO(endpoints.second) != CK_OK || root->AddSubBehaviorLink(link) != CK_OK)
-                    return false;
-            }
-            body.Root().Remove(body.Root().Require("Parked"));
-        } else if (m_Case == Case::ParkedReplacement) {
-            auto *node = CKBehavior::Cast(context->CreateObject(CKCID_BEHAVIOR, "Parked"));
-            if (!node || node->InitFromGuid(VT_LOGICS_DELAYER) != CK_OK || root->AddSubBehavior(node) != CK_OK)
-                return false;
-            (void) body.Root().Replace(body.Root().Require(VT_LOGICS_DELAYER), m_Session.Use(VT_LOGICS_DELAYER));
-        } else {
-            if (!root->CreateLocalParameter("State", CKPGUID_INT))
-                return false;
-            body.Root().Set(body.Root().Root().Local("State"), 23);
-        }
-        auto graph = m_Session.Inspect(root);
+        if (!root->CreateLocalParameter("State", CKPGUID_INT))
+            return false;
+        auto graph = m_Context.Behavior().Inspect(m_Context.Reference(root->GetID()).ValueOr({}));
         if (!graph)
             return false;
-        auto applied = graph->Apply("deletion-journal", body);
+        auto body = graph->Edit();
+        if (m_Case == Case::NestedGraph) {
+            body.Add(GraphBody());
+        } else if (m_Case == Case::Replacement) {
+            body.Add(Delayer());
+        } else {
+            body.Set(graph->Local("State"), 23);
+        }
+        auto applied = m_Context.Behavior().Commit(body, "deletion-journal");
+        if (applied && m_Case == Case::Replacement) {
+            auto next = m_Context.Behavior().Inspect(m_Context.Reference(root->GetID()).ValueOr({}));
+            if (!next)
+                return false;
+            auto replace = next->Edit();
+            replace.Add(GraphBody());
+            if (!applied->Replace(replace))
+                return false;
+        }
         if (!applied) {
-            GetLogger()->Error("Behavior deletion setup: %s", applied.GetStatus().Message.c_str());
+            GetLogger()->Error("Behavior deletion setup (%d)", applied.Code());
             return false;
         }
         m_Patch.emplace(applied.Take());
@@ -478,7 +489,7 @@ private:
             return false;
         auto inspected = m_Script->Inspect();
         CKBehavior *root = inspected
-            ? CKBehavior::Cast(context->GetObject(static_cast<CK_ID>(inspected->Root().Id())))
+            ? owner->GetScript(0)
             : nullptr;
         CKBeObject *witness = CreateObject(context);
         if (!root || !witness)
@@ -496,7 +507,7 @@ private:
             return false;
         auto inspected = m_Script->Inspect();
         CKBehavior *root = inspected
-            ? CKBehavior::Cast(context->GetObject(static_cast<CK_ID>(inspected->Root().Id())))
+            ? owner->GetScript(0)
             : nullptr;
         CKDependencies dependencies;
         dependencies.m_Flags = CK_DEPENDENCIES_FULL;
@@ -537,10 +548,15 @@ private:
             }
             // Make CK2 grow and free the surviving source array again. An
             // inline SDK removal must not have moved it to the caller's CRT.
-            auto *link = CKBehaviorLink::Cast(context->CreateObject(CKCID_BEHAVIORLINK));
             auto *input = static_cast<CKBehaviorIO *>(m_NativeSurvivors[1].Address);
             auto *output = static_cast<CKBehaviorIO *>(m_NativeSurvivors[2].Address);
-            if (!link || link->SetInBehaviorIO(output) != CK_OK || link->SetOutBehaviorIO(input) != CK_OK) {
+            if (ProbePort::Outgoing(output) != 0) {
+                Finish(false, "orphan-source-stale-link");
+                return;
+            }
+            auto *link = CKBehaviorLink::Cast(context->CreateObject(CKCID_BEHAVIORLINK));
+            if (!link || link->SetInBehaviorIO(output) != CK_OK || link->SetOutBehaviorIO(input) != CK_OK ||
+                ProbePort::Outgoing(output) != 1) {
                 if (link)
                     context->DestroyObject(link);
                 Finish(false, "orphan-source-reuse");
@@ -568,10 +584,10 @@ private:
             BML::PlayerTest::ProbeReport::Fail(detail);
     }
 
-    BML::Behavior::Session m_Session;
-    std::vector<BML::Behavior::Instance> m_Instances;
-    std::optional<BML::Behavior::Script> m_Script;
-    std::optional<BML::Behavior::Patch> m_Patch;
+    BML::Context m_Context;
+    std::vector<BML::Instance> m_Instances;
+    std::optional<BML::Script> m_Script;
+    std::optional<BML::Patch> m_Patch;
     std::vector<ObjectIdentity> m_Pending;
     std::vector<ObjectIdentity> m_NativeSurvivors;
     std::chrono::steady_clock::time_point m_Deadline;

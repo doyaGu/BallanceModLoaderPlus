@@ -9,10 +9,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
-#include <variant>
 #include <vector>
-
-namespace Behavior = BML::Behavior;
 
 namespace {
 
@@ -41,30 +38,28 @@ bool HasRow(CKDataArray *array, int column, std::string_view expected) {
     return false;
 }
 
-Behavior::Result<Behavior::Graph> Child(const Behavior::Graph &graph,
+BML::Result<BML::GraphSnapshot> Child(const BML::GraphSnapshot &graph,
                                         std::string_view name) {
-    auto node = graph.Find(Behavior::Named(name, 0));
+    auto node = graph.FindFirst(name);
     if (!node)
-        return Behavior::Result<Behavior::Graph>::Failure(
+        return BML::Result<BML::GraphSnapshot>::Failure(
             node.Code(), node.GetStatus());
-    return graph.Inspect(node.Value());
+    return node->Inspect();
 }
 
-bool HasStringPin(const Behavior::Graph &graph, std::string_view nodeName,
+bool HasStringPin(const BML::GraphSnapshot &graph, std::string_view nodeName,
                   std::string_view expected) {
-    auto node = graph.Find(Behavior::Named(nodeName, 0));
+    auto node = graph.FindFirst(nodeName);
     if (!node)
         return false;
-    for (Behavior::Port port : node->Ports()) {
-        if (port.Kind() != Behavior::SlotKind::Pin)
-            continue;
-        auto value = graph.Read(port);
-        const std::string *text = value
-            ? std::get_if<std::string>(&value->Data) : nullptr;
+    for (int i = 0; ; ++i) {
+        auto pin = node->Pin(i).Ref();
+        if (!pin)
+            return false;
+        auto text = pin->Get<std::string>();
         if (text && *text == expected)
             return true;
     }
-    return false;
 }
 
 class NewBallTypeTest final : public IMod {
@@ -84,12 +79,11 @@ public:
 
     void OnLoad() override {
         BML::PlayerTest::ProbeReport::Reset();
-        auto opened = Behavior::Session::Open(reinterpret_cast<uintptr_t>(static_cast<IMod *>(this)));
-        if (!opened) {
-            Fail("behavior-session");
+        m_Context = BML::Context(this);
+        if (!m_Context.Handle()) {
+            Fail("behavior-context");
             return;
         }
-        m_Behavior = opened.Take();
 
         m_BML->RegisterBallType(
             "Ball_Sticky.nmo", "sticky", "Sticky", "Ball_Sticky",
@@ -159,19 +153,19 @@ private:
     bool CheckGraph() const {
         CKBehavior *script = m_BML->GetScriptByName("Gameplay_Ingame");
         auto gameplay = script
-            ? m_Behavior.Inspect(script)
-            : Behavior::Result<Behavior::Graph>::Failure(
+            ? m_Context.Behavior().Inspect(m_Context.Reference(script->GetID()).ValueOr({}))
+            : BML::Result<BML::GraphSnapshot>::Failure(
                   BML_ERROR_NOT_FOUND);
         if (!gameplay)
             return false;
         auto ballManager = Child(gameplay.Value(), "BallManager");
         auto newBall = ballManager
             ? Child(ballManager.Value(), "New Ball")
-            : Behavior::Result<Behavior::Graph>::Failure(
+            : BML::Result<BML::GraphSnapshot>::Failure(
                   BML_ERROR_NOT_FOUND);
         auto physicalize = newBall
             ? Child(newBall.Value(), "physicalize new Ball")
-            : Behavior::Result<Behavior::Graph>::Failure(
+            : BML::Result<BML::GraphSnapshot>::Failure(
                   BML_ERROR_NOT_FOUND);
         if (!physicalize ||
             !HasStringPin(physicalize.Value(), "Switch On Parameter",
@@ -181,7 +175,7 @@ private:
         auto trafo = Child(gameplay.Value(), "Trafo Manager");
         auto setBall = trafo
             ? Child(trafo.Value(), "set new Ball")
-            : Behavior::Result<Behavior::Graph>::Failure(
+            : BML::Result<BML::GraphSnapshot>::Failure(
                   BML_ERROR_NOT_FOUND);
         return setBall &&
             HasStringPin(setBall.Value(), "Switch On Parameter", "sticky");
@@ -211,7 +205,7 @@ private:
             BML::PlayerTest::ProbeReport::Fail(reason);
     }
 
-    Behavior::Session m_Behavior;
+    BML::Context m_Context;
     int m_Frames = 0;
     bool m_LevelConfigured = false;
     bool m_BallSelected = false;

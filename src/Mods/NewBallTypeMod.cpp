@@ -1,304 +1,267 @@
 #include "Mods/NewBallTypeMod.h"
 
-#include "BML/IBML.h"
+#include "Behavior/World.h"
+#include "BML/BB/Objects.hpp"
 #include "BML/Guids/Logics.h"
 #include "BML/Guids/Narratives.h"
-#include "BML/Scene.h"
-
-#include "BML/Behavior/Blocks/ObjectLoad.hpp"
-#include "BML/Behavior/Blocks/Physicalize.hpp"
-
+#include "BML/Guids/physics_RT.h"
+#include "BML/IBML.h"
+#include "Gameplay/ScriptTarget.h"
+#include "Loader/ModContext.h"
 #include "StringUtils.h"
 
 #include <cstdint>
+#include <cstring>
 #include <string_view>
 #include <utility>
 
-namespace Behavior = BML::Behavior;
-
+using namespace BML;
 namespace {
 
-struct BallBehavior {
-    const BallTypeInfo *Info = nullptr;
-    Behavior::ObjectRef Ball{};
-    Behavior::ObjectRef Reset{};
-    std::string Used;
-};
+using Balls = std::vector<BallTypeInfo>;
+using Edits = std::vector<Edit>;
+using GameScript::Child;
 
-Behavior::Edit::Node First(Behavior::Edit::Graph graph,
-                           std::string_view name) {
-    return graph.Require(Behavior::Named(name, 0));
+Port AddCase(Edit &edit, const NodeView &node, const std::string &value) {
+    edit.Set(edit.AppendPin(node, "Pin", BML_BehaviorStringType()), value);
+    return edit.AppendOut(node, "Out");
 }
 
-Behavior::Status AddContext(Behavior::Status status, std::string message) {
-    if (!status.Message.empty())
-        message += ": " + status.Message;
-    status.Message = std::move(message);
-    return status;
-}
-
-Behavior::Result<void> AddPhysicalize(
-    const Behavior::Session &session, Behavior::Edit::Graph graph,
-    const std::vector<BallBehavior> &balls) {
-    const auto physicalize = First(graph, "Physicalize");
-    const auto switchOnBall = First(graph, "Switch On Parameter");
-    const auto show = First(graph, "Show");
-    const auto source = graph.Next(
-        graph.Root().In(0), Behavior::NodePattern("Op"));
-
-    for (const BallBehavior &ball : balls) {
-        const auto ballName = graph.AppendPin(
-            switchOnBall, "Pin", CKPGUID_STRING);
-        graph.Bind(ballName, ball.Info->m_ObjName);
-        const auto route = graph.AppendOut(switchOnBall, "Out");
-
-        Behavior::Blocks::Physicalize::Options options;
-        if (ball.Info->m_Radius > 0.0f) {
-            options.Geometry = Behavior::Blocks::Physicalize::Shape::Ball;
-            options.Radius = ball.Info->m_Radius;
+bool AddPhysicalize(Edits &edits, const GraphSnapshot &graph, const Balls &balls) {
+    auto physicalize = graph.FindFirst("Physicalize").ValueOr({});
+    auto switchOnBall = graph.FindFirst("Switch On Parameter").ValueOr({});
+    auto show = graph.FindFirst("Show").ValueOr({});
+    auto source = graph.Next(graph.In(0), "Op").ValueOr({});
+    if (!physicalize.IsValid() || !switchOnBall.IsValid() || !show.IsValid())
+        return false;
+    auto &edit = edits.emplace_back(graph.Edit());
+    for (const auto &ball : balls) {
+        auto route = AddCase(edit, switchOnBall, ball.m_ObjName);
+        bool sphere = ball.m_Radius > 0.0f;
+        auto added = edit.Add(Block(GameScript::Type(PHYSICS_RT_PHYSICALIZE))
+                                  .Setting(0, sphere ? 0 : 1)
+                                  .Setting(1, sphere ? 1 : 0)
+                                  .Setting(2, 0)
+                                  .Setting(3, BML_Vec3{}));
+        edit.ShareTo(physicalize.Target(), added.Target());
+        for (int pin = 0; pin < 11; ++pin)
+            edit.ShareTo(physicalize.Pin(pin), added.Pin(pin));
+        if (sphere) {
+            edit.Set(added.Pin(11), BML_Vec3{});
+            edit.Set(added.Pin(12), ball.m_Radius);
+        } else {
+            edit.BindTo(source.Pout(0), added.Pin(11));
         }
-        auto made = Behavior::Blocks::Physicalize::Make(session, options);
-        if (!made) {
-            return Behavior::Result<void>::Failure(
-                made.Code(), AddContext(
-                    made.GetStatus(), "Could not create Physicalize for " +
-                    ball.Info->m_Name));
+        edit.Flow(route, added.In(0));
+        edit.Flow(added.Out(0), show.In(0));
+    }
+    return true;
+}
+
+bool ExtendResetBallPieces(Edits &edits, const GraphSnapshot &graph, const Balls &balls) {
+    auto sequencer = graph.FindFirst("Sequencer").ValueOr({});
+    auto scripts = graph.FindFirst("Parameter Selector").ValueOr({});
+    auto tail = sequencer.Out(4);
+    auto exit = graph.NextLink(tail);
+    if (!exit || graph.Next(tail) || !scripts.IsValid())
+        return false;
+    auto &edit = edits.emplace_back(graph.Edit());
+    Port previous;
+    for (const auto &ball : balls) {
+        edit.Set(edit.AppendPin(scripts, "Pin", BML_BehaviorStringType()),
+                 "Ball_ResetPieces_" + ball.m_Name);
+        // Each existing piece selector returns to the sequencer for the next piece.
+        auto input = edit.AppendIn(scripts, "In");
+        if (previous.IsValid())
+            edit.Flow(previous, input, 0, FlowMode::AllowCycle);
+        else
+            edit.Flow(tail, input, 0, FlowMode::AllowCycle);
+        previous = edit.AppendOut(sequencer, "Out");
+    }
+    edit.Reconnect(*exit, previous, graph.Out(0));
+    return true;
+}
+
+// Each original edge has a single redirect, regardless of ball count.
+bool AddAttributes(Edits &edits, const GraphSnapshot &graph, const Balls &balls,
+                   CKAttributeType trafoType = -1) {
+    const bool remove = trafoType < 0;
+    auto original = graph.FindFirst("Remove Attribute").ValueOr({});
+    auto edge = remove ? graph.NextLink(graph.In(0)) : graph.PreviousLink(graph.Out(0));
+    if (!edge || (remove && !original.IsValid()))
+        return false;
+    auto &edit = edits.emplace_back(graph.Edit());
+    Port previous;
+    for (const auto &ball : balls) {
+        auto prototype = remove ? VT_LOGICS_REMOVEATTRIBUTE : VT_LOGICS_SETATTRIBUTE;
+        auto added = edit.Add(Block(GameScript::Type(prototype)).Target(ball.m_BallObj));
+        if (remove) {
+            edit.ShareTo(original.Pin(0), added.Pin(0));
+        } else {
+            edit.Set(added.Pin(0), Value::As(BML_BehaviorAttributeType(), int32_t(trafoType)));
+            edit.Set(edit.AppendPin(added, "Attribute Value", BML_BehaviorStringType()), ball.m_ID);
         }
-        const auto added = graph.Add(made.Value());
-        graph.Share(added.Target(), physicalize.Target());
-        for (int pin = 0; pin != 11; ++pin)
-            graph.Share(added.Pin(pin), physicalize.Pin(pin));
-        if (ball.Info->m_Radius <= 0.0f)
-            graph.Bind(added.Pin(11, CKPGUID_MESH), source.Pout(0));
-
-        graph.Flow(route, added.In(0));
-        graph.Flow(added.Out(0), show.In(0));
+        if (previous.IsValid())
+            edit.Flow(previous, added.In(0));
+        else
+            edit.Reconnect(*edge, edge->From(), added.In(0));
+        previous = added.Out(0);
     }
-    return Behavior::Result<void>::Success();
+    edit.Flow(previous, edge->To());
+    return true;
 }
 
-void ExtendResetBallPieces(Behavior::Edit::Graph graph,
-                           const std::vector<BallBehavior> &balls) {
-    if (balls.empty())
-        return;
-
-    const auto sequencer = First(graph, "Sequencer");
-    const auto scripts = First(graph, "Parameter Selector");
-    const auto originalExit = graph.Between(
-        sequencer.Out(4), graph.Root().Out(0), 0);
-
-    std::vector<Behavior::Edit::Port> inputs;
-    std::vector<Behavior::Edit::Port> outputs;
-    inputs.reserve(balls.size());
-    outputs.reserve(balls.size());
-    for (const BallBehavior &ball : balls) {
-        const auto script = graph.AppendPin(
-            scripts, "Pin", CKPGUID_STRING);
-        graph.Bind(script, "Ball_ResetPieces_" + ball.Info->m_Name);
-        inputs.push_back(graph.AppendIn(scripts, "In"));
-        outputs.push_back(graph.AppendOut(sequencer, "Out"));
-    }
-
-    for (std::size_t index = 0; index < inputs.size(); ++index) {
-        graph.Flow(index == 0 ? sequencer.Out(4) : outputs[index - 1],
-                   inputs[index]);
-    }
-    graph.Reconnect(originalExit, outputs.back(), graph.Root().Out(0));
+const char *BuildEventHandlerEdit(Edits &edits, const GraphSnapshot &root, const Balls &balls) {
+    auto reset = Child(root, "reset Level");
+    if (!ExtendResetBallPieces(edits, Child(reset, "reset Ballpieces"), balls))
+        return "reset Level/reset Ballpieces";
+    if (!AddAttributes(edits, Child(Child(reset, "reset  Level"), "reset Level"), balls))
+        return "reset Level/Remove Attribute";
+    auto exit = Child(root, "Exit Level");
+    if (!ExtendResetBallPieces(edits, Child(exit, "reset Ballpieces"), balls))
+        return "Exit Level/reset Ballpieces";
+    if (!AddAttributes(edits, Child(exit, "reset Level"), balls))
+        return "Exit Level/Remove Attribute";
+    return nullptr;
 }
 
-void RemoveBallAttributes(const Behavior::Session &session,
-                          Behavior::Edit::Graph graph,
-                          const std::vector<BallBehavior> &balls) {
-    const auto original = First(graph, "Remove Attribute");
-    const auto entry = graph.Leaving(graph.Root().In(0));
-    for (const BallBehavior &ball : balls) {
-        auto remove = session.Use(VT_LOGICS_REMOVEATTRIBUTE);
-        remove.Target(CKPGUID_BEOBJECT, ball.Ball);
-        const auto added = graph.Add(remove);
-        graph.Share(added.Pin(0), original.Pin(0));
-        graph.Splice(entry, added);
+// The pieces and fadeout graphs share one new flag per ball in their parent.
+// Their new input/output parameters and the typed Identity prototypes must be
+// connected during installation, before the same Patch is published.
+int InstallPieceFlags(uint64_t key, CKBehavior *pieceSwitch, CKBehavior *currentUsed,
+                      const Balls &balls) {
+    const auto *api = GraphRuntime::Api();
+    auto *pieces = pieceSwitch ? pieceSwitch->GetParent() : nullptr;
+    auto *fadeout = currentUsed ? currentUsed->GetParent() : nullptr;
+    auto *trafo = pieces ? pieces->GetParent() : nullptr;
+    if (!trafo || !fadeout || fadeout->GetParent() != trafo || !pieces->GetOutputCount() ||
+        !currentUsed->GetOutputCount() || !currentUsed->GetOutputParameterCount())
+        return BML_ERROR_OBJECT_INVALID;
+    auto identity = [&](CKBehavior *graph, CKBOOL value) -> CKBehavior * {
+        auto *node = api->Create(key, graph, VT_LOGICS_IDENTITY);
+        if (!node || !node->GetInputParameterCount() || !node->GetOutputParameterCount())
+            return nullptr;
+        auto *pin = node->GetInputParameter(0);
+        pin->SetGUID(CKPGUID_BOOL);
+        node->GetOutputParameter(0)->SetGUID(CKPGUID_BOOL);
+        if (api->Assign(key, pin, {CKPGUID_BOOL, &value, sizeof value}))
+            return nullptr;
+        return node;
+    };
+    auto link = [&](CKBehavior *from, int out, CKBehavior *to, int in = 0, int delay = 0) {
+        return out < from->GetOutputCount() && in < to->GetInputCount() &&
+               api->Link(key, from->GetOutput(out), to->GetInput(in), delay,
+                         delay ? Flow::AllowCycle : Flow::Normal);
+    };
+    for (const auto &ball : balls) {
+        const auto usedName = "__BML_NewBall_Used_" + ball.m_ID;
+        const auto *name = usedName.c_str();
+        auto *used = static_cast<CKParameterLocal *>(api->AppendParameter(key, trafo, name, CKPGUID_BOOL, 0));
+        auto *pieceResult = static_cast<CKParameterOut *>(api->AppendParameter(key, pieces, name, CKPGUID_BOOL, 2));
+        auto *caseId = api->AppendParameter(key, pieceSwitch, "Pin", CKPGUID_STRING, 1);
+        auto *pieceRoute = api->AppendIO(key, pieceSwitch, "Out", true);
+        auto *setUsed = identity(pieces, TRUE);
+        CKBOOL inactive = FALSE;
+        if (!used || !pieceResult || !caseId || !pieceRoute || !setUsed ||
+            api->Assign(key, used, {CKPGUID_BOOL, &inactive, sizeof inactive}) ||
+            api->Assign(key, caseId, {CKPGUID_STRING, ball.m_ID.c_str(), int(ball.m_ID.size() + 1)}) ||
+            api->Push(key, pieceResult, used) ||
+            api->Push(key, setUsed->GetOutputParameter(0), pieceResult) ||
+            !api->Link(key, pieceRoute, setUsed->GetInput(0), 0, Flow::Normal) ||
+            !api->Link(key, setUsed->GetOutput(0), pieces->GetOutput(0), 0, Flow::Normal))
+            return BML_ERROR_FAIL;
+
+        auto *state = static_cast<CKParameterIn *>(api->AppendParameter(key, fadeout, name, CKPGUID_BOOL, 1));
+        auto *changed = static_cast<CKParameterOut *>(api->AppendParameter(key, fadeout, name, CKPGUID_BOOL, 2));
+        auto *first = api->Create(key, fadeout, VT_LOGICS_BINARYSWITCH);
+        auto *second = api->Create(key, fadeout, VT_LOGICS_BINARYSWITCH);
+        auto *clear = identity(fadeout, FALSE);
+        auto *timer = api->Create(key, fadeout, VT_LOGICS_TIMER);
+        auto *activate = api->Create(key, fadeout, VT_NARRATIVES_ACTIVATESCRIPT);
+        CKBOOL active = TRUE;
+        float duration = 20000.0f;
+        if (!state || !changed || !first || !second || !clear || !timer || !activate ||
+            api->Bind(key, state, used) || api->Push(key, changed, used) ||
+            api->Assign(key, timer->GetInputParameter(0), {CKPGUID_TIME, &duration, sizeof duration}) ||
+            api->Assign(key, activate->GetInputParameter(0), {CKPGUID_BOOL, &active, sizeof active}) ||
+            api->Assign(key, activate->GetInputParameter(1), {CKPGUID_SCRIPT, &ball.m_Reset, sizeof ball.m_Reset, true}) ||
+            api->Push(key, currentUsed->GetOutputParameter(0), changed) ||
+            api->Bind(key, first->GetInputParameter(0), state) ||
+            api->Bind(key, second->GetInputParameter(0), state) ||
+            api->Push(key, clear->GetOutputParameter(0), changed))
+            return BML_ERROR_FAIL;
+        if (!link(currentUsed, 0, first) || !link(first, 1, first, 0, 1) ||
+            !link(first, 0, clear) || !link(clear, 0, timer) || !link(timer, 1, second) ||
+            !link(second, 1, timer, 1, 1) || !link(timer, 0, activate) ||
+            !link(second, 0, activate) || !link(activate, 0, first, 0, 1))
+            return BML_ERROR_FAIL;
     }
+    return BML_OK;
 }
 
-void BuildEventHandlerEdit(const Behavior::Session &session,
-                           const std::vector<BallBehavior> &balls,
-                           Behavior::Edit &edit) {
-    auto root = edit.Root();
+const char *BuildGameplayEdit(Edits &edits, const GraphSnapshot &root, CKAttributeType trafoType,
+                              const Balls &balls) {
+    auto manager = Child(root, "BallManager");
+    if (!AddPhysicalize(edits, Child(Child(manager, "New Ball"), "physicalize new Ball"), balls))
+        return "BallManager/physicalize new Ball";
+    if (!ExtendResetBallPieces(edits, Child(Child(manager, "Deactivate Ball"), "reset Ballpieces"), balls))
+        return "BallManager/reset Ballpieces";
+    if (!AddAttributes(edits, Child(Child(root, "Init Ingame"), "set Trafo-Attribute"), balls, trafoType))
+        return "Init Ingame/set Trafo-Attribute";
 
-    auto resetLevel = First(root, "reset Level").Graph();
-    ExtendResetBallPieces(
-        First(resetLevel, "reset Ballpieces").Graph(), balls);
-    auto nestedReset = First(resetLevel, "reset  Level").Graph();
-    RemoveBallAttributes(
-        session, First(nestedReset, "reset Level").Graph(), balls);
-
-    auto exitLevel = First(root, "Exit Level").Graph();
-    ExtendResetBallPieces(
-        First(exitLevel, "reset Ballpieces").Graph(), balls);
-    RemoveBallAttributes(
-        session, First(exitLevel, "reset Level").Graph(), balls);
-}
-
-Behavior::Result<void> BuildGameplayEdit(
-    const Behavior::Session &session, CKAttributeType trafoType,
-    const std::vector<BallBehavior> &balls, Behavior::Edit &edit) {
-    auto root = edit.Root();
-    auto ballManager = First(root, "BallManager").Graph();
-    auto newBall = First(ballManager, "New Ball").Graph();
-    auto newBallPhysicalize = AddPhysicalize(
-        session, First(newBall, "physicalize new Ball").Graph(), balls);
-    if (!newBallPhysicalize)
-        return newBallPhysicalize;
-    auto deactivate = First(ballManager, "Deactivate Ball").Graph();
-    ExtendResetBallPieces(
-        First(deactivate, "reset Ballpieces").Graph(), balls);
-
-    auto init = First(root, "Init Ingame").Graph();
-    auto setTrafo = First(init, "set Trafo-Attribute").Graph();
-    const auto setTrafoExit = setTrafo.Entering(setTrafo.Root().Out(0));
-    for (const BallBehavior &ball : balls) {
-        auto set = session.Use(VT_LOGICS_SETATTRIBUTE);
-        set.Target(CKPGUID_BEOBJECT, ball.Ball)
-            .Pins({{Behavior::At(0), Behavior::Value::As(
-                CKPGUID_ATTRIBUTE, static_cast<std::int32_t>(trafoType))}});
-        const auto added = setTrafo.Add(set);
-        const auto value = setTrafo.AppendPin(
-            added, "Attribute Value", CKPGUID_STRING);
-        setTrafo.Bind(value, ball.Info->m_ID);
-        setTrafo.Splice(setTrafoExit, added);
+    auto trafo = Child(root, "Trafo Manager");
+    auto pieces = Child(trafo, "set Piecesflag");
+    auto pieceSwitch = pieces.FindFirst("Switch On Parameter").ValueOr({});
+    auto fadeout = Child(trafo, "Fadeout Manager");
+    NodeView currentUsed;
+    for (auto &node : fadeout.Nodes()) {
+        auto *bb = GraphRuntime::Native(node);
+        if (!bb || bb->GetPrototypeGuid() != VT_LOGICS_IDENTITY || bb->GetInputParameterCount() != 3)
+            continue;
+        if (currentUsed.IsValid())
+            return "Trafo Manager/Fadeout Manager/Identity";
+        currentUsed = node;
     }
+    if (!pieceSwitch.IsValid() || !currentUsed.IsValid())
+        return "Trafo Manager/Fadeout Manager/Identity";
+    auto &flags = edits.emplace_back(trafo.Edit());
+    if (GraphRuntime::Extend(flags, [pieceSwitch, currentUsed, balls](uint64_t key) {
+            return InstallPieceFlags(key, GraphRuntime::Native(pieceSwitch), GraphRuntime::Native(currentUsed), balls);
+        }))
+        return "Trafo Manager/set Piecesflag";
 
-    auto trafo = First(root, "Trafo Manager").Graph();
-    const auto piecesNode = First(trafo, "set Piecesflag");
-    auto pieces = piecesNode.Graph();
-    const auto pieceSwitch = First(pieces, "Switch On Parameter");
-    const auto fadeoutNode = First(trafo, "Fadeout Manager");
-    auto fadeout = fadeoutNode.Graph();
-    Behavior::NodePattern usedIdentity;
-    usedIdentity.Prototype(VT_LOGICS_IDENTITY).Pins(3);
-    const auto currentUsed = fadeout.Require(std::move(usedIdentity));
-    auto boolIdentity = session.Use(VT_LOGICS_IDENTITY);
-    boolIdentity.PinType(Behavior::At(0), CKPGUID_BOOL)
-        .PoutType(Behavior::At(0), CKPGUID_BOOL);
-
-    for (const BallBehavior &ball : balls) {
-        const auto used = trafo.AppendLocal(ball.Used, CKPGUID_BOOL);
-
-        const auto pieceResult = trafo.AppendPout(
-            piecesNode, ball.Used, CKPGUID_BOOL);
-        trafo.Push(pieceResult, used);
-        const auto pieceInput = pieces.AppendPin(
-            pieceSwitch, "Pin", CKPGUID_STRING);
-        pieces.Bind(pieceInput, ball.Info->m_ID);
-        const auto pieceRoute = pieces.AppendOut(pieceSwitch, "Out");
-        const auto setUsed = pieces.Add(boolIdentity);
-        pieces.Bind(setUsed.Pin(0), true);
-        pieces.Push(setUsed.Pout(0),
-                    pieces.Root().Pout(ball.Used, CKPGUID_BOOL));
-        pieces.Flow(pieceRoute, setUsed.In());
-        pieces.Flow(setUsed.Out(), pieces.Root().Out(0));
-
-        const auto usedInput = trafo.AppendPin(
-            fadeoutNode, ball.Used, CKPGUID_BOOL);
-        const auto usedResult = trafo.AppendPout(
-            fadeoutNode, ball.Used, CKPGUID_BOOL);
-        trafo.Bind(usedInput, used);
-        trafo.Push(usedResult, used);
-
-        const auto firstSwitch = fadeout.Add(
-            session.Use(VT_LOGICS_BINARYSWITCH));
-        const auto secondSwitch = fadeout.Add(
-            session.Use(VT_LOGICS_BINARYSWITCH));
-        const auto clearUsed = fadeout.Add(boolIdentity);
-        fadeout.Bind(clearUsed.Pin(0), false);
-
-        auto timerBlock = session.Use(VT_LOGICS_TIMER);
-        timerBlock.Pins({{Behavior::At(0), Behavior::Value::As(
-            CKPGUID_TIME, 20000.0f)}});
-        const auto timer = fadeout.Add(timerBlock);
-
-        auto activateBlock = session.Use(VT_NARRATIVES_ACTIVATESCRIPT);
-        activateBlock.Pins({
-            {Behavior::At(0), true},
-            {Behavior::At(1),
-             Behavior::Value::Object(CKPGUID_SCRIPT, ball.Reset)}});
-        const auto activate = fadeout.Add(activateBlock);
-
-        const auto state = fadeout.Root().Pin(ball.Used, CKPGUID_BOOL);
-        const auto changed = fadeout.Root().Pout(ball.Used, CKPGUID_BOOL);
-        fadeout.Push(currentUsed.Pout(0), changed);
-        fadeout.Share(firstSwitch.Pin(0), state);
-        fadeout.Share(secondSwitch.Pin(0), state);
-        fadeout.Push(clearUsed.Pout(0), changed);
-
-        fadeout.Flow(currentUsed.Out(), firstSwitch.In());
-        fadeout.FlowCycle(firstSwitch.Out(1), firstSwitch.In(), 1);
-        fadeout.Flow(firstSwitch.Out(0), clearUsed.In());
-        fadeout.Flow(clearUsed.Out(), timer.In(0));
-        fadeout.Flow(timer.Out(1), secondSwitch.In());
-        fadeout.FlowCycle(secondSwitch.Out(1), timer.In(1), 1);
-        fadeout.Flow(timer.Out(0), activate.In());
-        fadeout.Flow(secondSwitch.Out(0), activate.In());
-        fadeout.FlowCycle(activate.Out(), firstSwitch.In(), 1);
+    if (!AddPhysicalize(edits, Child(trafo, "physicalize new Ball"), balls))
+        return "Trafo Manager/physicalize new Ball";
+    auto explosion = Child(trafo, "start Explosion");
+    auto explosionSwitch = explosion.FindFirst("Switch On Parameter").ValueOr({});
+    auto scripts = explosion.FindFirst("Parameter Selector").ValueOr({});
+    auto setBall = Child(trafo, "set new Ball");
+    auto ballSwitch = setBall.FindFirst("Switch On Parameter").ValueOr({});
+    auto objects = setBall.FindFirst("Parameter Selector").ValueOr({});
+    if (!explosionSwitch.IsValid() || !scripts.IsValid() || !ballSwitch.IsValid() || !objects.IsValid())
+        return "Trafo Manager/ball selectors";
+    auto explosionEdit = explosion.Edit();
+    auto ballEdit = setBall.Edit();
+    for (const auto &ball : balls) {
+        auto explosionRoute = AddCase(explosionEdit, explosionSwitch, ball.m_ID);
+        explosionEdit.Set(explosionEdit.AppendPin(scripts, "Pin", BML_BehaviorStringType()),
+                          "Ball_Explosion_" + ball.m_Name);
+        explosionEdit.Flow(explosionRoute, explosionEdit.AppendIn(scripts, "In"));
+        auto route = AddCase(ballEdit, ballSwitch, ball.m_ID);
+        ballEdit.Set(ballEdit.AppendPin(objects, "Pin", BML_BehaviorEntityType()), ball.m_BallObj);
+        ballEdit.Flow(route, ballEdit.AppendIn(objects, "In"));
     }
-
-    auto trafoPhysicalize = AddPhysicalize(
-        session, First(trafo, "physicalize new Ball").Graph(), balls);
-    if (!trafoPhysicalize)
-        return trafoPhysicalize;
-
-    auto explosion = First(trafo, "start Explosion").Graph();
-    const auto explosionSwitch = First(explosion, "Switch On Parameter");
-    const auto explosionScripts = First(explosion, "Parameter Selector");
-    auto setBall = First(trafo, "set new Ball").Graph();
-    const auto ballSwitch = First(setBall, "Switch On Parameter");
-    const auto ballObjects = First(setBall, "Parameter Selector");
-    for (const BallBehavior &ball : balls) {
-        const auto explosionId = explosion.AppendPin(
-            explosionSwitch, "Pin", CKPGUID_STRING);
-        explosion.Bind(explosionId, ball.Info->m_ID);
-        const auto explosionRoute = explosion.AppendOut(
-            explosionSwitch, "Out");
-        const auto explosionName = explosion.AppendPin(
-            explosionScripts, "Pin", CKPGUID_STRING);
-        explosion.Bind(
-            explosionName, "Ball_Explosion_" + ball.Info->m_Name);
-        const auto explosionIn = explosion.AppendIn(explosionScripts, "In");
-        explosion.Flow(explosionRoute, explosionIn);
-
-        const auto ballId = setBall.AppendPin(
-            ballSwitch, "Pin", CKPGUID_STRING);
-        setBall.Bind(ballId, ball.Info->m_ID);
-        const auto ballRoute = setBall.AppendOut(ballSwitch, "Out");
-        const auto ballObject = setBall.AppendPin(
-            ballObjects, "Pin", CKPGUID_3DENTITY);
-        setBall.Bind(
-            ballObject,
-            Behavior::Value::Object(CKPGUID_3DENTITY, ball.Ball));
-        const auto ballIn = setBall.AppendIn(ballObjects, "In");
-        setBall.Flow(ballRoute, ballIn);
-    }
-
-    return Behavior::Result<void>::Success();
+    edits.push_back(std::move(explosionEdit));
+    edits.push_back(std::move(ballEdit));
+    return nullptr;
 }
 
 } // namespace
 
-void NewBallTypeMod::OnLoad() {
-    auto opened = Behavior::Session::Open(reinterpret_cast<uintptr_t>(static_cast<IMod *>(this)));
-    if (!opened) {
-        GetLogger()->Error("Behavior authoring is unavailable for new ball types: %s",
-                           opened.GetStatus().Message.empty()
-                               ? "could not open the owner session"
-                               : opened.GetStatus().Message.c_str());
-        return;
-    }
-    m_Behavior = opened.Take();
-}
+NewBallTypeMod::NewBallTypeMod(ModContext *context) : IMod(context), m_Context(*context) {}
 
 void NewBallTypeMod::OnUnload() {
     CloseBallBehaviorPatch("unload");
-    m_Behavior.Reset();
     m_GameplayScript = {};
     m_EventHandler = {};
     m_BallPatchPending = false;
@@ -318,26 +281,25 @@ void NewBallTypeMod::OnLoadObject(const char *filename, CKBOOL isMap, const char
 }
 
 void NewBallTypeMod::OnLoadScript(const char *filename, CKBehavior *script) {
-    if (!m_Behavior || !script || !script->GetName())
+    if (!script || !script->GetName())
         return;
-    Behavior::ObjectRef *target = nullptr;
-    if (!strcmp(script->GetName(), "Gameplay_Ingame"))
+    BML_ObjectRef *target = nullptr;
+    if (!std::strcmp(script->GetName(), "Gameplay_Ingame"))
         target = &m_GameplayScript;
-    else if (!strcmp(script->GetName(), "Event_handler"))
+    else if (!std::strcmp(script->GetName(), "Event_handler"))
         target = &m_EventHandler;
     if (!target)
         return;
 
-    auto reference = m_Behavior.Reference(script);
-    if (!reference) {
-        GetLogger()->Error("Cannot identify %s for Behavior authoring: %s",
-                           script->GetName(),
-                           reference.GetStatus().Message.empty()
-                               ? "object reference creation failed"
-                               : reference.GetStatus().Message.c_str());
+    if (!UniqueGameScript(m_BML->GetCKContext(), script)) {
+        *target = {};
+        GetLogger()->Error("Ambiguous gameplay script: %s", script->GetName());
+        CloseBallBehaviorPatch("script replacement");
         return;
     }
-    *target = reference.Value();
+    if (m_Context.ObjectRefs().Resolve(*target) == script && m_BallPatch.IsValid())
+        return;
+    *target = m_Context.ObjectRefs().Issue(script);
     m_BallPatchPending = true;
 }
 
@@ -459,72 +421,34 @@ void NewBallTypeMod::RegisterModul(const char *modulName) {
 }
 
 void NewBallTypeMod::OnLoadBalls(XObjectArray *objArray) {
-    m_PhysicsBall = m_BML->GetArrayByName("Physicalize_GameBall");
-    m_AllBalls = m_BML->GetGroupByName("All_Balls");
+    auto *physicsBall = m_BML->GetArrayByName("Physicalize_GameBall");
+    auto *allBalls = m_BML->GetGroupByName("All_Balls");
     std::string path = "3D Entities\\";
     CK3dEntity *ballMF = m_BML->Get3dEntityByName("Balls_MF");
     CKContext *context = m_BML->GetCKContext();
-    if (!m_Behavior || !context || !m_PhysicsBall || !m_AllBalls || !ballMF) {
+    if (!context || !physicsBall || !allBalls || !ballMF) {
         GetLogger()->Error(
-            "Cannot load registered ball types: the Behavior session or base ball objects are unavailable");
+            "Cannot load registered ball types: base ball objects are unavailable");
         return;
     }
 
     for (BallTypeInfo &info: m_BallTypes) {
-        Behavior::Blocks::ObjectLoad::Options options;
-        // Ball files are registered in the active code page, and Behavior
-        // values are UTF-8.
+        BB::LoadOptions options;
+        // Existing 0.3.x registrations use the active code page.
         options.File = utils::Utf16ToUtf8(utils::AnsiToUtf16(path + info.m_File));
-        auto block = Behavior::Blocks::ObjectLoad::Make(m_Behavior, options);
-        if (!block) {
-            GetLogger()->Error(
-                "Cannot configure Object Load for ball type %s: %s",
-                info.m_Name.c_str(), block.GetStatus().Message.empty()
-                    ? "the Block was rejected"
-                    : block.GetStatus().Message.c_str());
-            return;
-        }
-        auto called = block->Call("Load", Behavior::Signals(1).Pouts());
-        if (!called) {
-            GetLogger()->Error(
-                "Cannot load ball type %s: %s", info.m_Name.c_str(),
-                called.GetStatus().Message.empty()
-                    ? "Object Load could not execute"
-                    : called.GetStatus().Message.c_str());
-            return;
-        }
-        Behavior::Call call = called.Take();
-        auto captured = call.TakeFrames();
-        if (!captured || captured->Empty()) {
-            GetLogger()->Error(
-                "Cannot load ball type %s: Object Load produced no Frame",
-                info.m_Name.c_str());
-            return;
-        }
-        Behavior::Frames frames = captured.Take();
-        const Behavior::Frame frame = frames[frames.Size() - 1];
-        if (!frame.HasOut("Loaded") || frame.HasOut("Failed")) {
-            GetLogger()->Error(
-                "Cannot load ball type %s: Object Load did not activate Loaded",
-                info.m_Name.c_str());
-            return;
-        }
-        auto loaded = frame.Pout<Behavior::ObjectList>("Loaded Objects");
+        auto loaded = GraphRuntime::System(context).Call(BB::LoadObject(options));
         if (!loaded) {
-            GetLogger()->Error(
-                "Cannot read the objects loaded for ball type %s: %s",
-                info.m_Name.c_str(), loaded.GetStatus().Message.empty()
-                    ? "Loaded Objects is unavailable"
-                    : loaded.GetStatus().Message.c_str());
+            GetLogger()->Error("Cannot load ball type %s (%d)", info.m_Name.c_str(), loaded.Code());
             return;
         }
 
-        info.m_AllGroup = nullptr;
-        info.m_BallObj = nullptr;
-        info.m_PiecesGroup = nullptr;
-        info.m_PiecesFrame = nullptr;
-        info.m_Explosion = nullptr;
-        info.m_Reset = nullptr;
+        CKGroup *all = nullptr;
+        CK3dObject *ball = nullptr;
+        CKGroup *pieces = nullptr;
+        CK3dEntity *frame = nullptr;
+        CKBehavior *explode = nullptr;
+        info.m_BallObj = {};
+        info.m_Reset = {};
 
         std::string allGroup = "All_" + info.m_ObjName;
         std::string piecesGroup = info.m_ObjName + "_Pieces";
@@ -532,59 +456,52 @@ void NewBallTypeMod::OnLoadBalls(XObjectArray *objArray) {
         std::string explosion = "Ball_Explosion_" + info.m_Name;
         std::string reset = "Ball_ResetPieces_" + info.m_Name;
 
-        for (Behavior::ObjectRef reference : loaded.Value()) {
-            BML::Scene::ObjectInfo observed;
-            if (BML::Scene::ReadObject(reference, observed) != BML_OK)
-                continue;
-            CKObject *obj = context->GetObject(observed.Id);
+        for (BML_ObjectRef reference : loaded.Value().Objects) {
+            CKObject *obj = m_Context.ObjectRefs().Resolve(reference);
             if (!obj || !obj->GetName())
                 continue;
             const char *name = obj->GetName();
             if (allGroup == name && CKIsChildClassOf(obj, CKCID_GROUP))
-                info.m_AllGroup = static_cast<CKGroup *>(obj);
+                all = static_cast<CKGroup *>(obj);
             if (info.m_ObjName == name &&
                 CKIsChildClassOf(obj, CKCID_3DOBJECT))
-                info.m_BallObj = static_cast<CK3dObject *>(obj);
+                ball = static_cast<CK3dObject *>(obj);
             if (piecesGroup == name && CKIsChildClassOf(obj, CKCID_GROUP))
-                info.m_PiecesGroup = static_cast<CKGroup *>(obj);
+                pieces = static_cast<CKGroup *>(obj);
             if (piecesFrame == name &&
                 CKIsChildClassOf(obj, CKCID_3DENTITY))
-                info.m_PiecesFrame = static_cast<CK3dEntity *>(obj);
+                frame = static_cast<CK3dEntity *>(obj);
             if (explosion == name && CKIsChildClassOf(obj, CKCID_BEHAVIOR))
-                info.m_Explosion = static_cast<CKBehavior *>(obj);
+                explode = static_cast<CKBehavior *>(obj);
             if (reset == name && CKIsChildClassOf(obj, CKCID_BEHAVIOR))
-                info.m_Reset = static_cast<CKBehavior *>(obj);
+                info.m_Reset = reference;
         }
 
-        if (!info.m_AllGroup ||
-            !info.m_BallObj ||
-            !info.m_PiecesGroup ||
-            !info.m_PiecesFrame ||
-            !info.m_Explosion ||
-            !info.m_Reset) {
+        if (!all || !ball || !pieces || !frame || !explode || !info.m_Reset.Domain) {
             GetLogger()->Error(
                 "Cannot register ball type %s: its loaded object set is incomplete",
                 info.m_Name.c_str());
             return;
         }
 
-        info.m_BallObj->SetParent(ballMF);
-        info.m_PiecesFrame->SetParent(ballMF);
+        info.m_BallObj = m_Context.ObjectRefs().Issue(ball);
+        ball->SetParent(ballMF);
+        frame->SetParent(ballMF);
 
-        m_PhysicsBall->AddRow();
-        int row = m_PhysicsBall->GetRowCount() - 1;
+        physicsBall->AddRow();
+        int row = physicsBall->GetRowCount() - 1;
 
-        m_PhysicsBall->SetElementStringValue(row, 0, (CKSTRING) info.m_ObjName.c_str());
-        m_PhysicsBall->SetElementValue(row, 1, &info.m_Friction);
-        m_PhysicsBall->SetElementValue(row, 2, &info.m_Elasticity);
-        m_PhysicsBall->SetElementValue(row, 3, &info.m_Mass);
-        m_PhysicsBall->SetElementStringValue(row, 4, (CKSTRING) info.m_CollGroup.c_str());
-        m_PhysicsBall->SetElementValue(row, 5, &info.m_LinearDamp);
-        m_PhysicsBall->SetElementValue(row, 6, &info.m_RotDamp);
-        m_PhysicsBall->SetElementValue(row, 7, &info.m_Force);
+        physicsBall->SetElementStringValue(row, 0, (CKSTRING) info.m_ObjName.c_str());
+        physicsBall->SetElementValue(row, 1, &info.m_Friction);
+        physicsBall->SetElementValue(row, 2, &info.m_Elasticity);
+        physicsBall->SetElementValue(row, 3, &info.m_Mass);
+        physicsBall->SetElementStringValue(row, 4, (CKSTRING) info.m_CollGroup.c_str());
+        physicsBall->SetElementValue(row, 5, &info.m_LinearDamp);
+        physicsBall->SetElementValue(row, 6, &info.m_RotDamp);
+        physicsBall->SetElementValue(row, 7, &info.m_Force);
 
-        for (int i = 0; i < info.m_AllGroup->GetObjectCount(); i++)
-            m_AllBalls->AddObject(info.m_AllGroup->GetObject(i));
+        for (int i = 0; i < all->GetObjectCount(); i++)
+            allBalls->AddObject(all->GetObject(i));
     }
 
     m_BallPatchPending = true;
@@ -692,126 +609,61 @@ void NewBallTypeMod::OnLoadSounds(XObjectArray *objArray) {
 }
 
 void NewBallTypeMod::InstallBallBehaviorPatch() {
-    if (!m_BallPatchPending || !m_Behavior ||
+    if (!m_BallPatchPending ||
         !m_GameplayScript.Domain || !m_EventHandler.Domain)
         return;
 
-    if (m_BallPatch) {
-        auto closed = m_BallPatch.Close();
-        if (!closed) {
-            GetLogger()->Error(
-                "Cannot replace the new-ball Behavior Patch: %s",
-                closed.GetStatus().Message.empty()
-                    ? "the previous Patch could not be restored"
-                    : closed.GetStatus().Message.c_str());
-            m_BallPatchPending = false;
-            return;
-        }
-        if (closed.Value() == Behavior::CloseState::Closing)
-            return;
-    }
+    if (!CloseBallBehaviorPatch("replacement"))
+        return;
 
     if (m_BallTypes.empty()) {
         m_BallPatchPending = false;
         return;
     }
 
-    std::vector<BallBehavior> balls;
-    balls.reserve(m_BallTypes.size());
-    for (const BallTypeInfo &info : m_BallTypes) {
-        if (!info.m_BallObj || !info.m_Reset) {
-            GetLogger()->Error(
-                "Cannot author the new-ball graphs before ball type %s is loaded",
-                info.m_Name.c_str());
+    // The script and object callbacks can belong to different loads. Resolve
+    // the original generations before editing a replacement gameplay graph.
+    const auto &balls = m_BallTypes;
+    for (const auto &ball : balls) {
+        if (!m_Context.ObjectRefs().Resolve(ball.m_BallObj) || !m_Context.ObjectRefs().Resolve(ball.m_Reset)) {
+            GetLogger()->Error("Cannot identify the objects for ball type %s", ball.m_Name.c_str());
             m_BallPatchPending = false;
             return;
         }
-        auto ball = m_Behavior.Reference(info.m_BallObj);
-        auto reset = m_Behavior.Reference(info.m_Reset);
-        if (!ball || !reset) {
-            const Behavior::Status &status = !ball
-                ? ball.GetStatus() : reset.GetStatus();
-            GetLogger()->Error(
-                "Cannot identify the objects for ball type %s: %s",
-                info.m_Name.c_str(), status.Message.empty()
-                    ? "object reference creation failed"
-                    : status.Message.c_str());
-            m_BallPatchPending = false;
-            return;
-        }
-        balls.push_back(
-            {&info, ball.Value(), reset.Value(),
-             "__BML_NewBall_Used_" + info.m_ID});
     }
 
-    auto eventGraph = m_Behavior.Inspect(m_EventHandler);
-    auto gameplayGraph = m_Behavior.Inspect(m_GameplayScript);
-    if (!eventGraph || !gameplayGraph) {
-        const Behavior::Status &status = !eventGraph
-            ? eventGraph.GetStatus() : gameplayGraph.GetStatus();
-        GetLogger()->Error(
-            "Cannot inspect the ball gameplay graphs: %s",
-            status.Message.empty() ? "graph inspection failed"
-                                   : status.Message.c_str());
-        m_BallPatchPending = false;
-        return;
-    }
-
-    CKAttributeManager *attributes = m_BML->GetAttributeManager();
+    CKContext *context = m_BML->GetCKContext();
+    CKAttributeManager *attributes = context ? context->GetAttributeManager() : nullptr;
     const CKAttributeType trafoType = attributes
         ? attributes->GetAttributeTypeByName("TrafoType") : -1;
     if (trafoType < 0) {
-        GetLogger()->Error(
-            "Cannot author the new-ball graphs: TrafoType is unavailable");
+        GetLogger()->Error("Cannot author the new-ball graphs: TrafoType is unavailable");
         m_BallPatchPending = false;
         return;
     }
 
-    Behavior::Edit eventEdit;
-    Behavior::Edit gameplayEdit;
-    BuildEventHandlerEdit(m_Behavior, balls, eventEdit);
-    auto gameplayBuilt = BuildGameplayEdit(
-        m_Behavior, trafoType, balls, gameplayEdit);
-    if (!gameplayBuilt) {
-        GetLogger()->Error(
-            "Cannot describe the new-ball graph changes: %s",
-            gameplayBuilt.GetStatus().Message.empty()
-                ? "Behavior block construction failed"
-                : gameplayBuilt.GetStatus().Message.c_str());
-        m_BallPatchPending = false;
-        return;
-    }
-
-    auto applied = m_Behavior.Apply(
-        "New ball types",
-        Behavior::On(eventGraph.Value(), eventEdit),
-        Behavior::On(gameplayGraph.Value(), gameplayEdit));
-    if (!applied) {
-        GetLogger()->Error(
-            "Cannot apply the new-ball graph changes: %s",
-            applied.GetStatus().Message.empty()
-                ? "the Patch was rejected"
-                : applied.GetStatus().Message.c_str());
-        m_BallPatchPending = false;
-        return;
-    }
-
-    m_BallPatch = applied.Take();
-    m_BallPatchPending = false;
-    GetLogger()->Info("Applied the new-ball Behavior Patch");
+    auto b = GraphRuntime::System(context);
+    auto events = b.Inspect(m_EventHandler).ValueOr({});
+    auto gameplay = b.Inspect(m_GameplayScript).ValueOr({});
+    Edits edits;
+    const char *failed = BuildEventHandlerEdit(edits, events, balls);
+    if (!failed)
+        failed = BuildGameplayEdit(edits, gameplay, trafoType, balls);
+    auto applied = failed ? Result<Patch>::Failure(BML_ERROR_NOT_FOUND)
+                          : b.Commit(edits, "New balls");
+    m_BallPatchPending = applied.Code() == BML_ERROR_BUSY;
+    if (applied)
+        m_BallPatch = applied.Take();
+    else if (!m_BallPatchPending)
+        GetLogger()->Error("Cannot apply the new-ball graph changes at %s (%d)",
+                       failed ? failed : "commit", applied.Code());
 }
 
-void NewBallTypeMod::CloseBallBehaviorPatch(const char *operation) {
-    if (!m_BallPatch)
-        return;
-
+bool NewBallTypeMod::CloseBallBehaviorPatch(const char *operation) {
     auto closed = m_BallPatch.Close();
-    if (!closed) {
-        GetLogger()->Error(
-            "Cannot restore the new-ball Behavior Patch during %s: %s",
-            operation,
-            closed.GetStatus().Message.empty()
-                ? "the Patch could not be closed"
-                : closed.GetStatus().Message.c_str());
+    if (!closed && !GraphRuntime::RestorePending(closed.Code())) {
+        GetLogger()->Error("Cannot restore new-ball graphs during %s (%d)", operation, closed.Code());
+        m_BallPatchPending = false;
     }
+    return !!closed;
 }

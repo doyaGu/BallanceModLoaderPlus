@@ -38,11 +38,13 @@ public:
 private:
     void RestoreFov();
     FovAdjustment m_Adjustment;
-    BML::Behavior::Session m_Behaviors;
+    BML::Context m_Context;
     CheckedObject<CKCamera> m_InGameCam;
     CheckedObject<CKDataArray> m_CurLevel;
     CheckedObject<CKBehavior> m_IngameScript;
-    CheckedObject<CKBehavior> m_DynamicPos;
+    BML::NodeRef m_DynamicPos;
+    BML::PortRef m_DynamicOutput;
+    BML::Patch m_BallMgrTap;
     bool m_ResetSample = false;
     bool m_IsActive = false;
     bool m_WasPaused = false;

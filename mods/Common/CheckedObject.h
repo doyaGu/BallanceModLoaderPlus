@@ -9,21 +9,21 @@ class CheckedObject {
 public:
     CheckedObject() = default;
 
-    template <class Session>
-    CheckedObject(const Session &session, T *value) {
+    template <class Owner>
+    CheckedObject(const Owner &owner, T *value) {
         if (value) {
             m_Id = value->GetID();
-            auto ref = session.Reference(m_Id);
+            auto ref = owner.Reference(m_Id);
             if (ref)
                 m_Reference = ref.Value();
         }
     }
 
-    template <class Session, class Context>
-    T *Get(const Session &session, Context *context) const {
+    template <class Owner, class Context>
+    T *Get(const Owner &owner, Context *context) const {
         if (!context || !m_Reference.Domain)
             return nullptr;
-        auto ref = session.Reference(m_Id);
+        auto ref = owner.Reference(m_Id);
         if (!ref || ref.Value().Domain != m_Reference.Domain ||
             ref.Value().Slot != m_Reference.Slot || ref.Value().Generation != m_Reference.Generation)
             return nullptr;

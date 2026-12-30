@@ -2,12 +2,13 @@
 
 #include "BML/Guids/Interface.h"
 #include "BML/Guids/TT_Toolbox_RT.h"
-#include "BML/IBML.h"
-#include "BML/ILogger.h"
-
+#include "Behavior/Calls.h"
+#include "Behavior/World.h"
+#include "Gameplay/ScriptTarget.h"
 #include "Loader/ModContext.h"
+#include "Logging/Logger.h"
 
-namespace Behavior = BML::Behavior;
+using namespace BML;
 
 namespace {
 
@@ -16,163 +17,82 @@ T *Live(CKContext *context, CK_ID id) {
     return context && id ? T::Cast(context->GetObject(id)) : nullptr;
 }
 
-const Behavior::Status &PatchFailure(const Behavior::PatchInfo &info) {
-    if (info.ApplyFailure.Error != Behavior::Error::None)
-        return info.ApplyFailure;
-    if (info.RestoreFailure.Error != Behavior::Error::None)
-        return info.RestoreFailure;
-    return info.LastStatus;
-}
-
-int CountPorts(const Behavior::Node &node, Behavior::SlotKind kind) {
-    int count = 0;
-    for (const Behavior::Port port : node.Ports()) {
-        if (port.Kind() == kind)
-            ++count;
-    }
-    return count;
+CKObject *RowItem(CKDataArray &table, int row) {
+    if (!table.GetColumnCount())
+        return nullptr;
+    if (table.GetColumnType(0) == CKARRAYTYPE_OBJECT)
+        return table.GetElementObject(row, 0);
+    // The stock table stores a parameter pointer whose value is the entity ID.
+    if (table.GetColumnType(0) != CKARRAYTYPE_PARAMETER)
+        return nullptr;
+    auto *cell = table.GetElement(row, 0);
+    auto *parameter = cell ? reinterpret_cast<CKParameter *>(*cell) : nullptr;
+    return parameter && parameter->GetDataSize() == sizeof(CK_ID)
+        ? parameter->GetValueObject(FALSE) : nullptr;
 }
 
 void OpenModsMenu() {
-    BML_GetModContext()->OpenModsMenu();
+    if (ModContext *context = BML_GetModContext())
+        context->OpenModsMenu();
 }
 
-Behavior::Result<Behavior::Node> FindFirstNeighbor(
-    const Behavior::Graph &graph, std::string_view name,
-    std::string_view adjacent, bool previous) {
-    Behavior::Node match;
-    for (const Behavior::Node node : graph.FindAll(name)) {
-        bool found = false;
-        for (const Behavior::Link link : graph.Links()) {
-            const Behavior::Port endpoint = previous
-                ? link.Target() : link.Source();
-            if (endpoint.Node() != node.Id())
-                continue;
-
-            const std::uint64_t neighborId = previous
-                ? link.Source().Node() : link.Target().Node();
-            for (const Behavior::Node candidate : graph.Nodes()) {
-                if (candidate.Id() == neighborId &&
-                    candidate.Name() == adjacent) {
-                    found = true;
-                    break;
-                }
-            }
-            if (found)
-                break;
-        }
-        if (!found)
+NodeView FindNeighbor(const GraphSnapshot &graph, std::string_view name,
+                      std::string_view adjacent, bool previous) {
+    NodeView match;
+    for (auto node : graph.FindAll(name)) {
+        if (!(previous ? graph.Previous(node, adjacent) : graph.Next(node, adjacent)))
             continue;
-        if (match) {
-            Behavior::Status status;
-            status.Error = Behavior::Error::QueryAmbiguous;
-            status.Message = "More than one '" + std::string(name) +
-                "' is adjacent to '" + std::string(adjacent) + "'.";
-            return Behavior::Result<Behavior::Node>::Failure(
-                BML_ERROR_INVALID_PARAMETER, std::move(status));
-        }
+        if (match.IsValid())
+            return {};
         match = node;
     }
-    if (match)
-        return Behavior::Result<Behavior::Node>::Success(match);
-
-    Behavior::Status status;
-    status.Error = Behavior::Error::QueryNotFound;
-    status.Message = "No '" + std::string(name) + "' is adjacent to '" +
-        std::string(adjacent) + "'.";
-    return Behavior::Result<Behavior::Node>::Failure(
-        BML_ERROR_NOT_FOUND, std::move(status));
+    return match;
 }
-
 } // namespace
 
-void ModsMenuEntry::Load(Behavior::Session &behavior, CKBehavior *script,
-                         IBML &bml, ILogger &logger) {
-    if (m_Patch || m_Retiring) {
-        m_PendingLoad = {&behavior, script ? script->GetID() : 0,
-                         &bml, &logger};
-        m_CloseBlocked = false;
+void ModsMenuEntry::Load(CKBehavior *script, ModContext &bml, ILogger &logger) {
+    if (!script)
+        return;
+    if (!UniqueGameScript(bml.GetCKContext(), script)) {
+        logger.Error("Ambiguous Menu_Options script");
+        m_PendingLoad = {};
         Retire(true);
         return;
     }
-    BeginLoad(behavior, script, bml, logger);
+    if (m_Patch.IsValid() && !m_Retiring && bml.ObjectRefs().Resolve(m_Script) == script)
+        return;
+    m_PendingLoad = {bml.ObjectRefs().Issue(script), &bml, &logger};
+    Retire(true);
 }
 
-void ModsMenuEntry::BeginLoad(Behavior::Session &behavior,
-                              CKBehavior *script, IBML &bml,
-                              ILogger &logger) {
+void ModsMenuEntry::BeginLoad(CKBehavior *script, ModContext &bml, ILogger &logger) {
     m_Context = bml.GetCKContext();
     m_BML = &bml;
     m_Logger = &logger;
-
-    logger.Info("Preparing the Mods entry in the Options menu");
-    if (!behavior) {
-        logger.Error("Cannot edit the Options menu without Behavior authoring");
+    m_Script = bml.ObjectRefs().Issue(script);
+    auto b = GraphRuntime::System(m_Context);
+    auto outer = b.Inspect(m_Script).ValueOr({});
+    auto menuNode = outer.FindUnique("Options Menu").ValueOr({});
+    auto menu = menuNode.Inspect().ValueOr({});
+    auto textReference = menu.FindFirst("2D Text").ValueOr({});
+    auto nop = menu.FindFirst("Nop").ValueOr({});
+    auto keyboard = GameScript::Child(menu, "Keyboard");
+    auto upSwitch = FindNeighbor(menu, "Switch On Parameter", "Set 2D Material", true);
+    auto downSwitch = FindNeighbor(menu, "Switch On Parameter", "Send Message", true);
+    auto upSelector = FindNeighbor(menu, "Parameter Selector", "Keyboard", false);
+    auto downSelector = FindNeighbor(menu, "Parameter Selector", "Send Message", false);
+    auto *style = GraphRuntime::Native(textReference);
+    if (!upSwitch.IsValid() || !downSwitch.IsValid() || !upSelector.IsValid() ||
+        !downSelector.IsValid() || !style || !nop.IsValid() || !keyboard.IsValid()) {
+        logger.Error("Cannot identify the Options menu selection loop and presentation");
         return;
     }
 
-    auto outer = behavior.Inspect(script, Behavior::View::Logical);
-    if (!outer) {
-        logger.Error("Cannot inspect Menu_Options: %s",
-                     outer.GetStatus().Message.empty()
-                         ? "the script graph was not found"
-                         : outer.GetStatus().Message.c_str());
-        return;
-    }
-    auto optionsNode = outer->Find(Behavior::Named("Options Menu", 0));
-    if (!optionsNode) {
-        logger.Error("Cannot find Menu_Options/Options Menu: %s",
-                     optionsNode.GetStatus().Message.empty()
-                         ? "the graph was not found"
-                         : optionsNode.GetStatus().Message.c_str());
-        return;
-    }
-    auto options = outer->Inspect(optionsNode.Value());
-    if (!options) {
-        logger.Error("Cannot inspect Menu_Options/Options Menu: %s",
-                     options.GetStatus().Message.empty()
-                         ? "the graph was not found"
-                         : options.GetStatus().Message.c_str());
-        return;
-    }
-
-    auto textReference = options->Find(Behavior::Named("2D Text", 0));
-    auto nopNode = options->Find(Behavior::Named("Nop", 0));
-    auto keyboardNode = options->Find(Behavior::Named("Keyboard", 0));
-    auto upSwitchNode = FindFirstNeighbor(
-        options.Value(), "Switch On Parameter", "Set 2D Material", true);
-    auto downSwitchNode = FindFirstNeighbor(
-        options.Value(), "Switch On Parameter", "Send Message", true);
-    auto upSelectorNode = FindFirstNeighbor(
-        options.Value(), "Parameter Selector", "Keyboard", false);
-    auto downSelectorNode = FindFirstNeighbor(
-        options.Value(), "Parameter Selector", "Send Message", false);
-    if (!upSwitchNode || !downSwitchNode ||
-        !upSelectorNode || !downSelectorNode) {
-        const Behavior::Status &status = !upSwitchNode
-            ? upSwitchNode.GetStatus()
-            : !downSwitchNode ? downSwitchNode.GetStatus()
-            : !upSelectorNode ? upSelectorNode.GetStatus()
-                             : downSelectorNode.GetStatus();
-        logger.Error("Cannot identify the Options menu selection loop: %s",
-                     status.Message.c_str());
-        return;
-    }
-    if (!textReference || !nopNode || !keyboardNode) {
-        logger.Error("Cannot find the Options menu presentation or keyboard reference");
-        return;
-    }
-
-    const int upSwitchOutputs = CountPorts(
-        upSwitchNode.Value(), Behavior::SlotKind::Out);
-    const int downSwitchOutputs = CountPorts(
-        downSwitchNode.Value(), Behavior::SlotKind::Out);
-    const int upSelectorInputs = CountPorts(
-        upSelectorNode.Value(), Behavior::SlotKind::In);
-    const int downSelectorInputs = CountPorts(
-        downSelectorNode.Value(), Behavior::SlotKind::In);
-    const int menuOutputs = CountPorts(
-        optionsNode.Value(), Behavior::SlotKind::Out);
+    const int upSwitchOutputs = GraphRuntime::Native(upSwitch)->GetOutputCount();
+    const int downSwitchOutputs = GraphRuntime::Native(downSwitch)->GetOutputCount();
+    const int upSelectorInputs = GraphRuntime::Native(upSelector)->GetInputCount();
+    const int downSelectorInputs = GraphRuntime::Native(downSelector)->GetInputCount();
+    const int menuOutputs = GraphRuntime::Native(menuNode)->GetOutputCount();
     if (upSelectorInputs < 1 ||
         upSelectorInputs != downSelectorInputs ||
         menuOutputs != upSelectorInputs ||
@@ -198,23 +118,46 @@ void ModsMenuEntry::BeginLoad(Behavior::Session &behavior,
     const std::string backOutputName = "Button " +
         std::to_string(menuOutputs + 1) + " Pressed";
 
-    auto oldBackRoute = outer->Leaving(
-        optionsNode->Out(previousBackOutput));
-    auto nativeBackNode = outer->Next(optionsNode->Out(previousBackOutput));
-    auto exitNode = nativeBackNode
-        ? outer->Next(nativeBackNode->Out())
-        : Behavior::Result<Behavior::Node>::Failure(BML_ERROR_NOT_FOUND);
-    if (!oldBackRoute || !nativeBackNode || nativeBackNode->Name() != "back" ||
-        !exitNode || exitNode->Name() != "Exit") {
+    auto nativeBack = outer.Next(menuNode.Out(previousBackOutput)).ValueOr({});
+    auto exit = outer.Next(nativeBack.Out(0)).ValueOr({});
+    if (nativeBack.Name() != "back" || exit.Name() != "Exit") {
         logger.Error("Cannot identify the Options menu Back route");
         return;
     }
-
-    auto flags = options->Read(textReference->Setting(0));
-    const auto *textFlags = flags
-        ? std::get_if<std::int32_t>(&flags->Data) : nullptr;
-    if (!textFlags) {
+    int32_t flags = 0;
+    bool haveStyle = false;
+    for (int i = 0; i < style->GetLocalParameterCount(); ++i) {
+        if (!style->IsLocalParameterSetting(i))
+            continue;
+        auto *setting = style->GetLocalParameter(i);
+        haveStyle = setting && setting->GetGUID() == CKPGUID_TEXTPROPERTIES &&
+                    setting->GetDataSize() == sizeof flags &&
+                    style->GetLocalParameterValue(i, &flags) == CK_OK;
+        break;
+    }
+    if (!haveStyle) {
         logger.Error("Cannot read the Options menu text style");
+        return;
+    }
+
+    NodeView escape;
+    for (auto secure : keyboard.FindAll("Secure Key")) {
+        auto *node = GraphRuntime::Native(secure);
+        auto *input = node && node->GetInputParameterCount() ? node->GetInputParameter(0) : nullptr;
+        auto *key = input ? input->GetRealSource() : nullptr;
+        int32_t code{};
+        if (key && key->GetGUID() == CKPGUID_KEY && key->GetDataSize() == sizeof code &&
+            node->GetInputParameterValue(0, &code) == CK_OK && code == CKKEY_ESCAPE) {
+            if (escape.IsValid()) {
+                logger.Error("Ambiguous Options menu Escape route");
+                return;
+            }
+            escape = secure;
+        }
+    }
+    auto index = keyboard.Next(escape).ValueOr({});
+    if (!index.Pin(0).RealSource().IsValid()) {
+        logger.Error("Cannot find the Options menu Escape route");
         return;
     }
 
@@ -249,142 +192,95 @@ void ModsMenuEntry::BeginLoad(Behavior::Session &behavior,
     }
     m_ShowHide = showHide->GetID();
 
-    auto button = behavior.Reference(items[4]);
-    if (!button) {
-        logger.Error("Cannot retain the Mods button identity: %s",
-                     button.GetStatus().Message.c_str());
-        Clear(true);
-        return;
-    }
+    auto button = bml.ObjectRefs().Issue(items[4]);
+    auto route = menu.NextLink(upSwitch.Out(previousBackBranch)).ValueOr({});
+    auto up = menu.PreviousLink(upSelector.In(m_ModsRow)).ValueOr({});
+    auto down = menu.PreviousLink(downSelector.In(m_ModsRow)).ValueOr({});
 
-    Behavior::Block text = behavior.Use(VT_INTERFACE_2DTEXT);
-    text.Target(CKPGUID_2DENTITY, button.Value());
-    text.Settings({{Behavior::At(0), Behavior::Value::As(
-        CKPGUID_TEXTPROPERTIES, *textFlags)}});
-    Behavior::Block pushButton = behavior.Use(TT_TOOLBOX_RT_TTPUSHBUTTON2);
-    pushButton.Target(CKPGUID_2DENTITY, button.Value());
-
-    Behavior::Edit edit;
-    auto root = edit.Root();
-    const auto optionsMenu = root.Require(optionsNode.Value());
-    auto menu = optionsMenu.Graph();
-
-    const auto upSwitch = menu.Require(upSwitchNode.Value());
-    const auto downSwitch = menu.Require(downSwitchNode.Value());
-    const auto upSelector = menu.Require(upSelectorNode.Value());
-    const auto downSelector = menu.Require(downSelectorNode.Value());
-    const auto textReferenceEdit = menu.Require(textReference.Value());
-    const auto nop = menu.Require(nopNode.Value());
-
-    const auto backRow = menu.AppendLocal("Back Row", CKPGUID_INT);
-    menu.Bind(backRow, static_cast<std::int32_t>(m_BackRow));
-    const auto downSwitchOut = menu.AppendOut(downSwitch, switchOutputName);
-    menu.Bind(downSwitch.Pin(switchPinName, CKPGUID_INT), backRow);
-    const auto upSelectorIn = menu.AppendIn(upSelector, selectorInputName);
-    menu.Bind(upSelector.Pin(selectorPinName, CKPGUID_INT), backRow);
-    const auto downSelectorIn = menu.AppendIn(downSelector, selectorInputName);
-    menu.Bind(downSelector.Pin(selectorPinName, CKPGUID_INT), backRow);
-
-    const auto textNode = menu.Add(text);
-    const auto pushButtonNode = menu.Add(pushButton);
-    menu.Share(textNode.Pin(0), textReferenceEdit.Pin(0));
-    menu.Bind(textNode.Pin(1), "Mods");
+    auto edit = menu.Edit();
+    auto backRow = edit.AddLocal("Back Row", m_BackRow);
+    edit.AppendOut(downSwitch, switchOutputName);
+    auto refreshed = edit.Refresh(downSwitch);
+    edit.BindTo(backRow, refreshed.Pin(switchPinName));
+    auto appendRow = [&](const NodeView &selector) {
+        edit.AppendIn(selector, selectorInputName);
+        auto row = edit.Refresh(selector);
+        edit.BindTo(backRow, row.Pin(selectorPinName));
+        return row;
+    };
+    auto upRow = appendRow(upSelector);
+    auto downRow = appendRow(downSelector);
+    auto label = edit.Add(Block(GameScript::Type(VT_INTERFACE_2DTEXT)).Target(button)
+                              .Setting(0, Value::As(BML_BehaviorTextFlagsType(), flags)));
+    auto buttonNode = edit.Add(Block(GameScript::Type(TT_TOOLBOX_RT_TTPUSHBUTTON2)).Target(button));
+    edit.ShareTo(textReference.Pin(0), label.Pin(0));
+    edit.Set(label.Pin(1), std::string("Mods"));
     for (int i = 2; i < 6; ++i)
-        menu.Share(textNode.Pin(i), textReferenceEdit.Pin(i));
+        edit.ShareTo(textReference.Pin(i), label.Pin(i));
 
-    menu.Reconnect(menu.Leaving(upSwitch, previousBackBranch), upSwitch.Out(backBranch),
-                   menu.Next(upSwitch, previousBackBranch).In(0));
-    // The native Options menu is a same-frame interaction loop. These edges
-    // add one more branch to that existing loop; confirm that intent at the
-    // authoring site instead of weakening cycle validation globally.
-    menu.FlowCycle(upSwitch.Out(previousBackBranch), textNode.In(0));
-    menu.FlowCycle(textNode.Out(0), nop.In(0));
-    menu.FlowCycle(textNode.Out(0), pushButtonNode.In(0));
+    // Extend the existing same-frame interaction loop.
+    constexpr auto loop = FlowMode::AllowCycle;
+    edit.Reconnect(route, upSwitch.Out(backBranch), route.To(), loop);
+    edit.Flow(upSwitch.Out(previousBackBranch), label.In(0), 0, loop);
+    edit.Flow(label.Out(0), nop.In(0), 0, loop);
+    edit.Flow(label.Out(0), buttonNode.In(0), 0, loop);
+    edit.Reconnect(up, up.From(), upRow.In(m_BackRow), loop);
+    edit.Reconnect(down, down.From(), downRow.In(m_BackRow), loop);
+    edit.Flow(buttonNode.Out(1), upRow.In(m_ModsRow), 0, loop);
+    edit.Flow(buttonNode.Out(2), downRow.In(m_ModsRow), 0, loop);
+    edit.Flow(refreshed.Out(downSwitchOutputs), edit.AddOutput(backOutputName));
 
-    menu.Reconnect(menu.Entering(upSelector, m_ModsRow),
-                   menu.Previous(upSelector, m_ModsRow).Out(1), upSelectorIn);
-    menu.Reconnect(menu.Entering(downSelector, m_ModsRow),
-                   menu.Previous(downSelector, m_ModsRow).Out(2), downSelectorIn);
-    menu.FlowCycle(pushButtonNode.Out(1), upSelector.In(m_ModsRow));
-    menu.FlowCycle(pushButtonNode.Out(2), downSelector.In(m_ModsRow));
+    auto openEdit = outer.Edit();
+    auto open = openEdit.Flow(menuNode.Out(previousBackOutput), exit.In(0));
+    openEdit.Hook(open, [](HookContext &) { OpenModsMenu(); });
 
-    const auto back = menu.AppendOut(backOutputName);
-    menu.Flow(downSwitchOut, back);
-
-    const auto oldBack = root.Require(oldBackRoute.Value());
-    const auto nativeBack = root.Require(nativeBackNode.Value());
-    const auto exit = root.Require(exitNode.Value());
-    root.Reconnect(oldBack, optionsMenu.Out(backOutputName),
-                   nativeBack.In(0));
-    root.Flow(optionsMenu.Out(previousBackOutput), Behavior::Hook(&OpenModsMenu),
-              exit.In(0));
-
-    auto keyboard = menu.Require(keyboardNode.Value()).Graph();
-    Behavior::NodePattern escapeKey("Secure Key");
-    escapeKey.Pin(0, Behavior::Value::As(
-        CKPGUID_KEY, static_cast<std::int32_t>(CKKEY_ESCAPE)));
-    const auto secureKey = keyboard.Require(std::move(escapeKey));
-    const auto selection = keyboard.Next(secureKey);
-    keyboard.Set(selection.Pin(0, CKPGUID_INT),
-                 static_cast<std::int32_t>(m_BackRow));
-
-    auto applied = outer->Apply("Mods button", edit);
+    // The new graph output only exists on the parent after the child edit.
+    // Redirect the old Back edge and Escape value under the same undo record.
+    int rc = GraphRuntime::Extend(edit, [menuNode, nativeBack, index, previousBackOutput,
+                                         menuOutputs, row = m_BackRow](uint64_t key) -> int {
+        auto *api = GraphRuntime::Api();
+        auto *options = GraphRuntime::Native(menuNode);
+        auto *back = GraphRuntime::Native(nativeBack);
+        auto *parent = options ? options->GetParent() : nullptr;
+        auto *source = GraphRuntime::Native(index);
+        auto *pin = source && source->GetInputParameterCount() ? source->GetInputParameter(0) : nullptr;
+        auto *selection = pin ? pin->GetRealSource() : nullptr;
+        if (!selection || !parent || !back || options->GetOutputCount() != menuOutputs + 1)
+            return BML_ERROR_NOT_FOUND;
+        CKBehaviorLink *match = nullptr;
+        for (int i = 0; i < parent->GetSubBehaviorLinkCount(); ++i) {
+            auto *link = parent->GetSubBehaviorLink(i);
+            GraphDetail::Edge edge{};
+            if (api->Endpoints(link, &edge) && edge.from == options->GetOutput(previousBackOutput) &&
+                edge.to == back->GetInput(0)) {
+                if (match)
+                    return BML_ERROR_AMBIGUOUS;
+                match = link;
+            }
+        }
+        if (!match)
+            return BML_ERROR_NOT_FOUND;
+        if (int error = api->Redirect(key, match, options->GetOutput(menuOutputs), back->GetInput(0),
+                                      Flow::Normal))
+            return error;
+        return api->Assign(key, selection, {CKPGUID_INT, &row, sizeof row});
+    });
+    auto applied = rc ? Result<Patch>::Failure(rc) : b.Commit({openEdit, edit}, "Mods menu");
     if (!applied) {
-        logger.Error("Cannot apply the Mods button Patch: %s",
-                     applied.GetStatus().Message.empty()
-                         ? "Behavior Patch creation failed"
-                         : applied.GetStatus().Message.c_str());
+        if (applied.Code() == BML_ERROR_BUSY)
+            m_PendingLoad = {m_Script, &bml, &logger};
+        else
+            logger.Error("Cannot apply the Mods button patch (%d)", applied.Code());
         Clear(true);
         return;
     }
     m_Patch = applied.Take();
-    OnProcess();
+    Publish();
 }
 
 void ModsMenuEntry::OnProcess() {
-    if (m_Retiring) {
-        if (m_CloseBlocked)
-            return;
-        const auto closed = m_Patch.Close();
-        if (!closed) {
-            if (!m_CloseFailureReported && m_Logger) {
-                m_Logger->Error(
-                    "The Mods menu Patch could not be restored: %s",
-                    closed.GetStatus().Message.empty()
-                        ? "Behavior Patch close failed"
-                        : closed.GetStatus().Message.c_str());
-                m_CloseFailureReported = true;
-            }
-            m_CloseBlocked = true;
-            return;
-        }
-        if (closed.Value() == Behavior::CloseState::Closed)
-            ResumePendingLoad();
-        return;
-    }
-    if (!m_Patch || m_Published)
-        return;
-
-    auto info = m_Patch.Info();
-    if (!info) {
-        Fail(info.GetStatus());
-        return;
-    }
-    switch (info->State) {
-    case Behavior::PatchState::Pending:
-        return;
-    case Behavior::PatchState::Active:
-        Publish();
-        return;
-    case Behavior::PatchState::Failed:
-    case Behavior::PatchState::Conflicted:
-    case Behavior::PatchState::Closed:
-        Fail(PatchFailure(info.Value()));
-        return;
-    case Behavior::PatchState::Disabled:
-    case Behavior::PatchState::Closing:
-        return;
-    }
+    if (m_Retiring || m_PendingLoad.Bml)
+        Retire(true);
 }
 
 void ModsMenuEntry::Publish() {
@@ -392,31 +288,23 @@ void ModsMenuEntry::Publish() {
     for (std::size_t i = 0; i < items.size(); ++i) {
         items[i] = Live<CK2dEntity>(m_Context, m_Items[i]);
         if (!items[i]) {
-            Behavior::Status status;
-            status.Error = Behavior::Error::Unavailable;
-            status.Message = "An Options menu entity disappeared before the Patch became active.";
-            Fail(status);
+            Fail("An Options menu entity disappeared before the Patch became active.");
             return;
         }
     }
     CKDataArray *showHide = Live<CKDataArray>(m_Context, m_ShowHide);
     if (!showHide || m_ModsRow < 0 || m_BackRow <= 0 ||
         !showHide->InsertRow(m_ModsRow)) {
-        Behavior::Status status;
-        status.Error = Behavior::Error::Unavailable;
-        status.Message = "Menu_Options_ShowHide cannot publish the Mods entry.";
-        Fail(status);
+        Fail("Menu_Options_ShowHide cannot publish the Mods entry.");
         return;
     }
 
     CKBOOL visible = TRUE;
     if (!showHide->SetElementObject(m_ModsRow, 0, items[4]) ||
+        RowItem(*showHide, m_ModsRow) != items[4] ||
         !showHide->SetElementValue(m_ModsRow, 1, &visible, sizeof(visible))) {
         showHide->RemoveRow(m_ModsRow);
-        Behavior::Status status;
-        status.Error = Behavior::Error::Unavailable;
-        status.Message = "Menu_Options_ShowHide rejected the Mods entry.";
-        Fail(status);
+        Fail("Menu_Options_ShowHide rejected the Mods entry.");
         return;
     }
 
@@ -432,7 +320,7 @@ void ModsMenuEntry::Publish() {
         position.y = first.y + rowStep * static_cast<float>(i - 1);
         items[i]->SetPosition(position, TRUE);
     }
-    m_BML->SetIC(showHide);
+    m_BML->SetIC(showHide, false);
     m_Published = true;
     m_Logger->Info("Mods Button inserted");
 }
@@ -450,25 +338,21 @@ void ModsMenuEntry::Restore() {
             item->SetPosition(position, TRUE);
         }
     }
-    if (CKDataArray *showHide = Live<CKDataArray>(m_Context, m_ShowHide)) {
+    if (auto *showHide = Live<CKDataArray>(m_Context, m_ShowHide); button && showHide) {
         for (int row = 0; row < showHide->GetRowCount(); ++row) {
-            if (showHide->GetElementObject(row, 0) != button)
+            if (RowItem(*showHide, row) != button)
                 continue;
             showHide->RemoveRow(row);
-            m_BML->SetIC(showHide);
+            m_BML->SetIC(showHide, false);
             break;
         }
     }
     m_Published = false;
 }
 
-void ModsMenuEntry::Fail(const Behavior::Status &status) {
-    if (m_Logger) {
-        m_Logger->Error("The Mods menu entry was not installed: %s",
-                        status.Message.empty()
-                            ? "the Behavior Patch failed"
-                            : status.Message.c_str());
-    }
+void ModsMenuEntry::Fail(const char *message) {
+    if (m_Logger)
+        m_Logger->Error("The Mods menu entry was not installed: %s", message);
     Retire(true);
 }
 
@@ -478,60 +362,39 @@ void ModsMenuEntry::Unload() {
 }
 
 void ModsMenuEntry::Retire(bool deferCleanup) {
+    if (deferCleanup && !BehaviorRuntime::CanEditNow()) {
+        HideButton();
+        m_Retiring = true;
+        return;
+    }
     Restore();
-    if (!m_Patch) {
+    auto closed = m_Patch.Close();
+    if (closed) {
         ResumePendingLoad();
         return;
     }
-
-    const auto closed = m_Patch.Close();
-    const bool canDestroy = closed &&
-        closed.Value() == Behavior::CloseState::Closed;
-    if (canDestroy || !deferCleanup) {
-        if (!canDestroy && !closed && m_Logger) {
-            m_Logger->Error(
-                "The Mods menu Patch could not be restored during unload: %s",
-                closed.GetStatus().Message.empty()
-                    ? "Behavior Patch close failed"
-                    : closed.GetStatus().Message.c_str());
-        }
-        if (canDestroy)
-            ResumePendingLoad();
-        else
-            Clear(false);
+    HideButton();
+    if (!deferCleanup) {
+        Clear(false);
         return;
     }
-
-    HideButton();
-    m_Retiring = true;
-    m_CloseBlocked = !closed;
-    if (!closed && !m_CloseFailureReported && m_Logger) {
-        m_Logger->Error(
-            "The Mods menu Patch could not be restored: %s",
-            closed.GetStatus().Message.empty()
-                ? "Behavior Patch close failed"
-                : closed.GetStatus().Message.c_str());
-        m_CloseFailureReported = true;
+    m_Retiring = GraphRuntime::RestorePending(closed.Code());
+    if (!m_Retiring) {
+        if (m_Logger)
+            m_Logger->Error("Cannot restore the Mods menu entry (%d)", closed.Code());
+        m_PendingLoad = {};
     }
 }
 
 void ModsMenuEntry::ResumePendingLoad() {
-    const PendingLoad pending = m_PendingLoad;
+    const auto pending = m_PendingLoad;
     m_PendingLoad = {};
     Clear(true);
-    if (!pending.Behavior || !pending.Script ||
-        !pending.Bml || !pending.Logger) {
+    if (!pending.Bml || !pending.Log)
         return;
-    }
-
-    CKContext *context = pending.Bml->GetCKContext();
-    CKBehavior *script = Live<CKBehavior>(context, pending.Script);
-    if (!script) {
-        pending.Logger->Error(
-            "Cannot replace the Mods menu Patch because Menu_Options is no longer live");
-        return;
-    }
-    BeginLoad(*pending.Behavior, script, *pending.Bml, *pending.Logger);
+    auto *script = CKBehavior::Cast(pending.Bml->ObjectRefs().Resolve(pending.Script));
+    if (script)
+        BeginLoad(script, *pending.Bml, *pending.Log);
 }
 
 void ModsMenuEntry::HideButton() {
@@ -554,8 +417,7 @@ void ModsMenuEntry::Clear(bool destroyButton) {
     m_BackRow = -1;
     m_Published = false;
     m_Retiring = false;
-    m_CloseBlocked = false;
-    m_CloseFailureReported = false;
+    m_Script = {};
     m_Context = nullptr;
     m_BML = nullptr;
     m_Logger = nullptr;

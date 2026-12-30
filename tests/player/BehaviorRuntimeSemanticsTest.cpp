@@ -20,7 +20,7 @@ public:
     const char *GetName() override { return "Behavior Runtime Semantics Test"; }
     const char *GetAuthor() override { return "BML"; }
     const char *GetDescription() override {
-        return "Exercises private Behavior Runtime semantics against CK2";
+        return "Exercises public Behavior Runtime semantics against CK2";
     }
     DECLARE_BML_VERSION;
 
@@ -99,7 +99,7 @@ private:
         const VxVector origin(0.0f, 0.0f, 5100.0f);
         m_Owner->SetPosition(&origin);
         m_Semantics = std::make_unique<BehaviorRuntimeSemantics>(
-            context, m_Owner);
+            this, m_Owner);
         return true;
     }
 

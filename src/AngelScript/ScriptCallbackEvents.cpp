@@ -1,4 +1,5 @@
 #include "ScriptCallbackEvents.h"
+#include "Loader/ModContext.h"
 
 namespace BML {
 
@@ -135,7 +136,11 @@ CKObject *ScriptLoadObjectEventView::ResolveObject(CK_ID id, CK_CLASSID classId)
 }
 
 ScriptLoadScriptEventView::ScriptLoadScriptEventView(CKContext *context, const char *filename, CKBehavior *script)
-    : m_Context(context), m_Filename(SafeString(filename)), m_ScriptId(ObjectId(script)) {}
+    : m_Context(context), m_Filename(SafeString(filename)), m_ScriptId(ObjectId(script)) {
+    // A saved event must never acquire a replacement object after CK reuses the ID.
+    if (auto *host = BML_GetModContext(); host && host->GetCKContext() == context)
+        m_ScriptRef = host->ObjectRefs().Issue(script);
+}
 
 std::string ScriptLoadScriptEventView::GetFilename() const {
     return m_Filename;

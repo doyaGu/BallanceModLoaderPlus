@@ -1572,8 +1572,7 @@ bool ScriptMod::ReleaseScriptServices() {
     m_MenuPages.Release();
     ScriptDiagnostic releaseDiagnostic;
     bool ok = true;
-    // Hook Blocks close their Patches and Instances through the Behavior
-    // session, so they release while it is still open.
+    // Close Hook Block patches before retiring this Behavior owner.
     m_HookBlocks.Release(&releaseDiagnostic);
     if (!releaseDiagnostic.Message.empty()) {
         Record(releaseDiagnostic);

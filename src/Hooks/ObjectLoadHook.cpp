@@ -1,3 +1,4 @@
+#include "Behavior/World.h"
 #include "BML/Guids/Narratives.h"
 
 #include <cstring>
@@ -91,8 +92,7 @@ int HookLifecycle::ObjectLoad(const CKBehaviorContext &behcontext) {
         if (obj && obj->GetClassID() == CKCID_BEHAVIOR) {
             auto *behavior = static_cast<CKBehavior *>(obj);
             if ((behavior->GetType() & CKBEHAVIORTYPE_SCRIPT) != 0) {
-                modContext->BehaviorScriptLoaded(behavior);
-                auto loadWindow = modContext->BehaviorInstallations().EnterLoadWindow(behavior);
+                BML::GraphRuntime::Window loadWindow(behavior);
                 modContext->BroadcastCallback(&IMod::OnLoadScript, callbackName.c_str(), behavior);
             }
         }

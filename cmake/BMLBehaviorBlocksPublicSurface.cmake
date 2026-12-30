@@ -5,16 +5,8 @@
 # places is therefore a configuration error rather than a broken SDK package.
 set(BML_BEHAVIOR_CPP_PUBLIC_RELATIVE_HEADERS
         BML/Behavior.hpp
-        BML/Behavior/Value.hpp
-        BML/Behavior/Frames.hpp
-        BML/Behavior/Prototype.hpp
-        BML/Behavior/Pattern.hpp
-        BML/Behavior/Graph.hpp
-        BML/Behavior/Run.hpp
-        BML/Behavior/Block.hpp
-        BML/Behavior/Edit.hpp
-        BML/Behavior/Script.hpp
-        BML/Behavior/Session.hpp
+        BML/BehaviorDescription.hpp
+        BML/BehaviorEdit.hpp
 )
 
 set(BML_PUBLIC_BEHAVIOR_CPP_HEADERS)
@@ -25,25 +17,23 @@ foreach(BML_BEHAVIOR_CPP_PUBLIC_RELATIVE_HEADER
 endforeach()
 
 set(BML_PUBLIC_BEHAVIOR_CPP_DETAIL_HEADERS
-        ${BML_INCLUDE_DIR}/BML/Behavior/Detail/BlockAccess.hpp
-        ${BML_INCLUDE_DIR}/BML/Behavior/Detail/Wire.hpp
-        ${BML_INCLUDE_DIR}/BML/Behavior/Detail/Hook.hpp
-        ${BML_INCLUDE_DIR}/BML/Behavior/Detail/EditProgram.hpp
-        ${BML_INCLUDE_DIR}/BML/Behavior/Detail/Inline.hpp
-        ${BML_INCLUDE_DIR}/BML/Behavior/Detail/Blocks.hpp
-)
+        ${BML_INCLUDE_DIR}/BML/Detail/Api.hpp)
 
 set(BML_BEHAVIOR_BLOCK_PUBLIC_RELATIVE_HEADERS
-        BML/Behavior/Blocks.hpp
-        BML/Behavior/Blocks/ObjectLoad.hpp
-        BML/Behavior/Blocks/Physicalize.hpp
-        BML/Behavior/Blocks/PhysicsForce.hpp
-        BML/Behavior/Blocks/PhysicsImpulse.hpp
-        BML/Behavior/Blocks/PhysicsWakeUp.hpp
-        BML/Behavior/Blocks/SendMessage.hpp
-        BML/Behavior/Blocks/Text2D.hpp
+        BML/BB/Force.h
+        BML/BB/Force.hpp
+        BML/BB/Logics.h
+        BML/BB/Logics.hpp
+        BML/BB/Messages.h
+        BML/BB/Messages.hpp
+        BML/BB/Objects.h
+        BML/BB/Objects.hpp
+        BML/BB/Physics.h
+        BML/BB/Physics.hpp
+        BML/BB/Recipe.h
+        BML/BB/Recipe.hpp
+        BML/BB/Text.h
 )
-
 set(BML_PUBLIC_BEHAVIOR_BLOCK_HEADERS)
 foreach(BML_BEHAVIOR_BLOCK_PUBLIC_RELATIVE_HEADER
         IN LISTS BML_BEHAVIOR_BLOCK_PUBLIC_RELATIVE_HEADERS)
@@ -60,8 +50,8 @@ endforeach()
 
 file(GLOB BML_BEHAVIOR_BLOCK_DISCOVERED_HEADERS
         RELATIVE "${BML_INCLUDE_DIR}"
-        "${BML_INCLUDE_DIR}/BML/Behavior/Blocks.hpp"
-        "${BML_INCLUDE_DIR}/BML/Behavior/Blocks/*.hpp")
+        "${BML_INCLUDE_DIR}/BML/BB/*.h"
+        "${BML_INCLUDE_DIR}/BML/BB/*.hpp")
 list(SORT BML_BEHAVIOR_BLOCK_DISCOVERED_HEADERS)
 
 set(BML_BEHAVIOR_BLOCK_INVENTORIED_HEADERS
@@ -74,23 +64,3 @@ if(NOT BML_BEHAVIOR_BLOCK_DISCOVERED_HEADERS STREQUAL
             "On disk: ${BML_BEHAVIOR_BLOCK_DISCOVERED_HEADERS}\n"
             "Inventory: ${BML_BEHAVIOR_BLOCK_INVENTORIED_HEADERS}")
 endif()
-
-set(BML_BEHAVIOR_BLOCK_UMBRELLA
-        "${BML_INCLUDE_DIR}/BML/Behavior/Blocks.hpp")
-file(READ "${BML_BEHAVIOR_BLOCK_UMBRELLA}"
-        BML_BEHAVIOR_BLOCK_UMBRELLA_TEXT)
-foreach(BML_BEHAVIOR_BLOCK_HEADER
-        IN LISTS BML_BEHAVIOR_BLOCK_INVENTORIED_HEADERS)
-    if(NOT BML_BEHAVIOR_BLOCK_HEADER MATCHES
-           "^BML/Behavior/Blocks/[^/]+\\.hpp$")
-        continue()
-    endif()
-    string(FIND "${BML_BEHAVIOR_BLOCK_UMBRELLA_TEXT}"
-            "#include \"${BML_BEHAVIOR_BLOCK_HEADER}\""
-            BML_BEHAVIOR_BLOCK_INCLUDE_OFFSET)
-    if(BML_BEHAVIOR_BLOCK_INCLUDE_OFFSET EQUAL -1)
-        message(FATAL_ERROR
-                "${BML_BEHAVIOR_BLOCK_UMBRELLA} does not include "
-                "${BML_BEHAVIOR_BLOCK_HEADER}")
-    endif()
-endforeach()

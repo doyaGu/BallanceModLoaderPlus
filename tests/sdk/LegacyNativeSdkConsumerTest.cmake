@@ -148,6 +148,7 @@ file(READ "${consumer_source_dir}/src/QuickStartMod.cpp" generated_native_source
 # authoring, while the Player probes exercise the live paths.
 set(public_facade_probe [=[
 #include <BML/Behavior.hpp>
+#include <BML/BB/Logics.hpp>
 #include <BML/Command.hpp>
 #include <BML/DataShare.hpp>
 #include <BML/Interface.hpp>
@@ -199,9 +200,9 @@ protected:
     }
 };
 
-static_assert(std::is_move_constructible_v<BML::Behavior::Session>);
-static_assert(!std::is_copy_constructible_v<BML::Behavior::Session>);
-static_assert(std::is_copy_constructible_v<BML::Behavior::Block>);
+static_assert(std::is_move_constructible_v<BML::Patch>);
+static_assert(!std::is_copy_constructible_v<BML::Patch>);
+static_assert(std::is_copy_constructible_v<BML::Block>);
 static_assert(std::is_move_constructible_v<BML::Interfaces::Publication<InstalledTraits>>);
 static_assert(!std::is_copy_constructible_v<BML::Interfaces::Publication<InstalledTraits>>);
 static_assert(!std::is_copy_constructible_v<BML::Interfaces::RequiredInterface<InstalledTraits>>);
@@ -212,16 +213,15 @@ static_assert(std::is_move_constructible_v<BML::DataShareRequest>);
 static_assert(!std::is_copy_constructible_v<BML::Command::Registration>);
 static_assert(!std::is_move_constructible_v<InstalledPage>);
 
-[[maybe_unused]] void CompileBehaviorAuthoringSurface() {
-    using namespace BML::Behavior;
-    auto session = Session::Open();
-    if (!session)
-        return;
-    auto block = session->Use(CKGUID(0x12345678u, 0x9abcdef0u));
-    block.Settings({{"Mode", 1}})
-        .Pins({{"Value", 2.0f}});
-    (void) block.Validate();
-    (void) block.Start("Run", Latest());
+[[maybe_unused]] void CompileBehaviorAuthoringSurface(IMod &mod) {
+    BML::Context context(&mod);
+    const auto service = context.Behavior();
+    auto block = BML::Block({0x12345678u, 0x9abcdef0u}).Pin("Value", 2.0f);
+    (void) service.Validate(block);
+    (void) service.Start(block);
+    (void) service.Spawn(block);
+    (void) service.Call(BML::BB::PerSecond(1.0f));
+    (void) context.Reference(1);
 }
 
 [[maybe_unused]] void CompileInterfaceAuthoringSurface(IMod &mod) {

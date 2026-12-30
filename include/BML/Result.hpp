@@ -8,11 +8,19 @@
 #include "BML/Defines.h"
 
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <variant>
 
 namespace BML {
+
+struct Error {
+    int Code = BML_OK;
+    std::string Message;
+    [[nodiscard]] bool Ok() const noexcept { return Code == BML_OK; }
+    [[nodiscard]] bool IsFailure() const noexcept { return Code < BML_OK; }
+};
 
 template <class T, class TStatus = std::monostate>
 class Result {
@@ -41,6 +49,12 @@ public:
     [[nodiscard]] T Value() && = delete;
     [[nodiscard]] const T &&Value() const && = delete;
 
+    [[nodiscard]] T ValueOr(T fallback) const & {
+        return m_Value.value_or(std::move(fallback));
+    }
+    [[nodiscard]] T ValueOr(T fallback) && {
+        return std::move(m_Value).value_or(std::move(fallback));
+    }
     // Consuming the value preserves the code and diagnostic for inspection.
     [[nodiscard]] T Take() {
         if constexpr (std::is_move_constructible_v<T>) {

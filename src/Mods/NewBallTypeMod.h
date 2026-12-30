@@ -8,22 +8,16 @@
 #include "BML/IMod.h"
 #include "BML/Version.h"
 
-struct BallTypeInfo {
-    friend class NewBallTypeMod;
+class ModContext;
 
+struct BallTypeInfo {
     std::string m_File;
     std::string m_ID;
     std::string m_Name;
     std::string m_ObjName;
 
-    CKGroup *m_AllGroup = nullptr;
-    CK3dObject *m_BallObj = nullptr;
-
-    CKGroup *m_PiecesGroup = nullptr;
-    CK3dEntity *m_PiecesFrame = nullptr;
-
-    CKBehavior *m_Explosion = nullptr;
-    CKBehavior *m_Reset = nullptr;
+    BML_ObjectRef m_BallObj{};
+    BML_ObjectRef m_Reset{};
 
     std::string m_CollGroup;
 
@@ -34,7 +28,6 @@ struct BallTypeInfo {
     float m_RotDamp;
     float m_Force;
     float m_Radius;
-
 };
 
 struct FloorTypeInfo {
@@ -65,7 +58,7 @@ struct ModulInfo {
 
 class NewBallTypeMod : public IMod {
 public:
-    explicit NewBallTypeMod(IBML *bml) : IMod(bml) {}
+    explicit NewBallTypeMod(ModContext *context);
 
     const char *GetID() override { return "NewBallType"; }
     const char *GetVersion() override { return BML_VERSION; }
@@ -74,7 +67,6 @@ public:
     const char *GetDescription() override { return "Implementation of registering new ball types."; }
     DECLARE_BML_VERSION;
 
-    void OnLoad() override;
     void OnUnload() override;
     void OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName,
                               CK_CLASSID filterClass, CKBOOL addToScene, CKBOOL reuseMeshes, CKBOOL reuseMaterials,
@@ -100,19 +92,17 @@ public:
     void RegisterModul(const char *modulName);
 
 private:
-    CKDataArray *m_PhysicsBall = nullptr;
-    CKGroup *m_AllBalls = nullptr;
+    ModContext &m_Context;
 
     void OnLoadBalls(XObjectArray *objArray);
     void OnLoadLevelinit(XObjectArray *objArray);
     void OnLoadSounds(XObjectArray *objArray);
     void InstallBallBehaviorPatch();
-    void CloseBallBehaviorPatch(const char *operation);
+    bool CloseBallBehaviorPatch(const char *operation);
 
-    BML::Behavior::Session m_Behavior;
-    BML::Behavior::Patch m_BallPatch;
-    BML::Behavior::ObjectRef m_GameplayScript{};
-    BML::Behavior::ObjectRef m_EventHandler{};
+    BML::Patch m_BallPatch;
+    BML_ObjectRef m_GameplayScript{};
+    BML_ObjectRef m_EventHandler{};
     bool m_BallPatchPending = false;
 
     std::vector<BallTypeInfo> m_BallTypes;

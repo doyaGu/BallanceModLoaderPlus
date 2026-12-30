@@ -63,7 +63,7 @@ private:
 
     template <class T>
     T *Resolve(const CheckedObject<T> &object) const {
-        return object.Get(m_Behaviors, m_BML->GetCKContext());
+        return object.Get(m_Context, m_BML->GetCKContext());
     }
     VxVector m_From, m_To, m_CameraPosition;
 
@@ -93,11 +93,11 @@ private:
     CheckedObject<CK3dEntity> m_CamPos;
     CheckedObject<CKTargetCamera> m_InGameCam;
 
-    BML::Behavior::Session m_Behaviors;
-    BML::Behavior::LiveNode m_SetNewBall;
-    BML::Behavior::LiveNode m_DynamicPos;
-    BML::Behavior::LiveNode m_PhysicsNewBall;
-    BML::Behavior::LiveNode m_DeactivateBall;
-    BML::Behavior::LiveSlot m_CurTrafo;
-    BML::Behavior::LiveSlot m_NearestTrafo;
+    BML::Context m_Context;
+    BML::NodeRef m_SetNewBall;
+    BML::NodeRef m_DynamicPos;
+    BML::NodeRef m_PhysicsNewBall;
+    BML::NodeRef m_DeactivateBall;
+    BML::PortRef m_CurTrafo;
+    BML::PortRef m_NearestTrafo;
 };

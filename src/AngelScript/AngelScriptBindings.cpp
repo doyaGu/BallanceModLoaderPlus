@@ -48,11 +48,13 @@
 #include "ScriptStateBag.h"
 #include "ScriptTimerService.h"
 #include "UI/GameFontCatalog.h"
-#include "Behavior/Block.h"
-#include "BML/Behavior/Blocks.hpp"
+#include "Behavior/World.h"
+#include "BML/BB/Objects.hpp"
+#include "BML/BB/Physics.hpp"
 #include "UI/Overlay.h"
 
 static constexpr const char *kExtensionName = "BML";
+static constexpr const char *kBehaviorTypes = "BML.BehaviorTypes";
 static constexpr CKDWORD kRegistrationRetryTicks = 300;
 
 static CKAngelScriptAdapter g_AngelScriptHost;
@@ -1244,7 +1246,7 @@ static BMLAS_ObjectLoadResult *BMLAS_CK_LoadObject(const BMLAS_ObjectLoadOptions
     if (!RequireLoadedContext(ctx))
         return BMLAS_CreateObjectLoadResult(nullptr, false, 0, {});
 
-    BML::Behavior::Blocks::ObjectLoad::Options definition;
+    BML::BB::LoadOptions definition;
     definition.File = options.File;
     definition.MasterName = options.MasterName;
     definition.FilterClass = static_cast<CK_CLASSID>(options.FilterClass);
@@ -1278,20 +1280,11 @@ static CKBehavior *BMLAS_Text_Create2DText(CKBehavior *ownerScript,
     if (!ownerScript || !target || !RequireLoadedContext(ctx))
         return nullptr;
 
-    BML::Behavior::Blocks::Text2D::Options recipe;
-    recipe.Target = target;
-    recipe.FontIndex = ctx->GetGameFonts().Resolve(BMLAS_ToGameFont(definition.Font));
-    recipe.Text = definition.Text;
-    recipe.Alignment = definition.Align;
-    recipe.Margin = definition.Margin.ToNative();
-    recipe.Offset = definition.Offset;
-    recipe.ParagraphIndentation = definition.ParagraphIndent;
-    recipe.BackgroundMaterial = backgroundMaterial;
-    recipe.CaretSize = definition.CaretSize;
-    recipe.CaretMaterial = caretMaterial;
-    recipe.Flags = definition.Flags;
-    return ctx->ExecuteBB().CreateUnmanaged(
-        ownerScript, BML::Behavior::Internal::BlockSpec::From(recipe));
+    return ctx->ExecuteBB().CreateText(
+        ownerScript, target, ctx->GetGameFonts().Resolve(BMLAS_ToGameFont(definition.Font)),
+        definition.Text.c_str(), definition.Align, definition.Margin.ToNative(),
+        definition.Offset, definition.ParagraphIndent, backgroundMaterial, definition.CaretSize,
+        caretMaterial, definition.Flags);
 }
 
 static CKBehavior *BMLAS_Text_Create2DTextDefaultMaterials(CKBehavior *ownerScript,
@@ -1449,10 +1442,13 @@ static bool BMLAS_CK_SetDataArrayFloat(CKDataArray *array, int row, int column, 
     return BMLAS_CK_HasDataArrayCell(array, row, column) && array->SetElementValue(row, column, &value) != 0;
 }
 
-static BML::Behavior::Blocks::Physicalize::Options BMLAS_MakePhysicalizeOptions(
-    CK3dEntity *target, const BMLAS_PhysicalizeDefinition &definition) {
-    BML::Behavior::Blocks::Physicalize::Options recipe;
-    recipe.Target = target;
+static BML_Vec3 BMLAS_ToVector(const VxVector &value) {
+    return {value.x, value.y, value.z};
+}
+
+static BML::BB::PhysicsOptions BMLAS_MakePhysicalizeOptions(
+    const BMLAS_PhysicalizeDefinition &definition) {
+    BML::BB::PhysicsOptions recipe;
     recipe.Fixed = definition.Fixed;
     recipe.Friction = definition.Friction;
     recipe.Elasticity = definition.Elasticity;
@@ -1464,34 +1460,24 @@ static BML::Behavior::Blocks::Physicalize::Options BMLAS_MakePhysicalizeOptions(
     recipe.LinearDamping = definition.LinearDamp;
     recipe.RotationalDamping = definition.RotDamp;
     recipe.CollisionSurface = definition.CollisionSurface;
-    recipe.MassCenter = definition.MassCenter;
+    recipe.MassCenter = BMLAS_ToVector(definition.MassCenter);
     return recipe;
 }
 
-template <typename Options>
-static Options BMLAS_MakeForceOptions(
-    CK3dEntity *target, const VxVector &position, CK3dEntity *positionReference,
+static BML::BB::ForceOptions BMLAS_MakeForceOptions(
+    ModContext &context, const VxVector &position, CK3dEntity *positionReference,
     const VxVector &direction, CK3dEntity *directionReference, float magnitude) {
-    Options recipe;
-    recipe.Target = target;
-    recipe.Position = position;
-    recipe.PositionReference = positionReference;
-    recipe.Direction = direction;
-    recipe.DirectionReference = directionReference;
-    recipe.Magnitude = magnitude;
-    return recipe;
+    return {BMLAS_ToVector(position), BMLAS_ToVector(direction),
+            context.ObjectRefs().Issue(positionReference), context.ObjectRefs().Issue(directionReference),
+            magnitude};
 }
 
 static bool BMLAS_Physics_HasTarget(CK3dEntity *target, ModContext *&context) {
     return target && RequireLoadedContext(context);
 }
 
-// A Block that is still pending keeps running in the Loader's Session until
-// it finishes, exactly as the native ExecuteBB call does.
-static bool BMLAS_RunBehavior(ModContext &context, CKBeObject *owner,
-                              const BML::Behavior::Internal::BlockSpec &spec, int input = 0) {
-    const BML::Behavior::Internal::RunResult result = context.ExecuteBB().Run(owner, spec, input);
-    return result && result.State != BML::Behavior::Internal::RunState::Failed;
+static bool BMLAS_RunBehavior(ModContext &context, const BML::TypedBehavior<void> &action) {
+    return static_cast<bool>(BML::GraphRuntime::System(context.GetCKContext()).Call(action));
 }
 
 static bool BMLAS_Physics_PhysicalizeConvex(CK3dEntity *target,
@@ -1500,11 +1486,8 @@ static bool BMLAS_Physics_PhysicalizeConvex(CK3dEntity *target,
     ModContext *context = nullptr;
     if (!BMLAS_Physics_HasTarget(target, context))
         return false;
-    auto options = BMLAS_MakePhysicalizeOptions(target, definition);
-    options.Geometry = BML::Behavior::Blocks::Physicalize::Shape::Convex;
-    options.Mesh = mesh;
-    return BMLAS_RunBehavior(
-        *context, target, BML::Behavior::Internal::BlockSpec::From(options));
+    return BMLAS_RunBehavior(*context, BML::BB::Physicalize(context->ObjectRefs().Issue(target),
+        BML::BB::Convex(context->ObjectRefs().Issue(mesh)), BMLAS_MakePhysicalizeOptions(definition)));
 }
 
 static bool BMLAS_Physics_PhysicalizeBall(CK3dEntity *target,
@@ -1514,12 +1497,10 @@ static bool BMLAS_Physics_PhysicalizeBall(CK3dEntity *target,
     ModContext *context = nullptr;
     if (!BMLAS_Physics_HasTarget(target, context))
         return false;
-    auto options = BMLAS_MakePhysicalizeOptions(target, definition);
-    options.Geometry = BML::Behavior::Blocks::Physicalize::Shape::Ball;
-    options.Center = center;
-    options.Radius = radius;
-    return BMLAS_RunBehavior(
-        *context, target, BML::Behavior::Internal::BlockSpec::From(options));
+    auto options = BMLAS_MakePhysicalizeOptions(definition);
+    options.Center = BMLAS_ToVector(center);
+    return BMLAS_RunBehavior(*context, BML::BB::Physicalize(
+        context->ObjectRefs().Issue(target), BML::BB::Sphere(radius), options));
 }
 
 static bool BMLAS_Physics_PhysicalizeConcave(CK3dEntity *target,
@@ -1528,21 +1509,15 @@ static bool BMLAS_Physics_PhysicalizeConcave(CK3dEntity *target,
     ModContext *context = nullptr;
     if (!BMLAS_Physics_HasTarget(target, context))
         return false;
-    auto options = BMLAS_MakePhysicalizeOptions(target, definition);
-    options.Geometry = BML::Behavior::Blocks::Physicalize::Shape::Concave;
-    options.Mesh = mesh;
-    return BMLAS_RunBehavior(
-        *context, target, BML::Behavior::Internal::BlockSpec::From(options));
+    return BMLAS_RunBehavior(*context, BML::BB::Physicalize(context->ObjectRefs().Issue(target),
+        BML::BB::Concave(context->ObjectRefs().Issue(mesh)), BMLAS_MakePhysicalizeOptions(definition)));
 }
 
 static bool BMLAS_Physics_Unphysicalize(CK3dEntity *target) {
     ModContext *context = nullptr;
     if (!BMLAS_Physics_HasTarget(target, context))
         return false;
-    auto options = BMLAS_MakePhysicalizeOptions(
-        target, BMLAS_PhysicalizeDefinition());
-    return BMLAS_RunBehavior(
-        *context, target, BML::Behavior::Internal::BlockSpec::From(options), 1);
+    return BMLAS_RunBehavior(*context, BML::BB::Unphysicalize(context->ObjectRefs().Issue(target)));
 }
 
 static bool BMLAS_Physics_SetForce(CK3dEntity *target,
@@ -1554,16 +1529,15 @@ static bool BMLAS_Physics_SetForce(CK3dEntity *target,
     ModContext *context = nullptr;
     if (!BMLAS_Physics_HasTarget(target, context))
         return false;
-    return static_cast<bool>(context->PhysicsForce().Set(
-        BMLAS_MakeForceOptions<BML::Behavior::Blocks::PhysicsForce::Options>(
-            target, position, positionReference, direction, directionReference, force)));
+    return BMLAS_RunBehavior(*context, BML::BB::SetForce(context->ObjectRefs().Issue(target),
+        BMLAS_MakeForceOptions(*context, position, positionReference, direction, directionReference, force)));
 }
 
 static bool BMLAS_Physics_ClearForce(CK3dEntity *target) {
     ModContext *context = nullptr;
     if (!BMLAS_Physics_HasTarget(target, context))
         return false;
-    return static_cast<bool>(context->PhysicsForce().Clear(target));
+    return BMLAS_RunBehavior(*context, BML::BB::ClearForce(context->ObjectRefs().Issue(target)));
 }
 
 static bool BMLAS_Physics_Impulse(CK3dEntity *target,
@@ -1575,18 +1549,18 @@ static bool BMLAS_Physics_Impulse(CK3dEntity *target,
     ModContext *context = nullptr;
     if (!BMLAS_Physics_HasTarget(target, context))
         return false;
-    return BMLAS_RunBehavior(*context, target, BML::Behavior::Internal::BlockSpec::From(
-        BMLAS_MakeForceOptions<BML::Behavior::Blocks::PhysicsImpulse::Options>(
-            target, position, positionReference, direction, directionReference, impulse)));
+    BML::BB::ImpulseOptions options;
+    static_cast<BML::BB::ForceOptions &>(options) =
+        BMLAS_MakeForceOptions(*context, position, positionReference, direction, directionReference, impulse);
+    options.Target = context->ObjectRefs().Issue(target);
+    return BMLAS_RunBehavior(*context, BML::BB::PhysicsImpulse(options));
 }
 
 static bool BMLAS_Physics_WakeUp(CK3dEntity *target) {
     ModContext *context = nullptr;
     if (!BMLAS_Physics_HasTarget(target, context))
         return false;
-    return BMLAS_RunBehavior(
-        *context, target, BML::Behavior::Internal::BlockSpec::From(
-            BML::Behavior::Blocks::PhysicsWakeUp::Options{target}));
+    return BMLAS_RunBehavior(*context, BML::BB::WakeUp(context->ObjectRefs().Issue(target)));
 }
 
 static BML::ScriptTimerRef *BMLAS_AddTimer(asIScriptObject *timer) {
@@ -4096,6 +4070,22 @@ int RegisterBMLAngelScript(asIScriptEngine *engine,
 
 #undef BML_AS_REGISTER
 
+static bool UnregisterBindingGroups(const CKAngelScriptAdapter::Api &api, CKAngelScript *runtime,
+                                    ModContext *context) {
+    for (const char *name : {kExtensionName, kBehaviorTypes}) {
+        CKAngelScriptResult result = {};
+        api.InitResult(&result);
+        const auto status = api.UnregisterEngineExtension(runtime, name, &result);
+        if (status != CKAS_OK && status != CKAS_NOTFOUND) {
+            if (context->GetLogger())
+                context->GetLogger()->Warn("Failed to unregister BML AngelScript bindings: %s",
+                    CKAngelScriptAdapter::FormatResult(status, result).c_str());
+            return false;
+        }
+    }
+    return true;
+}
+
 bool BML_TryRegisterAngelScriptBindings(ModContext *context) {
     if (!context || !context->IsInited() || context->IsAngelScriptExtensionRegistered())
         return false;
@@ -4134,6 +4124,22 @@ bool BML_TryRegisterAngelScriptBindings(ModContext *context) {
         api.InitResult(&result);
     else
         result.Size = sizeof(result);
+    // array<T> specializations retain T's registration group. Register element
+    // types first so methods using their arrays can be removed before them.
+    auto types = extension;
+    types.Name = kBehaviorTypes;
+    types.Register = [](asIScriptEngine *engine, CKAngelScript *, void *, const char **) -> int {
+        return BML::RegisterBehaviorSnapshots(engine) ? asSUCCESS : asERROR;
+    };
+    const auto registered = api.RegisterEngineExtension(angelScript, &types, &result);
+    if (registered != CKAS_OK) {
+        if (context->GetLogger())
+            context->GetLogger()->Warn("Failed to register BML Behavior types: %s",
+                                        CKAngelScriptAdapter::FormatResult(registered, result).c_str());
+        if (timeManager)
+            g_NextRegistrationAttemptTick = now + kRegistrationRetryTicks;
+        return false;
+    }
     const CKAS_STATUS status = api.RegisterEngineExtension(angelScript, &extension, &result);
     if (status == CKAS_OK) {
         ResetAngelScriptUnavailableLog();
@@ -4145,15 +4151,9 @@ bool BML_TryRegisterAngelScriptBindings(ModContext *context) {
         return true;
     }
 
+    context->SetAngelScriptExtensionRegistered(!UnregisterBindingGroups(api, angelScript, context));
+    context->SetAngelScriptBindingsRegistered(false);
     if (status == CKAS_EXECUTIONFAILED) {
-        CKAngelScriptResult unregisterResult = {};
-        if (api.InitResult)
-            api.InitResult(&unregisterResult);
-        else
-            unregisterResult.Size = sizeof(unregisterResult);
-        api.UnregisterEngineExtension(angelScript, kExtensionName, &unregisterResult);
-        context->SetAngelScriptExtensionRegistered(false);
-        context->SetAngelScriptBindingsRegistered(false);
         if (context->GetLogger()) {
             const char *message = !g_LastRegistrationError.empty()
                                       ? g_LastRegistrationError.c_str()
@@ -4294,21 +4294,7 @@ void BML_UnregisterAngelScriptBindings(ModContext *context) {
         if (!ReleaseAngelScriptBindingConsumers(api, angelScript, context))
             return;
 
-        CKAngelScriptResult result = {};
-        if (api.InitResult)
-            api.InitResult(&result);
-        else
-            result.Size = sizeof(result);
-        const CKAS_STATUS status = api.UnregisterEngineExtension(
-            angelScript,
-            kExtensionName,
-            &result);
-        unregistered = status == CKAS_OK;
-        if (!unregistered && context->GetLogger()) {
-            context->GetLogger()->Warn(
-                "Failed to unregister BML AngelScript bindings: %s",
-                CKAngelScriptAdapter::FormatResult(status, result).c_str());
-        }
+        unregistered = UnregisterBindingGroups(api, angelScript, context);
     }
 
     if (!unregistered)

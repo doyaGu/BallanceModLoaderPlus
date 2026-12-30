@@ -15,7 +15,7 @@ class CK2dEntity;
 class CKBehavior;
 class CKContext;
 class CKDataArray;
-class IBML;
+class ModContext;
 class IConfig;
 class ILogger;
 class IProperty;
@@ -42,7 +42,7 @@ public:
     void ApplyConfig();
     bool OnModifyConfig(const char *category, const char *key, IProperty *property);
 
-    void OnLoad(IBML &bml, ILogger &logger,
+    void OnLoad(ModContext &bml, ILogger &logger,
                 const std::wstring &gameDirectory, const std::wstring &loaderDirectory,
                 const std::wstring &tempDirectory);
     void OnUnload();
@@ -76,16 +76,16 @@ private:
     void TryCompleteLoad();
     void CompleteLoadSuccess();
     void CompleteLoadFailure(const char *reason);
-    BML::Behavior::Result<void> RollbackLoad();
+    BML::Result<void> RollbackLoad();
     void ReactivateStartMenu();
-    void InstallLevelLoader();
+    CKDataArray *CurrentLevel() const;
     void RefreshLevelLoader();
     void ResetLevelLoader();
     void ClearLoadMetadata();
     void ReleaseDataShare();
     void ResetScriptBindings();
 
-    IBML *m_BML = nullptr;
+    ModContext *m_BML = nullptr;
     CKContext *m_CKContext = nullptr;
     ILogger *m_Logger = nullptr;
     BML_DataShare *m_DataShare = nullptr;
@@ -95,7 +95,6 @@ private:
 
     MapMenu m_Menu;
     CustomMap::MapStaging m_Staging;
-    BML::Behavior::Session m_Behavior;
     std::unique_ptr<CustomMap::MapCommand> m_Command;
     std::unique_ptr<CustomMap::LevelLoader> m_LevelLoader;
 
@@ -104,8 +103,8 @@ private:
     IProperty *m_MaxDepth = nullptr;
 
     CK2dEntity *m_LevelButton = nullptr;
-    CKBehavior *m_ExitStart = nullptr;
-    CKDataArray *m_CurrentLevel = nullptr;
+    BML::NodeRef m_ExitStart;
+    BML_ObjectRef m_CurrentLevel{};
 };
 
 #endif // BML_CUSTOMMAPS_H

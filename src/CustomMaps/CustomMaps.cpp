@@ -16,7 +16,7 @@
 #include "BML/IConfig.h"
 #include "BML/ILogger.h"
 
-#include "Api/ObjectRefs.h"
+#include "Behavior/World.h"
 #include "CustomMaps/CustomMapLoad.h"
 #include "CustomMaps/LevelLoader.h"
 #include "CustomMaps/MapCatalog.h"
@@ -26,14 +26,13 @@
 #include "PathUtils.h"
 #include "StringUtils.h"
 
-namespace Behavior = BML::Behavior;
 using CustomMap::LevelLoader;
 
 namespace {
 constexpr auto LoadTimeout = std::chrono::seconds(60);
 
 template <class T>
-T *Resolve(ModContext *context, Behavior::ObjectRef reference) {
+T *Resolve(ModContext *context, BML_ObjectRef reference) {
     CKObject *object = context ? context->ObjectRefs().Resolve(reference) : nullptr;
     return object ? T::Cast(object) : nullptr;
 }
@@ -62,7 +61,7 @@ struct CustomMaps::LoadAttempt {
     LevelLoader::Transaction Runtime;
     std::chrono::steady_clock::time_point Started;
 
-    Behavior::Result<void> StartLevel() {
+    BML::Result<void> StartLevel() {
         auto result = Runtime.ClearRoute();
         if (result)
             LevelStarted = true;
@@ -94,19 +93,12 @@ struct CustomMaps::LoadAttempt {
         return ObjectLoaded && LevelStarted;
     }
 
-    Behavior::Result<void> Rollback(CKDataArray *currentLevel) const {
-        Behavior::Result<void> restored;
+    BML::Result<void> Rollback(CKDataArray *currentLevel) {
         try {
-            restored = Runtime.Rollback(currentLevel);
+            return Runtime.Rollback(currentLevel);
         } catch (...) {
-            Behavior::Status status;
-            status.Error = Behavior::Error::NativeError;
-            status.Phase = Behavior::Phase::Binding;
-            status.Message = "An exception interrupted the custom map runtime rollback.";
-            restored = Behavior::Result<void>::Failure(BML_ERROR_FAIL, std::move(status));
+            return BML::Result<void>::Failure(BML_ERROR_FAIL);
         }
-
-        return restored;
     }
 };
 
@@ -159,7 +151,7 @@ bool CustomMaps::OnModifyConfig(const char *category, const char *key, IProperty
     return property == m_LevelNumber && std::strcmp(key ? key : "", "LevelNumber") == 0;
 }
 
-void CustomMaps::OnLoad(IBML &bml, ILogger &logger,
+void CustomMaps::OnLoad(ModContext &bml, ILogger &logger,
                         const std::wstring &gameDirectory, const std::wstring &loaderDirectory,
                         const std::wstring &tempDirectory) {
     m_BML = &bml;
@@ -167,16 +159,6 @@ void CustomMaps::OnLoad(IBML &bml, ILogger &logger,
     m_Logger = &logger;
     m_Staging.Initialize(gameDirectory, tempDirectory);
     m_MapsDirectory = utils::CombinePathW(loaderDirectory, L"Maps");
-    auto behavior = Behavior::Session::Open(reinterpret_cast<uintptr_t>(bml.FindMod("BML")));
-    if (behavior) {
-        m_Behavior = behavior.Take();
-        InstallLevelLoader();
-    } else {
-        m_Logger->Warn("Custom maps cannot use Behavior authoring: %s",
-                       behavior.GetStatus().Message.empty()
-                           ? "could not open the BML session"
-                           : behavior.GetStatus().Message.c_str());
-    }
     ReleaseDataShare();
     m_DataShare = BML_GetDataShare(nullptr);
     if (!m_DataShare)
@@ -192,16 +174,12 @@ void CustomMaps::OnUnload() {
     auto restored = RollbackLoad();
     if (!restored && m_Logger) {
         m_Logger->Error(
-            "Failed to restore the custom map runtime state during unload: %s",
-            restored.GetStatus().Message.empty()
-                ? "the Behavior transaction rollback failed"
-                : restored.GetStatus().Message.c_str());
+            "Failed to restore the custom map runtime state during unload (%d)", restored.Code());
     }
     m_Menu.Shutdown();
     ReleaseDataShare();
 
     ResetScriptBindings();
-    m_Behavior.Reset();
     m_Staging.Shutdown();
     m_MapsDirectory.clear();
     m_Logger = nullptr;
@@ -222,19 +200,11 @@ void CustomMaps::BindMenuEntry() {
 
     m_LevelButton = m_BML->Get2dEntityByName("M_Start_But_01");
     CKBehavior *menuStart = m_BML->GetScriptByName("Menu_Start");
-    m_ExitStart = nullptr;
-    if (menuStart && m_Behavior) {
-        auto menu = m_Behavior.Inspect(menuStart, Behavior::View::Logical);
-        if (menu) {
-            auto exit = menu->Find(Behavior::Named("Exit", 0));
-            if (exit) {
-                m_ExitStart = Resolve<CKBehavior>(
-                    dynamic_cast<ModContext *>(m_BML), exit->Object());
-            }
-        }
-    }
+    auto menu = BML::GraphRuntime::System(m_CKContext).Inspect(m_BML->ObjectRefs().Issue(menuStart));
+    auto exit = menu ? menu->FindUnique("Exit").ValueOr({}) : BML::NodeView{};
+    m_ExitStart = exit.Ref().ValueOr({});
 
-    if ((!m_LevelButton || !m_ExitStart) && m_Logger)
+    if ((!m_LevelButton || !m_ExitStart.IsValid()) && m_Logger)
         m_Logger->Warn("Custom map menu entry is unavailable in the current Menu.nmo");
 }
 
@@ -243,15 +213,16 @@ void CustomMaps::OnLoadScript(CKBehavior *script) {
         return;
 
     if (std::strcmp(script->GetName(), "Gameplay_Ingame") == 0) {
-        m_CurrentLevel = m_BML ? m_BML->GetArrayByName("CurrentLevel") : nullptr;
-        if (!m_CurrentLevel && m_Logger)
+        m_CurrentLevel = m_BML ? m_BML->ObjectRefs().Issue(m_BML->GetArrayByName("CurrentLevel")) : BML_ObjectRef{};
+        if (!CurrentLevel() && m_Logger)
             m_Logger->Warn("Custom map level selection is unavailable: CurrentLevel was not found");
         return;
     }
 
     if (std::strcmp(script->GetName(), "Levelinit_build") == 0 &&
-        m_LevelLoader) {
-        m_LevelLoader->Invalidate();
+        m_BML && m_LevelLoader) {
+        m_LevelLoader->Install(*m_BML, script);
+        RefreshLevelLoader();
     }
 }
 
@@ -279,9 +250,8 @@ void CustomMaps::OnProcess() {
         if (ImGui::Begin("Button_Custom_Maps", nullptr, buttonFlags)) {
             ImGui::SetNextItemShortcut(ImGuiKey_RightArrow, ImGuiInputFlags_RouteGlobal);
             if (Bui::RightButton("Enter_Custom_Maps")) {
-                m_ExitStart->ActivateInput(0);
-                m_ExitStart->Activate();
-                Open();
+                if (m_ExitStart.Activate())
+                    Open();
             }
         }
         ImGui::End();
@@ -298,9 +268,7 @@ void CustomMaps::OnStartLevel() {
     if (m_LoadAttempt) {
         auto finished = m_LoadAttempt->StartLevel();
         if (!finished) {
-            const std::string reason = finished.GetStatus().Message.empty()
-                ? "the custom-level route could not be cleared"
-                : finished.GetStatus().Message;
+            const std::string reason = "the custom-level route could not be cleared";
             CompleteLoadFailure(reason.c_str());
         } else {
             PollLoadResult();
@@ -308,17 +276,14 @@ void CustomMaps::OnStartLevel() {
         }
     }
     m_LevelButton = nullptr;
-    m_ExitStart = nullptr;
+    m_ExitStart = {};
 }
 
 void CustomMaps::OnExitGame() {
     auto restored = RollbackLoad();
     if (!restored && m_Logger) {
         m_Logger->Error(
-            "Failed to restore the custom map runtime state during world teardown: %s",
-            restored.GetStatus().Message.empty()
-                ? "the Behavior transaction rollback failed"
-                : restored.GetStatus().Message.c_str());
+            "Failed to restore the custom map runtime state during world teardown (%d)", restored.Code());
     }
     m_Staging.ReleaseLoaded();
     m_Menu.ResetLoad();
@@ -455,19 +420,13 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
             level = std::uniform_int_distribution<int>(2, 11)(rng);
         }
 
-        auto begun = m_LevelLoader->Begin(m_CurrentLevel);
+        auto begun = m_LevelLoader->Begin(CurrentLevel());
         if (!begun) {
-            error = begun.GetStatus().Message.empty()
-                ? "the level-loader state is unavailable"
-                : begun.GetStatus().Message;
+            error = "the level-loader state is unavailable";
             if (m_Logger) {
                 m_Logger->Error(
-                    "Failed to begin the custom map load transaction: %s",
-                    begun.GetStatus().Message.empty()
-                        ? "the level-loader state is unavailable"
-                        : begun.GetStatus().Message.c_str());
+                    "Failed to begin the custom map load transaction (%d)", begun.Code());
             }
-            m_LevelLoader->Invalidate();
             ClearLoadMetadata();
             m_Staging.Complete(stagedAttempt, CustomMap::StagedMapCompletion::Discarded);
             return false;
@@ -475,17 +434,12 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
         transaction = begun.Take();
 
         stateChanged = true;
-        auto staged = transaction.Stage(filename, level, m_CurrentLevel);
+        auto staged = transaction.Stage(filename, level, CurrentLevel());
         if (!staged) {
-            error = staged.GetStatus().Message.empty()
-                ? "the level-loader transaction was rejected"
-                : staged.GetStatus().Message;
+            error = "the level-loader transaction was rejected";
             if (m_Logger) {
                 m_Logger->Error(
-                    "Failed to prepare the custom map runtime state: %s",
-                    staged.GetStatus().Message.empty()
-                        ? "the level-loader transaction was rejected"
-                        : staged.GetStatus().Message.c_str());
+                    "Failed to prepare the custom map runtime state (%d)", staged.Code());
             }
         } else if (!PublishLoadMetadata(progress->SourcePath())) {
             error = "could not publish custom map load metadata";
@@ -494,14 +448,11 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
         }
 
         if (!error.empty()) {
-            auto restored = transaction.Rollback(m_CurrentLevel);
+            auto restored = transaction.Rollback(CurrentLevel());
             stateChanged = !restored;
             if (!restored && m_Logger) {
                 m_Logger->Error(
-                    "Failed to restore the custom map runtime state: %s",
-                    restored.GetStatus().Message.empty()
-                        ? "the rollback was rejected"
-                        : restored.GetStatus().Message.c_str());
+                    "Failed to restore the custom map runtime state (%d)", restored.Code());
             }
             ClearLoadMetadata();
             m_Staging.Complete(
@@ -533,8 +484,11 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
         messageManager->SendMessageSingle(loadLevel, currentScene);
         messageManager->SendMessageSingle(loadMenu, allSound);
         blackScreen->Show(CKHIDE);
-        m_ExitStart->ActivateInput(0);
-        m_ExitStart->Activate();
+        if (!m_ExitStart.Activate()) {
+            error = "cannot activate the menu exit";
+            CompleteLoadFailure(error.c_str());
+            return false;
+        }
         return true;
     } catch (const std::exception &exception) {
         error = exception.what();
@@ -551,14 +505,11 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
         CompleteLoadFailure("an exception interrupted the load dispatch");
     } else if (stateChanged) {
         try {
-            auto restored = transaction.Rollback(m_CurrentLevel);
+            auto restored = transaction.Rollback(CurrentLevel());
             stateChanged = !restored;
             if (!restored && m_Logger) {
                 m_Logger->Error(
-                    "Failed to restore the custom map runtime state: %s",
-                    restored.GetStatus().Message.empty()
-                        ? "the rollback was rejected"
-                        : restored.GetStatus().Message.c_str());
+                    "Failed to restore the custom map runtime state (%d)", restored.Code());
             }
         } catch (...) {
         }
@@ -576,8 +527,8 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
 
 bool CustomMaps::IsRuntimeReady() const {
     return m_BML && m_CKContext && m_DataShare && m_LevelNumber &&
-           m_LevelLoader && m_LevelLoader->IsReady() && m_CurrentLevel &&
-           m_LevelButton && m_ExitStart;
+           m_LevelLoader && m_LevelLoader->IsReady() && CurrentLevel() &&
+           m_LevelButton && m_ExitStart.IsValid();
 }
 
 bool CustomMaps::PublishLoadMetadata(const std::string &sourcePath) {
@@ -590,7 +541,7 @@ std::shared_ptr<CustomMapLoad::ObjectLoadProgress> CustomMaps::ClaimObjectLoad(
     CKBehavior &node, std::string_view filename) {
     if (!m_LoadAttempt)
         return {};
-    auto *expected = Resolve<CKBehavior>(dynamic_cast<ModContext *>(m_BML),
+    auto *expected = Resolve<CKBehavior>(m_BML,
                                          m_LoadAttempt->Runtime.LoadNode());
     auto progress = m_LoadAttempt->ObjectLoad;
     return progress->Claim(expected == &node, filename) ? progress : nullptr;
@@ -666,10 +617,7 @@ void CustomMaps::CompleteLoadFailure(const char *reason) {
             reason ? reason : "unknown failure");
         if (!restored) {
             m_Logger->Error(
-                "Failed to restore the custom map runtime state: %s",
-                restored.GetStatus().Message.empty()
-                    ? "the Behavior transaction rollback failed"
-                    : restored.GetStatus().Message.c_str());
+                "Failed to restore the custom map runtime state (%d)", restored.Code());
         }
     }
 
@@ -681,12 +629,12 @@ void CustomMaps::CompleteLoadFailure(const char *reason) {
     }
 }
 
-Behavior::Result<void> CustomMaps::RollbackLoad() {
+BML::Result<void> CustomMaps::RollbackLoad() {
     if (!m_LoadAttempt)
-        return Behavior::Result<void>::Success();
+        return BML::Result<void>::Success();
 
     const std::uint64_t attempt = m_LoadAttempt->Id;
-    auto restored = m_LoadAttempt->Rollback(m_CurrentLevel);
+    auto restored = m_LoadAttempt->Rollback(CurrentLevel());
     m_LoadAttempt.reset();
     if (!m_Staging.Complete(
             attempt, restored ? CustomMap::StagedMapCompletion::Discarded :
@@ -701,63 +649,31 @@ Behavior::Result<void> CustomMaps::RollbackLoad() {
 
 void CustomMaps::ReactivateStartMenu() {
     CKBehavior *menuStart = m_BML ? m_BML->GetScriptByName("Menu_Start") : nullptr;
-    CKScene *scene = m_CKContext ? m_CKContext->GetCurrentScene() : nullptr;
-    if (menuStart && scene) {
-        scene->Activate(menuStart, true);
-    } else if (m_Logger) {
+    auto b = BML::GraphRuntime::System(m_CKContext);
+    auto menu = b.Inspect(menuStart ? m_BML->ObjectRefs().Issue(menuStart) : BML_ObjectRef{});
+    if ((!menu || !menu->Ref().ValueOr({}).ActivateSceneReset()) && m_Logger) {
         m_Logger->Error("Failed to reactivate Menu_Start after a custom map load failure");
     }
 }
 
-void CustomMaps::InstallLevelLoader() {
-    if (!m_Behavior || !m_LevelLoader) {
-        if (m_Logger)
-            m_Logger->Error("Custom map script patch requires Behavior authoring");
-        return;
-    }
-
-    auto installed = m_LevelLoader->Install(m_Behavior);
-    if (!installed) {
-        if (m_Logger)
-            m_Logger->Error("Failed to install the custom map level loader plan: %s",
-                            installed.GetStatus().Message.empty()
-                                ? "Behavior Plan creation failed"
-                                : installed.GetStatus().Message.c_str());
-    }
-}
-
 void CustomMaps::RefreshLevelLoader() {
-    if (!m_LevelLoader || m_LevelLoader->IsReady())
+    if (!m_LevelLoader)
         return;
-
-    auto refreshed = m_LevelLoader->Refresh();
-    if (m_LevelLoader->IsRetiring())
-        return;
-    if (refreshed || refreshed.Code() == BML_ERROR_BUSY)
-        return;
-
-    if (m_Logger) {
-        m_Logger->Error(
-            "The custom map level loader could not be bound: %s",
-            refreshed.GetStatus().Message.empty()
-                ? "the Behavior Plan instance is unavailable"
-                : refreshed.GetStatus().Message.c_str());
-    }
-    ResetLevelLoader();
+    auto result = m_LevelLoader->Refresh();
+    if (!result && result.Code() != BML_ERROR_BUSY && m_Logger)
+        m_Logger->Error("Cannot install custom map script patch (%d)", result.Code());
 }
 
 void CustomMaps::ResetLevelLoader() {
     if (!m_LevelLoader)
         return;
-
     auto closed = m_LevelLoader->Close();
-    if (!closed && closed.Code() != BML_ERROR_BUSY && m_Logger) {
-        m_Logger->Error(
-            "Failed to restore the custom map level loader plan: %s",
-            closed.GetStatus().Message.empty()
-                ? "Behavior Plan close failed"
-                : closed.GetStatus().Message.c_str());
-    }
+    if (!closed && m_Logger)
+        m_Logger->Error("Cannot restore custom map script patch (%d)", closed.Code());
+}
+
+CKDataArray *CustomMaps::CurrentLevel() const {
+    return Resolve<CKDataArray>(m_BML, m_CurrentLevel);
 }
 
 void CustomMaps::ClearLoadMetadata() {
@@ -778,6 +694,6 @@ void CustomMaps::ReleaseDataShare() {
 void CustomMaps::ResetScriptBindings() {
     ResetLevelLoader();
     m_LevelButton = nullptr;
-    m_ExitStart = nullptr;
-    m_CurrentLevel = nullptr;
+    m_ExitStart = {};
+    m_CurrentLevel = {};
 }

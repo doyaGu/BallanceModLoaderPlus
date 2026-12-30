@@ -1,31 +1,37 @@
 #include <cstdio>
-#include <functional>
-#include <memory>
+#include <cstring>
+#include <string>
 #include <stdexcept>
 #include <string_view>
-#include <utility>
 
 #include "CKAll.h"
-#include "Behavior/CKEdit.h"
-#include "Behavior/Graph.h"
-#include "Behavior/Runtime.h"
-#include "Behavior/Sessions.h"
+#include "Loader/ModContext.h"
+
+extern "C" int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out) {
+    *out = nullptr;
+    if (std::strcmp(id, BML_BEHAVIOR_INTERFACE_ID))
+        return BML_ERROR_NOT_FOUND;
+    if (major != BML_BEHAVIOR_INTERFACE_MAJOR)
+        return BML_ERROR_VERSION_MISMATCH;
+    *out = &BML::BehaviorRuntime::Calls();
+    return BML_OK;
+}
 
 namespace {
 
-using namespace BML::Behavior::Internal;
-
 const CKGUID kPrototype(0x70102341, 0x31004177);
 bool g_SwapPins = false;
-std::function<void(CKBehavior *)> g_OnCreate;
+constexpr BML::Guid kBlock{0x70102341, 0x31004177};
 
 void Require(bool ok, const char *message) {
     if (!ok)
         throw std::runtime_error(message);
 }
 
-void Check(const Status &status) {
-    Require(static_cast<bool>(status), status.Message.c_str());
+template <class T> T Take(BML::Result<T> result, const char *name) {
+    if (!result)
+        throw std::runtime_error(std::string(name) + ": " + std::to_string(result.Code()));
+    return result.Take();
 }
 
 int Read(CKParameter *parameter) {
@@ -41,11 +47,11 @@ void Write(CKParameter *parameter, int value) {
 int Run(const CKBehaviorContext &) { return CKBR_OK; }
 
 int Callback(const CKBehaviorContext &context) {
-    if (g_OnCreate && context.CallbackMessage == CKM_BEHAVIORCREATE &&
-        context.Behavior->GetInputParameter(0)->GetRealSource()) {
-        auto callback = std::move(g_OnCreate);
-        g_OnCreate = {};
-        callback(context.Behavior);
+    if (context.CallbackMessage == CKM_BEHAVIORSETTINGSEDITED) {
+        CKBOOL floating = FALSE;
+        context.Behavior->GetLocalParameterValue(0, &floating);
+        if (floating)
+            context.Behavior->GetInputParameter(0)->SetGUID(CKPGUID_FLOAT, FALSE);
     }
     if (g_SwapPins && context.CallbackMessage == CKM_BEHAVIOREDITED) {
         g_SwapPins = false;
@@ -60,10 +66,11 @@ CKERROR Prototype(CKBehaviorPrototype **out) {
     (*out)->DeclareInput("In");
     (*out)->DeclareInParameter("Value", CKPGUID_INT, "7");
     (*out)->DeclareInParameter("Other", CKPGUID_INT, "9");
+    (*out)->DeclareSetting("Floating", CKPGUID_BOOL, "FALSE");
     (*out)->SetBehaviorFlags(static_cast<CK_BEHAVIOR_FLAGS>(
         CKBEHAVIOR_VARIABLEPARAMETERINPUTS | CKBEHAVIOR_VARIABLEINPUTS));
     (*out)->SetFunction(Run);
-    (*out)->SetBehaviorCallbackFct(Callback, CKCB_BEHAVIORCREATE | CKCB_BEHAVIOREDITED);
+    (*out)->SetBehaviorCallbackFct(Callback, CKCB_BEHAVIORSETTINGSEDITED | CKCB_BEHAVIOREDITED);
     return CK_OK;
 }
 
@@ -87,25 +94,33 @@ CKPluginInfo *Info(int) {
     return &info;
 }
 
-ObjectRef Issue(const void *object) {
-    return object ? ObjectRef{1, static_cast<CKObject *>(const_cast<void *>(object))->GetID(), 1}
-                  : ObjectRef{};
-}
-
 struct Fixture {
-    CKContext *Context;
-    Runtime BehaviorRuntime;
+    ModContext host;
+    BML::BehaviorService service;
     CKBehavior *Graph;
-    std::unique_ptr<GraphSource> Graphs;
-    CKEdit Editor;
 
     explicit Fixture(CKContext *context)
-        : Context(context), BehaviorRuntime(context, Issue),
-          Graph(CKBehavior::Cast(context->CreateObject(CKCID_BEHAVIOR, "Test graph"))),
-          Graphs(MakeCKGraphSource(context, BehaviorRuntime, Issue)),
-          Editor(context, BehaviorRuntime, nullptr, *Graphs) {
+        : host(context), service(BML::Context(uint64_t{1}).Behavior()),
+          Graph(CKBehavior::Cast(context->CreateObject(CKCID_BEHAVIOR, "Test graph"))) {
         Require(Graph != nullptr, "create graph");
         Graph->UseGraph();
+        currentHost = &host;
+        host.owners.insert(1);
+    }
+
+    ~Fixture() {
+        host.ResetVirtoolsWorld();
+        currentHost = nullptr;
+    }
+
+    BML::GraphSnapshot Inspect() {
+        return Take(service.Inspect(host.ObjectRefs().Issue(Graph)), "inspect");
+    }
+
+    BML::Patch Add(const BML::Block &block) {
+        auto edit = Inspect().Edit();
+        edit.Add(block);
+        return Take(service.Commit(edit), "add");
     }
 };
 
@@ -118,35 +133,33 @@ void Values(Fixture &fixture, bool conflict, bool overlap) {
     Write(destination, 99);
     Require(source->AddDestination(relay) == CK_OK, "source destination");
     Require(relay->AddDestination(destination) == CK_OK, "relay destination");
-    // A diamond must snapshot the destination only once.
     Require(source->AddDestination(destination) == CK_OK, "diamond destination");
-    Ops edit;
-    Check(fixture.Editor.Begin(fixture.Graph, {"regression", "set"}, edit));
-    edit.Set(edit.Graph().Pout(0), Value::From(CKPGUID_INT, 20));
-    if (overlap)
-        edit.Set(edit.Graph().Local(0), Value::From(CKPGUID_INT, 40));
-    Patch patch;
-    const Status applied = fixture.Editor.Apply(edit, patch);
-    if (overlap) {
-        Require(applied.Code == Error::SourceConflict, "overlapping propagated writes must conflict");
-        Require(Read(source) == 10 && Read(relay) == 30 && Read(destination) == 99,
-                "failed overlapping Set changed values");
-        return;
-    }
-    Check(applied);
-    Require(Read(source) == 20 && Read(relay) == 20 && Read(destination) == 20,
-            "Set did not propagate");
+    Write(source, 10);
+    Require(Read(relay) == 10 && Read(destination) == 10, "native diamond propagation");
+    Write(relay, 30);
+    Write(destination, 99);
+    auto graph = fixture.Inspect();
+    auto edit = graph.Edit();
+    // A patch edits only the specified storage. CK propagation is kept for
+    // normal execution and must not leak into the transaction or its undo.
+    edit.Set(graph.Local(0), overlap ? 40 : 20);
+    if (!overlap)
+        edit.Set(graph.Pout(1), 20);
+    edit.Set(graph.Pout(0), 20);
+    auto patch = Take(fixture.service.Commit(edit), "apply values");
+    Require(Read(source) == 20 && Read(relay) == (overlap ? 30 : 20) &&
+            Read(destination) == (overlap ? 40 : 20), "patch propagated through the diamond");
     auto *later = fixture.Graph->CreateLocalParameter("Later destination", CKPGUID_INT);
     Write(later, 123);
     Require(source->AddDestination(later) == CK_OK, "late destination");
     if (conflict)
         Write(destination, 77);
-    const Status closed = fixture.Editor.Close(patch);
+    const auto closed = patch.Close();
     if (conflict) {
-        Require(closed.Code == Error::RevertConflict, "changed destination must conflict");
+        Require(closed.Code() == BML_ERROR_ROLLBACK_CONFLICT, "changed destination must conflict");
         Require(Read(destination) == 77, "Close overwrote an external destination value");
     } else {
-        Check(closed);
+        Require(bool(closed), "close values");
         Require(Read(destination) == 99, "Close lost original destination value");
     }
     Require(Read(source) == 10 && Read(relay) == 30, "Close lost original Pout values");
@@ -157,132 +170,107 @@ void Values(Fixture &fixture, bool conflict, bool overlap) {
             "Close changed destination relations or their order");
     if (conflict) {
         Write(destination, 20);
-        Check(fixture.Editor.Close(patch));
+        Require(bool(patch.Close()), "retry");
         Require(Read(destination) == 99 && Read(source) == 10 && Read(relay) == 30,
                 "retry did not restore the conflicted destination independently");
     }
 }
 
 void StaleSlot(Fixture &fixture, bool bind) {
-    Sessions sessions(fixture.BehaviorRuntime, nullptr,
-        MakeCKGraphSource(fixture.Context, fixture.BehaviorRuntime, Issue));
-    Require(sessions.RegisterOwner("regression") != 0, "register owner");
-    std::uintptr_t session = 0;
-    Check(sessions.OpenSession("regression", session));
-    auto run = sessions.Attach(session, fixture.Graph, BlockSpec(kPrototype));
-    Check(run.Result);
-    Layout before;
-    Check(sessions.ReadLiveLayout(run.Id, before));
-    auto *native = sessions.Block(run.Id);
-    Ops edit;
-    Check(fixture.Editor.Begin(fixture.Graph, {"regression", "layout"}, edit));
-    Node node;
-    Check(fixture.Editor.Use(edit, native, node));
-    edit.AppendIn(node, "Extra");
+    auto original = fixture.Add(BML::Block(kBlock).Pin(0, 7).Pin(1, 9));
+    auto graph = fixture.Inspect();
+    auto node = graph.Nodes().at(0);
+    auto before = Take(node.Pin(0).Ref(), "before");
+    Require(before.Get<int>().ValueOr(-1) == 7, "initial input");
+    auto refresh = graph.Edit();
+    refresh.Refresh(node);
     g_SwapPins = true;
-    Patch patch;
-    Check(fixture.Editor.Apply(edit, patch));
-    auto *source = fixture.Graph->CreateLocalParameter("Bind source", CKPGUID_INT);
-    Write(source, 55);
-    std::uint64_t generation = 0;
-    const auto set = [&](std::uint64_t expected) {
-        return bind
-            ? sessions.Bind(run.Id, expected, Slot::At(SlotKind::InputParameter, 0),
-                fixture.Graph, 0, Slot::At(SlotKind::Local, 0),
-                Parameter::BindingKind::Direct, generation)
-            : sessions.Set(run.Id, expected, Slot::At(SlotKind::InputParameter, 0),
-                Value::From(CKPGUID_INT, 55), generation);
-    };
-    Require(set(before.Generation).Code == Error::StaleLayout,
-            "old run Slot accepted after graph EDITED rearranged Pins");
-    Require(Read(native->GetInputParameter(0)->GetRealSource()) == 9,
-            "stale Slot retargeted another Pin");
-    Layout after;
-    Check(sessions.ReadLiveLayout(run.Id, after));
-    Require(after.Generation != before.Generation, "live layout generation did not advance");
-    Check(set(after.Generation));
-    Require(Read(native->GetInputParameter(0)->GetRealSource()) == 55,
-            "fresh Slot failed to address current Pin");
-    Layout stable;
-    Check(sessions.ReadLiveLayout(run.Id, stable));
-    Require(stable.Generation == after.Generation, "value or binding changed layout generation");
-    Check(fixture.Editor.Close(patch));
-    Require(set(stable.Generation).Code == Error::StaleLayout,
-            "Slot survived Patch teardown EDITED");
-}
-
-void PinType(Fixture &fixture, bool shared) {
-    BlockSpec spec(kPrototype);
-    spec.PinType(Slot::At(SlotKind::InputParameter, 0), CKPGUID_FLOAT);
-    auto detached = fixture.BehaviorRuntime.Instantiate(nullptr, spec);
-    Check(detached.Detail);
-    CKParameter *previous = nullptr;
-    CreateResult consumer;
-    if (shared) {
-        consumer = fixture.BehaviorRuntime.Instantiate(nullptr, BlockSpec(kPrototype));
-        Check(consumer.Detail);
-        g_OnCreate = [&](CKBehavior *behavior) {
-            previous = behavior->GetInputParameter(0)->GetRealSource();
-            Check(fixture.BehaviorRuntime.SetInput(consumer.Handle, Slot::At(SlotKind::InputParameter, 0),
-                                         Parameter::Binding::Direct(previous)));
-        };
-    }
-    auto attached = fixture.BehaviorRuntime.AttachToGraph(fixture.Graph, spec);
-    Check(attached.Detail);
-    auto *pin = attached.Handle.Get()->GetInputParameter(0);
-    if (shared) {
-        Require(previous && previous->GetGUID() == CKPGUID_INT && Read(previous) == 7,
-                "PinType changed a source still used by another Run");
-    }
-    Require(detached.Handle.Get()->GetInputParameter(0)->GetRealSource()->GetGUID() == CKPGUID_FLOAT,
-            "detached default source type differs from Pin");
-    Require(pin->GetGUID() == CKPGUID_FLOAT && pin->GetRealSource() &&
-            pin->GetRealSource()->GetGUID() == CKPGUID_FLOAT,
-            "graph default source type differs from Pin");
+    auto layout = Take(fixture.service.Commit(refresh), "refresh");
+    Require(!before.IsValid() && !before.Set(55), "stale input reference");
+    auto now = fixture.Inspect();
+    auto input = now.Nodes().at(0).Pin(0);
+    auto fresh = Take(input.Ref(), "fresh");
+    Require(fresh.Get<int>().ValueOr(-1) == 9, "swapped input changed");
+    auto change = now.Edit();
+    change.Disconnect(input);
+    if (bind)
+        change.BindTo(change.AddLocal("Source", 55), input);
+    else
+        change.Set(input, 55);
+    auto patch = Take(fixture.service.Commit(change), "change input");
+    Require(!fresh.IsValid(), "input reference followed a replacement source");
+    auto current = Take(fixture.Inspect().Nodes().at(0).Pin(0).Ref(), "changed source");
+    Require(current.Get<int>().ValueOr(-1) == 55, "new pin source not installed");
+    Require(bool(patch.Close()), "close input");
+    Require(!current.IsValid(), "reference followed a restored source");
+    auto restored = Take(fixture.Inspect().Nodes().at(0).Pin(0).Ref(), "restored input");
+    Require(restored.Get<int>().ValueOr(-1) == 9, "input not restored");
+    g_SwapPins = true;
+    Require(bool(layout.Close()), "close layout");
+    Require(!restored.IsValid() && !restored.Set(45), "reference survived EDITED reorder on close");
 }
 
 void ValueOnlyEdit(Fixture &fixture) {
-    auto run = fixture.BehaviorRuntime.AttachToGraph(fixture.Graph, BlockSpec(kPrototype));
-    Check(run.Detail);
-    CKBehavior *block = run.Handle.Get();
-    const auto generation = run.Handle.LayoutGeneration();
-    NativeRef reference;
-    Check(fixture.Graphs->Refer(block, reference));
-    Layout before;
-    Check(fixture.Graphs->ReadLayout(reference, before));
-    Ops edit;
-    Check(fixture.Editor.Begin(fixture.Graph, {"regression", "value-only"}, edit));
-    Node node;
-    Check(fixture.Editor.Use(edit, block, node));
-    edit.Bind(node.Pin(0), Value::From(CKPGUID_INT, 23));
-    Patch patch;
-    Check(fixture.Editor.Apply(edit, patch));
-    Layout after;
-    Check(fixture.Graphs->ReadLayout(reference, after));
-    Require(run.Handle.LayoutGeneration() == generation && after.Generation == before.Generation,
-            "value-only EDITED invalidated Run Slots or graph Ports");
-    Require(Read(block->GetInputParameter(0)->GetRealSource()) == 23, "Bind did not change value");
-    Check(fixture.Editor.Close(patch));
-    Check(fixture.Graphs->ReadLayout(reference, after));
-    Require(run.Handle.LayoutGeneration() == generation && after.Generation == before.Generation,
-            "value-only teardown invalidated Run Slots or graph Ports");
-    Require(Read(block->GetInputParameter(0)->GetRealSource()) == 7, "Close did not restore source");
+    auto *source = fixture.Graph->CreateLocalParameter("Source", CKPGUID_INT);
+    Write(source, 7);
+    auto initial = fixture.Inspect();
+    auto add = initial.Edit();
+    auto node = add.Add(BML::Block(kBlock));
+    add.BindTo(initial.Local(0), node.Pin(0));
+    auto original = Take(fixture.service.Commit(add), "bind initial source");
+    auto graph = fixture.Inspect();
+    auto input = graph.Nodes().at(0).Pin(0);
+    auto ref = Take(input.Ref(), "value input");
+    auto edit = graph.Edit();
+    edit.Set(graph.Local(0), 23);
+    auto patch = Take(fixture.service.Commit(edit), "change value");
+    Require(ref.Get<int>().ValueOr(-1) == 23, "value-only edit invalidated port");
+    Require(bool(patch.Close()), "close value");
+    Require(ref.Get<int>().ValueOr(-1) == 7, "value-only close invalidated port");
+}
+
+void PinType(Fixture &fixture, bool shared) {
+    BML::Block block(kBlock);
+    block.Setting(0, true).Refresh().Pin(0, 1.5f);
+    auto detached = Take(fixture.service.Spawn(block), "spawn typed");
+    Require(detached.Pin(0).Get<float>().ValueOr(-1) == 1.5f, "detached pin type");
+    auto *source = fixture.Graph->CreateLocalParameter("Shared", CKPGUID_INT);
+    Write(source, 7);
+    auto patch = fixture.Add(block);
+    auto *native = fixture.Graph->GetSubBehavior(0);
+    auto *pin = native->GetInputParameter(0);
+    Require(pin->GetGUID() == CKPGUID_FLOAT && pin->GetRealSource() &&
+            pin->GetRealSource()->GetGUID() == CKPGUID_FLOAT, "graph pin source type");
+    if (shared) {
+        auto graph = fixture.Inspect();
+        auto share = graph.Edit();
+        auto first = graph.Nodes().at(0).Pin(1);
+        auto second = share.Add(block);
+        share.Disconnect(first);
+        share.BindTo(graph.Local(0), first);
+        share.BindTo(graph.Local(0), second.Pin(1));
+        auto both = Take(fixture.service.Commit(share), "share source");
+        auto data = Take(both.Resolve(second), "shared node");
+        Require(source->GetGUID() == CKPGUID_INT && Read(source) == 7 &&
+                native->GetInputParameter(1)->GetRealSource() == source &&
+                data.Pin(1).Get<int>().ValueOr(-1) == 7, "shared source changed");
+        Write(source, 12);
+        Require(data.Pin(1).Get<int>().ValueOr(-1) == 12 &&
+                Read(native->GetInputParameter(1)->GetRealSource()) == 12, "source not shared");
+    }
 }
 
 void ForeignPinSource(Fixture &fixture) {
-    auto *source = fixture.Graph->CreateLocalParameter("Foreign source", CKPGUID_INT);
+    auto *source = fixture.Graph->CreateLocalParameter("Foreign", CKPGUID_INT);
     Write(source, 42);
-    g_OnCreate = [&](CKBehavior *behavior) {
-        Require(behavior->GetInputParameter(0)->SetDirectSource(source) == CK_OK,
-                "bind foreign source in CREATE");
-    };
-    BlockSpec spec(kPrototype);
-    spec.PinType(Slot::At(SlotKind::InputParameter, 0), CKPGUID_FLOAT);
-    auto attached = fixture.BehaviorRuntime.AttachToGraph(fixture.Graph, spec);
-    Require(attached.Detail.Code == Error::TypeMismatch,
-            "PinType accepted an incompatible foreign source");
-    Require(source->GetGUID() == CKPGUID_INT && Read(source) == 42,
-            "PinType mutated a foreign source");
+    auto graph = fixture.Inspect();
+    auto edit = graph.Edit();
+    auto node = edit.Add(BML::Block(kBlock).Setting(0, true).Refresh());
+    edit.BindTo(graph.Local(0), node.Pin(0));
+    Require(fixture.service.Commit(edit).Code() == BML_ERROR_TYPE_MISMATCH,
+            "incompatible foreign source accepted");
+    Require(source->GetGUID() == CKPGUID_INT && Read(source) == 42 &&
+            fixture.Graph->GetSubBehaviorCount() == 0, "failed bind mutated foreign graph");
 }
 
 } // namespace

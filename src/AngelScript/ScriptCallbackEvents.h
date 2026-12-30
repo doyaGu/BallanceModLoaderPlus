@@ -6,6 +6,7 @@
 
 #include "BML/ICommand.h"
 #include "BML/IMod.h"
+#include "BML/Types.h"
 
 namespace BML {
 
@@ -125,11 +126,13 @@ public:
     std::string GetFilename() const;
     int GetScriptId() const { return m_ScriptId; }
     CKBehavior *BorrowScript() const;
+    BML_ObjectRef ScriptRef() const { return m_ScriptRef; }
 
 private:
     CKContext *m_Context = nullptr;
     std::string m_Filename;
     CK_ID m_ScriptId = 0;
+    BML_ObjectRef m_ScriptRef{};
 };
 
 class ScriptCommandEventView {
