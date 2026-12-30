@@ -135,10 +135,10 @@ struct Block {
 
     template <class T> bool Pin(int i, const T &v) { return Set(Pin(i), v); }
 
-    bool Text(int i, const char *value, CKGUID type = CKPGUID_STRING) {
+    bool Text(int i, const char *value) {
         auto *p = Pin(i);
-        auto text = NativeText(value);
-        return p && p->GetGUID() == type && p->SetStringValue(text.data()) == CK_OK;
+        return p && p->GetGUID() == CKPGUID_STRING &&
+               p->SetStringValue(const_cast<char *>(value)) == CK_OK;
     }
 
     CKParameter *Setting(int i) { return FindSetting(bb, i); }

@@ -76,18 +76,12 @@ BML::BB::ImpulseOptions MakeForceOptions(
     return definition;
 }
 
-BML::BB::LoadOptions MakeObjectLoadOptions(
+BML::NamedBlocks::LoadOptions MakeObjectLoadOptions(
     const char *file, const char *masterName, CK_CLASSID filter,
-    CKBOOL addToScene, CKBOOL reuseMeshes, CKBOOL reuseMaterials, CKBOOL dynamic) {
-    BML::BB::LoadOptions definition;
-    definition.File = file ? file : "";
-    definition.MasterName = masterName ? masterName : "";
-    definition.FilterClass = filter;
-    definition.AddToScene = addToScene;
-    definition.ReuseMeshes = reuseMeshes;
-    definition.ReuseMaterials = reuseMaterials;
-    definition.Dynamic = dynamic;
-    return definition;
+    CKBOOL addToScene, CKBOOL reuseMeshes, CKBOOL reuseMaterials, CKBOOL dynamic,
+    bool rename = false) {
+    return {file ? file : "", masterName ? masterName : "", filter, !!addToScene,
+            !!reuseMeshes, !!reuseMaterials, !!dynamic, rename};
 }
 
 } // namespace
@@ -178,8 +172,7 @@ std::pair<XObjectArray *, CKObject *> ObjectLoad(const char *file, bool rename, 
     auto *adapter = GetAdapter(context);
     return adapter
         ? adapter->LoadObjects(MakeObjectLoadOptions(file, mastername, filter,
-                                                    addToScene, reuseMesh, reuseMtl, dynamic),
-                               rename)
+                                                    addToScene, reuseMesh, reuseMtl, dynamic, rename))
         : std::make_pair(nullptr, nullptr);
 }
 

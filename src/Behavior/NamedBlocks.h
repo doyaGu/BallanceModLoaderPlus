@@ -13,8 +13,16 @@ struct LoadOptions {
     const char *File, *MasterName;
     int32_t FilterClass;
     uint32_t AddToScene, ReuseMeshes, ReuseMaterials, Dynamic, Rename;
+
+    template <class Node> bool BindInputs(Node &node) const {
+        return node.Text(0, File) && node.Text(1, MasterName) && node.Pin(2, FilterClass) &&
+               node.Pin(3, AddToScene) && node.Pin(4, ReuseMeshes) && node.Pin(5, ReuseMaterials);
+    }
 };
 
+struct Block;
+// Inputs use CK-native text. The block owns the returned array.
+int ExecuteLoad(Block &block, const LoadOptions &options, XObjectArray *&objects, CKObject *&master);
 
 using Visitor = int(BML_CDECL *)(void *, BML_ObjectRef, const BML_ObjectRef *, size_t);
 int SetForce(BML_ModContextHandle owner, CK3dEntity *target, const Force *options);

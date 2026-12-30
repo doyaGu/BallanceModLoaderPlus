@@ -49,7 +49,6 @@
 #include "ScriptTimerService.h"
 #include "UI/GameFontCatalog.h"
 #include "Behavior/World.h"
-#include "BML/BB/Objects.hpp"
 #include "BML/BB/Physics.hpp"
 #include "UI/Overlay.h"
 
@@ -1246,15 +1245,9 @@ static BMLAS_ObjectLoadResult *BMLAS_CK_LoadObject(const BMLAS_ObjectLoadOptions
     if (!RequireLoadedContext(ctx))
         return BMLAS_CreateObjectLoadResult(nullptr, false, 0, {});
 
-    BML::BB::LoadOptions definition;
-    definition.File = options.File;
-    definition.MasterName = options.MasterName;
-    definition.FilterClass = static_cast<CK_CLASSID>(options.FilterClass);
-    definition.AddToScene = options.AddToScene ? TRUE : FALSE;
-    definition.ReuseMeshes = options.ReuseMeshes ? TRUE : FALSE;
-    definition.ReuseMaterials = options.ReuseMaterials ? TRUE : FALSE;
-    definition.Dynamic = options.Dynamic ? TRUE : FALSE;
-    const auto [loaded, master] = ctx->ExecuteBB().LoadObjects(definition, options.Rename);
+    const auto [loaded, master] = ctx->ExecuteBB().LoadObjects({
+        options.File.c_str(), options.MasterName.c_str(), static_cast<CK_CLASSID>(options.FilterClass),
+        options.AddToScene, options.ReuseMeshes, options.ReuseMaterials, options.Dynamic, options.Rename});
     std::vector<CK_ID> objects;
     if (loaded)
         objects.assign(loaded->Begin(), loaded->End());

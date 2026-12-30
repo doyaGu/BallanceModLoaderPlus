@@ -1,7 +1,6 @@
 #include "Api/ExecuteBBAdapter.h"
 
 #include "Behavior/Detached.h"
-#include "Behavior/NamedBlocks.h"
 #include "Behavior/World.h"
 #include "BML/Guids/Interface.h"
 #include "BML/Guids/Logics.h"
@@ -113,7 +112,7 @@ void ExecuteBBAdapter::Reset() {
 }
 
 std::pair<XObjectArray *, CKObject *> ExecuteBBAdapter::LoadObjects(
-    const BB::LoadOptions &o, bool rename) {
+    const NamedBlocks::LoadOptions &o) {
     ModContextLease host;
     if (!host || !host->IsMainThread() || !m_Context || GraphRuntime::Editing())
         return {};
@@ -121,23 +120,11 @@ std::pair<XObjectArray *, CKObject *> ExecuteBBAdapter::LoadObjects(
     // Keep the original CK array and master object until the next load. A
     // value snapshot could select a different master when the filter is broad.
     auto load = std::make_unique<NamedBlocks::Block>(m_Context, host->LoaderContextHandle());
-    auto settings = [&] { return load->Set(load->Setting(0), CKBOOL(o.Dynamic)); };
-    // ExecuteBB historically accepts CK-native bytes, including ANSI paths.
-    auto text = [&](int i, const std::string &value) {
-        auto *pin = load->Pin(i);
-        return pin && pin->GetGUID() == CKPGUID_STRING &&
-               pin->SetStringValue(const_cast<char *>(value.c_str())) == CK_OK;
-    };
-    if (!load->Create(VT_NARRATIVES_OBJECTLOAD, nullptr, settings, true) ||
-        !text(0, o.File) || !text(1, o.MasterName) ||
-        !load->Pin(2, o.FilterClass) || !load->Pin(3, CKBOOL(o.AddToScene)) ||
-        !load->Pin(4, CKBOOL(o.ReuseMeshes)) || !load->Pin(5, CKBOOL(o.ReuseMaterials)) ||
-        load->Start(0) || load->pending || load->bb->GetOutputParameterCount() < 2)
+    XObjectArray *objects{};
+    CKObject *master{};
+    if (NamedBlocks::ExecuteLoad(*load, o, objects, master))
         return {};
-    auto **out = static_cast<XObjectArray **>(load->bb->GetOutputParameterWriteDataPtr(0));
-    auto *objects = out ? *out : nullptr;
-    auto *master = load->bb->GetOutputParameterObject(1);
-    if (objects && rename)
+    if (objects && o.Rename)
         NamedBlocks::RenameLoadedObjects(m_Context, *objects);
     m_LastLoad = std::move(load);
     return {objects, master};
@@ -204,12 +191,9 @@ CKBehavior *ExecuteBBAdapter::CreateWakeUp(CKBehavior *parent, CK3dEntity *targe
     return Create(parent, PHYSICS_RT_PHYSICSWAKEUP, [&](LegacyNode n) { return n.Target(target); });
 }
 
-CKBehavior *ExecuteBBAdapter::CreateObjectLoad(CKBehavior *parent, const BB::LoadOptions &o) {
+CKBehavior *ExecuteBBAdapter::CreateObjectLoad(CKBehavior *parent, const NamedBlocks::LoadOptions &o) {
     return Create(parent, VT_NARRATIVES_OBJECTLOAD, [&](LegacyNode n) {
-        return n.Setting(0, CKBOOL(o.Dynamic)) && n.Refresh() &&
-               n.Text(0, o.File) && n.Text(1, o.MasterName) && n.Pin(2, o.FilterClass) &&
-               n.Pin(3, CKBOOL(o.AddToScene)) && n.Pin(4, CKBOOL(o.ReuseMeshes)) &&
-               n.Pin(5, CKBOOL(o.ReuseMaterials));
+        return n.Setting(0, o.Dynamic) && n.Refresh() && o.BindInputs(n);
     });
 }
 

@@ -113,6 +113,22 @@ void RenameLoadedObjects(CKContext *ck, XObjectArray &objects) {
     }
 }
 
+int ExecuteLoad(Block &b, const LoadOptions &options, XObjectArray *&objects, CKObject *&master) {
+    auto settings = [&] { return b.Set(b.Setting(0), options.Dynamic); };
+    if (!b.Create(VT_NARRATIVES_OBJECTLOAD, nullptr, settings, true) || !options.BindInputs(b))
+        return BML_ERROR_FAIL;
+    if (auto status = b.Start(0))
+        return status;
+    if (b.pending)
+        return BML_ERROR_BUSY;
+    if (b.bb->GetOutputParameterCount() < 2)
+        return BML_ERROR_FAIL;
+    auto **out = static_cast<XObjectArray **>(b.bb->GetOutputParameterWriteDataPtr(0));
+    objects = out ? *out : nullptr;
+    master = b.bb->GetOutputParameterObject(1);
+    return BML_OK;
+}
+
 int Load(Owner c, const LoadOptions *o, Visitor visit, void *data) {
     return Run(c, [&](ModContext &host, bool system) {
         if (!o || !o->File || !*o->File || !o->MasterName || !visit)
@@ -130,27 +146,20 @@ int Load(Owner c, const LoadOptions *o, Visitor visit, void *data) {
 
         CKContext *ck = host.GetCKContext();
         return Start(ck, c, [&](Block &b) {
-            auto settings = [&] { return b.Set(b.Setting(0), o->Dynamic); };
-            if (!b.Create(VT_NARRATIVES_OBJECTLOAD, nullptr, settings, true) ||
-                !b.Text(0, file.c_str()) || !b.Text(1, o->MasterName) ||
-                !b.Pin(2, o->FilterClass) || !b.Pin(3, o->AddToScene) ||
-                !b.Pin(4, o->ReuseMeshes) || !b.Pin(5, o->ReuseMaterials))
-                return BML_ERROR_FAIL;
-            if (auto status = b.Start(0))
+            auto path = NativeText(file.c_str());
+            auto name = NativeText(o->MasterName);
+            auto native = *o;
+            native.File = path.c_str();
+            native.MasterName = name.c_str();
+            XObjectArray *list{};
+            CKObject *primary{};
+            if (auto status = ExecuteLoad(b, native, list, primary))
                 return status;
-            if (b.pending)
-                return BML_ERROR_BUSY;
-            if (b.bb->GetOutputParameterCount() < 2 || !b.bb->IsOutputActive(0) ||
+            if (!list || !b.bb->IsOutputActive(0) ||
                 (b.bb->GetOutputCount() > 2 && b.bb->IsOutputActive(2)))
                 return BML_ERROR_FAIL;
-            auto **out = static_cast<XObjectArray **>(b.bb->GetOutputParameterWriteDataPtr(0));
-            if (!out || !*out)
-                return BML_ERROR_FAIL;
-            auto *list = *out;
             std::vector<BML_ObjectRef> refs;
             BML_ObjectRef main{};
-            auto *primary = b.bb->GetOutputParameterObject(1);
-            auto name = NativeText(o->MasterName);
             for (auto *id = list->Begin(); id != list->End(); ++id) {
                 auto *obj = ck->GetObject(*id);
                 if (!obj || obj->IsToBeDeleted())

@@ -2,6 +2,7 @@
 #include <BML/ExecuteBB.h>
 #include <BML/BB/Objects.hpp>
 #include <charconv>
+#include <vector>
 #include <BML/Guids/TT_ParticleSystems_RT.h>
 #include <BML/BB/Logics.hpp>
 #include <algorithm>
@@ -103,6 +104,19 @@ private:
             auto legacy = ExecuteBB::ObjectLoad(options.File.c_str(), true,
                                                 options.MasterName.c_str(), CKCID_3DOBJECT, false);
             if (!legacy.first || !check(legacy.second))
+                return false;
+            auto [array, master] = ExecuteBB::ObjectLoad(options.File.c_str(), false,
+                                                        options.MasterName.c_str(), CKCID_3DOBJECT, false);
+            if (!array || !master || !master->GetName() || options.MasterName != master->GetName())
+                return false;
+            std::vector<CK_ID> ids(array->Begin(), array->End());
+            if (std::find(ids.begin(), ids.end(), master->GetID()) == ids.end())
+                return false;
+            // A managed load must not retire the legacy array or consume a suffix with rename off.
+            auto plain = options;
+            plain.Rename = false;
+            if (!ctx.Behavior().Call(BML::BB::LoadObject(plain)) ||
+                !std::equal(ids.begin(), ids.end(), array->Begin(), array->End()))
                 return false;
         }
         return true;

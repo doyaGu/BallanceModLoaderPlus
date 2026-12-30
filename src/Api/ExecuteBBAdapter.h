@@ -5,11 +5,10 @@
 #include <utility>
 
 #include "CKAll.h"
-#include "BML/BB/Objects.hpp"
+#include "Behavior/NamedBlocks.h"
 #include "BML/BB/Physics.hpp"
 
 namespace BML {
-namespace NamedBlocks { struct Block; }
 
 // The 0.3.x Create* exports return mutable, graph-owned CK nodes, including
 // nodes with unbound targets. Keep that contract separate from Call/Spawn.
@@ -18,7 +17,7 @@ public:
     explicit ExecuteBBAdapter(CKContext *context);
     ~ExecuteBBAdapter();
 
-    std::pair<XObjectArray *, CKObject *> LoadObjects(const BB::LoadOptions &options, bool rename);
+    std::pair<XObjectArray *, CKObject *> LoadObjects(const NamedBlocks::LoadOptions &options);
     void Reset();
 
     CKBehavior *CreateLabel(CKBehavior *parent, CK2dEntity *target, int font);
@@ -32,7 +31,7 @@ public:
     CKBehavior *CreateForce(CKBehavior *parent, CK3dEntity *target, const BB::ForceOptions &options,
                             bool impulse);
     CKBehavior *CreateWakeUp(CKBehavior *parent, CK3dEntity *target);
-    CKBehavior *CreateObjectLoad(CKBehavior *parent, const BB::LoadOptions &options);
+    CKBehavior *CreateObjectLoad(CKBehavior *parent, const NamedBlocks::LoadOptions &options);
     CKBehavior *CreateSend(CKBehavior *parent, const char *message, CKBeObject *dest);
     using Callback = int(BML_CDECL *)(const CKBehaviorContext *, void *);
     CKBehavior *CreateHook(CKBehavior *parent, Callback callback, void *arg, int inputs, int outputs);
