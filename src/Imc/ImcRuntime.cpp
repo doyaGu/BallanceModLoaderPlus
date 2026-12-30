@@ -304,6 +304,21 @@ struct ImcRuntime::State {
 
     Operation LockOperation() { return Operation(*this); }
 
+    // Never wait on the loader while holding CallbackGate: OnUnload may be
+    // joining this worker. Queuing work needs no permission to run Mod code.
+    int TryEnterInline(ModInvocationGate::CallLock &lock) noexcept {
+        if (!InvocationGate)
+            return BML_OK;
+        try {
+            lock = InvocationGate->TryLockCall();
+            return lock ? BML_OK : BML_ERROR_BUSY;
+        } catch (const std::bad_alloc &) {
+            return BML_ERROR_OUT_OF_MEMORY;
+        } catch (...) {
+            return BML_ERROR_FAIL;
+        }
+    }
+
     void AddClientRef(BML_ImcClient client) noexcept {
         client->References.fetch_add(1, std::memory_order_relaxed);
     }
@@ -870,9 +885,7 @@ int ImcRuntime::CallRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
                         const BML_ImcMessage *request,
                         const BML_ImcCallOptions *options,
                         BML_ImcFuture *outFuture) {
-    std::optional<ModInvocationGate::CallLock> invocation;
-    if (m_State->InvocationGate)
-        invocation.emplace(m_State->InvocationGate->LockCall());
+    ModInvocationGate::CallLock invocation;
     auto operation = m_State->LockOperation();
     if (!outFuture)
         return BML_ERROR_INVALID_PARAMETER;
@@ -901,6 +914,13 @@ int ImcRuntime::CallRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
         execution = handler->second.Execution;
     }
 
+    const bool inlineCall = execution == BML_IMC_EXECUTION_CALLER_THREAD || IsMainThread();
+    const int access = inlineCall ? m_State->TryEnterInline(invocation) : BML_OK;
+    if (access != BML_OK) {
+        m_State->ReleaseClientRef(owned);
+        return access;
+    }
+
     auto *future = m_State->CreateFuture(owned);
     if (!future) {
         m_State->ReleaseClientRef(owned);
@@ -919,7 +939,7 @@ int ImcRuntime::CallRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
     future->MessageId = view.MessageId;
 
     m_State->RpcCalls.fetch_add(1, std::memory_order_relaxed);
-    if (execution == BML_IMC_EXECUTION_CALLER_THREAD || IsMainThread()) {
+    if (inlineCall) {
         m_State->Invoke(rpcId, registration, view, future, deadline);
         *outFuture = future->Handle;
         m_State->ReleaseClientRef(owned);
@@ -1270,9 +1290,7 @@ int ImcRuntime::GetSubscriptionDroppedCount(BML_ImcClient client,
 
 int ImcRuntime::Publish(BML_ImcClient client, BML_ImcTopicId topicId,
                         const BML_ImcMessage *message, size_t *outDelivered) {
-    std::optional<ModInvocationGate::CallLock> invocation;
-    if (m_State->InvocationGate)
-        invocation.emplace(m_State->InvocationGate->LockCall());
+    ModInvocationGate::CallLock invocation;
     auto operation = m_State->LockOperation();
     if (outDelivered)
         *outDelivered = 0;
@@ -1296,6 +1314,21 @@ int ImcRuntime::Publish(BML_ImcClient client, BML_ImcTopicId topicId,
         m_State->MessagesPublished.fetch_add(1, std::memory_order_relaxed);
         m_State->ReleaseClientRef(owned);
         return BML_OK;
+    }
+
+    // Acquire once before the first delivery, including mixed topics.
+    const bool inlineDelivery = std::any_of(subscriptions.begin(), subscriptions.end(),
+        [&](const auto *sub) {
+            return sub->Execution == BML_IMC_EXECUTION_CALLER_THREAD &&
+                   (sub->ExpectedPayloadType == BML_IMC_INVALID_ID ||
+                    sub->ExpectedPayloadType == message->PayloadType);
+        });
+    const int access = inlineDelivery ? m_State->TryEnterInline(invocation) : BML_OK;
+    if (access != BML_OK) {
+        for (auto *subscription : subscriptions)
+            m_State->ReleaseSubscriptionRef(subscription);
+        m_State->ReleaseClientRef(owned);
+        return access;
     }
 
     auto *shared = m_State->MessagePool.Construct();

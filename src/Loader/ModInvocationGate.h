@@ -15,7 +15,7 @@ public:
     public:
         CallLock() = default;
 
-        explicit CallLock(ModInvocationGate &gate)
+        explicit CallLock(ModInvocationGate &gate, bool tryOnly = false)
             : m_Gate(&gate) {
             for (auto &entry : s_CallEntries) {
                 if (entry.Gate == &gate) {
@@ -31,7 +31,15 @@ public:
                 }
             }
 
-            m_Lock = std::shared_lock<std::shared_mutex>(gate.m_Mutex);
+            m_Lock = std::shared_lock<std::shared_mutex>(gate.m_Mutex, std::defer_lock);
+            if (tryOnly) {
+                if (!m_Lock.try_lock()) {
+                    m_Gate = nullptr;
+                    return;
+                }
+            } else {
+                m_Lock.lock();
+            }
             s_CallEntries.push_back({&gate, 1});
             m_OwnsUnderlyingLock = true;
             m_IsOutermost = true;
@@ -55,6 +63,8 @@ public:
         ~CallLock() {
             unlock();
         }
+
+        explicit operator bool() const noexcept { return m_Gate != nullptr; }
 
         bool IsOutermost() const noexcept {
             return m_Gate && m_IsOutermost;
@@ -166,6 +176,8 @@ public:
     CallLock LockCall() {
         return CallLock(*this);
     }
+
+    CallLock TryLockCall() { return CallLock(*this, true); }
 
     MutationLock LockMutation() {
         return MutationLock(*this);

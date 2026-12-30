@@ -49,6 +49,8 @@
 // itself, since several callers can be inside it at once. A GAME_THREAD handler called
 // from the game thread is the one case that is neither: it runs inline as well, since the
 // caller is already where the work belongs, and the future comes back ready.
+// If loader teardown blocks inline dispatch, CallRpc and Publish return BML_ERROR_BUSY
+// before any delivery. Queue-only operations do not wait for the loader to finish.
 //
 // That is also what makes waiting safe or not. Waiting for the pump from the pump would
 // deadlock, so a nonzero-timeout wait on a future that is still pending answers

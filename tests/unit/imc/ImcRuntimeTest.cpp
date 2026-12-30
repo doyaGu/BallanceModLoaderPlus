@@ -854,6 +854,89 @@ TEST_F(ImcRuntimeTest, CleanupOwnerRevokesRegistrationsBeforeDispatch) {
     EXPECT_EQ(delivered.load(std::memory_order_relaxed), 0);
 }
 
+TEST_F(ImcRuntimeTest, UnloadDoesNotBlockQueuedRpcOrPublishers) {
+    BML::ModInvocationGate gate;
+    m_Runtime.SetInvocationGate(&gate);
+    BML_ImcRpcId rpc{};
+    BML_ImcTopicId topic{}, empty{};
+    std::atomic<int> calls{0}, messages{0};
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "queued", &rpc), BML_OK);
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, CountingRpc, &calls), BML_OK);
+    ASSERT_EQ(m_Runtime.GetTopicId(m_Consumer, "queued", &topic), BML_OK);
+    ASSERT_EQ(m_Runtime.GetTopicId(m_Consumer, "empty", &empty), BML_OK);
+    BML_ImcSubscription sub{};
+    ASSERT_EQ(m_Runtime.Subscribe(m_Provider, topic, nullptr, CountTopic, &messages, &sub), BML_OK);
+    BML_ImcFuture future{};
+    auto unload = gate.LockMutation();
+    auto worker = std::async(std::launch::async, [&] {
+        BML_ImcMessage message = BML_IMC_MESSAGE_INIT;
+        message.Data = "x";
+        message.DataSize = 1;
+        size_t delivered = 99;
+        EXPECT_EQ(m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &future), BML_OK);
+        EXPECT_EQ(m_Runtime.Publish(m_Consumer, empty, &message, &delivered), BML_OK);
+        EXPECT_EQ(delivered, 0u);
+        EXPECT_EQ(m_Runtime.Publish(m_Consumer, topic, &message, &delivered), BML_OK);
+        EXPECT_EQ(delivered, 1u);
+    });
+    EXPECT_EQ(worker.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+    unload.unlock();
+    worker.get();
+    EXPECT_EQ(calls.load(), 0);
+    EXPECT_EQ(messages.load(), 0);
+    m_Runtime.Pump();
+    EXPECT_EQ(calls.load(), 1);
+    EXPECT_EQ(messages.load(), 1);
+    EXPECT_EQ(m_Runtime.FutureRelease(future), BML_OK);
+    m_Runtime.SetInvocationGate(nullptr);
+}
+
+TEST_F(ImcRuntimeTest, InlineDispatchRefusesContentionBeforeAnyDeliveryAndRecovers) {
+    BML::ModInvocationGate gate;
+    m_Runtime.SetInvocationGate(&gate);
+    BML_ImcRpcId rpc{};
+    BML_ImcTopicId topic{};
+    std::atomic<int> calls{0}, messages{0};
+    BML_ImcRpcRegistrationOptions reg = BML_IMC_RPC_REGISTRATION_OPTIONS_INIT;
+    reg.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "inline", &rpc), BML_OK);
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, &reg, CountingRpc, &calls), BML_OK);
+    ASSERT_EQ(m_Runtime.GetTopicId(m_Consumer, "mixed", &topic), BML_OK);
+    BML_ImcSubscribeOptions options = BML_IMC_SUBSCRIBE_OPTIONS_INIT;
+    BML_ImcSubscription queued{}, immediate{};
+    ASSERT_EQ(m_Runtime.Subscribe(m_Provider, topic, &options, CountTopic, &messages, &queued), BML_OK);
+    options.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
+    ASSERT_EQ(m_Runtime.Subscribe(m_Provider, topic, &options, CountTopic, &messages, &immediate), BML_OK);
+    auto dispatch = [&](int expected) {
+        BML_ImcFuture future{};
+        EXPECT_EQ(m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &future), expected);
+        if (expected == BML_OK)
+            EXPECT_EQ(m_Runtime.FutureRelease(future), BML_OK);
+        else
+            EXPECT_EQ(future, nullptr);
+        BML_ImcMessage message = BML_IMC_MESSAGE_INIT;
+        message.Data = "x";
+        message.DataSize = 1;
+        size_t delivered = 99;
+        EXPECT_EQ(m_Runtime.Publish(m_Consumer, topic, &message, &delivered), expected);
+        EXPECT_EQ(delivered, expected == BML_OK ? 2u : 0u);
+    };
+    auto unload = gate.LockMutation();
+    auto worker = std::async(std::launch::async, dispatch, BML_ERROR_BUSY);
+    EXPECT_EQ(worker.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+    unload.unlock();
+    worker.get();
+    m_Runtime.Pump();
+    EXPECT_EQ(calls.load(), 0);
+    EXPECT_EQ(messages.load(), 0);
+    std::async(std::launch::async, dispatch, BML_OK).get();
+    EXPECT_EQ(calls.load(), 1);
+    EXPECT_EQ(messages.load(), 1);
+    m_Runtime.Pump();
+    EXPECT_EQ(messages.load(), 2);
+    m_Runtime.SetInvocationGate(nullptr);
+}
+
 TEST_F(ImcRuntimeTest, QueuedRpcKeepsOriginalRegistrationWhenEndpointIsReplaced) {
     BML_ImcRpcId rpc = BML_IMC_INVALID_ID;
     ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/restart", &rpc), BML_OK);
