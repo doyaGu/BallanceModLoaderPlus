@@ -237,11 +237,11 @@ int HandleEcho(const Echo::EchoRequestValue &request,
     return BML_OK;
 }
 
-int StartEchoProvider() {
+int StartEchoProvider(const BML::Context &ctx) {
     Echo::Provider::Handlers handlers{};
     handlers.Echo = &HandleEcho;
     handlers.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
-    return g_EchoProvider.Start(handlers);
+    return g_EchoProvider.Start(handlers, ctx);
 }
 
 int StopEchoProvider() {
@@ -270,8 +270,7 @@ Handler 必须使用 `BML_IMC_EXECUTION_GAME_THREAD`，这也是生成接口的�
 需要跨线程使用时，先在游戏线程打开客户端。原有脚本生成文件继续可用。
 新生成的脚本调用 `BML::Detail` 中的函数，需要 0.3.15，参数类型仍为 `BML::ModContext`。
 
-不传 Owner ID 的 `Start()` 会从调用 DLL 解析原生 Mod。一个 DLL 包含多个 Mod 时，
-将明确的 Owner ID 作为第二个参数传入。`Provider::Close` 可以从该 Provider 自己的
+`Provider::Close` 可以从该 Provider 自己的
 回调中调用：它会立即阻止新的分派，并在最外层回调返回后完成删除。因此，生成的
 Provider 可以在自己的游戏线程 Handler 中销毁，无需维护重试状态。
 
@@ -285,7 +284,7 @@ Provider 可以在自己的游戏线程 Handler 中销毁，无需维护重试�
 
 ```cpp
 Echo::Client client;
-int status = client.Open();
+int status = client.Open(ctx);
 
 Echo::EchoRequestValue request;
 request.Text = "hello";

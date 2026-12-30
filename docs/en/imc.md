@@ -68,8 +68,10 @@ In 0.3.15, use `BML_GetInterface(BML_IMC_INTERFACE_ID, 1, &table)` to obtain
 the `BML_Imc` table. Get a `BML_ModContextHandle` through
 `BML_BehaviorContextInterface::Acquire` using your own `IMod` address on the
 game thread. Pass it to `OpenClient` on that thread. The handle expires when
-that Mod instance retires. Existing `BML_Imc_*` exports remain available.
-Both paths use the same routes, subscriptions and futures. A queued RPC fails
+that Mod instance retires. Native Mods importing `BML_Imc_*` must
+regenerate their C++ bindings, pass the context when opening a client or starting
+a provider, and rebuild. C callers use the function pointers in the table.
+Existing generated AngelScript bindings continue to work. A queued RPC fails
 with `BML_ERROR_IMC_ENDPOINT_NOT_FOUND` if the registration is replaced before dispatch.
 
 The C ABI uses only C scalars, fixed-layout
