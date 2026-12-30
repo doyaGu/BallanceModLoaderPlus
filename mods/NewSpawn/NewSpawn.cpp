@@ -46,6 +46,8 @@ void NewSpawn::OnModifyConfig(const char *category, const char *key, IProperty *
     enabled = prop_enabled->GetBoolean();
     reset_enabled = reset_prop_enabled->GetBoolean();
     spirit_enabled = reset_spirit_enabled->GetBoolean();
+    if (!enabled || !spirit_enabled)
+        StopSpirit();
     if (prop == prop_key) {
         key_prop = prop->GetKey();
     }

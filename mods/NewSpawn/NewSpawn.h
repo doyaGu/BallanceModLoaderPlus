@@ -70,6 +70,10 @@ public:
     void OnProcess() override;
     void OnModifyConfig(const char *category, const char *key, IProperty *prop) override;
     void OnLoadScript(const char *filename, CKBehavior *script) override;
+    void OnCheatEnabled(bool enable) override {
+        if (!enable)
+            StopSpirit();
+    }
     void OnBallNavActive() override;
     void OnBallNavInactive() override;
     void OnPostStartMenu() override;
@@ -109,6 +113,11 @@ private:
     int GetCurrentBall();
     void SetCurrentBall(int curBall);
 
+    void StopSpirit() {
+        StopRecording();
+        if (m_isPlaying)
+            StopPlaying();
+    }
     void StopPlaying();
     bool StopRecording(bool save_data = false);
 
