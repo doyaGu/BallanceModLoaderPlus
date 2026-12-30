@@ -85,21 +85,18 @@ public:
         m_Level.Reset();
         StopRecording();
         StopPlaying();
-        record_save_enable = false;
     }
 
     void OnPreExitLevel() override {
         m_Level.Reset();
         StopRecording();
         StopPlaying();
-        record_save_enable = false;
     }
 
     void OnPreEndLevel() override {
         m_Level.Reset();
         StopRecording();
         StopPlaying();
-        record_save_enable = false;
     }
 
     CK3dEntity *get_curBall() const {
@@ -113,7 +110,7 @@ private:
     void SetCurrentBall(int curBall);
 
     void StopPlaying();
-    void StopRecording(bool save_data = false);
+    bool StopRecording(bool save_data = false);
 
     void StartRecording();
     void StartPlaying();
@@ -156,9 +153,6 @@ private:
     //[spirit]
     bool m_isRecording = false;
     bool m_isPlaying = false;
-
-    bool record_exist = false;
-    bool record_save_enable = false;
 
     float m_recordTimer = {};
     float m_playTimer = {};

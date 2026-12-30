@@ -157,17 +157,14 @@ void NewSpawn::SetCurrentBall(int curBall) {
         ball.obj->Show(CKHIDE);
 }
 
-void NewSpawn::StopRecording(bool save_data) {
+bool NewSpawn::StopRecording(bool save_data) {
+    if (save_data && (!m_isRecording || m_record.states.empty() || m_record.trafo.empty()))
+        return false;
     m_isRecording = false;
-    if (save_data) {
-        m_play = m_record;
-        record_exist = true;
-    } else {
-        m_record.trafo.clear();
-        m_record.trafo.shrink_to_fit();
-        m_record.states.clear();
-        m_record.states.shrink_to_fit();
-    }
+    if (save_data)
+        m_play = std::move(m_record);
+    m_record = {};
+    return true;
 }
 
 void NewSpawn::StopPlaying() {
@@ -186,7 +183,7 @@ void NewSpawn::StartRecording() {
 }
 
 void NewSpawn::StartPlaying() {
-    if (record_exist) {
+    if (!m_play.trafo.empty() && !m_play.states.empty()) {
         m_isPlaying = true;
         m_playTimer = -1000.0f / TICK_SPEED;
         m_playFrame = 0;
@@ -212,14 +209,6 @@ void NewSpawn::OnProcess() {
         auto *current_ball = get_curBall();
         if (!current_ball || !m_curSector || !m_ingameParam || !m_dynamicPos || !m_phyNewBall || !m_setNewBall || !m_curTrafo)
             return;
-        //[spirit] Make sure you reset the ball before saving the replay
-        record_save_enable = true;
-
-        //[spirit] Press shortcut key, End last playing and recording
-        StopRecording();
-        StopPlaying();
-
-        //[transport] Get the sector at the time of /nsp
         int set_sector = cmdspawnp_ptr->get_curSector();
         //[transport] Get the current sector
         int cur_sector = ScriptHelper::GetParamValue<int>(m_curSector);
@@ -248,6 +237,9 @@ void NewSpawn::OnProcess() {
                                   sectorMgr, m_curLevel, m_checkpoints, [] {});
             }
         }
+
+        StopRecording();
+        StopPlaying();
 
         //[transport] Reset camera
         CKDataArray *ph = m_BML->GetArrayByName("PH");
@@ -350,7 +342,8 @@ void NewSpawn::OnProcess() {
         if (m_srtimer > 1000 * 1800) {
             GetLogger()->Info("NewSpawn Record is longer than half hour, stop recording");
             StopPlaying();
-            StopRecording(true);
+            if (!StopRecording(true))
+                StopRecording();
         }
     }
 
@@ -374,7 +367,7 @@ void NewSpawn::OnProcess() {
         }
 
         auto &states = m_play.states;
-        if (m_playFrame < states.size() - 1) {
+        if (m_playFrame + 1 < states.size()) {
             if (m_playFrame >= 1) {
                 if (m_playBall >= 0 && m_playBall < m_dualBalls.size()) {
                     CKObject *playerBall = m_curLevel->GetElementObject(0, 1);
@@ -395,9 +388,8 @@ void NewSpawn::OnProcess() {
 
     //[spirit] Recording saving
     if (input_manager->IsKeyPressed(key_record)) {
-        if (record_save_enable) {
+        if (StopRecording(true)) {
             StopPlaying();
-            StopRecording(true);
             m_BML->SendIngameMessage("record is updated.");
         } else {
             m_BML->SendIngameMessage("Please use transport shortcut key to reset the ball position first.");
