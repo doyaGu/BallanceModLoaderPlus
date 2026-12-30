@@ -854,6 +854,40 @@ TEST_F(ImcRuntimeTest, CleanupOwnerRevokesRegistrationsBeforeDispatch) {
     EXPECT_EQ(delivered.load(std::memory_order_relaxed), 0);
 }
 
+TEST_F(ImcRuntimeTest, QueuedRpcKeepsOriginalRegistrationWhenEndpointIsReplaced) {
+    BML_ImcRpcId rpc = BML_IMC_INVALID_ID;
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/restart", &rpc), BML_OK);
+    std::atomic<int> originalCalls{0};
+    std::atomic<int> replacementCalls{0};
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, CountingRpc, &originalCalls),
+              BML_OK);
+
+    BML_ImcFuture queued = nullptr;
+    std::thread caller([&] {
+        EXPECT_EQ(m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &queued), BML_OK);
+    });
+    caller.join();
+    ASSERT_NE(queued, nullptr);
+
+    ASSERT_EQ(m_Runtime.UnregisterRpc(m_Provider, rpc), BML_OK);
+    BML_ImcRpcRegistrationOptions options = BML_IMC_RPC_REGISTRATION_OPTIONS_INIT;
+    options.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, &options, CountingRpc, &replacementCalls),
+              BML_OK);
+
+    m_Runtime.Pump();
+    EXPECT_EQ(m_Runtime.FutureAwait(queued, 0), BML_ERROR_IMC_ENDPOINT_NOT_FOUND);
+    EXPECT_EQ(m_Runtime.FutureRelease(queued), BML_OK);
+    EXPECT_EQ(originalCalls.load(), 0);
+    EXPECT_EQ(replacementCalls.load(), 0);
+
+    BML_ImcFuture current = nullptr;
+    ASSERT_EQ(m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &current), BML_OK);
+    EXPECT_EQ(m_Runtime.FutureAwait(current, 0), BML_OK);
+    EXPECT_EQ(m_Runtime.FutureRelease(current), BML_OK);
+    EXPECT_EQ(replacementCalls.load(), 1);
+}
+
 TEST_F(ImcRuntimeTest, CleanupOwnerReleasesQueuedConsumerHandlesSafely) {
     BML_ImcRpcId rpc = 0;
     ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/consumer-unload", &rpc),
@@ -893,6 +927,28 @@ TEST(ImcRuntimeShutdownTest, InvalidatesLeakedPublicHandlesWithoutCrashing) {
     BML_ImcFuture future = nullptr;
     ASSERT_EQ(runtime.CallRpc(consumer, rpc, nullptr, nullptr, &future), BML_OK);
     runtime.Shutdown();
+}
+
+TEST_F(ImcRuntimeTest, ShutdownWakesQueuedRpcWaitersAndRevokesHandles) {
+    BML_ImcRpcId rpc = 0;
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/shutdown", &rpc), BML_OK);
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, EchoRpc, nullptr), BML_OK);
+    BML_ImcFuture future = nullptr;
+    std::promise<int> queued;
+    auto waiter = std::async(std::launch::async, [&] {
+        queued.set_value(m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &future));
+        return m_Runtime.FutureAwait(future, 5000);
+    });
+    ASSERT_EQ(queued.get_future().get(), BML_OK);
+    EXPECT_EQ(waiter.wait_for(std::chrono::milliseconds(20)), std::future_status::timeout);
+    m_Runtime.Shutdown();
+    const int status = waiter.get();
+    // Shutdown may revoke the token before the worker enters Await.
+    EXPECT_TRUE(status == BML_ERROR_FROZEN || status == BML_ERROR_INVALID_HANDLE);
+    EXPECT_EQ(m_Runtime.FutureRelease(future), BML_ERROR_INVALID_HANDLE);
+    EXPECT_EQ(m_Runtime.CloseClient(m_Provider), BML_ERROR_INVALID_HANDLE);
+    EXPECT_EQ(m_Runtime.CloseClient(m_Consumer), BML_ERROR_INVALID_HANDLE);
+    m_Provider = m_Consumer = nullptr;
 }
 
 TEST_F(ImcRuntimeTest, CloseClientCompletesAfterReentrantImcCallback) {
