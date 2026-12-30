@@ -1233,7 +1233,7 @@ const BML_BehaviorInterface &Calls() noexcept {
         BeginEdit,
         Add,
         AddLocal,
-        AddPort,
+        AddGraphPort,
         Set,
         Flow,
         BindTo,

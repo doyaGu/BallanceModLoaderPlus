@@ -25,7 +25,7 @@ protected:
     Id Root(uint32_t kind, const char *name, BML_BehaviorGuid type = {},
             const BML_BehaviorValue *initial = nullptr) {
         Id id{};
-        EXPECT_EQ(api.AddPort(0, graph, 0, kind, name, type, initial, &id), BML_OK);
+        EXPECT_EQ(api.AddGraphPort(0, graph, 0, kind, name, type, initial, &id), BML_OK);
         return Keep(id);
     }
 

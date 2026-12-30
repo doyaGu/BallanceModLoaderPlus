@@ -175,7 +175,7 @@ TEST(InterfaceStructOffsets, BehaviorInterface) {
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, BeginEdit, 228);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Add, 232);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, AddLocal, 236);
-    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, AddPort, 240);
+    EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, AddGraphPort, 240);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Set, 244);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, Flow, 248);
     EXPECT_GOLDEN_OFFSET(BML_BehaviorInterface, BindTo, 252);

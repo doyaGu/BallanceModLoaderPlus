@@ -532,9 +532,9 @@ TEST_F(BehaviorScene, SelfClosedPatchAndScriptDrainBeforeImmediateNextInspectOrC
 
     Id scriptGraph{}, scriptIn{}, scriptOut{};
     ASSERT_EQ(api.CreateGraph("TempSceneScript", &scriptGraph), BML_OK);
-    ASSERT_EQ(api.AddPort(0, scriptGraph, 0, BML_BEHAVIOR_IN, "In", {}, nullptr, &scriptIn),
+    ASSERT_EQ(api.AddGraphPort(0, scriptGraph, 0, BML_BEHAVIOR_IN, "In", {}, nullptr, &scriptIn),
               BML_OK);
-    ASSERT_EQ(api.AddPort(0, scriptGraph, 0, BML_BEHAVIOR_OUT, "Out", {}, nullptr, &scriptOut),
+    ASSERT_EQ(api.AddGraphPort(0, scriptGraph, 0, BML_BEHAVIOR_OUT, "Out", {}, nullptr, &scriptOut),
               BML_OK);
     BML_BehaviorRequest scriptReq{};
     scriptReq.StructSize = sizeof(scriptReq);

@@ -76,7 +76,7 @@ TEST_F(BehaviorEdit, ParentAppendedOutputCannotBeUsedByChildReplacement) {
     auto g = Inspect(root);
     auto first = Get(api.BeginEdit, g);
     auto view = Find(g, "A");
-    Get(api.AddPort, first, view, BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
+    Get(api.AddGraphPort, first, view, BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
     Get(api.RefreshNode, first, view);
     auto sentinel = Local(first, 33);
     auto patch = Install(first);
@@ -101,7 +101,7 @@ TEST_F(BehaviorEdit, ChildAppendedOutputCannotBeUsedByParentReplacement) {
     auto sub = Get(api.InspectChild, Find(Inspect(root), "A"));
     auto first = Get(api.BeginEdit, sub);
     auto extra =
-        Get(api.AddPort, first, Id(0), BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
+        Get(api.AddGraphPort, first, Id(0), BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
     auto patch = Install(first);
     auto ref = Get(api.Resolve, patch, extra);
     ASSERT_EQ(a->GetOutputCount(), 2);
@@ -149,7 +149,7 @@ TEST_F(BehaviorEdit, CrossGraphReplacementChecksDependencyAfterIndependentEdit) 
     auto sub = Get(api.InspectChild, Find(Inspect(root), "A"));
     auto first = Get(api.BeginEdit, sub);
     auto extra =
-        Get(api.AddPort, first, Id(0), BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
+        Get(api.AddGraphPort, first, Id(0), BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
     auto patch = Install(first);
     auto ref = Get(api.Resolve, patch, extra);
     auto g = Inspect(root), dependent = Get(api.BeginEdit, g);
@@ -173,7 +173,7 @@ TEST_F(BehaviorEdit, CrossGraphReplacementChecksDependencyBeforeIndependentEdit)
     auto sub = Get(api.InspectChild, Find(Inspect(root), "A"));
     auto first = Get(api.BeginEdit, sub);
     auto extra =
-        Get(api.AddPort, first, Id(0), BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
+        Get(api.AddGraphPort, first, Id(0), BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
     auto patch = Install(first);
     auto ref = Get(api.Resolve, patch, extra);
     auto g = Inspect(root), dependent = Get(api.BeginEdit, g);
@@ -203,7 +203,7 @@ TEST_F(BehaviorEdit, AppendedIOConflictsFollowNodeIdentityAcrossRoots) {
             auto node = Find(graph, "Child");
             auto inner = Get(api.InspectChild, node);
             auto first = Get(api.BeginEdit, parentFirst ? graph : inner);
-            auto extra = Get(api.AddPort, first, parentFirst ? node : Id(0), kind, "Extra",
+            auto extra = Get(api.AddGraphPort, first, parentFirst ? node : Id(0), kind, "Extra",
                              BML_BehaviorGuid{}, nullptr);
             if (parentFirst)
                 Get(api.RefreshNode, first, node);
@@ -212,7 +212,7 @@ TEST_F(BehaviorEdit, AppendedIOConflictsFollowNodeIdentityAcrossRoots) {
             auto childView = Find(current, "Child");
             auto inside = Get(api.InspectChild, childView);
             auto next = Get(api.BeginEdit, parentFirst ? inside : current);
-            Get(api.AddPort, next, parentFirst ? Id(0) : childView, kind, "Later",
+            Get(api.AddGraphPort, next, parentFirst ? Id(0) : childView, kind, "Later",
                 BML_BehaviorGuid{}, nullptr);
             if (!parentFirst)
                 Get(api.RefreshNode, next, childView);
@@ -230,11 +230,11 @@ TEST_F(BehaviorEdit, AppendedIOConflictsFollowNodeIdentityAcrossRoots) {
 TEST_F(BehaviorEdit, UnrelatedRootCanAppendTheSameIOKindDuringReplacement) {
     auto *peer = Make("Peer");
     auto first = Draft(root);
-    Get(api.AddPort, first, Id(0), BML_BEHAVIOR_OUT, "Original", BML_BehaviorGuid{}, nullptr);
+    Get(api.AddGraphPort, first, Id(0), BML_BEHAVIOR_OUT, "Original", BML_BehaviorGuid{}, nullptr);
     auto patch = Install(first);
     auto next = Draft(peer);
     auto extra =
-        Get(api.AddPort, next, Id(0), BML_BEHAVIOR_OUT, "Independent", BML_BehaviorGuid{}, nullptr);
+        Get(api.AddGraphPort, next, Id(0), BML_BEHAVIOR_OUT, "Independent", BML_BehaviorGuid{}, nullptr);
     ASSERT_EQ(api.Replace(ctx, patch, &next, 1), BML_OK);
     EXPECT_EQ(root->GetOutputCount(), 1);
     EXPECT_EQ(peer->GetOutputCount(), 2);
@@ -249,11 +249,11 @@ TEST_F(BehaviorEdit, UnrelatedRootCanAppendTheSameIOKindDuringReplacement) {
 
 TEST_F(BehaviorEdit, SameRootCanReplaceAnOutputWithAnIndependentInput) {
     auto first = Draft(root);
-    Get(api.AddPort, first, Id(0), BML_BEHAVIOR_OUT, "Original", BML_BehaviorGuid{}, nullptr);
+    Get(api.AddGraphPort, first, Id(0), BML_BEHAVIOR_OUT, "Original", BML_BehaviorGuid{}, nullptr);
     auto patch = Install(first);
     auto next = Draft(root);
     auto input =
-        Get(api.AddPort, next, Id(0), BML_BEHAVIOR_IN, "Independent", BML_BehaviorGuid{}, nullptr);
+        Get(api.AddGraphPort, next, Id(0), BML_BEHAVIOR_IN, "Independent", BML_BehaviorGuid{}, nullptr);
     ASSERT_EQ(api.Replace(ctx, patch, &next, 1), BML_OK);
     EXPECT_EQ(root->GetOutputCount(), 1);
     EXPECT_EQ(root->GetInputCount(), 2);

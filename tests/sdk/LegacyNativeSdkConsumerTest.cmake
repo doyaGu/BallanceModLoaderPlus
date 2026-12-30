@@ -267,6 +267,36 @@ file(APPEND "${consumer_source_dir}/CMakeLists.txt" [=[
 
 if(MSVC)
     target_compile_options(QuickStartMod PRIVATE /Gz /Zp1)
+
+    # Winspool defines AddPort after windows.h. Both that name and the SDK
+    # table member must work regardless of which header appears first.
+    enable_language(C)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/port.c" "
+#include <BML/Behavior.h>
+#include <windows.h>
+#include <winspool.h>
+int has_port(const BML_BehaviorInterface *t) { return t->AddGraphPort != NULL; }
+")
+    add_library(PortC OBJECT "${CMAKE_CURRENT_BINARY_DIR}/port.c")
+    target_link_libraries(PortC PRIVATE BML::BML)
+    foreach(order IN ITEMS WindowsFirst WindowsBetween WindowsLast)
+        file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/${order}.cpp" "
+#ifdef WindowsBetween
+#include <BML/Behavior.h>
+#endif
+#ifdef WindowsLast
+#include <BML/Behavior.hpp>
+#endif
+#include <windows.h>
+#include <winspool.h>
+#include <BML/Behavior.hpp>
+static_assert(sizeof(&AddPort) == sizeof(void *));
+static_assert(offsetof(BML_BehaviorInterface, AddGraphPort) == 240);
+")
+        add_library(${order} OBJECT "${CMAKE_CURRENT_BINARY_DIR}/${order}.cpp")
+        target_link_libraries(${order} PRIVATE BML::BML)
+        target_compile_definitions(${order} PRIVATE ${order})
+    endforeach()
 endif()
 ]=])
 

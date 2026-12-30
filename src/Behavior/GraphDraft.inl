@@ -122,7 +122,7 @@ int BML_CDECL AddLocal(ContextId ctx, Id id, const char *name, const BML_Behavio
     return AddDeclaration(ctx, id, BML_BEHAVIOR_LOCAL, name, v ? v->Type : Guid{}, v, access, out);
 }
 
-int BML_CDECL AddPort(ContextId ctx, Id id, Id node, uint32_t kind, const char *name, Guid type,
+int BML_CDECL AddGraphPort(ContextId ctx, Id id, Id node, uint32_t kind, const char *name, Guid type,
                       const BML_BehaviorValue *initial, Id *out) {
     if (ctx && node && out && name && utils::IsValidUtf8(name) && kind < BML_BEHAVIOR_LOCAL &&
         !initial && ((kind >= BML_BEHAVIOR_PIN) == bool(type.Data1 || type.Data2))) {

@@ -169,9 +169,9 @@ CheckBehaviorGraphC(const BML_BehaviorInterface *api, BML_ModContextHandle ctx,
     CHECK(api->CreateBlock(probe, &block) == BML_OK);
     CHECK(api->Add(0, graph, block, &node) == BML_OK);
     CHECK(api->Release(0, block) == BML_OK);
-    CHECK(api->AddPort(0, graph, 0, BML_BEHAVIOR_IN, "Start", signal, NULL, &entry) == BML_OK);
-    CHECK(api->AddPort(0, graph, 0, BML_BEHAVIOR_OUT, "Done", signal, NULL, &done) == BML_OK);
-    CHECK(api->AddPort(0, graph, 0, BML_BEHAVIOR_POUT, "Result", value.Type, NULL, &sink) ==
+    CHECK(api->AddGraphPort(0, graph, 0, BML_BEHAVIOR_IN, "Start", signal, NULL, &entry) == BML_OK);
+    CHECK(api->AddGraphPort(0, graph, 0, BML_BEHAVIOR_OUT, "Done", signal, NULL, &done) == BML_OK);
+    CHECK(api->AddGraphPort(0, graph, 0, BML_BEHAVIOR_POUT, "Result", value.Type, NULL, &sink) ==
           BML_OK);
     CHECK(api->AddLocal(0, graph, "Value", &value, BML_BEHAVIOR_PRIVATE, &local) == BML_OK);
     {

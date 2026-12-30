@@ -398,7 +398,7 @@ TEST_F(BehaviorEdit, RefreshInvalidatesOldPortsAndNewRootFlowRollsBackWithItsLay
     Id g = Inspect(root), e = Get(api.BeginEdit, g), view = Find(g, "A");
     Id oldOut = Slot(view, BML_BEHAVIOR_OUT);
     Id live = Get(api.Ref, oldOut);
-    Id extra = Get(api.AddPort, e, view, BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
+    Id extra = Get(api.AddGraphPort, e, view, BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
     Id refreshed = Get(api.RefreshNode, e, view), ignored{};
     Id out = Slot(e, BML_BEHAVIOR_OUT);
     EXPECT_NE(api.Flow(ctx, e, oldOut, out, 0, BML_BEHAVIOR_NORMAL, &ignored), BML_OK);
@@ -520,8 +520,8 @@ TEST_F(BehaviorEdit, NestedDescriptionsAttachRealLinksAndUninstallWithTheirLiter
     Id sub{}, input{}, output{}, n{}, enter{}, leave{}, a{}, b{};
     ASSERT_EQ(Input(21), BML_OK);
     ASSERT_EQ(api.CreateGraph("Child", &sub), BML_OK);
-    ASSERT_EQ(api.AddPort(0, sub, 0, BML_BEHAVIOR_IN, "In", {}, nullptr, &input), BML_OK);
-    ASSERT_EQ(api.AddPort(0, sub, 0, BML_BEHAVIOR_OUT, "Out", {}, nullptr, &output), BML_OK);
+    ASSERT_EQ(api.AddGraphPort(0, sub, 0, BML_BEHAVIOR_IN, "In", {}, nullptr, &input), BML_OK);
+    ASSERT_EQ(api.AddGraphPort(0, sub, 0, BML_BEHAVIOR_OUT, "Out", {}, nullptr, &output), BML_OK);
     ASSERT_EQ(api.Add(0, sub, req.Description, &n), BML_OK);
     ASSERT_EQ(api.Port(0, n, BML_BEHAVIOR_IN, BML_BehaviorIndex(0), &enter), BML_OK);
     ASSERT_EQ(api.Port(0, n, BML_BEHAVIOR_OUT, BML_BehaviorIndex(0), &leave), BML_OK);
@@ -601,7 +601,7 @@ TEST_F(BehaviorEdit, RootInputBindingAndReadOnlyLocalKeepDistinctPermissions) {
     BML_BehaviorValue v{BML_BehaviorIntType(), &n, sizeof n};
     auto local = Get(api.AddLocal, e, "Origin", &v, BML_BEHAVIOR_READ_ONLY);
     n = 4;
-    auto input = Get(api.AddPort, e, Id(0), BML_BEHAVIOR_PIN, "Data", v.Type, &v);
+    auto input = Get(api.AddGraphPort, e, Id(0), BML_BEHAVIOR_PIN, "Data", v.Type, &v);
     ASSERT_EQ(api.BindTo(ctx, e, local, input), BML_OK);
     auto patch = Install(e);
     for (Id port : {local, input}) {
@@ -1046,7 +1046,7 @@ TEST_F(BehaviorEdit, ReplaceRejectsOverlappingMutationsWithoutDamagingActivePatc
     ASSERT_EQ(api.Disconnect(ctx, e1, Slot(viewA0, BML_BEHAVIOR_PIN, 0)), BML_OK);
     ASSERT_EQ(api.Set(ctx, e1, Slot(viewA0, BML_BEHAVIOR_PIN, 0), &v30), BML_OK);
     Get(api.Flow, e1, Slot(viewB0, BML_BEHAVIOR_OUT, 0), Slot(viewC0, BML_BEHAVIOR_IN, 0), 1, 0);
-    Get(api.AddPort, e1, viewC0, BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
+    Get(api.AddGraphPort, e1, viewC0, BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
     Get(api.RefreshNode, e1, viewC0);
     Id patch = Install(e1);
     ASSERT_TRUE(Live(patch));
@@ -1306,7 +1306,7 @@ TEST_F(BehaviorEdit, FailedBatchDoesNotExposePrivateStorageDuringRollback) {
 TEST_F(BehaviorEdit, ReplaceRejectsAnEditRootOwnedByThePreviousPatch) {
     Id sub{}, input{};
     ASSERT_EQ(api.CreateGraph("Child", &sub), BML_OK);
-    ASSERT_EQ(api.AddPort(0, sub, 0, BML_BEHAVIOR_IN, "In", {}, nullptr, &input), BML_OK);
+    ASSERT_EQ(api.AddGraphPort(0, sub, 0, BML_BEHAVIOR_IN, "In", {}, nullptr, &input), BML_OK);
     auto edit = Draft(root), child = Get(api.Add, edit, sub);
     EXPECT_EQ(api.Release(0, input), BML_OK);
     EXPECT_EQ(api.Release(0, sub), BML_OK);

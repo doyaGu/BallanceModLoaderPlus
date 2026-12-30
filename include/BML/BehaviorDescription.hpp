@@ -674,11 +674,11 @@ protected:
     }
 
 protected:
-    BML::Port AddPort(std::string_view name, uint32_t kind, Guid type = {}, Id node = 0) {
+    BML::Port AddGraphPort(std::string_view name, uint32_t kind, Guid type = {}, Id node = 0) {
         return Make<BML::Port>([&](auto &h, Id *id) {
             if (!Detail::IsText(name))
                 return BML_ERROR_INVALID_PARAMETER;
-            return h.table->AddPort(h.ctx, h.id, node, kind, std::string(name).c_str(), type,
+            return h.table->AddGraphPort(h.ctx, h.id, node, kind, std::string(name).c_str(), type,
                                     nullptr, id);
         });
     }
@@ -687,7 +687,7 @@ protected:
         requires Editing
     {
         Ready(node);
-        return AddPort(name, kind, type, Arg(node).id);
+        return AddGraphPort(name, kind, type, Arg(node).id);
     }
 
 public:
@@ -696,12 +696,12 @@ public:
             [&](auto &h, Id *id) { return h.table->Add(h.ctx, h.id, b.handle.id, id); }, b);
     }
 
-    BML::Port AddInput(std::string_view name) { return AddPort(name, BML_BEHAVIOR_IN); }
+    BML::Port AddInput(std::string_view name) { return AddGraphPort(name, BML_BEHAVIOR_IN); }
 
-    BML::Port AddOutput(std::string_view name) { return AddPort(name, BML_BEHAVIOR_OUT); }
+    BML::Port AddOutput(std::string_view name) { return AddGraphPort(name, BML_BEHAVIOR_OUT); }
 
     BML::Port AddPout(std::string_view name, Guid type) {
-        return AddPort(name, BML_BEHAVIOR_POUT, type);
+        return AddGraphPort(name, BML_BEHAVIOR_POUT, type);
     }
 
     template <class T> BML::Port AddPin(std::string_view name, const T &value) {
@@ -709,7 +709,7 @@ public:
             if (!Detail::IsText(name))
                 return BML_ERROR_INVALID_PARAMETER;
             return WithValue(value, [&](const auto &v) {
-                return h.table->AddPort(h.ctx, h.id, 0, BML_BEHAVIOR_PIN, std::string(name).c_str(),
+                return h.table->AddGraphPort(h.ctx, h.id, 0, BML_BEHAVIOR_PIN, std::string(name).c_str(),
                                         v.Type, &v, id);
             });
         });

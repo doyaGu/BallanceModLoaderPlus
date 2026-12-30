@@ -5,11 +5,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
-// Winspool defines AddPort as an ANSI/Unicode macro.
-#ifdef AddPort
-#undef AddPort
-#endif
-
 #define BML_BEHAVIOR_INTERFACE_ID "bml.behavior"
 #define BML_BEHAVIOR_INTERFACE_MAJOR 2u
 #define BML_BEHAVIOR_INTERFACE_MINOR 0u
@@ -186,7 +181,7 @@ typedef struct BML_BehaviorInterface {
     int(BML_CDECL *ReadName)(BML_ModContextHandle ctx, BML_BehaviorHandle item, char *buffer,
                              size_t *bytes);
     // Use ctx = 0 for Graph descriptions and the calling Mod context for Edit.
-    // AddPort takes node = 0 for the graph boundary. Signal types are {0,0}.
+    // AddGraphPort takes node = 0 for the graph boundary. Signal types are {0,0}.
     int(BML_CDECL *Count)(BML_ModContextHandle ctx, BML_BehaviorHandle item, uint32_t collection,
                           size_t *count);
     int(BML_CDECL *At)(BML_ModContextHandle ctx, BML_BehaviorHandle item, uint32_t collection,
@@ -218,7 +213,7 @@ typedef struct BML_BehaviorInterface {
     int(BML_CDECL *AddLocal)(BML_ModContextHandle ctx, BML_BehaviorHandle draft, const char *name,
                              const BML_BehaviorValue *value, uint32_t access,
                              BML_BehaviorHandle *port);
-    int(BML_CDECL *AddPort)(BML_ModContextHandle ctx, BML_BehaviorHandle draft,
+    int(BML_CDECL *AddGraphPort)(BML_ModContextHandle ctx, BML_BehaviorHandle draft,
                             BML_BehaviorHandle node, uint32_t kind, const char *name,
                             BML_BehaviorGuid type, const BML_BehaviorValue *initial,
                             BML_BehaviorHandle *port);
@@ -305,7 +300,7 @@ static inline int BML_CDECL BML_BehaviorCheck(const BML_BehaviorInterface *t) {
                    t->ReadName && t->Count && t->At && t->FindFirst && t->FindUnique &&
                    t->FindAll && t->Next && t->Previous && t->NextLink && t->PreviousLink &&
                    t->FindEndOfChain && t->LinkInfo && t->Ref && t->BeginEdit && t->Add &&
-                   t->AddLocal && t->AddPort && t->Set && t->Flow && t->BindTo && t->ShareTo &&
+                   t->AddLocal && t->AddGraphPort && t->Set && t->Flow && t->BindTo && t->ShareTo &&
                    t->Push && t->Disconnect && t->Reconnect && t->Insert && t->RefreshNode &&
                    t->Hook && t->HookBefore && t->HookAfter && t->Tap && t->CreateHook &&
                    t->HookNode && t->HookDeltaTime && t->HookInputActive && t->HookIsSkipped &&
