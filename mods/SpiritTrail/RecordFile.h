@@ -1,9 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <utility>
 #include <vector>
 
 #define MINIZ_HEADER_FILE_ONLY
@@ -54,7 +56,8 @@ inline bool Compress(const char *data, mz_ulong size, std::vector<unsigned char>
     return true;
 }
 
-inline bool Read(std::istream &file, std::vector<unsigned char> &bytes) {
+inline bool Read(std::istream &file, std::vector<unsigned char> &bytes,
+                 std::vector<unsigned char> *original = nullptr) {
     // A one-hour trail at 8 Hz uses about 1 MiB even with a change per frame.
     constexpr unsigned long limit = 64 * 1024 * 1024;
     mz_ulong size = 0;
@@ -66,12 +69,28 @@ inline bool Read(std::istream &file, std::vector<unsigned char> &bytes) {
     if (length <= 0 || length > limit)
         return false;
     file.seekg(4);
-    std::vector<unsigned char> packed(static_cast<size_t>(length));
-    if (!file.read(reinterpret_cast<char *>(packed.data()), length))
+    std::vector<unsigned char> packed(sizeof(size) + static_cast<size_t>(length));
+    std::memcpy(packed.data(), &size, sizeof(size));
+    if (!file.read(reinterpret_cast<char *>(packed.data() + sizeof(size)), length))
         return false;
     bytes.resize(size);
     auto input = static_cast<mz_ulong>(length);
-    return mz_uncompress2(bytes.data(), &size, packed.data(), &input) == MZ_OK &&
-           size == bytes.size() && input == packed.size();
+    if (mz_uncompress2(bytes.data(), &size, packed.data() + sizeof(size), &input) != MZ_OK ||
+        size != bytes.size() || input != length)
+        return false;
+    if (original)
+        *original = std::move(packed);
+    return true;
+}
+
+inline bool Matches(std::istream &file, const std::vector<unsigned char> &original) {
+    char block[8192];
+    for (size_t offset = 0; offset < original.size();) {
+        const size_t n = (std::min)(sizeof(block), original.size() - offset);
+        if (!file.read(block, n) || std::memcmp(block, original.data() + offset, n))
+            return false;
+        offset += n;
+    }
+    return file.peek() == std::istream::traits_type::eof() && file.eof() && !file.bad();
 }
 } // namespace Trail

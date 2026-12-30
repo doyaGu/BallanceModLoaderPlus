@@ -23,10 +23,29 @@ TEST(SpiritTrail, OneFrameRoundTripsEvenWhenCompressionExpandsIt) {
     file.append(reinterpret_cast<const char *>(packed.data()), packed.size());
     std::istringstream input(file);
     std::vector<unsigned char> restored;
-    ASSERT_TRUE(Trail::Read(input, restored));
+    std::vector<unsigned char> original;
+    ASSERT_TRUE(Trail::Read(input, restored, &original));
+    EXPECT_EQ(file, std::string(original.begin(), original.end()));
     EXPECT_EQ(data, restored);
     Trail::Header header;
     EXPECT_TRUE(Trail::Validate(restored, 3, header));
+}
+
+TEST(SpiritTrail, RequiresExactOriginalBytesBeforeReplacingAnExistingRecording) {
+    const std::string bytes(16385, 'a');
+    const std::vector<unsigned char> original(bytes.begin(), bytes.end());
+    auto matches = [&](const std::string &data) {
+        std::istringstream file(data);
+        return Trail::Matches(file, original);
+    };
+    EXPECT_TRUE(matches(bytes));
+    EXPECT_FALSE(matches(bytes.substr(0, bytes.size() - 1)));
+    EXPECT_FALSE(matches(bytes + "x"));
+    for (const size_t offset : {0, 8192, 16384}) {
+        auto changed = bytes;
+        changed[offset] = 'b';
+        EXPECT_FALSE(matches(changed));
+    }
 }
 
 TEST(SpiritTrail, ChecksLegacyCompressedLengthAndStream) {

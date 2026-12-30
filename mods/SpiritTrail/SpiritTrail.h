@@ -138,6 +138,7 @@ private:
     struct Record {
         enum class Status { Unreadable, Missing, Ready };
         Status status = Status::Unreadable;
+        std::vector<unsigned char> original;
         int hsscore = INT_MIN;
         float srscore = FLT_MAX;
 

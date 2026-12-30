@@ -1,5 +1,6 @@
 #include "SpiritTrail.h"
 
+#include <memory>
 #include <stdio.h>
 #include "RecordFile.h"
 #define NOMINMAX
@@ -47,7 +48,24 @@ std::string GetFileHash(const char *filename) {
     return res;
 }
 
-static bool SaveRecord(const std::string &path, int size, const std::vector<unsigned char> &packed, bool replace) {
+static bool PublishRecord(const std::string &path, const char *temp, const std::vector<unsigned char> &original) {
+    if (original.empty())
+        return MoveFileExA(temp, path.c_str(), 0) != FALSE;
+
+    // Serialize only the compare-and-replace step between Player instances.
+    HANDLE lock = CreateFileA((path + ".lock").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                              FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (lock == INVALID_HANDLE_VALUE)
+        return false;
+    const std::unique_ptr<void, decltype(&CloseHandle)> guard(lock, CloseHandle);
+    std::ifstream current(path, std::ios::binary);
+    const bool unchanged = Trail::Matches(current, original);
+    current.close();
+    return unchanged && MoveFileExA(temp, path.c_str(), MOVEFILE_REPLACE_EXISTING);
+}
+
+static bool SaveRecord(const std::string &path, int size, const std::vector<unsigned char> &packed,
+                       const std::vector<unsigned char> &original) {
     char temp[MAX_PATH];
     if (!GetTempFileNameA(path.substr(0, path.find_last_of('\\')).c_str(), "bml", 0, temp))
         return false;
@@ -55,7 +73,7 @@ static bool SaveRecord(const std::string &path, int size, const std::vector<unsi
     file.write(reinterpret_cast<const char *>(&size), sizeof(size));
     file.write(reinterpret_cast<const char *>(packed.data()), packed.size());
     file.close();
-    if (file.good() && MoveFileExA(temp, path.c_str(), replace ? MOVEFILE_REPLACE_EXISTING : 0))
+    if (file.good() && PublishRecord(path, temp, original))
         return true;
     DeleteFileA(temp);
     return false;
@@ -275,9 +293,9 @@ void SpiritTrail::PreparePlaying() {
                         continue;
                     }
                     std::ifstream file(recfile[i], std::ios::binary);
-                    std::vector<unsigned char> bytes;
+                    std::vector<unsigned char> bytes, original;
                     Trail::Header h;
-                    if (!Trail::Read(file, bytes) || !Trail::Validate(bytes, balls, h))
+                    if (!Trail::Read(file, bytes, &original) || !Trail::Validate(bytes, balls, h))
                         continue;
                     if (bool(i) == selected) {
                         record.states.resize(h.poses);
@@ -293,6 +311,7 @@ void SpiritTrail::PreparePlaying() {
                     }
                     record.hsscore = h.hs;
                     record.srscore = h.sr;
+                    record.original = std::move(original);
                     record.status = Record::Status::Ready;
                 } catch (const std::exception &) {
                     record = {};
@@ -420,15 +439,17 @@ void SpiritTrail::EndRecording() {
 
             FinishSave();
             m_SavingSector = m_CurSector;
-            m_SaveRecord = std::jthread([this, savehs, savesr, hsStatus, srStatus, hspath, srpath, size,
+            m_SaveRecord = std::jthread([this, savehs, savesr, hspath, srpath, size,
+                                         hsOriginal = std::move(m_Play[0].original),
+                                         srOriginal = std::move(m_Play[1].original),
                                          buffer = std::move(buffer)] {
                 m_Saved = false;
                 try {
                     std::vector<unsigned char> packed;
                     if (!Trail::Compress(buffer.data(), size, packed))
                         return;
-                    const bool hs = !savehs || SaveRecord(hspath, size, packed, hsStatus == Record::Status::Ready);
-                    const bool sr = !savesr || SaveRecord(srpath, size, packed, srStatus == Record::Status::Ready);
+                    const bool hs = !savehs || SaveRecord(hspath, size, packed, hsOriginal);
+                    const bool sr = !savesr || SaveRecord(srpath, size, packed, srOriginal);
                     m_Saved = hs && sr;
                 } catch (const std::exception &) {
                     // FinishSave reports failure on the game thread.
