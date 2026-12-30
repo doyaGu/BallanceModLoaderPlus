@@ -36,6 +36,8 @@ public:
     void OnProcess() override;
 
     void OnCheatEnabled(bool enable) override;
+    void OnBallNavActive() override { m_BallNavActive = true; }
+    void OnBallNavInactive() override { m_BallNavActive = false; }
 
     void OnStartLevel() override;
     void OnPreResetLevel() override;
@@ -81,6 +83,7 @@ private:
     float m_SpeedTimes = 1.0f;
 
     bool m_InLevel = false;
+    bool m_BallNavActive = false;
     bool m_Paused = false;
 
     bool m_SkipRender = false;

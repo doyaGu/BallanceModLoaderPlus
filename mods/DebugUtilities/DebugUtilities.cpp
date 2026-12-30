@@ -235,6 +235,7 @@ void DebugUtilities::CancelSummon() {
 }
 
 void DebugUtilities::CancelLevelActions() {
+    m_BallNavActive = false;
     CancelSummon();
     m_Level.Reset();
     ReleaseChangeBall();
@@ -522,7 +523,7 @@ void DebugUtilities::OnProcess_Suicide() {
 }
 
 void DebugUtilities::OnProcess_ChangeBall() {
-    if (!m_SetNewBall || !m_CurTrafo || m_ChangeBallBlock != 0) {
+    if (!m_BallNavActive || !m_SetNewBall || !m_CurTrafo || m_ChangeBallBlock != 0) {
         return;
     }
 
