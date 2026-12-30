@@ -45,21 +45,26 @@ std::string GetFileHash(const char *filename) {
     return res;
 }
 
-void CompressDataToFile(char *data, int size, const char *filename) {
-    if (!data || size == 0 || !filename)
-        return;
+static bool SaveRecord(const std::string &path, int size, const char *packed, int length) {
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(&size), sizeof(size));
+    file.write(packed, length);
+    file.close();
+    return file.good();
+}
 
-    int nsize;
-    char *res = CKPackData(data, size, nsize, 9);
+void SpiritTrail::FinishSave() {
+    if (m_SaveRecord.joinable()) {
+        m_SaveRecord.join();
+        if (!m_Saved)
+            GetLogger()->Warn("Failed to save Spirit Trail recording");
+    }
+}
 
-    FILE *fp = fopen(filename, "wb");
-    if (!fp) return;
-
-    fwrite(&size, 4, 1, fp);
-    fwrite(res, nsize, 1, fp);
-    fclose(fp);
-
-    CKDeletePointer(res);
+void SpiritTrail::OnUnload() {
+    StopPlaying();
+    StopRecording();
+    FinishSave();
 }
 
 void SpiritTrail::OnLoad() {
@@ -245,11 +250,12 @@ void SpiritTrail::PreparePlaying() {
     if (!m_IsPlaying && m_Enabled->GetBoolean() && !m_WaitPlaying) {
         m_WaitPlaying = true;
 
-        m_LoadPlay = std::thread([this]() {
-            std::string recfile[2] = {(m_RecordDir + "hs" + std::to_string(m_CurSector) + ".rec"),
-                                      (m_RecordDir + "sr" + std::to_string(m_CurSector) + ".rec")};
-            m_PlayHSSR = m_HSSR->GetBoolean();
-
+        if (m_SavingSector == m_CurSector)
+            FinishSave();
+        const std::string recfile[2] = {m_RecordDir + "hs" + std::to_string(m_CurSector) + ".rec",
+                                        m_RecordDir + "sr" + std::to_string(m_CurSector) + ".rec"};
+        m_PlayHSSR = m_HSSR->GetBoolean();
+        m_LoadPlay = std::jthread([this, recfile, selected = m_PlayHSSR, balls = m_DualBalls.size()] {
             static_assert(sizeof(Record::State) == 28 && sizeof(std::pair<int, int>) == 8);
             for (int i = 0; i < 2; i++) {
                 auto &record = m_Play[i];
@@ -260,11 +266,11 @@ void SpiritTrail::PreparePlaying() {
                         continue;
                     std::vector<unsigned char> bytes;
                     Trail::Header h;
-                    if (!Trail::Read(file, bytes) || !Trail::Validate(bytes, m_DualBalls.size(), h)) {
+                    if (!Trail::Read(file, bytes) || !Trail::Validate(bytes, balls, h)) {
                         m_Invalid[i] = true;
                         continue;
                     }
-                    if (bool(i) == m_PlayHSSR) {
+                    if (bool(i) == selected) {
                         record.states.resize(h.poses);
                         auto *p = bytes.data() + sizeof(h);
                         memcpy(record.states.data(), p, h.poses * sizeof(Record::State));
@@ -317,6 +323,10 @@ void SpiritTrail::UnpausePlaying() {
 }
 
 void SpiritTrail::StopPlaying() {
+    if (m_LoadPlay.joinable())
+        m_LoadPlay.join();
+    m_WaitPlaying = false;
+    m_Invalid[0] = m_Invalid[1] = false;
     if (m_IsPlaying) {
         m_IsPlaying = false;
         for (int i = 0; i < 2; i++) {
@@ -360,6 +370,7 @@ void SpiritTrail::UnpauseRecording() {
 }
 
 void SpiritTrail::StopRecording() {
+    m_WaitRecording = false;
     if (m_IsRecording) {
         m_IsRecording = false;
         m_Record.trafo.clear();
@@ -369,23 +380,10 @@ void SpiritTrail::StopRecording() {
     }
 }
 
-static bool CopyFile(const char *src, const char *dst) {
-    FILE *fin = fopen(src, "rb");
-    if (!fin) return false;
-    FILE *fout = fopen(dst, "wb");
-    if (!fout) return false;
-
-    int ch;
-    while ((ch = fgetc(fin)) != EOF)
-        fputc(ch, fout);
-
-    fclose(fin);
-    fclose(fout);
-    return true;
-}
-
 void SpiritTrail::EndRecording() {
     if (m_IsRecording) {
+        if (m_LoadPlay.joinable())
+            m_LoadPlay.join();
         m_Record.hsscore = GetHSScore() - m_StartHS;
         m_Record.srscore = GetSRScore();
 
@@ -396,33 +394,31 @@ void SpiritTrail::EndRecording() {
             int tsize = sizeof(std::pair<int, int>) * m_Record.trafo.size();
             int size = 16 + ssize + tsize;
 
-            char *buffer = new char[size];
-            *reinterpret_cast<int *>(buffer) = m_Record.hsscore;
-            *reinterpret_cast<float *>(buffer + 4) = m_Record.srscore;
-            *reinterpret_cast<int *>(buffer + 8) = m_Record.states.size();
-            *reinterpret_cast<int *>(buffer + 12) = m_Record.trafo.size();
-            memcpy(buffer + 16, &m_Record.states[0], ssize);
-            memcpy(buffer + 16 + ssize, &m_Record.trafo[0], tsize);
+            std::vector<char> buffer(size);
+            Trail::Header header{m_Record.hsscore, m_Record.srscore,
+                                 static_cast<uint32_t>(m_Record.states.size()),
+                                 static_cast<uint32_t>(m_Record.trafo.size())};
+            memcpy(buffer.data(), &header, sizeof(header));
+            memcpy(buffer.data() + 16, m_Record.states.data(), ssize);
+            memcpy(buffer.data() + 16 + ssize, m_Record.trafo.data(), tsize);
 
             std::string hspath = m_RecordDir + "hs" + std::to_string(m_CurSector) + ".rec",
                 srpath = m_RecordDir + "sr" + std::to_string(m_CurSector) + ".rec";
 
-            std::thread([savehs, savesr, hspath, srpath, buffer, size]() {
-                if (savehs) {
-                    CompressDataToFile(buffer, size, hspath.c_str());
-                    if (savesr) {
-                        CopyFile(hspath.c_str(), srpath.c_str());
-                    }
-                } else {
-                    CompressDataToFile(buffer, size, srpath.c_str());
-                }
-                delete[] buffer;
-            }).detach();
-
-            if (savehs)
-                GetLogger()->Info("HS of sector %d has updated", m_CurSector);
-            if (savesr)
-                GetLogger()->Info("SR of sector %d has updated", m_CurSector);
+            FinishSave();
+            m_SavingSector = m_CurSector;
+            m_SaveRecord = std::jthread([this, savehs, savesr, hspath, srpath, size,
+                                         buffer = std::move(buffer)]() mutable {
+                m_Saved = false;
+                int length = 0;
+                auto *packed = CKPackData(buffer.data(), size, length, 9);
+                if (!packed)
+                    return;
+                const bool hs = !savehs || SaveRecord(hspath, size, packed, length);
+                const bool sr = !savesr || SaveRecord(srpath, size, packed, length);
+                CKDeletePointer(packed);
+                m_Saved = hs && sr;
+            });
         }
 
         StopRecording();

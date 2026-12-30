@@ -21,6 +21,7 @@ public:
     DECLARE_BML_VERSION;
 
     void OnLoad() override;
+    void OnUnload() override;
     void OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName, CK_CLASSID filterClass,
                       CKBOOL addToScene, CKBOOL reuseMeshes, CKBOOL reuseMaterials, CKBOOL dynamic,
                       XObjectArray *objArray, CKObject *masterObj) override;
@@ -144,7 +145,6 @@ private:
         std::vector<std::pair<int, int>> trafo;
     };
     Record m_Record, m_Play[2];
-    std::thread m_LoadPlay;
     bool m_Invalid[2] = {};
 
     IProperty *m_Enabled = nullptr;
@@ -163,4 +163,11 @@ private:
     CKDataArray *m_IngameParam = nullptr;
     float m_SRTimer = 0;
     bool m_SRActivated = false;
+
+    void FinishSave();
+    int m_SavingSector = 0;
+    bool m_Saved = false;
+    // Destroy workers before any state they access, even on failed initialization.
+    std::jthread m_LoadPlay;
+    std::jthread m_SaveRecord;
 };
