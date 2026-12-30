@@ -1,12 +1,14 @@
 #include "ScriptImcRecord.h"
 
 #include <new>
+#include <type_traits>
 #include <utility>
 
 #include "BML/ImcWire.hpp"
 #include "CKAngelScriptAdapter.h"
 #include "Loader/ModContext.h"
 #include "ScriptMod.h"
+#include "ScriptStringInterop.h"
 #include "ScriptModRuntime.h"
 
 namespace BML {
@@ -15,6 +17,13 @@ namespace {
 const CKAngelScriptAdapter::Api *CurrentArrayApi() {
     ScriptMod *mod = ScriptModRuntime::GetCurrentScriptMod();
     return mod ? &mod->GetRuntimeForFacade().GetApi() : nullptr;
+}
+
+// Script strings belong to the VM and need not share the Loader's STL layout.
+asIScriptEngine *CurrentArrayEngine() {
+    auto *mod = ScriptModRuntime::GetCurrentScriptMod();
+    ScriptDiagnostic diagnostic;
+    return mod ? mod->GetRuntimeForFacade().BorrowEngine(diagnostic) : nullptr;
 }
 
 template <class Value, class ScriptValue = Value>
@@ -29,11 +38,17 @@ int CopyFromScriptArray(const void *array, std::vector<Value> &out) {
     try {
         std::vector<Value> values;
         values.reserve(size);
+        auto *engine = std::is_same_v<Value, std::string> ? CurrentArrayEngine() : nullptr;
         for (CKDWORD index = 0; index < size; ++index) {
             const void *address = nullptr;
             if (api->ArrayGetConstElementAddress(array, index, &address) != CKAS_OK || !address)
                 return BML_ERROR_INVALID_PARAMETER;
-            values.push_back(static_cast<Value>(*static_cast<const ScriptValue *>(address)));
+            if constexpr (std::is_same_v<Value, std::string>) {
+                if (!engine || !ScriptStringInterop::ReadStringObject(engine, address, values.emplace_back()))
+                    return BML_ERROR_INVALID_PARAMETER;
+            } else {
+                values.push_back(static_cast<Value>(*static_cast<const ScriptValue *>(address)));
+            }
         }
         out = std::move(values);
         return BML_OK;
@@ -51,10 +66,19 @@ int CopyToScriptArray(void *array, const std::vector<Value> &values) {
         return BML_ERROR_INVALID_PARAMETER;
     if (api->ArrayResize(array, static_cast<CKDWORD>(values.size())) != CKAS_OK)
         return BML_ERROR_OUT_OF_MEMORY;
+    auto *engine = std::is_same_v<Value, std::string> ? CurrentArrayEngine() : nullptr;
     for (CKDWORD index = 0; index < values.size(); ++index) {
-        const ScriptValue value = static_cast<ScriptValue>(values[index]);
-        if (api->ArraySetElementValue(array, index, &value) != CKAS_OK)
-            return BML_ERROR_INVALID_PARAMETER;
+        if constexpr (std::is_same_v<Value, std::string>) {
+            void *element = nullptr;
+            if (!engine || !api->ArrayGetElementAddress ||
+                api->ArrayGetElementAddress(array, index, &element) != CKAS_OK ||
+                !ScriptStringInterop::AssignStringObject(engine, element, values[index]))
+                return BML_ERROR_INVALID_PARAMETER;
+        } else {
+            const ScriptValue value = static_cast<ScriptValue>(values[index]);
+            if (api->ArraySetElementValue(array, index, &value) != CKAS_OK)
+                return BML_ERROR_INVALID_PARAMETER;
+        }
     }
     return BML_OK;
 }

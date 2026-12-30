@@ -7,6 +7,7 @@ enum mode {
 
 record number {
     int value
+    optional array<string> labels
 }
 
 # Compiled by the Player test to cover every generated AngelScript codec even

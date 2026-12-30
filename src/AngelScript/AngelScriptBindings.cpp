@@ -393,7 +393,8 @@ bool CheckScriptFacadeRegistrationSurface() {
         }
         return true;
     };
-    return check("object method", kMethods) && check("global function", kGlobals);
+    return check("object method", kMethods) && check("IMC method", kImcMethods) &&
+           check("global function", kGlobals);
 }
 
 int RegisterScriptEnumsAndConstants(asIScriptEngine *engine, const char **errorMessage) {

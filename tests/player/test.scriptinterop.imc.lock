@@ -31,6 +31,13 @@
           "type": "int",
           "optional": false,
           "reserved": false
+        },
+        {
+          "id": 2,
+          "name": "labels",
+          "type": "array<string>",
+          "optional": true,
+          "reserved": false
         }
       ]
     },
