@@ -182,14 +182,12 @@ bool CheckNoDirectScriptStringProperty(const char *owner, const char *declaratio
     return false;
 }
 
-bool CheckRegistration(int code, const char *declaration) {
+bool CheckRegistration(int code, const char *declaration, const char *owner = nullptr) {
     if (code >= 0)
         return true;
 
     g_LastRegistrationError = "Failed to register BML AngelScript declaration: ";
-    g_LastRegistrationError += declaration ? declaration : "<unknown>";
-    g_LastRegistrationError += " returned ";
-    g_LastRegistrationError += std::to_string(code);
+    g_LastRegistrationError += BML::RegistrationFailure(code, declaration, owner);
     return false;
 }
 
@@ -204,7 +202,8 @@ bool RequireType(asIScriptEngine *engine, const char *typeName, const char **err
     return false;
 }
 
-#define BML_AS_REGISTER(expr, declaration)                        \
+#define BML_AS_REGISTER(expr, declaration) BML_AS_REGISTER_FOR(nullptr, expr, declaration)
+#define BML_AS_REGISTER_FOR(owner, expr, declaration)             \
     do {                                                          \
         if (!CheckRegistrationDeclaration(declaration)) {          \
             engine->SetDefaultNamespace("");                      \
@@ -212,7 +211,7 @@ bool RequireType(asIScriptEngine *engine, const char *typeName, const char **err
             return asERROR;                                       \
         }                                                         \
         const int bmlAsResult = (expr);                           \
-        if (!CheckRegistration(bmlAsResult, declaration)) {       \
+        if (!CheckRegistration(bmlAsResult, declaration, owner)) { \
             engine->SetDefaultNamespace("");                      \
             if (errorMessage) *errorMessage = g_LastRegistrationError.c_str(); \
             return bmlAsResult;                                   \
@@ -415,7 +414,7 @@ int RegisterScriptEnumsAndConstants(asIScriptEngine *engine, const char **errorM
     }
     BML_AS_REGISTER(engine->RegisterEnum("FontType"), "enum FontType");
     for (const auto &registration : kFontTypeRegistrations) {
-        BML_AS_REGISTER(engine->RegisterEnumValue("FontType", registration.Name, registration.Value), registration.Name);
+        BML_AS_REGISTER_FOR("FontType", engine->RegisterEnumValue("FontType", registration.Name, registration.Value), registration.Name);
     }
     return asSUCCESS;
 }
@@ -433,11 +432,11 @@ int RegisterScriptFacade(asIScriptEngine *engine, const char **errorMessage) {
     for (const auto &type : kTypes)
         BML_AS_REGISTER(engine->RegisterObjectType(type.Name, type.Size, type.Flags), type.Name);
     for (const auto &[owner, decl, offset] : kProperties)
-        BML_AS_REGISTER(engine->RegisterObjectProperty(owner, decl, offset), decl);
+        BML_AS_REGISTER_FOR(owner, engine->RegisterObjectProperty(owner, decl, offset), decl);
     for (const auto &name : kInterfaces)
         BML_AS_REGISTER(engine->RegisterInterface(name), name);
     for (const auto &[owner, decl] : kInterfaceMethods)
-        BML_AS_REGISTER(engine->RegisterInterfaceMethod(owner, decl), decl);
+        BML_AS_REGISTER_FOR(owner, engine->RegisterInterfaceMethod(owner, decl), decl);
     for (const auto &decl : kFuncdefs)
         BML_AS_REGISTER(engine->RegisterFuncdef(decl), decl);
 
@@ -458,7 +457,7 @@ int RegisterScriptFacade(asIScriptEngine *engine, const char **errorMessage) {
                     asFUNCTION(BMLAS_CreateStateBag), asCALL_CDECL), "StateBag@ StateBag factory");
 
     for (const auto &[owner, decl, fn] : kStringFields)
-        BML_AS_REGISTER(engine->RegisterObjectMethod(owner, decl, fn, asCALL_GENERIC), decl);
+        BML_AS_REGISTER_FOR(owner, engine->RegisterObjectMethod(owner, decl, fn, asCALL_GENERIC), decl);
 
     BML::ScriptRegistrationContext reg{engine, errorMessage, "facade"};
     try {
@@ -474,20 +473,20 @@ int RegisterScriptFacade(asIScriptEngine *engine, const char **errorMessage) {
         return imc;
     for (const auto &[owner, methods] : kMethods)
         for (const auto &[decl, fn, convention] : methods)
-            BML_AS_REGISTER(engine->RegisterObjectMethod(owner, decl, fn, convention), decl);
+            BML_AS_REGISTER_FOR(owner, engine->RegisterObjectMethod(owner, decl, fn, convention), decl);
 
     {
         BML::ScopedScriptNamespace ns(engine, "BML::UI");
         BML_AS_REGISTER(ns.Status(), "BML::UI");
         BML_AS_REGISTER(engine->RegisterEnum("ButtonType"), "ButtonType");
         for (const auto &[name, value] : kUiButtonTypeRegistrations)
-            BML_AS_REGISTER(engine->RegisterEnumValue("ButtonType", name, value), name);
+            BML_AS_REGISTER_FOR("BML::UI::ButtonType", engine->RegisterEnumValue("ButtonType", name, value), name);
     }
     for (const auto &[owner, functions] : kGlobals) {
         BML::ScopedScriptNamespace ns(engine, owner);
         BML_AS_REGISTER(ns.Status(), owner);
         for (const auto &[decl, fn, convention] : functions)
-            BML_AS_REGISTER(engine->RegisterGlobalFunction(decl, fn, convention), decl);
+            BML_AS_REGISTER_FOR(owner, engine->RegisterGlobalFunction(decl, fn, convention), decl);
     }
     return RegisterScriptBuiltinFacade(engine, errorMessage);
 }
@@ -591,6 +590,7 @@ int RegisterBMLAngelScript(asIScriptEngine *engine,
     return asSUCCESS;
 }
 
+#undef BML_AS_REGISTER_FOR
 #undef BML_AS_REGISTER
 
 static bool UnregisterBindingGroups(const CKAngelScriptAdapter::Api &api, CKAngelScript *runtime,

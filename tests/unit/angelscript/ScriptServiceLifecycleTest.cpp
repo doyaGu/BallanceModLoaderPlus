@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include "AngelScript/Bindings/ScriptBindingHelpers.h"
 #include "AngelScript/ScriptCommandService.h"
 #include "AngelScript/ScriptDataShareService.h"
 #include "AngelScript/ScriptTimerService.h"
@@ -18,6 +19,21 @@
 
 namespace BML {
 namespace Test {
+
+TEST(ScriptRegistrationTest, RepeatedMemberNamesIdentifyTheFailingOwner) {
+    ScriptRegistrationContext reg{nullptr, nullptr, "facade"};
+    const char *decl = "bool get_IsValid() const";
+    EXPECT_NO_THROW(reg.Check(0, decl, "InputHook"));
+    for (const char *owner : {"InputHook", "Config", "Logger"}) {
+        try {
+            reg.Check(-13, decl, owner);
+            FAIL() << "registration error ignored";
+        } catch (const std::runtime_error &error) {
+            EXPECT_EQ(std::string(owner) + " [bool get_IsValid() const] (-13)", error.what());
+        }
+    }
+    EXPECT_EQ("ModContext (-1)", RegistrationFailure(-1, "ModContext"));
+}
 
 class ScriptServiceLifecycleTest : public ::testing::Test {
 protected:

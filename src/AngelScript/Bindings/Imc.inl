@@ -118,6 +118,6 @@ int RegisterScriptImcBridge(asIScriptEngine *engine, const char **errorMessage) 
 
     for (const auto &[owner, methods] : kImcMethods)
         for (const auto &[decl, fn, convention] : methods)
-            BML_AS_REGISTER(engine->RegisterObjectMethod(owner, decl, fn, convention), decl);
+            BML_AS_REGISTER_FOR(owner, engine->RegisterObjectMethod(owner, decl, fn, convention), decl);
     return asSUCCESS;
 }

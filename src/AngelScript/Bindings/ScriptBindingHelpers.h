@@ -24,6 +24,16 @@ public:
     int Status() const { return status; }
 };
 
+inline std::string RegistrationFailure(int code, const char *decl, const char *owner = nullptr) {
+    std::string detail;
+    if (owner && *owner)
+        detail = std::string(owner) + " [";
+    detail += decl ? decl : "<unknown>";
+    if (owner && *owner)
+        detail += "]";
+    return detail + " (" + std::to_string(code) + ")";
+}
+
 struct ScriptRegistrationContext {
     asIScriptEngine *engine;
     const char **error;
@@ -38,9 +48,9 @@ struct ScriptRegistrationContext {
         }
         return asERROR;
     }
-    void Check(int code, const char *decl) {
+    void Check(int code, const char *decl, const char *owner = nullptr) {
         if (code < 0)
-            throw std::runtime_error(std::string(decl) + " (" + std::to_string(code) + ")");
+            throw std::runtime_error(RegistrationFailure(code, decl, owner));
     }
 };
 
@@ -99,7 +109,7 @@ inline void RegisterValueMethods(ScriptRegistrationContext &reg, const char *nam
 
     auto *engine = reg.Engine();
     auto behavior = [&](asEBehaviours kind, const char *decl, asGENFUNC_t fn) {
-        reg.Check(engine->RegisterObjectBehaviour(name, kind, decl, asFUNCTION(fn), asCALL_GENERIC), name);
+        reg.Check(engine->RegisterObjectBehaviour(name, kind, decl, asFUNCTION(fn), asCALL_GENERIC), decl, name);
     };
     behavior(asBEHAVE_CONSTRUCT, "void f()", ctor);
     const std::string copy = std::string("void f(const ") + name + " &in)";
@@ -107,7 +117,7 @@ inline void RegisterValueMethods(ScriptRegistrationContext &reg, const char *nam
     behavior(asBEHAVE_DESTRUCT, "void f()", DestroyGenericValue<T>);
     const std::string assign = std::string(name) + " &opAssign(const " + name + " &in)";
     reg.Check(engine->RegisterObjectMethod(name, assign.c_str(), asFUNCTION(AssignGenericValue<T>),
-                                           asCALL_GENERIC), assign.c_str());
+                                           asCALL_GENERIC), assign.c_str(), name);
 }
 
 template <class T>

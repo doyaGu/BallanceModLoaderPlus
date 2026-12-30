@@ -170,7 +170,7 @@ struct Bind {
             InvokeGenericBinding("Behavior", [g] { Apply<F>(g, +F{}); });
         };
         reg.Check(reg.Engine()->RegisterObjectMethod(name, decl.c_str(), asFUNCTION(invoke),
-                                                    asCALL_GENERIC), decl.c_str());
+                                                    asCALL_GENERIC), decl.c_str(), name);
     }
 };
 
@@ -188,7 +188,7 @@ inline void Enum(ScriptRegistrationContext &reg, const char *name,
     reg.Check(reg.Engine()->RegisterEnum(name), name);
     int n = 0;
     for (auto v : values)
-        reg.Check(reg.Engine()->RegisterEnumValue(name, v, n++), v);
+        reg.Check(reg.Engine()->RegisterEnumValue(name, v, n++), v, name);
 }
 
 } // namespace BML::ScriptBehaviorSupport
