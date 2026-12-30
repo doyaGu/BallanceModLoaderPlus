@@ -315,6 +315,14 @@ Use caller-thread execution only for short, thread-safe code. A handler that
 touches Virtools, BML UI, or other game-thread state must use
 `BML_IMC_EXECUTION_GAME_THREAD` (the generated default).
 
+With the 0.3.15 SDK you can also bind both ends to your Mod instance.
+In `OnLoad`, construct `BML::Context ctx(this)` and call `provider.Start(handlers, ctx)`
+or `client.Open(ctx)`. These overloads also accept `ctx.Handle()`.
+`EnsureOpen(ctx)` rejects a client opened for a different instance or adopted
+without a context. Open a context-bound client on the game thread before sharing it
+with workers. Existing generated scripts keep working. Regenerated scripts use
+`BML::Detail` functions and require 0.3.15. The script parameter remains `BML::ModContext`.
+
 `Start()` with no owner ID resolves the native mod from the calling DLL. If one
 DLL contains multiple mods, pass that mod's explicit owner ID as the second
 argument. `Provider::Close` also works from one of that Provider's callbacks:

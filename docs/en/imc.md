@@ -64,7 +64,15 @@ IMC has three public layers; the generated layer has one surface per language:
 | `BML/Imc.hpp` | Generic C++ RAII wrappers, plus the client, subscription, and RPC machinery the generated bindings reuse |
 | `BML/Imc.h` | Fixed-layout C ABI used across DLL boundaries |
 
-The C ABI exports `BML_Imc_*` functions and uses only C scalars, fixed-layout
+In 0.3.15, use `BML_GetInterface(BML_IMC_INTERFACE_ID, 1, &table)` to obtain
+the `BML_Imc` table. Get a `BML_ModContextHandle` through
+`BML_BehaviorContextInterface::Acquire` using your own `IMod` address on the
+game thread. Pass it to `OpenClient` on that thread. The handle expires when
+that Mod instance retires. Existing `BML_Imc_*` exports remain available.
+Both paths use the same routes, subscriptions and futures. A queued RPC fails
+with `BML_ERROR_IMC_ENDPOINT_NOT_FOUND` if the registration is replaced before dispatch.
+
+The C ABI uses only C scalars, fixed-layout
 structures, byte spans, callbacks, and opaque handles. C++ classes, exceptions,
 RTTI objects, and allocator-owned values never cross the module boundary.
 

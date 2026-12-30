@@ -264,6 +264,12 @@ Handler 在 `userdata` 前接收 `const RequestValue &`；两种形式都没有�
 调用线程模式只用于短小且线程安全的代码。访问 Virtools、BML UI 或其他游戏线程状态的
 Handler 必须使用 `BML_IMC_EXECUTION_GAME_THREAD`，这也是生成接口的默认值。
 
+使用 0.3.15 SDK 时，可在 `OnLoad` 中构造 `BML::Context ctx(this)`，再调用
+`provider.Start(handlers, ctx)` 或 `client.Open(ctx)`。两者也接受 `ctx.Handle()`。
+`EnsureOpen(ctx)` 会拒绝复用其他实例打开的客户端和未绑定凭证的接管句柄。
+需要跨线程使用时，先在游戏线程打开客户端。原有脚本生成文件继续可用。
+新生成的脚本调用 `BML::Detail` 中的函数，需要 0.3.15，参数类型仍为 `BML::ModContext`。
+
 不传 Owner ID 的 `Start()` 会从调用 DLL 解析原生 Mod。一个 DLL 包含多个 Mod 时，
 将明确的 Owner ID 作为第二个参数传入。`Provider::Close` 可以从该 Provider 自己的
 回调中调用：它会立即阻止新的分派，并在最外层回调返回后完成删除。因此，生成的

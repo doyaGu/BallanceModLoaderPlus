@@ -55,7 +55,13 @@ IMC 有三层公开接口；生成层按语言提供两种门面：
 | `BML/Imc.hpp` | 面向自定义集成的通用 C++ RAII 包装，以及生成的绑定复用的 Client、Subscription 和 RPC 机制 |
 | `BML/Imc.h` | 跨 DLL 使用的固定布局 C ABI |
 
-C ABI 只导出 `BML_Imc_*` 函数，并只使用 C 标量、固定布局结构体、字节区间、
+从 0.3.15 起，可用 `BML_GetInterface(BML_IMC_INTERFACE_ID, 1, &table)` 获取
+`BML_Imc` 表。在游戏线程使用自身的 `IMod` 地址调用 `BML_BehaviorContextInterface`
+的 `Acquire`，将得到的 `BML_ModContextHandle` 传给表中的 `OpenClient`。
+凭证随 Mod 实例失效。原有 `BML_Imc_*` 导出继续可用，两种入口共用路由、订阅和
+Future。如果排队期间 RPC 注册被替换，旧请求返回 `BML_ERROR_IMC_ENDPOINT_NOT_FOUND`。
+
+C ABI 只使用 C 标量、固定布局结构体、字节区间、
 回调和不透明句柄。C++ 类、异常、RTTI 对象和由分配器持有的值不会跨模块边界。
 
 `BML/ImcWire.hpp` 定义生成绑定使用的小端字段编码。生成的载荷只声明一张字段表，
