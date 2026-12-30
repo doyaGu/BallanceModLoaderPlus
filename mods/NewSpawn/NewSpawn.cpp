@@ -1,4 +1,5 @@
 #include "NewSpawn.h"
+#include "../Common/Checkpoint.h"
 
 IMod *BMLEntry(IBML *bml) {
     return new NewSpawn(bml);
@@ -71,26 +72,22 @@ void NewSpawn::OnBallNavInactive() {
 }
 
 void NewSpawn::OnPostStartMenu() {
-    if (init)
-        return;
-
-    if (!m_curLevel) {
-        m_curLevel = m_BML->GetArrayByName("CurrentLevel");
-        m_checkpoints = m_BML->GetArrayByName("Checkpoints");
-        m_resetpoints = m_BML->GetArrayByName("ResetPoints");
-        m_ingameParam = m_BML->GetArrayByName("IngameParameter");
-        CKBehavior *events = m_BML->GetScriptByName("Gameplay_Events");
-        CKBehavior *id = ScriptHelper::FindNextBB(events, events->GetInput(0));
-        m_curSector = id->GetOutputParameter(0)->GetDestination(0);
-    }
+    m_Level.Reset();
+    m_curLevel = m_BML->GetArrayByName("CurrentLevel");
+    m_checkpoints = m_BML->GetArrayByName("Checkpoints");
+    m_resetpoints = m_BML->GetArrayByName("ResetPoints");
+    m_ingameParam = m_BML->GetArrayByName("IngameParameter");
+    auto *events = m_BML->GetScriptByName("Gameplay_Events");
+    auto *id = events ? ScriptHelper::FindNextBB(events, events->GetInput(0)) : nullptr;
+    auto *out = id ? id->GetOutputParameter(0) : nullptr;
+    m_curSector = out ? out->GetDestination(0) : nullptr;
 
     auto *script = m_BML->GetScriptByName("Gameplay_Ingame");
-    CKBehavior *trafoMgr = ScriptHelper::FindFirstBB(script, "Trafo Manager");
-    m_setNewBall = ScriptHelper::FindFirstBB(trafoMgr, "set new Ball");
-    CKBehavior *sop = ScriptHelper::FindFirstBB(m_setNewBall, "Switch On Parameter");
-    m_curTrafo = sop->GetInputParameter(0)->GetDirectSource();
-
-    init = true;
+    auto *manager = script ? ScriptHelper::FindFirstBB(script, "Trafo Manager") : nullptr;
+    m_setNewBall = manager ? ScriptHelper::FindFirstBB(manager, "set new Ball") : nullptr;
+    auto *sop = m_setNewBall ? ScriptHelper::FindFirstBB(m_setNewBall, "Switch On Parameter") : nullptr;
+    auto *pin = sop ? sop->GetInputParameter(0) : nullptr;
+    m_curTrafo = pin ? pin->GetDirectSource() : nullptr;
 }
 
 void NewSpawn::OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName, CK_CLASSID filterClass,
@@ -136,6 +133,7 @@ void NewSpawn::OnLoadObject(const char *filename, CKBOOL isMap, const char *mast
     if (!isMap || filename[0] == '\0')
         return;
 
+    m_Level.Reset();
     set_map_filename_curlevel(filename);
 }
 
@@ -211,6 +209,9 @@ void NewSpawn::OnProcess() {
             return;
         }
 
+        auto *current_ball = get_curBall();
+        if (!current_ball || !m_curSector || !m_ingameParam || !m_dynamicPos || !m_phyNewBall || !m_setNewBall || !m_curTrafo)
+            return;
         //[spirit] Make sure you reset the ball before saving the replay
         record_save_enable = true;
 
@@ -221,16 +222,18 @@ void NewSpawn::OnProcess() {
         //[transport] Get the sector at the time of /nsp
         int set_sector = cmdspawnp_ptr->get_curSector();
         //[transport] Get the current sector
-        CKBehavior *events = m_BML->GetScriptByName("Gameplay_Events");
-        int cur_sector = ScriptHelper::GetParamValue<int>(
-            ScriptHelper::FindNextBB(events, events->GetInput(0))->GetOutputParameter(0)->GetDestination(0));
+        int cur_sector = ScriptHelper::GetParamValue<int>(m_curSector);
 
         //[transport] Switch sector if (set_sector != cur_sector)
         CKContext *ctx = m_BML->GetCKContext();
         if (m_curLevel) {
             if (set_sector != cur_sector) {
                 VxMatrix matrix;
-                m_resetpoints->GetElementValue(set_sector - 1, 0, &matrix);
+                auto *sectorMgr = m_BML->GetScriptByName("Gameplay_SectorManager");
+                if (!sectorMgr || !ctx->GetCurrentScene() || !m_resetpoints || !m_checkpoints ||
+                    set_sector < 1 || set_sector > m_resetpoints->GetRowCount() ||
+                    !m_resetpoints->GetElementValue(set_sector - 1, 0, &matrix))
+                    return;
                 m_curLevel->SetElementValue(0, 3, &matrix);
 
                 m_ingameParam->SetElementValue(0, 1, &set_sector);
@@ -239,51 +242,16 @@ void NewSpawn::OnProcess() {
 
                 //m_BML->SendIngameMessage(("Changed to Sector " + std::to_string(set_sector)).c_str());
 
-                CKBehavior *sectorMgr = m_BML->GetScriptByName("Gameplay_SectorManager");
                 ctx->GetCurrentScene()->Activate(sectorMgr, true);
 
-                m_BML->AddTimerLoop(1ul, [this, set_sector, sectorMgr, ctx]() {
-                    if (sectorMgr->IsActive())
-                        return true;
-
-                    m_BML->AddTimer(2ul, [this, set_sector, ctx]() {
-                        CKBOOL active = false;
-                        m_curLevel->SetElementValue(0, 4, &active);
-
-                        CK_ID flameId;
-                        m_checkpoints->GetElementValue(set_sector % 2, 1, &flameId);
-                        auto *flame = static_cast<CK3dEntity *>(ctx->GetObject(flameId));
-                        ctx->GetCurrentScene()->Activate(flame->GetScript(0), true);
-
-                        m_checkpoints->GetElementValue(set_sector - 1, 1, &flameId);
-                        flame = static_cast<CK3dEntity *>(ctx->GetObject(flameId));
-                        ctx->GetCurrentScene()->Activate(flame->GetScript(0), true);
-
-                        if (set_sector > m_checkpoints->GetRowCount()) {
-                            CKMessageManager *mm = m_BML->GetMessageManager();
-                            CKMessageType msg = mm->AddMessageType("last Checkpoint reached");
-                            mm->SendMessageSingle(msg, m_BML->GetGroupByName("All_Sound"));
-                        } else {
-                            m_BML->AddTimer(2ul, [this, set_sector, ctx, flame]() {
-                                VxMatrix matrix;
-                                m_checkpoints->GetElementValue(set_sector - 1, 0, &matrix);
-                                flame->SetWorldMatrix(matrix);
-                                CKBOOL active = true;
-                                m_curLevel->SetElementValue(0, 4, &active);
-                                ctx->GetCurrentScene()->Activate(flame->GetScript(0), true);
-                                m_BML->Show(flame, CKSHOW, true);
-                            });
-                        }
-                    });
-
-                    return false;
-                });
+                AfterSectorChange(m_BML, m_Level, BML::Context(this), set_sector,
+                                  sectorMgr, m_curLevel, m_checkpoints, [] {});
             }
         }
 
         //[transport] Reset camera
         CKDataArray *ph = m_BML->GetArrayByName("PH");
-        for (int i = 0; i < ph->GetRowCount(); i++) {
+        for (int i = 0; ph && i < ph->GetRowCount(); i++) {
             CKBOOL set = true;
             char name[100];
             ph->GetElementStringValue(i, 1, name);
@@ -296,7 +264,8 @@ void NewSpawn::OnProcess() {
             m_ingameParam->SetElementValueFromParameter(0, 1, m_curSector);
             m_ingameParam->SetElementValueFromParameter(0, 2, m_curSector);
             CKBehavior *sectorMgr = m_BML->GetScriptByName("Gameplay_SectorManager");
-            ctx->GetCurrentScene()->Activate(sectorMgr, true);
+            if (sectorMgr && ctx->GetCurrentScene())
+                ctx->GetCurrentScene()->Activate(sectorMgr, true);
         }
 
         //[transport] Ball position transport
@@ -306,15 +275,19 @@ void NewSpawn::OnProcess() {
         mm->SendMessageSingle(ballDeact, m_BML->GetGroupByName("All_Sound"));
         m_dynamicPos->ActivateInput(1);
         m_dynamicPos->Activate();
-        auto current_ball = get_curBall();
-
-        m_BML->AddTimer(2ul, [this, current_ball, mm, ballDeact]() {
+        auto valid = m_Level.Watch(BML::Context(this), ctx, m_curLevel, current_ball,
+                                   m_dynamicPos, m_phyNewBall, m_setNewBall, m_curTrafo);
+        m_BML->AddTimer(2ul, [this, current_ball, valid, ballDeact,
+                              matrix = cmdspawnp_ptr->get_matrix(),
+                              type = cmdspawnp_ptr->get_ball_type()]() mutable {
+            if (!valid() || get_curBall() != current_ball || !m_phyNewBall->GetParent())
+                return;
+            auto *camMF = m_BML->Get3dEntityByName("Cam_MF");
+            if (!camMF)
+                return;
+            auto *mm = m_BML->GetMessageManager();
             ExecuteBB::Unphysicalize(current_ball);
-
-            auto matrix = cmdspawnp_ptr->get_matrix();
-
             current_ball->SetWorldMatrix(matrix);
-            CK3dEntity *camMF = m_BML->Get3dEntityByName("Cam_MF");
             m_BML->RestoreIC(camMF, true);
             camMF->SetWorldMatrix(matrix);
 
@@ -328,9 +301,11 @@ void NewSpawn::OnProcess() {
 
             //[transport] Ball type reset
             CK3dEntity *curBall = get_curBall();
+            if (!curBall)
+                return;
             ExecuteBB::Unphysicalize(curBall);
             static char trafoTypes[3][6] = {"paper", "wood", "stone"};
-            SetParamString(m_curTrafo, trafoTypes[cmdspawnp_ptr->get_ball_type()]);
+            SetParamString(m_curTrafo, trafoTypes[type]);
             m_setNewBall->ActivateInput(0);
             m_setNewBall->Activate();
             GetLogger()->Info("NewSpawn Reset Ball");
@@ -434,17 +409,23 @@ void CommandNewSpawn::Execute(IBML *bml, const std::vector<std::string> &args) {
     if (bml->IsIngame()) {
         //get spawn position
         CK3dEntity *camRef = bml->Get3dEntityByName("Cam_OrientRef");
+        auto *ball = mod->get_curBall();
+        if (!camRef || !ball || !ball->GetName() || !mod->m_curSector)
+            return;
+        auto type = ball_name_to_id.find(ball->GetName());
+        if (type == ball_name_to_id.end()) {
+            bml->SendIngameMessage("Cannot save an NSpawn point for this ball type.");
+            return;
+        }
         matrix = camRef->GetWorldMatrix();
         for (int i = 0; i < 4; i++) {
             std::swap(matrix[0][i], matrix[2][i]);
             matrix[0][i] = -matrix[0][i];
         }
         //get spawn sector
-        CKBehavior *events = bml->GetScriptByName("Gameplay_Events");
-        set_curSector(ScriptHelper::GetParamValue<int>(
-            ScriptHelper::FindNextBB(events, events->GetInput(0))->GetOutputParameter(0)->GetDestination(0)));
+        set_curSector(ScriptHelper::GetParamValue<int>(mod->m_curSector));
         //get spawn ball type
-        ball_type = ball_name_to_id[mod->get_curBall()->GetName()];
+        ball_type = type->second;
 
         bml->SendIngameMessage(("Set NSpawn Point to (sector "
                                 + std::to_string(get_curSector()) + ", position "

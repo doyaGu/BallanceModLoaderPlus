@@ -1,6 +1,8 @@
 #pragma once
 #include <BML/BMLAll.h>
 
+#include "../Common/LevelLifetime.h"
+
 #define TICK_SPEED 8
 
 MOD_EXPORT IMod *BMLEntry(IBML *bml);
@@ -8,7 +10,7 @@ MOD_EXPORT void BMLExit(IMod *mod);
 
 class NewSpawn;
 
-std::unordered_map<std::string, int> ball_name_to_id{{"Ball_Paper", 0}, {"Ball_Wood", 1}, {"Ball_Stone", 2}};
+inline const std::unordered_map<std::string, int> ball_name_to_id{{"Ball_Paper", 0}, {"Ball_Wood", 1}, {"Ball_Stone", 2}};
 
 class CommandNewSpawn : public ICommand {
 public:
@@ -49,6 +51,7 @@ private:
 };
 
 class NewSpawn : public IMod {
+    friend class CommandNewSpawn;
 public:
     explicit NewSpawn(IBML *bml) : IMod(bml) {}
 
@@ -74,27 +77,33 @@ public:
                       CK_CLASSID filterClass, CKBOOL addtoscene, CKBOOL reuseMeshes, CKBOOL reuseMaterials,
                       CKBOOL dynamic, XObjectArray *objArray, CKObject *masterObj) override;
 
+    void OnPreNextLevel() override { m_Level.Reset(); }
+    void OnUnload() override { m_Level.Reset(); }
+
     //[spirit]
     void OnPreResetLevel() override {
+        m_Level.Reset();
         StopRecording();
         StopPlaying();
         record_save_enable = false;
     }
 
     void OnPreExitLevel() override {
+        m_Level.Reset();
         StopRecording();
         StopPlaying();
         record_save_enable = false;
     }
 
     void OnPreEndLevel() override {
+        m_Level.Reset();
         StopRecording();
         StopPlaying();
         record_save_enable = false;
     }
 
     CK3dEntity *get_curBall() const {
-        return static_cast<CK3dEntity *>(m_curLevel->GetElementObject(0, 1));
+        return m_curLevel ? static_cast<CK3dEntity *>(m_curLevel->GetElementObject(0, 1)) : nullptr;
     }
     std::string get_map_filename_curlevel() { return map_filename_curlevel; }
     void set_map_filename_curlevel(const std::string &type) { map_filename_curlevel = type; }
@@ -114,7 +123,7 @@ private:
     }
 
     //[transport]
-    bool init = false;
+    LevelLifetime m_Level;
     bool Ball_Active = false;
     IProperty *prop_enabled = nullptr;
     IProperty *reset_prop_enabled = nullptr;

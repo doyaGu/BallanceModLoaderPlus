@@ -1,3 +1,5 @@
+add_bml_test(LevelLifetimeTest SOURCES LevelLifetimeTest.cpp)
+
 add_bml_test(SpiritTrailTest SOURCES SpiritTrailTest.cpp DEPENDENCIES zip)
 
 add_bml_test(DualBallControlTest SOURCES DualBallControlTest.cpp)
