@@ -90,6 +90,7 @@ namespace BML {
         };
 
         class InvocationScope;
+        class OwnerCallbackScope;
 
         static constexpr std::size_t MaxKeyLength = 255;
 
@@ -97,8 +98,8 @@ namespace BML {
             const char *key, BML_DataShareCallback callback,
             BML_DataShareCleanupCallback cleanup, void *userdata,
             const std::string &owner) const;
-        void TriggerCallbacksUnlocked(const char *key, const void *data,
-                                      std::size_t size) const;
+        void Publish(const char *key, std::vector<std::uint8_t> *value,
+                     const void *data, std::size_t size);
         void TakePendingCallbacks(std::list<Callback> &out,
                                   const std::string *owner = nullptr) const;
         void CancelPendingCallbacks() const noexcept;

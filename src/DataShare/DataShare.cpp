@@ -13,33 +13,46 @@
 #include "Loader/ModInvocationGate.h"
 
 namespace BML {
-    namespace {
-        class OwnerCallbackScope {
-        public:
-            explicit OwnerCallbackScope(const std::string &owner) noexcept
-                : m_Owner(owner), m_Previous(s_Current) {
-                s_Current = this;
-            }
+    class DataShareStore::OwnerCallbackScope {
+    public:
+        explicit OwnerCallbackScope(const std::string &owner) noexcept
+            : m_Owner(owner), m_Previous(s_Current) {
+            s_Current = this;
+        }
 
-            ~OwnerCallbackScope() { s_Current = m_Previous; }
+        // Detached batches no longer appear in the store. Keep their
+        // callbacks and cleanup code protected across nested dispatch.
+        explicit OwnerCallbackScope(const std::list<Callback> &batch) noexcept
+            : m_Batch(&batch), m_Previous(s_Current) {
+            s_Current = this;
+        }
 
-            static bool IsActive(std::string_view owner) noexcept {
-                for (const OwnerCallbackScope *scope = s_Current;
-                     scope; scope = scope->m_Previous) {
-                    if (scope->m_Owner == owner)
-                        return true;
+        ~OwnerCallbackScope() { s_Current = m_Previous; }
+
+        static bool IsActive(std::string_view owner) noexcept {
+            for (const OwnerCallbackScope *scope = s_Current;
+                 scope; scope = scope->m_Previous) {
+                if (scope->m_Owner == owner)
+                    return true;
+                if (scope->m_Batch) {
+                    for (const auto &callback : *scope->m_Batch)
+                        if (callback.owner == owner)
+                            return true;
                 }
-                return false;
             }
+            return false;
+        }
 
-        private:
-            std::string_view m_Owner;
-            const OwnerCallbackScope *m_Previous;
-            static thread_local const OwnerCallbackScope *s_Current;
-        };
+    private:
+        std::string_view m_Owner;
+        const std::list<Callback> *m_Batch = nullptr;
+        const OwnerCallbackScope *m_Previous;
+        static thread_local const OwnerCallbackScope *s_Current;
+    };
 
-        thread_local const OwnerCallbackScope *OwnerCallbackScope::s_Current = nullptr;
+    thread_local const DataShareStore::OwnerCallbackScope *DataShareStore::OwnerCallbackScope::s_Current = nullptr;
 
+    namespace {
         void InvokeDataShareCallbackNoexcept(BML_DataShareCallback callback,
                                              const char *key,
                                              const void *data,
@@ -195,8 +208,8 @@ namespace BML {
                     entry.second->TakePendingCallbacks(pending, &owner);
             }
 
+            OwnerCallbackScope scope(pending);
             for (Callback &callback : pending) {
-                OwnerCallbackScope scope(callback.owner);
                 InvokeDataShareCleanupNoexcept(
                     callback.cleanup, callback.key.c_str(), callback.userdata);
             }
@@ -304,26 +317,29 @@ namespace BML {
         return request;
     }
 
-    void DataShareStore::TriggerCallbacksUnlocked(
-        const char *key, const void *data, std::size_t size) const {
+    void DataShareStore::Publish(const char *key, std::vector<std::uint8_t> *value,
+                                 const void *data, std::size_t size) {
         InvocationScope invocation;
         std::lock_guard<std::recursive_mutex> callbackLock(s_CallbackMutex);
         std::list<Callback> pending;
         {
             std::lock_guard<std::mutex> lock(m_Mutex);
+            if (value)
+                m_Data[std::string(key)].swap(*value);
+            else
+                m_Data.erase(std::string(key));
             for (auto it = m_Callbacks.begin(); it != m_Callbacks.end();) {
                 auto current = it++;
                 if (current->key == key)
                     pending.splice(pending.end(), m_Callbacks, current);
             }
         }
-        // Callers guarantee data outlives this call, so no extra snapshot needed.
+        OwnerCallbackScope scope(pending);
         for (Callback &callback : pending) {
-            OwnerCallbackScope scope(callback.owner);
             InvokeDataShareCallbackNoexcept(
-                callback.callback, key, data, size, callback.userdata);
+                callback.callback, callback.key.c_str(), data, size, callback.userdata);
             InvokeDataShareCleanupNoexcept(
-                callback.cleanup, key, callback.userdata);
+                callback.cleanup, callback.key.c_str(), callback.userdata);
         }
     }
 
@@ -347,8 +363,8 @@ namespace BML {
                 std::lock_guard<std::mutex> lock(m_Mutex);
                 pending.swap(m_Callbacks);
             }
+            OwnerCallbackScope scope(pending);
             for (Callback &callback : pending) {
-                OwnerCallbackScope scope(callback.owner);
                 InvokeDataShareCleanupNoexcept(
                     callback.cleanup, callback.key.c_str(), callback.userdata);
             }
@@ -368,38 +384,13 @@ namespace BML {
         if (size)
             std::memcpy(stored.data(), data, size);
         std::vector<std::uint8_t> snapshot(stored);
-        {
-            std::lock_guard<std::mutex> lock(m_Mutex);
-            std::vector<std::uint8_t> &value = m_Data[std::string(key)];
-            value.swap(stored);
-        }
-        const void *payload = snapshot.empty() ? nullptr : snapshot.data();
-        TriggerCallbacksUnlocked(key, payload, snapshot.size());
+        Publish(key, &stored, snapshot.empty() ? nullptr : snapshot.data(), snapshot.size());
         return true;
     }
 
     void DataShareStore::Remove(const char *key) {
-        if (!ValidateKey(key))
-            return;
-        InvocationScope invocation;
-        std::lock_guard<std::recursive_mutex> callbackLock(s_CallbackMutex);
-        std::list<Callback> pending;
-        {
-            std::lock_guard<std::mutex> lock(m_Mutex);
-            m_Data.erase(std::string(key));
-            for (auto it = m_Callbacks.begin(); it != m_Callbacks.end();) {
-                auto current = it++;
-                if (current->key == key)
-                    pending.splice(pending.end(), m_Callbacks, current);
-            }
-        }
-        for (Callback &callback : pending) {
-            OwnerCallbackScope scope(callback.owner);
-            InvokeDataShareCallbackNoexcept(
-                callback.callback, key, nullptr, 0, callback.userdata);
-            InvokeDataShareCleanupNoexcept(
-                callback.cleanup, key, callback.userdata);
-        }
+        if (ValidateKey(key))
+            Publish(key, nullptr, nullptr, 0);
     }
 
     const void *DataShareStore::Get(

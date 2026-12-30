@@ -332,6 +332,35 @@ TEST_F(DataShareTest, RetiringOwnerCancelsOnlyItsRequests) {
     BML_DataShare_Release(share);
 }
 
+TEST_F(DataShareTest, ReentrantRetirementWaitsForOtherOwnersInTheSameDispatch) {
+    for (bool remove : {false, true}) {
+        BML_DataShare *share = BML_GetDataShare(remove ? "batch-remove" : "batch-set");
+        ASSERT_NE(nullptr, share);
+        auto *store = reinterpret_cast<DataShareStore *>(share);
+        ASSERT_TRUE(DataShareStore::ActivateCallbacksFromOwner("sender"));
+        ASSERT_TRUE(DataShareStore::ActivateCallbacksFromOwner("later"));
+
+        ReentrantRetireProbe first;
+        first.owner = "later";
+        RequestProbe later;
+        ASSERT_NE(BML_DATASHARE_INVALID_REQUEST,
+                  store->Request("key", TryRetireFromCallback, RecordCleanup, &first, "sender"));
+        ASSERT_NE(BML_DATASHARE_INVALID_REQUEST,
+                  store->Request("key", RecordRequest, RecordCleanup, &later, "later"));
+        if (remove)
+            store->Remove("key");
+        else
+            ASSERT_TRUE(store->Set("key", "ok", 3));
+        EXPECT_FALSE(first.retiredInsideCallback);
+        EXPECT_EQ(1, first.cleanups);
+        EXPECT_EQ(1, later.callbacks);
+        EXPECT_EQ(1, later.cleanups);
+        EXPECT_EQ(!remove, later.exists);
+        EXPECT_TRUE(DataShareStore::RetireCallbacksFromOwner("later"));
+        BML_DataShare_Release(share);
+    }
+}
+
 TEST_F(DataShareTest, OwnerCannotRetireFromInsideItsCallback) {
     BML_DataShare *share = BML_GetDataShare("owner-reentrant-retirement");
     ASSERT_NE(nullptr, share);
