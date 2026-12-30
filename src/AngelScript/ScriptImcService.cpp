@@ -1152,10 +1152,11 @@ void ScriptImcService::ProcessQueuedCallbacks() {
             state->Requests.erase(found);
         }
 
-        if (entry.Future)
-            imc.FutureRelease(entry.Future);
+        // FutureGetResult borrows its bytes from the future until release.
         ScriptImcRecord *record = status == BML_OK ? ScriptImcRecord::Decode(message)
                                                    : CreateScriptImcRecord();
+        if (entry.Future)
+            imc.FutureRelease(entry.Future);
         if (!record) {
             record = CreateScriptImcRecord();
             status = BML_ERROR_OUT_OF_MEMORY;

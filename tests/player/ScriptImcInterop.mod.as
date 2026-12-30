@@ -73,16 +73,23 @@ class ScriptImcInterop {
                     " reregister=" + reregisterStatus);
     }
 
+    string LargeLabel() {
+        string text = "0123456789abcdef";
+        for (int i = 0; i < 8; ++i)
+            text += text;
+        return text;
+    }
+
     int OnScriptEcho(const Test::Scriptinterop::Number &in request,
                      Test::Scriptinterop::Number &out response) {
         response.Value = request.Value + 1;
         if (request.Value == 30)
             nativeCallerServed = !request.HasLabels;
         if (request.Value == 60) {
-            if (!request.HasLabels || request.Labels.length() != 4 ||
+            if (!request.HasLabels || request.Labels.length() != 5 ||
                 request.Labels[0] != "" || request.Labels[1] != "short" ||
                 request.Labels[2] != "a label longer than a small string" ||
-                request.Labels[3] != "一段文本\x00中文测试语句")
+                request.Labels[3] != "一段文本\x00中文测试语句" || request.Labels[4] != LargeLabel())
                 return BML::ERROR_INVALID_PARAMETER;
             response.HasLabels = true;
             response.Labels = request.Labels;
@@ -123,10 +130,10 @@ class ScriptImcInterop {
     void OnScriptLoopback(int status,
                           const Test::Scriptinterop::Number &in response) {
         scriptLoopbackReply = status == BML::ERROR_OK && response.Value == 61 &&
-            response.HasLabels && response.Labels.length() == 4 &&
+            response.HasLabels && response.Labels.length() == 5 &&
             response.Labels[0] == "" && response.Labels[1] == "reply" &&
             response.Labels[2] == "a label longer than a small string" &&
-            response.Labels[3] == "一段文本\x00中文测试语句";
+            response.Labels[3] == "一段文本\x00中文测试语句" && response.Labels[4] == LargeLabel();
     }
 
     void OnDynamicLoopback(int status,
@@ -165,7 +172,7 @@ class ScriptImcInterop {
             Test::Scriptinterop::Number request;
             request.Value = 60;
             request.HasLabels = true;
-            request.Labels = {"", "short", "a label longer than a small string", "一段文本\x00中文测试语句"};
+            request.Labels = {"", "short", "a label longer than a small string", "一段文本\x00中文测试语句", LargeLabel()};
             Test::Scriptinterop::ScriptEchoCallback@ completion =
                 Test::Scriptinterop::ScriptEchoCallback(this.OnScriptLoopback);
             @scriptLoopback = Test::Scriptinterop::BeginCallScriptEcho(
