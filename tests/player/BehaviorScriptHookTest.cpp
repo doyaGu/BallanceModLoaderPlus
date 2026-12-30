@@ -188,16 +188,18 @@ private:
                 Report(false, "script-hook-inserted-input-missing");
                 return;
             }
-            // Two executions: the first proves the inserted block runs inside
-            // the graph, the second proves it survives its own activation.
-            const float delta =
-                m_BML->GetCKContext()->m_BehaviorContext.DeltaTime;
-            inserted->ActivateInput(0, TRUE);
-            inserted->Activate(TRUE, FALSE);
-            (void) inserted->Execute(delta);
-            inserted->ActivateInput(0, TRUE);
-            inserted->Activate(TRUE, FALSE);
-            (void) inserted->Execute(delta);
+            // Clear the prior output so a second pass cannot reuse a stale signal.
+            const float delta = m_BML->GetCKContext()->m_BehaviorContext.DeltaTime;
+            for (int i = 0; i < 2; ++i) {
+                inserted->ActivateOutput(0, FALSE);
+                inserted->ActivateInput(0, TRUE);
+                inserted->Activate(TRUE, FALSE);
+                (void) inserted->Execute(delta);
+                if (!inserted->IsOutputActive(0)) {
+                    Report(false, i ? "hook-blocked-reentry" : "hook-blocked-first");
+                    return;
+                }
+            }
             return;
         }
         if (children != 1)

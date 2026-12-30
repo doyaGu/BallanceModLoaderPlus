@@ -277,10 +277,10 @@ public:
         const bool ok = ExecuteScriptFunction(call, diagnostic);
         event.Expire();
         if (!ok) {
-            // A faulted callback closes this Hook Block's admission, and the
-            // Block passes every later activation through.
-            if (ScriptHookBlockEntry *failed = FindHookBlockEntry(state, m_Id, m_Generation))
-                failed->Enabled = false;
+            // The old script API splices into game flow. Pass this activation
+            // even in manual mode, then bypass the callback until removal.
+            (void)source.ActivateAllOutputs();
+            RetireHookBlockEntry(state, m_Id, m_Generation);
             if (state->Owner)
                 state->Owner->SetLoadFailure(diagnostic);
             return;

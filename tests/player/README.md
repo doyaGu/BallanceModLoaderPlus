@@ -27,6 +27,10 @@ The full Behavior acceptance runner exercises the public C and C++ interfaces
 in a release loader, plus the script bindings when AngelScript is enabled.
 Build both fixture plugins, all six Behavior probe Mods and PlayerFlowDriver.
 The C probe rejects the old major before invoking the new function table.
+With AngelScript enabled, run the default case and repeat with `-HookFault`
+set to `Default`, `Manual` and `Uninstall` in separate runs. Each fault case
+requires one script error and verifies output on both the failing activation
+and the next activation.
 
 `Invoke-BehaviorDeletionTest.ps1` needs only `PlayerFlowDriver` and
 `BehaviorDeletionTest`. It accepts an ordinary release loader with or without

@@ -8,6 +8,7 @@ class LifecyclePlayerTest {
     BML::HookBlockRef@ hook;
     BML::ObjectRef createdBlock;
     BML::HookBlockEvent savedEvent;
+    string faultMode = "None";
     int callbackCount = 0;
     bool complete = false;
     BML::Patch@ patch;
@@ -26,6 +27,11 @@ class LifecyclePlayerTest {
     int OnHook(const BML::ModContext &in ctx,
                const BML::HookBlockEvent &in event) {
       ++callbackCount;
+      if (faultMode != "None") {
+        if (faultMode == "Uninstall" && !hook.Uninstall())
+          throw("HookBlock fault uninstall failed");
+        throw("expected HookBlock fault " + faultMode);
+      }
       savedEvent = event;
       if (!savedEvent.IsValid || !savedEvent.ActivateOutput(0) || savedEvent.ActivateOutput(1))
         throw("HookBlock event frame");
@@ -58,7 +64,9 @@ class LifecyclePlayerTest {
           auto edit = graph.Edit();
           edit.HookAfter(original, BML::HookCallback(this.OnBehaviorHook));
           auto added = edit.CreateHook("__BML_Marker", 1, 1, BML::HookCallback(this.OnBehaviorHook));
-          if (b.Commit(edit, patch) != 0 || patch.Resolve(added, marker) != 0 ||
+          array<BML::Edit@> edits = {edit};
+          int rc = faultMode == "None" ? b.Commit(edit, patch) : b.Commit(edits, patch);
+          if (rc != 0 || patch.Resolve(added, marker) != 0 ||
               !marker.IsValid()) throw("install Behavior hooks");
           return;
         }
@@ -71,6 +79,7 @@ class LifecyclePlayerTest {
         @hook = ctx.InsertHookBlockAfter(
             owner, source, callback, "__BML_ScriptHook_Inserted", 0, -1);
         if (hook !is null) {
+          if (faultMode == "Manual") hook.AutoActivateOutputs = false;
           createdBlock = ctx.Reference(hook.BorrowBlock());
           BML::ObjectRef copy;
           uint id = 0;
@@ -117,6 +126,30 @@ class OutputProbe {
 
 bool VerifyBehaviorBindings(const BML::ModContext &in ctx) {
     auto service = ctx.Behavior();
+    BML::Block probeBlock(BML::Guid(0x448e54ce, 0x75a655c5));
+    probeBlock.Pin(0, 5.0f).Entry(0);
+    BML::Outputs checked;
+    float got;
+    if (service.Call(probeBlock, checked) != 0 || checked.Get(0, got) != 0)
+        throw("Behavior chained block");
+
+    BML::PhysicsOptions options;
+    options.CollisionGroup = "Hello";
+    BML::LoadOptions load;
+    load.File = "3D Entities\\PH\\P_Box.nmo";
+    load.AddToScene = false;
+    load.Rename = true;
+    if (options.CollisionGroup != "Hello" || load.File != "3D Entities\\PH\\P_Box.nmo")
+        throw("Behavior string fields");
+    auto action = BML::BB::LoadObject(load);
+    BML::LoadResult loaded;
+    BML::LoadTask@ loadTask;
+    if (service.Call(action, loaded) != 0 || !loaded.MainObject.IsValid() ||
+        loaded.Objects.length() == 0 || service.Start(action, loadTask) != 0 ||
+        loadTask.GetResult(loaded) != 0 || !loaded.MainObject.IsValid() ||
+        loaded.Objects.length() == 0)
+        throw("Behavior object load and task");
+
     auto scale = BML::BB::PerSecond(10.0f);
     BML::Behavior raw = scale;
     BML::BehaviorService empty;

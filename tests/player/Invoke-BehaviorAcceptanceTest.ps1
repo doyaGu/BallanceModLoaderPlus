@@ -27,6 +27,9 @@ param(
 
     [string]$ScriptMod,
 
+    [ValidateSet('None', 'Default', 'Manual', 'Uninstall')]
+    [string]$HookFault = 'None',
+
     [string]$AngelScriptDll = $env:BML_CKANGELSCRIPT_DLL,
 
     [string]$BmlConfig,
@@ -100,6 +103,19 @@ if (-not $ArtifactsDirectory) {
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $ArtifactsDirectory = Join-Path $layout.RepoRoot `
         "build-dev\player-behavior-acceptance-$timestamp"
+}
+
+# Only the fixture copy is specialized. A script fault ends its Mod, so each
+# fault mode needs a fresh Player run.
+if ($HookFault -ne 'None') {
+    if ($DisableAngelScript) { throw 'Hook fault cases require AngelScript.' }
+    $source = [IO.File]::ReadAllText($ScriptMod)
+    $marker = 'string faultMode = "None";'
+    if (-not $source.Contains($marker)) { throw 'Missing HookBlock fault selector.' }
+    New-Item -ItemType Directory -Path $ArtifactsDirectory -Force | Out-Null
+    $ScriptMod = Join-Path $ArtifactsDirectory "HookFault-$HookFault.mod.as"
+    [IO.File]::WriteAllText($ScriptMod, $source.Replace($marker, $marker.Replace('None', $HookFault)),
+                           [Text.UTF8Encoding]::new($false))
 }
 
 $scriptModRelative = 'ModLoader\Mods\BehaviorLifecycleScript.mod.as'
@@ -224,6 +240,10 @@ $checks['BehaviorPatchVisual'] =
 $checks['ScriptHookRetirement'] = $(if ($DisableAngelScript) {
         $log.Contains(
             'ScriptHook retirement: skipped=true reason=angelscript-disabled')
+    } elseif ($HookFault -ne 'None') {
+        $scriptHook.Success -and $scriptHook.Groups['status'].Value -eq 'pass' -and
+        $scriptHook.Groups['installed'].Value -eq 'true' -and
+        $log.Contains('ScriptHookRetirement installed=true')
     } else {
         $scriptHook.Success -and
         $scriptHook.Groups['status'].Value -eq 'pass' -and
@@ -244,6 +264,11 @@ if (-not $DisableAngelScript) {
 # BehaviorRuntimeSemantics deliberately throws from one hook twice. Only
 # its first invocation may reach the callback and produce a diagnostic.
 $errors = [regex]::Matches($log, '(?m)\[[^\]\r\n]*/ERROR\]:[^\r\n]*')
+if ($HookFault -ne 'None') {
+    $expected = '^\[ModLoader/ERROR\]: Script mod bml\.lifecycle\.player\.test failed: phase=callback code=\d+ message=HookBlock callback failed: expected HookBlock fault ' + $HookFault + '$'
+    $checks['ScriptHookFault'] = @($errors | Where-Object { $_.Value -match $expected }).Count -eq 1
+    $errors = @($errors | Where-Object { $_.Value -notmatch $expected })
+}
 $checks['HookFaultIsolated'] = $errors.Count -eq 1 -and
     $errors[0].Value -match '^\[ModLoader/ERROR\]: Behavior patch [0-9]+: hook callback disabled$'
 $checks['CleanExecuteBB'] = -not $log.Contains('ExecuteBB::')
