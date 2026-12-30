@@ -248,6 +248,7 @@ typedef struct BML_Imc {
         BML_ImcPayloadTypeId payloadType);
     int (BML_CDECL *FutureGetState)(BML_ImcFuture future, BML_ImcFutureState *outState);
     int (BML_CDECL *FutureAwait)(BML_ImcFuture future, uint32_t timeoutMs);
+    /* Returns BUSY once dispatch is admitted or the future is terminal. */
     int (BML_CDECL *FutureCancel)(BML_ImcFuture future);
     int (BML_CDECL *FutureGetResult)(BML_ImcFuture future, BML_ImcMessage *outMessage);
     int (BML_CDECL *FutureGetError)(BML_ImcFuture future, int *outError);

@@ -94,6 +94,7 @@ struct BML_ImcFuture_T {
     void *CallbackUserdata = nullptr;
     BML_ImcClient CallbackOwner = nullptr;
     bool CallbackQueued = false;
+    bool Admitted = false;
 };
 
 struct BML_ImcResponse_T {
@@ -632,6 +633,22 @@ struct ImcRuntime::State {
         future->Condition.notify_all();
     }
 
+    // Called with both dispatch gates held. Cancellation and admission must
+    // compete under the same lock, but the handler must run without it.
+    bool AdmitQueuedRpc(BML_ImcFuture_T *future) {
+        {
+            std::lock_guard lock(future->Mutex);
+            if (future->State != BML_IMC_FUTURE_PENDING)
+                return false;
+            if (future->Owner->Active.load(std::memory_order_acquire)) {
+                future->Admitted = true;
+                return true;
+            }
+        }
+        Complete(future, BML_IMC_FUTURE_CANCELLED, BML_ERROR_CANCELLED);
+        return false;
+    }
+
     int Invoke(BML_ImcRpcId rpcId, uint64_t registration, const BML_ImcMessage &request,
                BML_ImcFuture_T *future, uint64_t deadline) {
         if (deadline != 0 && TimestampNs() >= deadline) {
@@ -1062,7 +1079,7 @@ int ImcRuntime::FutureCancel(BML_ImcFuture future) {
     int result = BML_ERROR_BUSY;
     {
         std::lock_guard lock(owned->Mutex);
-        if (owned->State == BML_IMC_FUTURE_PENDING) {
+        if (owned->State == BML_IMC_FUTURE_PENDING && !owned->Admitted) {
             owned->State = BML_IMC_FUTURE_CANCELLED;
             owned->Error = BML_ERROR_CANCELLED;
             m_State->ScheduleCallbackLocked(owned);
@@ -1449,8 +1466,9 @@ void ImcRuntime::Pump(size_t rpcBudget, size_t messageBudgetPerSubscription,
             if (m_State->InvocationGate)
                 invocation.emplace(m_State->InvocationGate->LockCall());
             auto operation = m_State->LockOperation();
-            m_State->Invoke(request->RpcId, request->Registration, view, request->Future,
-                            request->Deadline);
+            if (m_State->AdmitQueuedRpc(request->Future))
+                m_State->Invoke(request->RpcId, request->Registration, view, request->Future,
+                                request->Deadline);
         }
         m_State->ReleaseFutureRef(request->Future);
         m_State->RequestPool.Destroy(request);

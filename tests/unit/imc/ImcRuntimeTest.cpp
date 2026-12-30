@@ -971,6 +971,82 @@ TEST_F(ImcRuntimeTest, QueuedRpcKeepsOriginalRegistrationWhenEndpointIsReplaced)
     EXPECT_EQ(replacementCalls.load(), 1);
 }
 
+TEST_F(ImcRuntimeTest, DequeuedRpcRechecksCancellationAndConsumerAtAdmission) {
+    BML::ModInvocationGate gate;
+    m_Runtime.SetInvocationGate(&gate);
+    BML_ImcRpcId rpc{};
+    std::atomic<int> calls{0};
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "admission", &rpc), BML_OK);
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, CountingRpc, &calls), BML_OK);
+
+    enum Action { Continue, Cancel, Close, Cleanup };
+    for (auto action : {Continue, Cancel, Close, Cleanup}) {
+        SCOPED_TRACE(action);
+        BML_ImcClient client{};
+        ASSERT_EQ(m_Runtime.OpenClient("sender", &client), BML_OK);
+        BML_ImcFuture future{};
+        std::promise<void> locked;
+        auto worker = std::async(std::launch::async, [&] {
+            EXPECT_EQ(m_Runtime.CallRpc(client, rpc, nullptr, nullptr, &future), BML_OK);
+            auto mutation = gate.LockMutation();
+            locked.set_value();
+            // Synchronize on dequeue, not on an assumed duration of Pump().
+            const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            BML_ImcStats stats = BML_IMC_STATS_INIT;
+            do {
+                ASSERT_EQ(m_Runtime.GetStats(m_Provider, &stats), BML_OK);
+                if (!stats.PendingRpcCalls) break;
+                std::this_thread::yield();
+            } while (std::chrono::steady_clock::now() < limit);
+            ASSERT_EQ(stats.PendingRpcCalls, 0u);
+            if (action == Cancel) {
+                EXPECT_EQ(m_Runtime.FutureCancel(future), BML_OK);
+            } else if (action == Close) {
+                EXPECT_EQ(m_Runtime.CloseClient(client), BML_OK);
+            } else if (action == Cleanup) {
+                m_Runtime.CleanupOwner("sender");
+            }
+        });
+        locked.get_future().wait();
+        m_Runtime.Pump();
+        worker.get();
+        EXPECT_EQ(calls.load(), 1);
+        if (action == Cleanup) {
+            EXPECT_EQ(m_Runtime.FutureAwait(future, 0), BML_ERROR_INVALID_HANDLE);
+        } else {
+            EXPECT_EQ(m_Runtime.FutureAwait(future, 0),
+                      action == Continue ? BML_OK : BML_ERROR_CANCELLED);
+            EXPECT_EQ(m_Runtime.FutureRelease(future), BML_OK);
+            if (action != Close)
+                EXPECT_EQ(m_Runtime.CloseClient(client), BML_OK);
+        }
+    }
+    m_Runtime.SetInvocationGate(nullptr);
+}
+
+TEST_F(ImcRuntimeTest, AdmittedRpcCannotBeCancelledFromInsideItsHandler) {
+    BML_ImcRpcId rpc{};
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "running", &rpc), BML_OK);
+    struct Call {
+        BML::ImcRuntime *Runtime;
+        BML_ImcFuture Future{};
+        int Status = BML_ERROR_FAIL;
+    } call{&m_Runtime};
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr,
+        [](BML_ImcRpcId, const BML_ImcMessage *, BML_ImcResponse *, void *data) {
+            auto &call = *static_cast<Call *>(data);
+            call.Status = call.Runtime->FutureCancel(call.Future);
+            return BML_OK;
+        }, &call), BML_OK);
+    ASSERT_EQ(std::async(std::launch::async, [&] {
+        return m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &call.Future);
+    }).get(), BML_OK);
+    m_Runtime.Pump();
+    EXPECT_EQ(call.Status, BML_ERROR_BUSY);
+    EXPECT_EQ(m_Runtime.FutureAwait(call.Future, 0), BML_OK);
+    EXPECT_EQ(m_Runtime.FutureRelease(call.Future), BML_OK);
+}
+
 TEST_F(ImcRuntimeTest, CleanupOwnerReleasesQueuedConsumerHandlesSafely) {
     BML_ImcRpcId rpc = 0;
     ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/consumer-unload", &rpc),
