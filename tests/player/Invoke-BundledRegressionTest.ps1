@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][string]$InstallDir,
     [Parameter(Mandatory)][string]$ArtifactsDirectory
 )
+Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot/BMLPlayerHarness.psm1" -Force
 $BallanceRoot = (Resolve-Path -LiteralPath $BallanceRoot).Path
@@ -28,6 +29,7 @@ function Read-TrailBytes($Source) {
 # Reuse the real Level 01 poses and directory from Reset.
 function New-TrailFixture($Source, $Output, [int]$Ball, [int]$HS = 10000, [float]$SR = 0.01) {
     $data = Read-TrailBytes $Source
+    $frames = [BitConverter]::ToInt32($data, 8)
     [BitConverter]::GetBytes($HS).CopyTo($data, 0)
     [BitConverter]::GetBytes($SR).CopyTo($data, 4)
     [BitConverter]::GetBytes($Ball).CopyTo($data, 20 + 28 * $frames)
