@@ -3,6 +3,30 @@
 This guide is for players installing the BML+ runtime and mods. It does not
 require a compiler or the BML+ SDK.
 
+## Upgrading from 0.3.14 to 0.3.15
+
+Close Player and back up `ModLoader/Mods`, `ModLoader/Configs` and
+`ModLoader/Trails`. Existing CFG files, segment records and ghost recordings
+keep their formats and locations.
+
+- The updater leaves installed Mods untouched. To get the bundled fixes,
+  select the packages you use from `BMLPlus-Mods-v0.3.15.zip` and replace
+  their namesakes. Keep packaged ZIP Mods intact and avoid duplicate copies.
+- Extracting the main runtime archive installs CameraUtilities, DebugUtilities
+  and TravelMode. Check the Mods directory before launch if you previously
+  removed one of them.
+
+### Native Mods that need attention
+
+| Interface used | Action for Mod authors |
+| --- | --- |
+| Direct imports of `BML_Imc_*` | Switch to the [IMC 1.0 table](imc.md), regenerate C++ bindings, pass the owning Context and rebuild. Existing script calls still work. |
+| Queries for `bml.behavior` 1.0 | Follow the [Behavior 2.0 guide](behavior-authoring.md) and check the query result. Major 1 queries fail. ScriptHelper and ExecuteBB remain available. |
+| Direct use of Dear ImGui | Rebuild with the SDK's 1.93.1 headers and check drawing and input. The 0.3.14 SDK shipped 1.92.9b. |
+
+If a Mod fails to load, check `ModLoader/ModLoader.log` and ask its author for
+a compatible build.
+
 ## Requirements
 
 - BallancePlayer on Windows. The original Ballance player is not supported.

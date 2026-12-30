@@ -2,6 +2,27 @@
 
 本文面向安装 BML+ 运行时和 Mod 的玩家，不需要编译器或 BML+ SDK。
 
+## 从 0.3.14 升级到 0.3.15
+
+关闭 Player，备份 `ModLoader/Mods`、`ModLoader/Configs` 和 `ModLoader/Trails`。
+原来的 CFG、分段记录和幽灵球录像可继续使用，无需转换。
+
+- 使用 Updater 升级时，已安装的 Mod 保持原样。要获得随附 Mod 的修复，请从
+  `BMLPlus-Mods-v0.3.15.zip` 中选取正在使用的包，替换同名文件。保留 ZIP
+  形式的 Mod，不要同时安装同一 Mod 的展开副本。
+- 手动解压主包时，包内的 CameraUtilities、DebugUtilities 和 TravelMode
+  会安装到 Mods 目录。若之前移除过其中某个 Mod，请在启动前检查目录。
+
+### 哪些原生 Mod 需要更新
+
+| 使用的接口 | 作者需要做什么 |
+| --- | --- |
+| 直接导入 `BML_Imc_*` | 改用 [IMC 1.0 函数表](imc.md)，重新生成 C++ 绑定并传入自身 Context，重新编译。已有脚本调用方式保留。 |
+| 查询 `bml.behavior` 1.0 | 按 [Behavior 2.0 指南](behavior-authoring.md) 迁移并检查查询结果。旧主版本查询会失败。仅使用 ScriptHelper 或 ExecuteBB 可沿用原接口。 |
+| 直接使用 Dear ImGui | 按 SDK 中的 1.93.1 头文件重新编译并核对绘制与输入。0.3.14 随附的是 1.92.9b。 |
+
+如果更新后某个 Mod 无法加载，请先查看 `ModLoader/ModLoader.log`，再向作者索取适配版本。
+
 ## 运行要求
 
 - Windows 上的 BallancePlayer。BML+ 不支持原版 Ballance Player。
