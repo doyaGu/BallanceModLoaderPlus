@@ -13,9 +13,7 @@ $trails = Join-Path $BallanceRoot 'ModLoader/Trails'
 if (Test-Path -LiteralPath $ArtifactsDirectory) { throw 'Use a fresh artifacts directory.' }
 $root = (New-Item -ItemType Directory -Path $ArtifactsDirectory).FullName
 
-# Reuse the real Level 01 poses and directory from Reset. Only the first ball
-# index differs between the two fixtures. Both scores beat the test run.
-function New-TrailFixture($Source, $Output, [int]$Ball) {
+function Read-TrailBytes($Source) {
     $raw = [IO.File]::ReadAllBytes($Source)
     $stream = [IO.MemoryStream]::new($raw)
     $stream.Position = 4
@@ -24,29 +22,36 @@ function New-TrailFixture($Source, $Output, [int]$Ball) {
     try { $z.ReadExactly($data) } finally { $z.Dispose() }
     $frames = [BitConverter]::ToInt32($data, 8)
     if ($frames -lt 1 -or [BitConverter]::ToInt32($data, 12) -lt 1) { throw 'Empty trail' }
-    [BitConverter]::GetBytes(10000).CopyTo($data, 0)
-    [BitConverter]::GetBytes([float]0.01).CopyTo($data, 4)
+    return ,$data
+}
+
+# Reuse the real Level 01 poses and directory from Reset.
+function New-TrailFixture($Source, $Output, [int]$Ball, [int]$HS = 10000, [float]$SR = 0.01) {
+    $data = Read-TrailBytes $Source
+    [BitConverter]::GetBytes($HS).CopyTo($data, 0)
+    [BitConverter]::GetBytes($SR).CopyTo($data, 4)
     [BitConverter]::GetBytes($Ball).CopyTo($data, 20 + 28 * $frames)
     $file = [IO.File]::Create($Output)
     try {
-        $file.Write($raw, 0, 4)
+        $file.Write([BitConverter]::GetBytes($data.Length), 0, 4)
         $z = [IO.Compression.ZLibStream]::new($file, [IO.Compression.CompressionLevel]::Optimal)
         try { $z.Write($data) } finally { $z.Dispose() }
     } finally { $file.Dispose() }
 }
 
 $results = [ordered]@{}
-foreach ($case in 'Reset','BallOff','Standard','Custom','Record','ToggleRecording','CheatOn','CheatOff') {
+foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appeared','Checkpoint','CheckpointDeath',
+                  'Record','ToggleRecording','Ghost','GhostToggle','GhostCheat','CheatOn','CheatOff','NavControl','NavCancel') {
     if (Test-Path -LiteralPath $trails) { throw 'Use a test installation without a Trails directory.' }
     $dir = (New-Item -ItemType Directory -Path "$root/$case").FullName
     $mod = switch -Regex ($case) {
-        'Record' { 'NewSpawn' }
-        'Cheat' { 'DebugUtilities' }
+        'Record|^Ghost' { 'NewSpawn' }
+        '^Cheat|^Nav' { 'DebugUtilities' }
         default { 'SpiritTrail' }
     }
     $config = switch ($mod) {
         'SpiritTrail' { "Misc {`n B Enable 1`n B DeathReset 1`n}" }
-        'NewSpawn' { "Main {`n B Spirit_Record $([int]($case -eq 'Record'))`n}" }
+        'NewSpawn' { "Main {`n B Spirit_Record $([int]($case -ne 'ToggleRecording'))`n}" }
         'DebugUtilities' { "Debug {`n K TurnStone 25`n}" }
     }
     $config | Set-Content -Encoding ascii "$dir/$mod.cfg"
@@ -56,14 +61,25 @@ foreach ($case in 'Reset','BallOff','Standard','Custom','Record','ToggleRecordin
         @{Source="$BuildBin/PlayerFlowDriver.bmodp"; Destination="ModLoader/Mods/PlayerFlowDriver.bmodp"}
         @{Source="$BuildBin/BundledRegressionTest.bmodp"; Destination="ModLoader/Mods/BundledRegressionTest.bmodp"}
     )
-    $seeded = $case -in 'Standard','Custom'
+    $environment = @{BML_BUNDLED_CASE=$case}
+    $seeded = $case -in 'Standard','Custom','Weak','Updated','Appeared'
     if ($seeded) {
         $seed = (New-Item -ItemType Directory -Path "$trails/$map").FullName
-        New-TrailFixture "$root/Reset/Trails/$map/hs1.rec" "$dir/seed.rec" $(if ($case -eq 'Custom') {3} else {1})
-        foreach ($name in 'hs1.rec','sr1.rec') { Copy-Item "$dir/seed.rec" "$seed/$name" }
+        $source = "$root/Reset/Trails/$map/hs1.rec"
+        New-TrailFixture $source "$dir/best.rec" $(if ($case -eq 'Custom') {3} else {1})
+        $initial = "$dir/best.rec"
+        if ($case -in 'Weak','Updated') {
+            $initial = "$dir/weak.rec"
+            New-TrailFixture $source $initial 1 -10000 999999
+        }
+        if ($case -ne 'Appeared') {
+            foreach ($name in 'hs1.rec','sr1.rec') { Copy-Item $initial "$seed/$name" }
+        }
+        $environment.BML_TRAIL_TARGET = $seed
+        $environment.BML_TRAIL_BEST = "$dir/best.rec"
     }
     $run = Invoke-BMLPlayerRun -BallanceRoot $BallanceRoot -LoaderDll "$BuildBin/BMLPlus.dll" -Install $plan `
-        -ArtifactsDirectory $dir -PlayerWidth 800 -PlayerHeight 600 -TimeoutSeconds 60 -Environment @{BML_BUNDLED_CASE=$case}
+        -ArtifactsDirectory $dir -PlayerWidth 800 -PlayerHeight 600 -TimeoutSeconds 60 -Environment $environment
     $checks = (Get-BMLPlayerFlowChecks -Run $run -Probes @('BundledRegressionTest')).Checks
     $log = $run.ModLoaderLog
     if ($mod -eq 'SpiritTrail') {
@@ -72,7 +88,8 @@ foreach ($case in 'Reset','BallOff','Standard','Custom','Record','ToggleRecordin
             (Test-Path "$dir/Trails") -or !$log.Contains('Goodbye!')) { throw 'Unexpected trail location or shutdown' }
         Move-Item -LiteralPath $src.FullName -Destination "$dir/Trails"
         $files = @(Get-ChildItem -LiteralPath "$dir/Trails" -Recurse -File)
-        $checks['Pair'] = $files.Count -eq 2 -and $files.Name -contains 'hs1.rec' -and $files.Name -contains 'sr1.rec'
+        $sector = if ($case -like 'Checkpoint*') { 2 } else { 1 }
+        $checks['Pair'] = $files.Count -eq 2 -and $files.Name -contains "hs$sector.rec" -and $files.Name -contains "sr$sector.rec"
         if ($case -eq 'Reset') {
             $map = $files[0].Directory.Name
             if ($map -cnotmatch '^[a-f0-9]{32}$') { throw 'Invalid map ID' }
@@ -80,14 +97,22 @@ foreach ($case in 'Reset','BallOff','Standard','Custom','Record','ToggleRecordin
         if ($seeded) {
             $warnings = [regex]::Matches($log, 'Ignoring invalid .* trail').Count
             $checks['PlaybackValidation'] = if ($case -eq 'Custom') { $warnings -ge 2 } else { $warnings -eq 0 }
-            foreach ($f in $files) { $checks[$f.Name] = (Get-FileHash $f.FullName).Hash -eq (Get-FileHash "$dir/seed.rec").Hash }
+            foreach ($f in $files) {
+                if ($case -eq 'Weak') {
+                    $data = Read-TrailBytes $f.FullName
+                    $checks[$f.Name] = [BitConverter]::ToInt32($data, 0) -gt -10000 -and
+                        [BitConverter]::ToSingle($data, 4) -lt 999999
+                } else {
+                    $checks[$f.Name] = (Get-FileHash $f.FullName).Hash -eq (Get-FileHash "$dir/best.rec").Hash
+                }
+            }
         }
     } elseif ($mod -eq 'NewSpawn') {
         $checks['TransportTwice'] = [regex]::Matches($log, 'NewSpawn Reset Ball').Count -eq 2
-        $checks['Saved'] = $log.Contains('record is updated.') -eq ($case -eq 'Record')
+        $checks['Saved'] = $log.Contains('record is updated.') -eq ($case -ne 'ToggleRecording')
         $checks['NoRecord'] = $log.Contains('Please use transport shortcut key') -eq ($case -eq 'ToggleRecording')
     } else {
-        $checks['NavigationRestored'] = $log -match '(?s)On Message BallNavInactive.*On Message BallNavActive'
+        $checks['NavigationRestored'] = ($log -match '(?s)On Message BallNavInactive.*On Message BallNavActive') -eq ($case -notlike 'Nav*')
         $checks['Transformed'] = $log.Contains('Set to Stone Ball') -eq ($case -eq 'CheatOn')
     }
     $checks | ConvertTo-Json | Set-Content "$dir/checks.json"

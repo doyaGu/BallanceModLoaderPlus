@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string_view>
+#include <filesystem>
 
 namespace {
 using namespace BML::PlayerTest;
@@ -34,19 +35,47 @@ public:
             m_Start = now;
         if (auto *trail = m_BML->FindMod("SpiritTrail")) {
             if (m_Frame == 1) {
-                if (test == "BallOff")
-                    trail->OnBallOff();
-                trail->OnPostResetLevel();
-                trail->OnStartLevel();
-                trail->OnBallNavActive();
+                if (test.starts_with("Checkpoint")) {
+                    m_BML->EnableCheat(true);
+                    trail->OnProcess(); // End the recording before the death timer is armed.
+                    if (test == "CheckpointDeath")
+                        trail->OnBallOff();
+                    m_BML->EnableCheat(false);
+                    trail->OnPreCheckpointReached();
+                    trail->OnPostCheckpointReached();
+                } else {
+                    if (test == "BallOff")
+                        trail->OnBallOff();
+                    trail->OnPostResetLevel();
+                    trail->OnStartLevel();
+                    trail->OnBallNavActive(); // Joins the reader before an external change.
+                    if (test == "Updated" || test == "Appeared") {
+                        namespace fs = std::filesystem;
+                        const auto *target = std::getenv("BML_TRAIL_TARGET");
+                        const auto *best = std::getenv("BML_TRAIL_BEST");
+                        if (!target || !best)
+                            return ProbeReport::Fail("missing-fixture");
+                        for (const auto *name : {"hs1.rec", "sr1.rec"}) {
+                            std::error_code ec;
+                            if (!fs::copy_file(best, fs::path(target) / name, fs::copy_options::overwrite_existing, ec))
+                                return ProbeReport::Fail("external-record");
+                        }
+                    }
+                }
             } else if (now - m_Start >= 1650) {
                 trail->OnLevelFinish();
                 ProbeReport::Pass("trail-finished");
             }
         } else if (auto *spawn = m_BML->FindMod("NewSpawn")) {
-            Spawn(*spawn, test == "ToggleRecording");
+            if (test.starts_with("Ghost"))
+                Ghost(*spawn, test, now - m_Start);
+            else
+                Spawn(*spawn, test == "ToggleRecording");
         } else if (auto *debug = m_BML->FindMod("DebugUtilities")) {
-            ChangeBall(*debug, test == "CheatOff", now - m_Start);
+            if (test.starts_with("Nav"))
+                InactiveNavigation(*debug, test == "NavCancel", now - m_Start);
+            else
+                ChangeBall(*debug, test == "CheatOff", now - m_Start);
         } else {
             ProbeReport::Fail("missing-mod");
         }
@@ -76,6 +105,60 @@ private:
             Press(spawn, CKKEY_V);
         } else if (m_Frame == 130) {
             ProbeReport::Pass("spawn-finished");
+        }
+    }
+
+    void Ghost(IMod &spawn, std::string_view test, float elapsed) {
+        auto *ghost = m_BML->Get3dObjectByName("Ball_Wood_Spirit");
+        if (!ghost)
+            return ProbeReport::Fail("missing-ghost");
+        if (m_Frame == 1) {
+            m_BML->EnableCheat(true);
+            m_BML->ExecuteCommand("nsp");
+        } else if (m_Phase == 0 && elapsed >= 120) {
+            Press(spawn, CKKEY_C);
+            ++m_Phase;
+        } else if (m_Phase == 1 && elapsed >= 1650) {
+            Press(spawn, CKKEY_V);
+            ++m_Phase;
+        } else if (m_Phase == 2 && elapsed >= 1850) {
+            Press(spawn, CKKEY_C);
+            ++m_Phase;
+        } else if (m_Phase == 3 && elapsed >= 2300) {
+            if (!ghost->IsVisible())
+                return ProbeReport::Fail("ghost-not-shown");
+            if (test == "GhostToggle") {
+                auto getConfig = &BundledRegressionTest::GetConfig;
+                (spawn.*getConfig)()->GetProperty("Main", "Spirit_Record")->SetBoolean(false);
+            } else if (test == "GhostCheat") {
+                m_BML->EnableCheat(false);
+            }
+            ++m_Phase;
+        } else if (m_Phase == 4 && elapsed >= 4000) {
+            if (ghost->IsVisible())
+                return ProbeReport::Fail("ghost-still-visible");
+            ProbeReport::Pass("ghost-hidden");
+        }
+    }
+
+    void InactiveNavigation(IMod &debug, bool request, float elapsed) {
+        if (m_Frame == 1) {
+            m_BML->EnableCheat(true);
+            auto *messages = m_BML->GetMessageManager();
+            const auto off = messages->AddMessageType("BallNav deactivate");
+            messages->SendMessageSingle(off, m_BML->GetGroupByName("All_Gameplay"));
+            messages->SendMessageSingle(off, m_BML->GetGroupByName("All_Sound"));
+        } else if (m_Phase == 0 && elapsed >= 150) {
+            if (m_Navigating || !m_BML->IsPlaying())
+                return ProbeReport::Fail("nav-not-inactive");
+            if (request)
+                Press(debug, CKKEY_P);
+            m_BML->EnableCheat(false);
+            ++m_Phase;
+        } else if (m_Phase && elapsed >= 1250) {
+            if (m_Navigating || m_BML->GetInputManager()->IsBlocked(CK_INPUT_DEVICE_KEYBOARD))
+                return ProbeReport::Fail("nav-reactivated");
+            ProbeReport::Pass("nav-still-off");
         }
     }
 
@@ -111,6 +194,7 @@ private:
     }
 
     int m_Frame = 0;
+    int m_Phase = 0;
     float m_Start = 0;
     bool m_Navigating = false;
 };
