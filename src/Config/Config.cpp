@@ -327,6 +327,12 @@ bool Config::Save(const wchar_t *path) {
                 out << property->GetBoolean();
                 break;
             case IProperty::FLOAT:
+                // The CFG reader rejects non-finite floats. Preserve the last
+                // readable file until the owner supplies a serializable value.
+                if (!std::isfinite(property->GetFloat())) {
+                    m_SaveError = ERROR_INVALID_DATA;
+                    return false;
+                }
                 out << property->GetFloat();
                 break;
             case IProperty::KEY:
@@ -346,6 +352,10 @@ bool Config::Save(const wchar_t *path) {
 
     // Publication is a single same-directory rename after the complete write
     // has been flushed and closed; the live file is never opened for truncation.
+    if (!out) {
+        m_SaveError = ERROR_WRITE_FAULT;
+        return false;
+    }
     const std::string buf = out.str();
     const bool success = utils::WriteFileBytesAtomicW(path, buf, m_SaveError, m_LoadStatus != LoadStatus::Missing);
     if (success) {

@@ -299,6 +299,30 @@ TEST_F(ConfigTest, SuccessfulReloadReenablesPersistence) {
     EXPECT_EQ(loaded.GetProperty("General", "Count")->GetInteger(), 7);
 }
 
+TEST_F(ConfigTest, NonFiniteValuesNeverReplaceTheLastReadableConfig) {
+    auto *value = config->GetProperty("General", "Rate");
+    value->SetFloat(1.5f);
+    ASSERT_TRUE(config->Save(configPath.c_str()));
+    std::string original;
+    ASSERT_TRUE(utils::ReadFileBytesW(configPath, original));
+    for (float invalid : {std::numeric_limits<float>::quiet_NaN(),
+                          std::numeric_limits<float>::infinity(),
+                          -std::numeric_limits<float>::infinity()}) {
+        value->SetFloat(invalid);
+        EXPECT_FALSE(config->Save(configPath.c_str()));
+        EXPECT_EQ(ERROR_INVALID_DATA, config->GetSaveError());
+        EXPECT_TRUE(config->IsDirty());
+        std::string preserved;
+        ASSERT_TRUE(utils::ReadFileBytesW(configPath, preserved));
+        EXPECT_EQ(original, preserved);
+    }
+    value->SetFloat(-2.5f);
+    ASSERT_TRUE(config->Save(configPath.c_str()));
+    Config loaded(mockMod);
+    ASSERT_TRUE(loaded.Load(configPath.c_str()));
+    EXPECT_FLOAT_EQ(-2.5f, loaded.GetProperty("General", "Rate")->GetFloat());
+}
+
 TEST_F(ConfigTest, FailedReplacementPreservesOriginalAndDirtyState) {
     config->GetProperty("General", "Count")->SetInteger(7);
     ASSERT_TRUE(config->Save(configPath.c_str()));
