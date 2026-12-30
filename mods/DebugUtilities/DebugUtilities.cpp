@@ -1,5 +1,6 @@
 #include "DebugUtilities.h"
 #include "DebugCommands.h"
+#include "../Common/Checkpoint.h"
 
 using namespace ScriptHelper;
 
@@ -171,6 +172,8 @@ void DebugUtilities::OnModifyConfig(const char *category, const char *key, IProp
 
 void DebugUtilities::OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName, CK_CLASSID filterClass, CKBOOL addToScene, CKBOOL reuseMeshes,
                             CKBOOL reuseMaterials, CKBOOL dynamic, XObjectArray *objArray, CKObject *masterObj) {
+    if (isMap)
+        CancelLevelActions();
     if (!strcmp(filename, "3D Entities\\Camera.nmo")) {
         m_CamOrientRef = m_BML->Get3dEntityByName("Cam_OrientRef");
         m_CamTarget = m_BML->Get3dEntityByName("Cam_Target");
@@ -215,12 +218,22 @@ void DebugUtilities::OnCheatEnabled(bool enable) {
     UpdateBallForceKey(1, enable);
 }
 
+void DebugUtilities::CancelLevelActions() {
+    m_Level.Reset();
+    if (m_ChangeBallCd) {
+        m_InputHook->Unblock(CK_INPUT_DEVICE_KEYBOARD);
+        m_ChangeBallCd = 0;
+    }
+}
+
 void DebugUtilities::OnStartLevel() {
+    CancelLevelActions();
     m_InLevel = true;
     m_Paused = false;
 }
 
 void DebugUtilities::OnPreResetLevel() {
+    CancelLevelActions();
     m_InLevel = false;
 }
 
@@ -250,6 +263,7 @@ void DebugUtilities::OnPostNextLevel() {
 }
 
 void DebugUtilities::OnDead() {
+    CancelLevelActions();
     m_InLevel = false;
 }
 
@@ -258,6 +272,7 @@ void DebugUtilities::OnPostEndLevel() {
 }
 
 void DebugUtilities::OnLevelFinish() {
+    CancelLevelActions();
     m_InLevel = false;
 }
 
@@ -325,35 +340,43 @@ void DebugUtilities::ResetBall() {
     mm->SendMessageSingle(ballDeactivate, m_BML->GetGroupByName("All_Gameplay"));
     mm->SendMessageSingle(ballDeactivate, m_BML->GetGroupByName("All_Sound"));
 
-    m_BML->AddTimer(2ul, [this]() {
-        auto *curBall = (CK3dEntity *) m_CurLevel->GetElementObject(0, 1);
-        if (curBall) {
-            ExecuteBB::Unphysicalize(curBall);
-
-            m_DynamicPos->ActivateInput(1);
-            m_DynamicPos->Activate();
-
-            m_BML->AddTimer(1ul, [this, curBall]() {
-                VxMatrix matrix;
-                m_CurLevel->GetElementValue(0, 3, &matrix);
-                curBall->SetWorldMatrix(matrix);
-
-                CK3dEntity *camMF = m_BML->Get3dEntityByName("Cam_MF");
-                m_BML->RestoreIC(camMF, true);
-                camMF->SetWorldMatrix(matrix);
-
-                m_BML->AddTimer(1ul, [this]() {
-                    m_DynamicPos->ActivateInput(0);
-                    m_DynamicPos->Activate();
-                    m_PhysicsNewBall->ActivateInput(0);
-                    m_PhysicsNewBall->Activate();
-                    m_PhysicsNewBall->GetParent()->Activate();
-                });
-            });
+    auto valid = m_Level.Watch(BML::Context(this), m_CKContext, m_CurLevel, m_DynamicPos, m_PhysicsNewBall);
+    m_BML->AddTimer(2ul, [this, valid] {
+        if (!valid())
+            return;
+        auto *ball = static_cast<CK3dEntity *>(m_CurLevel->GetElementObject(0, 1));
+        if (ball) {
+            ExecuteBB::Unphysicalize(ball);
+            FinishReset(ball);
         }
     });
 }
 
+void DebugUtilities::FinishReset(CK3dEntity *ball) {
+    m_DynamicPos->ActivateInput(1);
+    m_DynamicPos->Activate();
+    auto valid = m_Level.Watch(BML::Context(this), m_CKContext, m_CurLevel, ball, m_DynamicPos, m_PhysicsNewBall);
+    m_BML->AddTimer(1ul, [this, valid, ball] {
+        if (!valid() || m_CurLevel->GetElementObject(0, 1) != ball)
+            return;
+        VxMatrix matrix;
+        auto *cam = m_BML->Get3dEntityByName("Cam_MF");
+        if (!cam || !m_CurLevel->GetElementValue(0, 3, &matrix))
+            return;
+        ball->SetWorldMatrix(matrix);
+        m_BML->RestoreIC(cam, true);
+        cam->SetWorldMatrix(matrix);
+        m_BML->AddTimer(1ul, [this, valid, ball] {
+            if (!valid() || m_CurLevel->GetElementObject(0, 1) != ball || !m_PhysicsNewBall->GetParent())
+                return;
+            m_DynamicPos->ActivateInput(0);
+            m_DynamicPos->Activate();
+            m_PhysicsNewBall->ActivateInput(0);
+            m_PhysicsNewBall->Activate();
+            m_PhysicsNewBall->GetParent()->Activate();
+        });
+    });
+}
 
 int DebugUtilities::GetSectorCount() {
     CKDataArray *checkPoints = m_BML->GetArrayByName("Checkpoints");
@@ -367,13 +390,17 @@ void DebugUtilities::SetSector(int sector) {
         CKDataArray *checkPoints = m_BML->GetArrayByName("Checkpoints");
         CKDataArray *resetPoints = m_BML->GetArrayByName("ResetPoints");
 
-        if (sector < 1 || sector > checkPoints->GetRowCount() + 1)
+        auto *sectorMgr = m_BML->GetScriptByName("Gameplay_SectorManager");
+        if (!checkPoints || !resetPoints || !m_CurSector || !m_CurLevel || !m_IngameParam ||
+            !sectorMgr || !m_CKContext->GetCurrentScene() || sector < 1 ||
+            sector > checkPoints->GetRowCount() + 1 || sector > resetPoints->GetRowCount())
             return;
 
         int curSector = ScriptHelper::GetParamValue<int>(m_CurSector);
         if (curSector != sector) {
             VxMatrix matrix;
-            resetPoints->GetElementValue(sector - 1, 0, &matrix);
+            if (!resetPoints->GetElementValue(sector - 1, 0, &matrix))
+                return;
             m_CurLevel->SetElementValue(0, 3, &matrix);
 
             m_IngameParam->SetElementValue(0, 1, &sector);
@@ -382,48 +409,9 @@ void DebugUtilities::SetSector(int sector) {
 
             m_BML->SendIngameMessage(("Changed to Sector " + std::to_string(sector)).c_str());
 
-            CKBehavior *sectorMgr = m_BML->GetScriptByName("Gameplay_SectorManager");
             m_CKContext->GetCurrentScene()->Activate(sectorMgr, true);
-
-            m_BML->AddTimerLoop(1ul, [this, sector, checkPoints, sectorMgr]() {
-                if (sectorMgr->IsActive())
-                    return true;
-
-                m_BML->AddTimer(2ul, [this, checkPoints, sector]() {
-                    CKBOOL active = false;
-                    m_CurLevel->SetElementValue(0, 4, &active);
-
-                    CK_ID flameId;
-                    checkPoints->GetElementValue(sector % 2, 1, &flameId);
-                    auto *flame = (CK3dEntity *) m_CKContext->GetObject(flameId);
-                    m_CKContext->GetCurrentScene()->Activate(flame->GetScript(0), true);
-
-                    checkPoints->GetElementValue(sector - 1, 1, &flameId);
-                    flame = (CK3dEntity *) m_CKContext->GetObject(flameId);
-                    m_CKContext->GetCurrentScene()->Activate(flame->GetScript(0), true);
-
-                    if (sector > checkPoints->GetRowCount()) {
-                        CKMessageManager *mm = m_BML->GetMessageManager();
-                        CKMessageType msg = mm->AddMessageType("last Checkpoint reached");
-                        mm->SendMessageSingle(msg, m_BML->GetGroupByName("All_Sound"));
-
-                        ResetBall();
-                    } else {
-                        m_BML->AddTimer(2ul, [this, sector, checkPoints, flame]() {
-                            VxMatrix matrix;
-                            checkPoints->GetElementValue(sector - 1, 0, &matrix);
-                            flame->SetWorldMatrix(matrix);
-                            CKBOOL active = true;
-                            m_CurLevel->SetElementValue(0, 4, &active);
-                            m_CKContext->GetCurrentScene()->Activate(flame->GetScript(0), true);
-                            m_BML->Show(flame, CKSHOW, true);
-
-                            ResetBall();
-                        });
-                    }
-                });
-                return false;
-            });
+            AfterSectorChange(m_BML, m_Level, BML::Context(this), sector, sectorMgr,
+                              m_CurLevel, checkPoints, [this] { ResetBall(); });
         }
     }
 }
@@ -480,6 +468,7 @@ void DebugUtilities::OnEditScript_Gameplay_Ingame(CKBehavior *script) {
 }
 
 void DebugUtilities::OnPostStartMenu() {
+    CancelLevelActions();
     // Refresh only the replaced slots. Do not reinstall navigation links.
     if (auto *script = m_BML->GetScriptByName("Gameplay_Ingame"))
         BindTransformation(script);
@@ -523,18 +512,27 @@ void DebugUtilities::OnProcess_ChangeBall() {
             m_InputHook->Block(CK_INPUT_DEVICE_KEYBOARD);
             m_ChangeBallCd = 2;
 
-            m_BML->AddTimer(0.01f, [this, i]() {
+            auto alive = m_Level.Watch(BML::Context(this), m_CKContext);
+            auto valid = m_Level.Watch(BML::Context(this), m_CKContext, m_CurLevel, m_SetNewBall, m_CurTrafo);
+            m_BML->AddTimer(0.01f, [this, i, alive, valid]() {
+                if (!alive())
+                    return;
+                m_InputHook->Unblock(CK_INPUT_DEVICE_KEYBOARD);
+                m_ChangeBallCd = 0;
+                if (!valid())
+                    return;
                 auto *curBall = (CK3dEntity *) m_CurLevel->GetElementObject(0, 1);
+                if (!curBall)
+                    return;
                 ExecuteBB::Unphysicalize(curBall);
 
                 SetParamString(m_CurTrafo, trafoTypes[i]);
                 m_SetNewBall->ActivateInput(0);
                 m_SetNewBall->Activate();
 
-                m_InputHook->Unblock(CK_INPUT_DEVICE_KEYBOARD);
-                m_ChangeBallCd = 0;
                 GetLogger()->Info("Set to %s Ball", i == 0 ? "Paper" : i == 1 ? "Wood" : "Stone");
             });
+            break;
         }
     }
 }
@@ -547,13 +545,17 @@ void DebugUtilities::OnProcess_ResetBall() {
         mm->SendMessageSingle(ballDeactivate, m_BML->GetGroupByName("All_Gameplay"));
         mm->SendMessageSingle(ballDeactivate, m_BML->GetGroupByName("All_Sound"));
 
-        m_BML->AddTimer(2ul, [this]() {
+        auto valid = m_Level.Watch(BML::Context(this), m_CKContext, m_CurLevel, m_DynamicPos,
+                                   m_PhysicsNewBall, m_IngameParam, m_CurSector);
+        m_BML->AddTimer(2ul, [this, valid]() {
+            if (!valid())
+                return;
             auto *curBall = (CK3dEntity *) m_CurLevel->GetElementObject(0, 1);
             if (curBall) {
                 ExecuteBB::Unphysicalize(curBall);
 
                 CKDataArray *ph = m_BML->GetArrayByName("PH");
-                for (int i = 0; i < ph->GetRowCount(); i++) {
+                for (int i = 0; ph && i < ph->GetRowCount(); i++) {
                     CKBOOL set = true;
                     char name[100];
                     ph->GetElementStringValue(i, 1, name);
@@ -564,36 +566,16 @@ void DebugUtilities::OnProcess_ResetBall() {
                 m_IngameParam->SetElementValueFromParameter(0, 1, m_CurSector);
                 m_IngameParam->SetElementValueFromParameter(0, 2, m_CurSector);
                 CKBehavior *sectorMgr = m_BML->GetScriptByName("Gameplay_SectorManager");
-                m_BML->GetCKContext()->GetCurrentScene()->Activate(sectorMgr, true);
-
-                m_BML->AddTimerLoop(1ul, [this, curBall, sectorMgr]() {
+                if (!sectorMgr || !m_CKContext->GetCurrentScene())
+                    return;
+                m_CKContext->GetCurrentScene()->Activate(sectorMgr, true);
+                auto ready = m_Level.Watch(BML::Context(this), m_CKContext, curBall, sectorMgr);
+                m_BML->AddTimerLoop(1ul, [this, curBall, sectorMgr, valid, ready] {
+                    if (!valid() || !ready() || m_CurLevel->GetElementObject(0, 1) != curBall)
+                        return false;
                     if (sectorMgr->IsActive())
                         return true;
-
-                    m_DynamicPos->ActivateInput(1);
-                    m_DynamicPos->Activate();
-
-                    m_BML->AddTimer(1ul, [this, curBall]() {
-                        VxMatrix matrix;
-                        m_CurLevel->GetElementValue(0, 3, &matrix);
-                        curBall->SetWorldMatrix(matrix);
-
-                        CK3dEntity *camMF = m_BML->Get3dEntityByName("Cam_MF");
-                        m_BML->RestoreIC(camMF, true);
-                        camMF->SetWorldMatrix(matrix);
-
-                        m_BML->AddTimer(1ul, [this]() {
-                            m_DynamicPos->ActivateInput(0);
-                            m_DynamicPos->Activate();
-
-                            m_PhysicsNewBall->ActivateInput(0);
-                            m_PhysicsNewBall->Activate();
-                            m_PhysicsNewBall->GetParent()->Activate();
-
-                            GetLogger()->Info("Sector Reset");
-                        });
-                    });
-
+                    FinishReset(curBall);
                     return false;
                 });
             }

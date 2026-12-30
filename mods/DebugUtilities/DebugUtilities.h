@@ -4,6 +4,7 @@
 #include <map>
 
 #include <BML/BMLAll.h>
+#include "../Common/LevelLifetime.h"
 
 MOD_EXPORT IMod *BMLEntry(IBML *bml);
 MOD_EXPORT void BMLExit(IMod *mod);
@@ -21,6 +22,10 @@ public:
     DECLARE_BML_VERSION;
 
     void OnLoad() override;
+    void OnUnload() override { CancelLevelActions(); }
+    void OnPreExitLevel() override { CancelLevelActions(); }
+    void OnPreNextLevel() override { CancelLevelActions(); }
+    void OnPreEndLevel() override { CancelLevelActions(); }
     void OnModifyConfig(const char *category, const char *key, IProperty *prop) override;
     void OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName, CK_CLASSID filterClass,
                       CKBOOL addToScene, CKBOOL reuseMeshes, CKBOOL reuseMaterials, CKBOOL dynamic,
@@ -52,6 +57,9 @@ public:
     void SetSector(int index);
 
 private:
+    LevelLifetime m_Level;
+    void CancelLevelActions();
+    void FinishReset(CK3dEntity *ball);
     void BindTransformation(CKBehavior *script);
     void OnEditScript_Gameplay_Ingame(CKBehavior *script);
     void OnEditScript_Gameplay_Events(CKBehavior *script);
