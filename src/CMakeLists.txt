@@ -520,6 +520,17 @@ if (BML_WITH_ANGELSCRIPT)
             AngelScript/CKAngelScriptAdapter.h
             AngelScript/AngelScriptBindings.h
             AngelScript/Bindings/ScriptBindingHelpers.h
+            AngelScript/Bindings/Config.inl
+            AngelScript/Bindings/Core.inl
+            AngelScript/Bindings/Engine.inl
+            AngelScript/Bindings/Events.inl
+            AngelScript/Bindings/Gameplay.inl
+            AngelScript/Bindings/Imc.inl
+            AngelScript/Bindings/Input.inl
+            AngelScript/Bindings/Mods.inl
+            AngelScript/Bindings/Services.inl
+            AngelScript/Bindings/Types.inl
+            AngelScript/Bindings/Ui.inl
             AngelScript/AngelScriptImGuiBindings.h
             AngelScript/ScriptApiSurface.h
             AngelScript/ScriptBehavior.h
