@@ -65,7 +65,10 @@ public:
         int lifes;
         m_Energy->GetElementValue(0, 1, &lifes);
         if (m_DeathReset->GetBoolean() || lifes <= 0) {
-            m_BML->AddTimer(1000.0f, [this, lifes]() {
+            const auto death = ++m_DeathTimer;
+            m_BML->AddTimer(1000.0f, [this, lifes, death]() {
+                if (death != m_DeathTimer)
+                    return;
                 StopPlaying();
                 StopRecording();
                 if (lifes > 0) {
@@ -164,6 +167,7 @@ private:
     CKDataArray *m_IngameParam = nullptr;
     float m_SRTimer = 0;
     bool m_SRActivated = false;
+    uint64_t m_DeathTimer = 0;
 
     void FinishSave();
     int m_SavingSector = 0;

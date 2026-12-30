@@ -378,6 +378,7 @@ void SpiritTrail::UnpauseRecording() {
 }
 
 void SpiritTrail::StopRecording() {
+    ++m_DeathTimer; // A pending death reset belongs to the old run.
     m_WaitRecording = false;
     if (m_IsRecording) {
         m_IsRecording = false;
