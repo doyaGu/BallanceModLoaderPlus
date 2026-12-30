@@ -67,6 +67,8 @@ void Segment::OnLoadObject(const char *filename, CKBOOL isMap, const char *maste
 }
 
 void Segment::OnPreExitLevel() {
+    if (!session_)
+        return;
     session_->gui.set_cursor_visible(false);
     session_->state.enable_counting(false);
     if (!cheat_enabled_once_)
@@ -76,6 +78,8 @@ void Segment::OnPreExitLevel() {
 }
 
 void Segment::OnGameOver() {
+    if (!session_)
+        return;
     session_->state.enable_counting(false);
 }
 
@@ -90,6 +94,8 @@ void Segment::OnCheatEnabled(bool enable) {
 }
 
 void Segment::OnPreEndLevel() {
+    if (!session_)
+        return;
     session_->state.enable_counting(false);
     session_->state.change_segment(get_current_sector() + 1);
     if (!cheat_enabled_once_)
@@ -99,23 +105,31 @@ void Segment::OnPreEndLevel() {
 }
 
 void Segment::OnCounterActive() {
+    if (!session_)
+        return;
     session_->state.enable_counting(true);
 }
 
 void Segment::OnCounterInactive() {
+    if (!session_)
+        return;
     session_->state.enable_counting(false);
 }
 
 void Segment::OnPauseLevel() {
+    if (!session_)
+        return;
     session_->state.enable_counting(false);
 }
 
 void Segment::OnUnpauseLevel() {
+    if (!session_)
+        return;
     session_->state.enable_counting(true);
 }
 
 void Segment::OnProcess() {
-    if (!m_BML->IsIngame())
+    if (!session_ || !m_BML->IsIngame())
         return;
 
     const float delta = m_BML->GetTimeManager()->GetLastDeltaTime();
@@ -124,12 +138,16 @@ void Segment::OnProcess() {
 }
 
 void Segment::OnStartLevel() {
+    if (!session_)
+        return;
     cheat_enabled_once_ = m_BML->IsCheatEnabled();
     session_->state.reset();
     session_->gui.set_cursor_visible(true);
 }
 
 void Segment::OnPreResetLevel() {
+    if (!session_)
+        return;
     session_->gui.set_cursor_visible(false);
     session_->state.enable_counting(false);
     if (!cheat_enabled_once_)
@@ -139,6 +157,8 @@ void Segment::OnPreResetLevel() {
 }
 
 void Segment::OnPostCheckpointReached() {
+    if (!session_)
+        return;
     session_->state.change_segment(get_current_sector());
 }
 
