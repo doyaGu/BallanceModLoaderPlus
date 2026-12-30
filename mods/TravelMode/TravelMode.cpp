@@ -1,5 +1,7 @@
 #include "TravelMode.h"
 #include "TravelCommand.h"
+#include <BML/UI.h>
+#include <BML/Speedrun.h>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -114,6 +116,8 @@ void TravelMode::EnterTravelCam() {
         return;
 
     m_TravelCam = (CKCamera *) m_BML->GetCKContext()->CreateObject(CKCID_CAMERA, "TravelCam");
+    if (!m_TravelCam)
+        return;
     m_TravelCam->SetWorldMatrix(cam->GetWorldMatrix());
     int width, height;
     cam->GetAspectRatio(width, height);
@@ -121,7 +125,9 @@ void TravelMode::EnterTravelCam() {
     m_TravelCam->SetFov(cam->GetFov());
     m_RenderContext->AttachViewpointToCamera(m_TravelCam);
 
-    m_BML->ExecuteCommand("hud off");
+    (void)BML::UI::ShowTitle(false);
+    (void)BML::UI::ShowFPS(false);
+    (void)BML::Speedrun::SetTimerVisible(false);
 }
 
 void TravelMode::ExitTravelCam() {
@@ -132,7 +138,12 @@ void TravelMode::ExitTravelCam() {
         m_BML->GetCKContext()->DestroyObject(m_TravelCam);
         m_TravelCam = nullptr;
 
-        m_BML->ExecuteCommand("hud on");
+        BML::UI::HUDState state{};
+        if (BML::UI::ReadHUDState(state) == BML_OK) {
+            (void)BML::UI::ShowTitle((state.Mode & BML::UI::HUD_TITLE) != 0);
+            (void)BML::UI::ShowFPS((state.Mode & BML::UI::HUD_FPS) != 0);
+            (void)BML::Speedrun::SetTimerVisible(m_BML->IsIngame() && (state.Mode & BML::UI::HUD_SR));
+        }
     }
 }
 
