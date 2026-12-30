@@ -45,10 +45,10 @@ std::string GetFileHash(const char *filename) {
     return res;
 }
 
-static bool SaveRecord(const std::string &path, int size, const char *packed, int length) {
+static bool SaveRecord(const std::string &path, int size, const std::vector<unsigned char> &packed) {
     std::ofstream file(path, std::ios::binary);
     file.write(reinterpret_cast<const char *>(&size), sizeof(size));
-    file.write(packed, length);
+    file.write(reinterpret_cast<const char *>(packed.data()), packed.size());
     file.close();
     return file.good();
 }
@@ -408,16 +408,18 @@ void SpiritTrail::EndRecording() {
             FinishSave();
             m_SavingSector = m_CurSector;
             m_SaveRecord = std::jthread([this, savehs, savesr, hspath, srpath, size,
-                                         buffer = std::move(buffer)]() mutable {
+                                         buffer = std::move(buffer)] {
                 m_Saved = false;
-                int length = 0;
-                auto *packed = CKPackData(buffer.data(), size, length, 9);
-                if (!packed)
-                    return;
-                const bool hs = !savehs || SaveRecord(hspath, size, packed, length);
-                const bool sr = !savesr || SaveRecord(srpath, size, packed, length);
-                CKDeletePointer(packed);
-                m_Saved = hs && sr;
+                try {
+                    std::vector<unsigned char> packed;
+                    if (!Trail::Compress(buffer.data(), size, packed))
+                        return;
+                    const bool hs = !savehs || SaveRecord(hspath, size, packed);
+                    const bool sr = !savesr || SaveRecord(srpath, size, packed);
+                    m_Saved = hs && sr;
+                } catch (const std::exception &) {
+                    // FinishSave reports failure on the game thread.
+                }
             });
         }
 

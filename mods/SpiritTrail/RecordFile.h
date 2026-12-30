@@ -44,6 +44,16 @@ inline bool Validate(const std::vector<unsigned char> &bytes, size_t ballCount, 
     return true;
 }
 
+// A short or incompressible recording may expand when wrapped in zlib.
+inline bool Compress(const char *data, mz_ulong size, std::vector<unsigned char> &packed) {
+    mz_ulong length = mz_compressBound(size);
+    packed.resize(length);
+    if (mz_compress2(packed.data(), &length, reinterpret_cast<const unsigned char *>(data), size, 9) != MZ_OK)
+        return false;
+    packed.resize(length);
+    return true;
+}
+
 inline bool Read(std::istream &file, std::vector<unsigned char> &bytes) {
     // A one-hour trail at 8 Hz uses about 1 MiB even with a change per frame.
     constexpr unsigned long limit = 64 * 1024 * 1024;

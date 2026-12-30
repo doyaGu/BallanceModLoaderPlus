@@ -11,6 +11,24 @@ std::vector<unsigned char> TrailBytes() {
     return data;
 }
 
+TEST(SpiritTrail, OneFrameRoundTripsEvenWhenCompressionExpandsIt) {
+    auto data = TrailBytes();
+    for (unsigned i = 16; i < 44; ++i)
+        data[i] = static_cast<unsigned char>(i * 73);
+    std::vector<unsigned char> packed;
+    const auto size = static_cast<mz_ulong>(data.size());
+    ASSERT_TRUE(Trail::Compress(reinterpret_cast<const char *>(data.data()), size, packed));
+    EXPECT_GT(packed.size(), size);
+    std::string file(reinterpret_cast<const char *>(&size), sizeof(size));
+    file.append(reinterpret_cast<const char *>(packed.data()), packed.size());
+    std::istringstream input(file);
+    std::vector<unsigned char> restored;
+    ASSERT_TRUE(Trail::Read(input, restored));
+    EXPECT_EQ(data, restored);
+    Trail::Header header;
+    EXPECT_TRUE(Trail::Validate(restored, 3, header));
+}
+
 TEST(SpiritTrail, ChecksLegacyCompressedLengthAndStream) {
     auto data = TrailBytes();
     std::string packed(128, '\0');
