@@ -1584,16 +1584,34 @@ TEST_F(ImcRuntimeTest, UnsubscribeCompletesAfterReentrantTopicCallback) {
                   [](BML_ImcTopicId, const BML_ImcMessage *, void *userdata) {
                       auto *callback = static_cast<CallbackState *>(userdata);
                       ++callback->Calls;
-                      callback->CloseStatus = callback->Runtime->Unsubscribe(
-                          callback->Client, callback->Subscription);
+                      auto &runtime = *callback->Runtime;
+                      const auto client = callback->Client;
+                      const auto sub = callback->Subscription;
+                      uint64_t dropped = 99;
+                      EXPECT_EQ(runtime.GetSubscriptionDroppedCount(client, sub, &dropped), BML_OK);
+                      EXPECT_EQ(dropped, 0u);
+                      callback->CloseStatus = runtime.Unsubscribe(client, sub);
+                      dropped = 99;
+                      EXPECT_EQ(runtime.GetSubscriptionDroppedCount(client, sub, &dropped),
+                                BML_ERROR_INVALID_HANDLE);
+                      EXPECT_EQ(dropped, 0u);
+                      EXPECT_EQ(runtime.Unsubscribe(client, sub), BML_ERROR_INVALID_HANDLE);
                   },
                   &state, &state.Subscription),
               BML_OK);
+    uint64_t foreign = 99;
+    EXPECT_EQ(m_Runtime.GetSubscriptionDroppedCount(m_Provider, state.Subscription, &foreign),
+              BML_ERROR_ACCESS_DENIED);
+    EXPECT_EQ(foreign, 0u);
 
     BML_ImcMessage message = BML_IMC_MESSAGE_INIT;
     std::size_t delivered = 0;
     ASSERT_EQ(m_Runtime.Publish(m_Provider, topic, &message, &delivered), BML_OK);
     EXPECT_EQ(state.CloseStatus, BML_OK);
+    uint64_t dropped = 99;
+    EXPECT_EQ(m_Runtime.GetSubscriptionDroppedCount(m_Consumer, state.Subscription, &dropped),
+              BML_ERROR_INVALID_HANDLE);
+    EXPECT_EQ(dropped, 0u);
     EXPECT_EQ(state.Calls, 1);
     EXPECT_EQ(delivered, 1u);
 

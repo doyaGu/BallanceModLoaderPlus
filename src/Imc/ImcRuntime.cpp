@@ -498,13 +498,11 @@ struct ImcRuntime::State {
         try {
             std::unique_lock subscriptionLock(SubscriptionMutex);
             const auto found = Subscriptions.find(subscription);
-            if (found == Subscriptions.end())
+            if (found == Subscriptions.end() || !found->second->IsActive())
                 return BML_ERROR_INVALID_HANDLE;
             auto *subscriptionState = found->second;
             if (subscriptionState->Owner != client)
                 return BML_ERROR_ACCESS_DENIED;
-            if (!subscriptionState->Active.load(std::memory_order_acquire))
-                return BML_ERROR_INVALID_HANDLE;
 
             std::lock_guard deferredLock(DeferredTeardownMutex);
             DeferredSubscriptionCloses.push_back({client->Handle, subscription});
@@ -1303,7 +1301,7 @@ int ImcRuntime::Unsubscribe(BML_ImcClient client,
     {
         std::unique_lock lock(m_State->SubscriptionMutex);
         const auto found = m_State->Subscriptions.find(subscription);
-        if (found == m_State->Subscriptions.end()) {
+        if (found == m_State->Subscriptions.end() || !found->second->IsActive()) {
             m_State->ReleaseClientRef(owned);
             return BML_ERROR_INVALID_HANDLE;
         }
@@ -1335,9 +1333,12 @@ int ImcRuntime::GetSubscriptionDroppedCount(BML_ImcClient client,
     {
         std::shared_lock lock(m_State->SubscriptionMutex);
         const auto found = m_State->Subscriptions.find(subscription);
-        if (found == m_State->Subscriptions.end()) status = BML_ERROR_INVALID_HANDLE;
-        else if (found->second->Owner != owned) status = BML_ERROR_ACCESS_DENIED;
-        else *outCount = found->second->Dropped.load(std::memory_order_relaxed);
+        if (found == m_State->Subscriptions.end() || !found->second->IsActive())
+            status = BML_ERROR_INVALID_HANDLE;
+        else if (found->second->Owner != owned)
+            status = BML_ERROR_ACCESS_DENIED;
+        else
+            *outCount = found->second->Dropped.load(std::memory_order_relaxed);
     }
     m_State->ReleaseClientRef(owned);
     return status;
