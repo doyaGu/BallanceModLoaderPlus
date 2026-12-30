@@ -16,7 +16,7 @@ of building overlapping wrappers:
 | --- | --- |
 | Find or change scene objects, data arrays, materials, meshes, textures, cameras, or scene membership | CKAS `Scene` and CK/Vx APIs, coordinated by a BML+ script mod when mod services are also needed |
 | Add logic to one behavior instance | `AngelScript Component` |
-| Discover, execute, or reversibly edit Behavior graphs | BML `BML::Behavior` (`Inspect`, `Edit`, `Patch`, `Plan`) |
+| Build, execute, or reversibly edit Behavior graphs | `ctx.Behavior()` (`Inspect`, `Edit`, `Commit`, `Patch`) |
 | Low-level CK2 Behavior/Param handles | CKAS `Behavior`, `BB`, and `Param` |
 | Communicate among CKAS runtime scripts or components | CKAS `Message`; use `Async` only from an execution context that permits suspension |
 | Add BML+ config, commands, resources, lifecycle, or loader UI | BML+ script mod APIs |
@@ -102,26 +102,18 @@ Definitions are value objects. Keep asset paths mod-relative.
 
 ## Behavior authoring
 
-`BML::Behavior` is the Script Mod projection of the same Win32 authoring model
-used by Native Mods. There is no Session to open: `Use`, `Find`, `Describe`,
-`Inspect`, `Edit`, and `CreateScript` bind to the current Script Mod and retire
-before unload or hot reload. A Script Patch currently targets one Graph and a
-Script Plan contains one Script rule. Use the Native C++ facade when one handle
-must compose multiple Graphs or multiple Script rules atomically.
-
-CKAngelScript `Behavior`/`BB`/`Param` remains available for low-level CK2 work.
-It does not provide BML owner retirement, Patch journals, or cross-world Plan
-semantics. See [Behavior authoring](../behavior-authoring.md) section 10.
+Use `ctx.Behavior()` to run a `Block` or `Graph` and to inspect loaded scripts.
+`Inspect` returns a snapshot. Call `Edit()` on that snapshot and submit one edit
+or an array of edits through `Commit`. Keep the returned `Patch@` until you want
+the original graph restored. See [Behavior authoring](../behavior-authoring.md)
+for a complete AngelScript example.
 
 ## Hook Block
 
-Hook Block inserts a callback at a known point in an existing Virtools behavior
-graph. `InsertHookBlock*` places the block through the Script Mod's Behavior
-Session and splices it into one Link with a Patch, so removing the hook or
-unloading the Mod restores the original Link. Prefer `BML::Behavior` Hook /
-Before / After when the change belongs to a larger Patch or must follow a
-Script into later worlds through a Plan. CKAngelScript should find the owner
-script and Building Blocks.
+`InsertHookBlock*` places a callback on one connection. Removing the hook or
+unloading the Mod restores the original link. For changes that belong to a
+larger patch, use `Edit.Hook`, `Edit.HookBefore` or `Edit.HookAfter`.
+Install hooks again when the relevant game script is reloaded.
 
 ```angelscript
 BML::HookBlockRef@ hook;

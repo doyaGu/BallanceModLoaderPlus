@@ -71,7 +71,7 @@ C 符号 `BMLEntry` 和 `BMLExit`。入口缺失或被 C++ 名称修饰时，构
 | `DataShare.h` / `DataShare.hpp` | 通过 C ABI 或 RAII C++ 封装使用的进程内命名字节共享 |
 | `Types.h`, `TypeConvert.h` | 对象引用、向量与矩阵，以及与 Virtools 类型之间的互转 |
 | `Interface.h` | Loader 交出的带版本接口结构体，以及取用它的方式 |
-| `Behavior.h`, `Behavior.hpp` | Virtools Building Block 发现、编写、执行、行为图检查与编辑 |
+| `Behavior.h`, `Behavior.hpp` | Virtools Building Block 构建、执行、行为图检查与编辑 |
 | `Command.h/.hpp`, `Time.h/.hpp`, `Scene.h`, `Gameplay.h`, `Speedrun.h`, `UI.h` | 通过接口结构体取用的 Loader 能力，附带 C++ 封装 |
 | `ModMenu.h`, `ModMenu.hpp` | 纯 C 的 Mods 菜单页面接口，以及其强类型 C++ 编写层 |
 | `Imc.h`, `Imc.hpp`, `ImcWire.hpp` | IMC C/C++ 运行时与线格式 |
@@ -83,8 +83,7 @@ C 符号 `BMLEntry` 和 `BMLExit`。入口缺失或被 C++ 名称修饰时，构
 | `Guids.h`, `Guids/*.h` | Virtools 与 Ballance Building Block GUID 集合 |
 
 `BML::Result<T>` 组合 BML 状态码与可选值。需要结构化诊断的模块可使用
-`BML::Result<T, ModuleStatus>`；例如 `Behavior::Result<T>` 传入
-`Behavior::Status`，无需改变共用容器或 C ABI。`Failure()` 收到非错误码时会将其
+`BML::Result<T, ModuleStatus>`，无需改变 C ABI。`Failure()` 收到非错误码时会将其
 规范化为 `BML_ERROR_FAIL`，因此失败的 `Result<void>` 不会被判为成功。
 
 ## 自定义 Mods 菜单页面
@@ -306,19 +305,15 @@ void MyMod::OnUnload() {
 - `BML::Gameplay`：作弊状态、highscore、关卡、能量、目录、检查点和重置点。
 - `BML::UI`：消息板、Mod/地图菜单和 HUD。
 - `BML::Speedrun`：共享 Speedrun 计时器。
-- `BML::Behavior`：Virtools Building Block 发现、配置后的 Run、自持有
-  Frame、行为图检查、Watch、Patch、持久 Plan，以及访问已安装 Edit Node 和参数
-  Port 的 revisioned installation binding。
+- `BML::Context(this).Behavior()` 用于执行 Building Block 和行为图、检查快照、提交可撤销的补丁。
 
 版本规则写在 `Interface.h` 里：结构体只能在末尾追加成员并提升次版本号，而
 `BML_IFACE_HAS` 用来询问正在运行的 Loader 有没有某个比 Mod 编译时的头文件更晚
 加入的成员。
 
-`bml.behavior.v2` 直接沿用 Virtools 的 Prototype、Layout、Setting、Pin、Local、In、
-Out、Pout、Graph、Patch 与 Plan 词汇。C interface 是稳定的传输 seam；原生 C++
-Mod 通常应使用 `Behavior.hpp`，由它持有字符串、数组、callback、handle 和 Frame
-字节。完整的 ownership、线程、world reset、错误恢复与热路径规则见
-[Behavior 编写](behavior-authoring.md)。
+`bml.behavior` 2.0 和 `bml.behavior.context` 1.0 提供 C 函数表。
+C++ SDK 管理行为描述、快照、订阅和实时引用。
+C、C++ 和 AngelScript 示例见[Behavior 编写](behavior-authoring.md)。
 
 原生 `BML::Gameplay` 的集合读取函数会在调用方持有的 `std::vector` 中返回完整
 快照。目录应在初始化时读取，检查点和重置点应在关卡变化时刷新；这些调用会

@@ -81,8 +81,8 @@ cmake -S . -B build-dev `
   -DBML_BUILD_TESTS=ON `
   -DCMAKE_INSTALL_PREFIX="<absolute-path-to-install-dev>"
 
-cmake --build build-dev --config Debug --target BML BehaviorExecutionTest
-ctest --test-dir build-dev -C Debug -R '^BehaviorExecutionTest$' --output-on-failure
+cmake --build build-dev --config Debug --target BML BehaviorRuntimeTest
+ctest --test-dir build-dev -C Debug -R '^BehaviorRuntimeTest$' --output-on-failure
 ```
 
 The Debug DLL is written to `build-dev/bin/Debug/BMLPlus.dll` with Visual
@@ -123,8 +123,8 @@ for an unrelated change; the runner commands and probe ownership are in
 
 | Change | Owner | Minimum focused validation |
 | --- | --- | --- |
-| Plugin entry, Hook Block registration, or engine interception | `src/BML.cpp`, `src/Behavior/Blocks/HookBlock.*`, `src/Hooks/` | Win32 build plus the affected real Player scenario |
-| Building Block configuration, execution, or graph insertion | `src/Behavior/Block.*`, `src/Behavior/Runtime.*`, `include/BML/Behavior/Blocks/`, `src/Api/ExecuteBB.cpp` | Focused Behavior and ABI tests, Win32 build, and affected Player test |
+| Plugin entry, Hook Block registration, or engine interception | `src/BML.cpp`, `src/Behavior/World.cpp`, `src/Hooks/` | Win32 build plus the affected real Player scenario |
+| Building Block configuration, execution, or graph insertion | `src/Behavior/NamedBlocks.cpp`, `src/Behavior/Calls.cpp`, `include/BML/BB/`, `src/Api/ExecuteBB.cpp` | Focused Behavior and ABI tests, Win32 build, and affected Player test |
 | CK lifecycle and callback timing | `src/Loader/ModManager.*` | Focused lifecycle tests and Player smoke test |
 | Mod discovery, dependency order, callback dispatch, or Mod shutdown | `src/Loader/ModLoader.*` | Relevant loader/dependency tests and native/script smoke coverage |
 | IBML services or CK runtime state | `src/Loader/ModContext.*` | Relevant service tests and native/script smoke coverage |

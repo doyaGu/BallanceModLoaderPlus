@@ -161,7 +161,7 @@ A successful map remains staged until that level ends, while failed deletion is
 kept for a later cleanup attempt.
 
 **Custom Map Level Loader** — The private Custom Maps Module that reads the
-values to be changed, installs a Behavior Plan, and restores the previous values
+values to be changed, commits a Behavior Patch, and restores the previous values
 if loading fails or ends. It does not own menu state, files, or user messages.
 
 **Built-in Gameplay Tweaks** — Configurable game corrections and their Virtools
@@ -263,67 +263,28 @@ fonts. See [font domain decision](docs/adr/0001-separate-font-domains.md).
 
 ## Behavior and engine access
 
-**Behavior Authoring** — The public Win32 C function table and its C++ and
-AngelScript authoring layers. An owner-scoped Session configures Blocks from
-registered Prototypes, runs them as Calls, Tasks, or Instances, and builds
-graph Edits for Patches and Plans. Sessions survive world reset; world-bound
-objects and callbacks do not. The C, C++, and script layers use one native
-implementation: the C++ facade encodes calls into the C table, and the
-AngelScript layer projects that facade without including a Loader Behavior or
-facade Detail header. Text crosses the table as UTF-8 and is converted to and
-from the engine's code page at that boundary. The legacy IMod interface still
-bootstraps Native Mods.
+**Behavior Authoring** — The 0.3.15 SDK uses the 85-entry
+`bml.behavior` 2.0 table. Major 1 has a different layout, so the Loader
+rejects that request. `bml.behavior.context` supplies the credential for a
+registered Mod and converts CK IDs to and from checked object references.
+Native callers use `BML::Context(this).Behavior()` and scripts use
+`ctx.Behavior()` through the same C++ SDK.
 
-**Behavior Plan Instance** — A revisioned view of one Plan installation in a
-world. Symbolic Nodes and Ports can be resolved to checked Object References or
-read and written through the installed parameter relation. World reset,
-replacement, disable, or rebuild invalidates an older view; no CK pointer is
-kept alive for the caller.
+**Behavior Runtime** — Block and Graph descriptions have value semantics.
+Call executes synchronously. Start runs the first step immediately and returns
+a Task for observation or cancellation. Spawn creates a shared Instance.
+Each run belongs to its Mod generation. The Loader retires live executions,
+subscriptions and graph changes before releasing that generation.
 
-**Behavior Runtime** — The private CK adapter that instantiates a configured
-Block as a real CKBehavior, executes it, captures Frames, and completes its
-lifecycle at safe points. It does not own top-level Script roots or graph
-mutation. Loader features reach it only through Sessions; the legacy APIs that
-hand a raw CKBehavior to their caller use a loader-only unmanaged create that
-no Run tracks. The CK2 primitives under it and under graph edits emulate the
-lifecycle messages CK2 never sends on its own, return an exact inverse for
-each graph change, and read the delayed-link state directly. Those facts come
-from the Ballanced CK2 source unless retail CK2.dll is observed to differ.
-Private implementation types live in BML::Behavior::Internal.
-BML-created Blocks, Script roots, Nodes, and Links are ordinary CK objects;
-Sessions, Scripts, and installation journals own their lifetimes. CK's dynamic
-flag filters dependencies, not BML ownership: retail dynamic IOs and Links can
-exclude unrelated objects from a mixed dependency batch. Edits to existing
-dynamic game Blocks retain their native policy. Deleting a Script owner or
-Scene retains a surviving root for safe-point retirement; deleting an edited
-graph also retains its journal until surviving owned objects have retired.
-CK2-owned array storage stays in CK2's allocator: use native operations or
-in-place edits, never inline SDK mutators that reallocate it in BML's CRT.
+**Graph Editing** — Inspect captures a graph snapshot. An Edit describes
+changes, and a committed Patch controls their lifetime. Replacement checks
+all roots and port dependencies before mutation. Hook callbacks are disabled
+before restoration, which can be retried at a lifecycle safe point.
+The engine entry points receive CK deletion notifications before the public
+object-reference store invalidates its handles.
 
-**Behavior Graph Authoring** — Script owns a top-level root; Graph captures an
-immutable snapshot; Edit describes symbolic changes. Patch applies one exact
-world, while Plan resolves rules across later worlds; both are one
-installation aggregate that differs only in how its rules select graphs.
-Installation and restoration are checked and atomic for each requested change;
-rejected or partially restored work remains visible as explicit status.
-Inside the loader an Edit is one symbolic Program, checked without a world. It
-resolves against a graph Snapshot into Ops, and a Transaction applies them
-while journaling their inverses, so a rejected step undoes the applied prefix
-in reverse and reports any conflict. A Hook Block is a Block that runs a Mod
-callback on each activation it receives: Session::SpawnIn returns the Instance
-that owns it, and a Patch splices it into the graph. Closing the Instance
-stops the callback at once and removes the Block at a later safe point. Only
-the placed Block is bound to the callback; a copied or reloaded one passes its
-activations through. A Patch that a later active Patch still builds on cannot
-close before it.
-
-**Graph Pattern** — A serializable structural selector inside an Edit. It
-matches observable Nodes, Ports, Links, and bounded paths without retaining a
-live Graph or an author callback.
-
-**Named Building Block Adapters** — Header-only definitions under
-include/BML/Behavior/Blocks/ for known retail Prototypes and their parameters.
-They provide configuration, not a second Runtime.
+**Named Building Blocks** — C and C++ recipes under `include/BML/BB/`
+use the generic Behavior table. New ordinary recipes require no new slot.
 
 **Physics Force** — The private target-indexed owner of persistent Physics
 Force Instances. It retains the same Instance through Create and Shutdown,
@@ -334,10 +295,10 @@ BML_ObjectRef values across the C and script seams. It observes CK deletion and
 world reset, rejecting stale identities. Destruction without CK notification is
 outside what it can observe.
 
-**ExecuteBB Adapter** — The API-side adapter that translates exported
-ExecuteBB calls into Blocks and runs them on the loader's own Behavior
-Session. The AngelScript ExecuteBB bindings delegate to it, so there is one
-frontend. Behavior Runtime does not depend on ExecuteBB.
+**ExecuteBB Adapter** — The 0.3.x exports preserve the existing argument
+types and ownership conventions. Their implementations use the Loader's
+Behavior service. Raw created nodes belong to the CK graph. ScriptHelper
+remains available to existing Mods.
 
 ## Source ownership
 
@@ -346,13 +307,8 @@ frontend. Behavior Runtime does not depend on ExecuteBB.
   ModContext.* owns the runtime services and IBML entry point; ModManager.*
   connects both to CK manager lifecycle.
 - src/Api/ adapts public BML interfaces to private implementations.
-  src/Api/Behavior/ holds the Behavior C table and the Codec that reads and
-  writes its records.
-- src/Behavior/ owns Sessions, Prototypes, graph authoring, Runtime, and the
-  legacy ScriptHelper implementation. Core/ holds Status, values, parameters,
-  and layouts; Engine/ the CK2 primitives; Edit/ the Program, Ops, and
-  Transaction; Install/ the Patch and Plan aggregate and Script selection.
-  src/Behavior/Blocks/ holds private implementations tied to individual BBs.
+- src/Behavior/ owns the function table, graph editing, execution, named
+  block support and ScriptHelper. Engine/ contains CK graph primitives.
 - src/Console/, src/HUD/, src/CustomMaps/, src/Gameplay/, and src/ModMenu/
   own their named built-in features.
 - src/UI/ owns shared Overlay, input, text, fonts, and IME infrastructure.

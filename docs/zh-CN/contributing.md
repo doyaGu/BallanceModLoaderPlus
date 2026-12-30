@@ -75,8 +75,8 @@ cmake -S . -B build-dev `
   -DBML_BUILD_TESTS=ON `
   -DCMAKE_INSTALL_PREFIX="<install-dev 的绝对路径>"
 
-cmake --build build-dev --config Debug --target BML BehaviorExecutionTest
-ctest --test-dir build-dev -C Debug -R '^BehaviorExecutionTest$' --output-on-failure
+cmake --build build-dev --config Debug --target BML BehaviorRuntimeTest
+ctest --test-dir build-dev -C Debug -R '^BehaviorRuntimeTest$' --output-on-failure
 ```
 
 使用 Visual Studio 时，Debug DLL 位于 `build-dev/bin/Debug/BMLPlus.dll`；单配置
@@ -115,8 +115,8 @@ API 文件。
 
 | 修改目标 | 负责区域 | 最小定向验证 |
 | --- | --- | --- |
-| 插件入口、Hook Block 注册或引擎拦截 | `src/BML.cpp`、`src/Behavior/Blocks/HookBlock.*`、`src/Hooks/` | Win32 构建，以及覆盖该回调或 Hook 的真实 Player 场景 |
-| Building Block 配置、执行或行为图插入 | `src/Behavior/Block.*`、`src/Behavior/Runtime.*`、`include/BML/Behavior/Blocks/`、`src/Api/ExecuteBB.cpp` | 定向 Behavior 和 ABI 测试、Win32 构建及受影响的 Player 测试 |
+| 插件入口、Hook Block 注册或引擎拦截 | `src/BML.cpp`、`src/Behavior/World.cpp`、`src/Hooks/` | Win32 构建，以及覆盖该回调或 Hook 的真实 Player 场景 |
+| Building Block 配置、执行或行为图插入 | `src/Behavior/NamedBlocks.cpp`、`src/Behavior/Calls.cpp`、`include/BML/BB/`、`src/Api/ExecuteBB.cpp` | 定向 Behavior 和 ABI 测试、Win32 构建及受影响的 Player 测试 |
 | CK 生命周期和回调时序 | `src/Loader/ModManager.*` | 定向生命周期测试和 Player 冒烟测试 |
 | Mod 发现、依赖顺序、回调分发或关闭 | `src/Loader/ModLoader.*` | 对应 Loader/依赖测试和原生/脚本冒烟覆盖 |
 | IBML 服务或 CK 运行时状态 | `src/Loader/ModContext.*` | 对应服务测试和原生/脚本冒烟覆盖 |

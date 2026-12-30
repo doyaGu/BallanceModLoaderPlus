@@ -3,7 +3,7 @@
 A BML+ script mod is an AngelScript class loaded through CKAngelScript. BML+
 adds mod identity, dependency ordering, lifecycle callbacks, resources,
 configuration, commands, logging, timers, loader UI, DataShare, typed
-built-in services, and `BML::Behavior` authoring. CKAngelScript continues to
+built-in services, and `ctx.Behavior()` authoring. CKAngelScript continues to
 own scene, raw Behavior/BB/Param, component, message, async, and CK/Vx APIs.
 
 Use a native mod instead when the feature needs unsafe engine hooks,

@@ -77,7 +77,7 @@ Mod 间普通服务走 IMC；只有必须无编码传递
 | 定时器 | `AddTimer`、`AddTimerLoop` | 无 | 只有旧式 C++。 |
 | 退出游戏、初始条件、显隐、物理类型注册、跳过一次渲染 | `ExitGame`、`SetIC`、`RestoreIC`、`Show`、`RegisterBallType` 等注册族、`SkipRenderForNextTick` | 无 | 只有旧式 C++。 |
 | 已加载了哪些 Mod，以及依赖 | `GetModCount`、`GetMod`、`FindMod`、`RegisterDependency`、`CheckDependencies` | 无 | 只有旧式 C++。 |
-| 发现、配置、执行 Virtools Building Block，以及检查或编辑 Behavior Graph | 原始 CK SDK 与 `ExecuteBB` 兼容 helper | `Behavior.hpp` 的 `BML::Behavior` | 新代码使用 `BML::Behavior`。它负责 Prototype/Layout 校验、自持有 Frame、可校验对象引用、可恢复的 Patch/Plan 生命周期，以及访问已安装 Edit symbol 的 revisioned binding。只有明确自行承担这些 invariant 的引擎基础设施才直接使用 raw CK。 |
+| 配置和执行 Building Block，检查或编辑行为图 | CK SDK、`ScriptHelper` 和 `ExecuteBB` | `BML::Context(this).Behavior()` | 通过 `Call`、`Start` 或 `Spawn` 执行。检查快照后，将一项或多项编辑提交为可撤销的 `Patch`。 |
 | 把自己的接口发布给别的 Mod | 无 | IMC；原生基础 Mod 也可发布 BML provider interface | 普通 RPC/Topic 服务优先使用生成式 IMC。必须暴露直接或借用原生对象的纯 C 进程内函数表，C++ Mod 使用 `Interface.hpp` 加 `ModInterface.hpp`：底层仍是 C ABI，但发布所有权、类型化查询、状态码和提供方依赖生命周期由 authoring 层持有。共享头用 `bml_add_interface_package` 发布，不得导入提供者符号；脚本 Mod 不能发布或消费 provider interface。 |
 | 绘制自己的界面 | `Bui` 画 ImGui 控件，`BGui` 用游戏内 2D 实体 | 无 | 这两者都不是 `BML::UI`，后者控制的是 Loader 自己的界面，不画你的东西。 |
 | 字符串、路径、文件、内存分配 | 无 | `BML.h` 的 `BML_*` 函数 | 走 C 导出。它们返回的东西要用对应的 `BML_Free*` 释放，不能用 CRT 的 `free`。 |
