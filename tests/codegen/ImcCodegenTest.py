@@ -24,6 +24,7 @@ record sample {
 
 record enum_sample {
     enum<sample_mode> mode
+    enum<sample_mode> sample_mode
 }
 
 record request {
@@ -106,6 +107,8 @@ def main() -> int:
         if not abi_path.exists() or not header_path.exists() or not script_path.exists():
             raise AssertionError("initial generation did not create interface lock and binding")
 
+        if "BML::Imc::Generated::Test::Codegen::SampleMode SampleMode{};" not in header_path.read_text(encoding="utf-8"):
+            raise AssertionError("same-name enum fields must use a qualified C++ type")
         script = script_path.read_text(encoding="utf-8")
         expected_script_fragments = (
             "namespace Test {",
