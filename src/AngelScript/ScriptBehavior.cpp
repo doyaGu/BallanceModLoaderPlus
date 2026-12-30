@@ -9,7 +9,7 @@
 
 namespace BML::BehaviorBindings {
 using namespace ScriptBehaviorSupport;
-using ScriptBehaviorSupport::Bindings::PublishResult;
+using Bindings::PublishResult;
 using Editing = Handle<Edit>;
 using Installed = Handle<Patch>;
 using Scene = Handle<Script>;
@@ -401,7 +401,7 @@ void ServiceMethods(ScriptRegistrationContext &r) {
 
 namespace BML {
 bool RegisterBehaviorSnapshots(asIScriptEngine *e) {
-    ScriptBehaviorSupport::ScopedScriptNamespace ns(e, "BML");
+    ScopedScriptNamespace ns(e, "BML");
     return ns.Status() >= 0 && BehaviorBindings::Element<BML_ObjectRef>(e, "ObjectRef") && BehaviorBindings::Element<Node>(e, "Node") &&
            BehaviorBindings::Element<Link>(e, "Link") && BehaviorBindings::Element<NodeView>(e, "NodeView") &&
            BehaviorBindings::Element<LinkView>(e, "LinkView") && e->RegisterObjectType("Edit", 0, asOBJ_REF) >= 0;

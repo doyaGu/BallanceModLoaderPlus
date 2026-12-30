@@ -519,6 +519,7 @@ if (BML_WITH_ANGELSCRIPT)
     list(APPEND BML_ANGELSCRIPT_PRIVATE_HEADERS
             AngelScript/CKAngelScriptAdapter.h
             AngelScript/AngelScriptBindings.h
+            AngelScript/Bindings/ScriptBindingHelpers.h
             AngelScript/AngelScriptImGuiBindings.h
             AngelScript/ScriptApiSurface.h
             AngelScript/ScriptBehavior.h
