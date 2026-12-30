@@ -1,4 +1,7 @@
 if (BML_WITH_ANGELSCRIPT)
+    add_test(NAME ScriptApiTest
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/ScriptApiTest.py"
+                    "${PROJECT_SOURCE_DIR}/docs/api")
     if (WIN32)
         add_bml_test(ScriptFileWatcherWin32Test
                 SOURCES

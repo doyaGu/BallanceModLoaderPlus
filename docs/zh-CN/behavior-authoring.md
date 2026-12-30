@@ -114,6 +114,8 @@ int Step(uintptr_t mod, float rate, float *value) {
 
 ## AngelScript
 
+使用 0.3.14 `BML::Behavior` 命名空间的脚本需要迁移到 `ctx.Behavior()`。通过 `BML::Block` 或 `BML::BB` 工厂构造行为，使用快照和补丁编辑已有行为图。
+
 将下列成员放入 `[bml.mod]` 类。绑定复用公开 C++ SDK，通过当前 `BML::ModContext` 获取服务。操作返回整数状态码，通过输出参数写入结果。已有 CK 借用对象时用 `ctx.Reference(obj)`，在 `OnLoadScript` 内可以直接用 `event.Script`。
 
 ```angelscript

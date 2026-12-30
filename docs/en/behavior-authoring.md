@@ -114,6 +114,8 @@ int Step(uintptr_t mod, float rate, float *value) {
 
 ## AngelScript
 
+Scripts written against the 0.3.14 `BML::Behavior` namespace need to migrate to `ctx.Behavior()`. Replace prototype factories with `BML::Block` or `BML::BB` factories, and edit existing graphs through snapshots and patches.
+
 Place these members in a `[bml.mod]` class. The script binding uses the public C++ SDK and the current `BML::ModContext`. Calls return integer status codes and write results to output arguments. Use `ctx.Reference(obj)` when starting with a borrowed CK object, or `event.Script` inside `OnLoadScript`.
 
 ```angelscript
