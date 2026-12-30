@@ -24,6 +24,11 @@ for owner, entries in {
     for name in entries:
         assert f" {name}(" in classes[owner], (owner, name)
 
+for name in ("IsImcRpcAvailable", "CallImc", "SubscribeImc", "PublishImc",
+             "GetImcSubscriberCount", "OpenImcProvider"):
+    assert f" _{name}(" in classes["ModContext"], name
+    assert f" {name}(const BML::ModContext&in ctx" in api.split("namespace Detail {")[1], name
+
 for owner, name in [
     ("ModContext", "HasContext"), ("ModContext", "IsReloading"), ("StateBag", "IsReloadState"),
     *((t, "IsValid") for t in ("Logger", "Config", "ConfigProperty", "InputHook", "TimerRef")),

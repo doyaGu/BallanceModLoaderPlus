@@ -212,6 +212,7 @@ public:
     void SkipRenderForNextTick() const;
 
 private:
+    bool CanUseImc() const;
     ModContext *m_Context = nullptr;
     ScriptMod *m_Owner = nullptr;
     uint64_t m_BehaviorOwner = 0;

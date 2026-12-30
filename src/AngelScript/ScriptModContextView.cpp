@@ -291,10 +291,15 @@ ScriptDataShareRequestRef *ScriptModContextView::RequestDataShare(const std::str
     return m_Owner ? m_Owner->RequestScriptDataShare(key, type, callback, name) : nullptr;
 }
 
+bool ScriptModContextView::CanUseImc() const {
+    auto *caller = ScriptModRuntime::GetCurrentScriptMod();
+    return caller && MatchesBehaviorOwner(caller, caller->Behaviors().Handle());
+}
+
 int ScriptModContextView::IsImcRpcAvailable(const std::string &route,
                                             bool &available) const {
     available = false;
-    return m_Owner
+    return CanUseImc()
                ? m_Owner->IsScriptImcRpcAvailable(route, available)
                : BML_ERROR_INVALID_HANDLE;
 }
@@ -303,7 +308,7 @@ ScriptImcRequestRef *ScriptModContextView::CallImc(
     const std::string &route, const std::string &requestPayload,
     const std::string &responsePayload, const ScriptImcRecord &request,
     asIScriptFunction *callback, unsigned int timeoutMs) const {
-    return m_Owner
+    return CanUseImc()
                ? m_Owner->CallScriptImc(route, requestPayload, responsePayload,
                                         request, callback, timeoutMs)
                : nullptr;
@@ -312,16 +317,16 @@ ScriptImcRequestRef *ScriptModContextView::CallImc(
 ScriptImcSubscriptionRef *ScriptModContextView::SubscribeImc(
     const std::string &topic, const std::string &payload,
     asIScriptFunction *callback, unsigned int capacity) const {
-    return m_Owner
+    return CanUseImc()
                ? m_Owner->SubscribeScriptImc(topic, payload, callback, capacity)
-                 : nullptr;
+               : nullptr;
 }
 
 int ScriptModContextView::PublishImc(const std::string &topic,
                                      const std::string &payload,
                                      const ScriptImcRecord &message,
                                      std::uint64_t &delivered) const {
-    if (!m_Owner) {
+    if (!CanUseImc()) {
         delivered = 0;
         return BML_ERROR_INVALID_HANDLE;
     }
@@ -330,7 +335,7 @@ int ScriptModContextView::PublishImc(const std::string &topic,
 
 int ScriptModContextView::GetImcSubscriberCount(
     const std::string &topic, std::uint64_t &count) const {
-    if (!m_Owner) {
+    if (!CanUseImc()) {
         count = 0;
         return BML_ERROR_INVALID_HANDLE;
     }
@@ -338,7 +343,7 @@ int ScriptModContextView::GetImcSubscriberCount(
 }
 
 ScriptImcProviderRef *ScriptModContextView::OpenImcProvider() const {
-    return m_Owner ? m_Owner->OpenScriptImcProvider() : nullptr;
+    return CanUseImc() ? m_Owner->OpenScriptImcProvider() : nullptr;
 }
 
 ScriptHookBlockRef *ScriptModContextView::CreateHookBlock(CKBehavior *ownerScript,

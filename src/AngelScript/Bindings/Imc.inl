@@ -72,6 +72,32 @@ static const ScriptFunction kImcProviderRefMethods[] = {
     {"int Close()", asMETHOD(BML::ScriptImcProviderRef, Close), asCALL_THISCALL},
 };
 
+namespace ImcBridge {
+// Adapt the same context methods used by previously generated 0.3.x facades.
+template <auto Method> struct Bridge;
+template <typename R, typename... Args, R (BML::ScriptModContextView::*Method)(Args...) const>
+struct Bridge<Method> {
+    static R Invoke(const BML::ScriptModContextView &ctx, Args... args) {
+        return (ctx.*Method)(args...);
+    }
+};
+
+static const ScriptFunction Functions[] = {
+    {"int IsImcRpcAvailable(const BML::ModContext &in ctx, const string &in route, bool &out available)",
+     BML_AS_GENERIC_FUNCTION(&Bridge<&BML::ScriptModContextView::IsImcRpcAvailable>::Invoke), asCALL_GENERIC},
+    {"BML::ImcRequestRef@ CallImc(const BML::ModContext &in ctx, const string &in route, const string &in requestPayload, const string &in responsePayload, const BML::Detail::ImcRecord &in request, BML::Detail::ImcCompletion@+ callback, uint timeoutMs = 5000)",
+     BML_AS_GENERIC_FUNCTION(&Bridge<&BML::ScriptModContextView::CallImc>::Invoke), asCALL_GENERIC},
+    {"BML::ImcSubscriptionRef@ SubscribeImc(const BML::ModContext &in ctx, const string &in topic, const string &in payload, BML::Detail::ImcTopicCallback@+ callback, uint capacity = 256)",
+     BML_AS_GENERIC_FUNCTION(&Bridge<&BML::ScriptModContextView::SubscribeImc>::Invoke), asCALL_GENERIC},
+    {"int PublishImc(const BML::ModContext &in ctx, const string &in topic, const string &in payload, const BML::Detail::ImcRecord &in message, uint64 &out delivered)",
+     BML_AS_GENERIC_FUNCTION(&Bridge<&BML::ScriptModContextView::PublishImc>::Invoke), asCALL_GENERIC},
+    {"int GetImcSubscriberCount(const BML::ModContext &in ctx, const string &in topic, uint64 &out count)",
+     BML_AS_GENERIC_FUNCTION(&Bridge<&BML::ScriptModContextView::GetImcSubscriberCount>::Invoke), asCALL_GENERIC},
+    {"BML::Detail::ImcProviderRef@ OpenImcProvider(const BML::ModContext &in ctx)",
+     BML_AS_GENERIC_FUNCTION(&Bridge<&BML::ScriptModContextView::OpenImcProvider>::Invoke), asCALL_GENERIC},
+};
+} // namespace ImcBridge
+
 static const ScriptFunctionGroup kImcMethods[] = {
     {"ImcRecord", kImcRecordMethods},
     {"ImcReply", kImcReplyMethods},

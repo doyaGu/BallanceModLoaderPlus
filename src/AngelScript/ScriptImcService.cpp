@@ -15,6 +15,7 @@
 #include "ScriptFunctionSupport.h"
 #include "ScriptImcRecord.h"
 #include "ScriptMod.h"
+#include "ScriptModRuntime.h"
 
 namespace BML {
 
@@ -212,6 +213,8 @@ int OnRpc(BML_ImcRpcId, const BML_ImcMessage *message,
     const RpcInvocation invocation(static_cast<RpcCookie *>(userdata));
     if (!invocation.Owner || !invocation.Handler)
         return BML_ERROR_INVALID_PARAMETER;
+    if (!invocation.Owner->CanDispatchScriptServiceCallback())
+        return BML_ERROR_IMC_PROVIDER_UNLOADED;
 
     ScriptImcRecord *request = nullptr;
     if (invocation.RequestPayload == BML_IMC_INVALID_ID) {
@@ -285,11 +288,15 @@ public:
     std::unordered_map<int, ProviderEntry> Providers;
     std::deque<PendingTopic> PendingTopics;
 
+    bool IsCaller() const {
+        return Active && Owner && Owner == ScriptModRuntime::GetCurrentScriptMod();
+    }
+
     int EnsureClient() {
+        if (!IsCaller() || !Context)
+            return BML_ERROR_FROZEN;
         if (Client)
             return BML_OK;
-        if (!Active || !Context || !Owner)
-            return BML_ERROR_FROZEN;
         return Context->GetImcRuntime().OpenClient(Owner->GetID(), &Client);
     }
 
@@ -630,6 +637,15 @@ int ScriptImcReply::Commit(BML_ImcResponse *response,
                                      m_Bytes.size(), responsePayload);
 }
 
+namespace {
+
+std::shared_ptr<ScriptImcServiceState> CallerState(const std::weak_ptr<ScriptImcServiceState> &weak) {
+    auto state = weak.lock();
+    return state && state->IsCaller() ? state : nullptr;
+}
+
+} // namespace
+
 ScriptImcRequestRef::ScriptImcRequestRef(
     std::weak_ptr<ScriptImcServiceState> state, std::shared_ptr<Control> control)
     : m_State(std::move(state)), m_Control(std::move(control)) {}
@@ -642,20 +658,21 @@ void ScriptImcRequestRef::Release() {
 }
 
 bool ScriptImcRequestRef::IsValid() const {
-    return m_Control && m_Control->Active.load(std::memory_order_acquire);
+    return m_Control && m_Control->Active.load(std::memory_order_acquire) && CallerState(m_State);
 }
 
 bool ScriptImcRequestRef::IsComplete() const {
-    return !m_Control || !m_Control->Active.load(std::memory_order_acquire);
+    return !IsValid();
 }
 
 int ScriptImcRequestRef::GetStatus() const {
-    return m_Control ? m_Control->Status.load(std::memory_order_acquire)
-                     : BML_ERROR_INVALID_HANDLE;
+    if (!m_Control || !CallerState(m_State))
+        return BML_ERROR_INVALID_HANDLE;
+    return m_Control->Status.load(std::memory_order_acquire);
 }
 
 int ScriptImcRequestRef::Cancel() {
-    std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
+    auto state = CallerState(m_State);
     return state && m_Control
                ? state->CancelRequest(m_Control->Id, m_Control->Generation)
                : BML_ERROR_INVALID_HANDLE;
@@ -673,24 +690,25 @@ void ScriptImcSubscriptionRef::Release() {
 }
 
 bool ScriptImcSubscriptionRef::IsValid() const {
-    return m_Control && m_Control->Active.load(std::memory_order_acquire);
+    return m_Control && m_Control->Active.load(std::memory_order_acquire) && CallerState(m_State);
 }
 
 int ScriptImcSubscriptionRef::GetStatus() const {
-    return m_Control ? m_Control->Status.load(std::memory_order_acquire)
-                     : BML_ERROR_INVALID_HANDLE;
+    if (!m_Control || !CallerState(m_State))
+        return BML_ERROR_INVALID_HANDLE;
+    return m_Control->Status.load(std::memory_order_acquire);
 }
 
 int ScriptImcSubscriptionRef::GetDroppedCount(std::uint64_t &count) const {
     count = 0;
-    std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
+    auto state = CallerState(m_State);
     return state && m_Control
                ? state->DroppedCount(m_Control->Id, m_Control->Generation, count)
                : BML_ERROR_INVALID_HANDLE;
 }
 
 int ScriptImcSubscriptionRef::Cancel() {
-    std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
+    auto state = CallerState(m_State);
     return state && m_Control
                ? state->CancelSubscription(m_Control->Id, m_Control->Generation)
                : BML_ERROR_INVALID_HANDLE;
@@ -701,7 +719,11 @@ ScriptImcProviderRef::ScriptImcProviderRef(
     : m_State(std::move(state)), m_Control(std::move(control)) {}
 
 ScriptImcProviderRef::~ScriptImcProviderRef() {
-    Close();
+    // VM collection can run outside the script callback that owned the provider.
+    if (m_Control && m_Control->Active.load(std::memory_order_acquire)) {
+        if (auto state = m_State.lock())
+            state->CloseProvider(m_Control->Id, m_Control->Generation);
+    }
 }
 
 void ScriptImcProviderRef::AddRef() { ++m_RefCount; }
@@ -712,19 +734,20 @@ void ScriptImcProviderRef::Release() {
 }
 
 bool ScriptImcProviderRef::IsOpen() const {
-    return m_Control && m_Control->Active.load(std::memory_order_acquire);
+    return m_Control && m_Control->Active.load(std::memory_order_acquire) && CallerState(m_State);
 }
 
 int ScriptImcProviderRef::GetStatus() const {
-    return m_Control ? m_Control->Status.load(std::memory_order_acquire)
-                     : BML_ERROR_INVALID_HANDLE;
+    if (!m_Control || !CallerState(m_State))
+        return BML_ERROR_INVALID_HANDLE;
+    return m_Control->Status.load(std::memory_order_acquire);
 }
 
 int ScriptImcProviderRef::RegisterRpc(
     const std::string &route, const std::string &requestPayload,
     const std::string &responsePayload, asIScriptFunction *handler) {
-    std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
-    if (!state || !m_Control || !IsOpen())
+    auto state = CallerState(m_State);
+    if (!state || !m_Control || !m_Control->Active.load(std::memory_order_acquire))
         return BML_ERROR_INVALID_HANDLE;
     const int status = state->RegisterProviderRpc(
         m_Control->Id, m_Control->Generation, route, requestPayload,
@@ -734,8 +757,8 @@ int ScriptImcProviderRef::RegisterRpc(
 }
 
 int ScriptImcProviderRef::UnregisterRpc(const std::string &route) {
-    std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
-    if (!state || !m_Control || !IsOpen())
+    auto state = CallerState(m_State);
+    if (!state || !m_Control || !m_Control->Active.load(std::memory_order_acquire))
         return BML_ERROR_INVALID_HANDLE;
     const int status = state->UnregisterProviderRpc(
         m_Control->Id, m_Control->Generation, route);
@@ -747,8 +770,8 @@ int ScriptImcProviderRef::Publish(const std::string &topic,
                                   const std::string &payload,
                                   const ScriptImcRecord &message,
                                   std::uint64_t &delivered) {
-    std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
-    if (!state || !m_Control || !IsOpen()) {
+    auto state = CallerState(m_State);
+    if (!state || !m_Control || !m_Control->Active.load(std::memory_order_acquire)) {
         delivered = 0;
         return BML_ERROR_INVALID_HANDLE;
     }
@@ -759,8 +782,8 @@ int ScriptImcProviderRef::Publish(const std::string &topic,
 
 int ScriptImcProviderRef::GetSubscriberCount(const std::string &topic,
                                              std::uint64_t &count) const {
-    std::shared_ptr<ScriptImcServiceState> state = m_State.lock();
-    if (!state || !m_Control || !IsOpen()) {
+    auto state = CallerState(m_State);
+    if (!state || !m_Control || !m_Control->Active.load(std::memory_order_acquire)) {
         count = 0;
         return BML_ERROR_INVALID_HANDLE;
     }
@@ -776,6 +799,8 @@ int ScriptImcProviderRef::Close() {
         m_Control->Active.store(false, std::memory_order_release);
         return BML_ERROR_INVALID_HANDLE;
     }
+    if (!state->IsCaller())
+        return BML_ERROR_ACCESS_DENIED;
     const int status = state->CloseProvider(m_Control->Id, m_Control->Generation);
     m_Control->Status.store(status, std::memory_order_release);
     return status;

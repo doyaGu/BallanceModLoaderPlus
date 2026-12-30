@@ -1940,6 +1940,12 @@ class ImcProviderRef {
     int _GetSubscriberCount(const string&in topic, uint64&out count) const;
     int Close();
 }
+int IsImcRpcAvailable(const BML::ModContext&in ctx, const string&in route, bool&out available);
+BML::ImcRequestRef@ CallImc(const BML::ModContext&in ctx, const string&in route, const string&in requestPayload, const string&in responsePayload, const ImcRecord&in request, ImcCompletion@ callback, uint timeoutMs = 5000);
+BML::ImcSubscriptionRef@ SubscribeImc(const BML::ModContext&in ctx, const string&in topic, const string&in payload, ImcTopicCallback@ callback, uint capacity = 256);
+int PublishImc(const BML::ModContext&in ctx, const string&in topic, const string&in payload, const ImcRecord&in message, uint64&out delivered);
+int GetImcSubscriberCount(const BML::ModContext&in ctx, const string&in topic, uint64&out count);
+ImcProviderRef@ OpenImcProvider(const BML::ModContext&in ctx);
 }
 
 namespace Gameplay {

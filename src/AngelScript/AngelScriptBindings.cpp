@@ -290,6 +290,7 @@ static const ScriptFunctionGroup kMethods[] = {
 
 static const ScriptFunctionGroup kGlobals[] = {
     {"BML", kGlobalFunctions},
+    {"BML::Detail", ImcBridge::Functions},
     {"BML::Path", kPathFunctions},
     {"BML::Speedrun", kSpeedrunFunctions},
     {"BML::CK", kCkFunctions},
