@@ -541,7 +541,13 @@ struct ImcRuntime::State {
             CallbackGate.IsCallActiveOnCurrentThread())
             return;
 
-        auto mutation = CallbackGate.LockMutation();
+        // A callback that deferred its own close may be joining this worker.
+        // Leave the queue intact for the last operation or the next pump.
+        if (auto mutation = CallbackGate.TryLockMutation())
+            DrainDeferredTeardownLocked();
+    }
+
+    void DrainDeferredTeardownLocked() noexcept {
         std::vector<BML_ImcClient> clients;
         std::vector<DeferredSubscriptionClose> subscriptions;
         {
@@ -1447,6 +1453,7 @@ void ImcRuntime::Pump(size_t rpcBudget, size_t messageBudgetPerSubscription,
                       size_t completionBudget) {
     if (!IsMainThread() || m_State->ShuttingDown.load(std::memory_order_acquire))
         return;
+    m_State->DrainDeferredTeardown();
     RpcRequest *request = nullptr;
     for (size_t processed = 0;
          processed < rpcBudget && m_State->RpcQueue.Dequeue(request); ++processed) {
@@ -1537,6 +1544,7 @@ void ImcRuntime::CleanupOwner(const std::string &ownerId) {
     if (m_State->CallbackGate.IsCallActiveOnCurrentThread())
         return;
     auto mutation = m_State->CallbackGate.LockMutation();
+    m_State->DrainDeferredTeardownLocked();
     std::vector<BML_ImcClient> clients;
     {
         std::lock_guard lock(m_State->ClientMutex);
@@ -1599,6 +1607,7 @@ void ImcRuntime::Shutdown() {
         return;
     auto mutation = m_State->CallbackGate.LockMutation();
 
+    m_State->DrainDeferredTeardownLocked();
     /* Shutdown is a terminal invalidation point. ModContext has already stopped
      * dispatch and unloaded mods, so no opaque handle may remain usable after
      * this pass. First detach every object that can retain a client/future, then

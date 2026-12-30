@@ -1168,6 +1168,75 @@ TEST_F(ImcRuntimeTest, ShutdownWakesQueuedRpcWaitersAndRevokesHandles) {
     m_Provider = m_Consumer = nullptr;
 }
 
+TEST_F(ImcRuntimeTest, DeferredTeardownNeverMakesUnrelatedWorkersWaitForTheCallback) {
+    BML::ModInvocationGate gate;
+    m_Runtime.SetInvocationGate(&gate);
+    BML_ImcRpcId trigger = 0, queued = 0;
+    BML_ImcTopicId empty = 0, topic = 0;
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Consumer, "trigger", &trigger), BML_OK);
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Consumer, "queued", &queued), BML_OK);
+    ASSERT_EQ(m_Runtime.GetTopicId(m_Consumer, "empty", &empty), BML_OK);
+    ASSERT_EQ(m_Runtime.GetTopicId(m_Consumer, "topic", &topic), BML_OK);
+    std::atomic<int> calls{0};
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Consumer, queued, nullptr, CountingRpc, &calls), BML_OK);
+
+    enum class Action { None, Unsubscribe, Close };
+    struct Probe {
+        BML::ImcRuntime &Runtime;
+        BML_ImcClient Provider, Worker;
+        BML_ImcTopicId Empty;
+        BML_ImcRpcId Queued;
+        Action Cleanup;
+        BML_ImcSubscription Sub = nullptr;
+        BML_ImcFuture Pending = nullptr;
+        std::future<int> Publish, Call;
+    };
+    auto handler = [](BML_ImcRpcId, const BML_ImcMessage *, BML_ImcResponse *, void *data) {
+        auto &p = *static_cast<Probe *>(data);
+        if (p.Cleanup == Action::Close)
+            EXPECT_EQ(p.Runtime.CloseClient(p.Provider), BML_OK);
+        if (p.Cleanup == Action::Unsubscribe)
+            EXPECT_EQ(p.Runtime.Unsubscribe(p.Provider, p.Sub), BML_OK);
+        p.Publish = std::async(std::launch::async, [&p] {
+            BML_ImcMessage message = BML_IMC_MESSAGE_INIT;
+            return p.Runtime.Publish(p.Worker, p.Empty, &message, nullptr);
+        });
+        p.Call = std::async(std::launch::async, [&p] {
+            return p.Runtime.CallRpc(p.Worker, p.Queued, nullptr, nullptr, &p.Pending);
+        });
+        // Join outside the callback so a regression fails instead of hanging the suite.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        EXPECT_EQ(p.Publish.wait_until(deadline), std::future_status::ready);
+        EXPECT_EQ(p.Call.wait_until(deadline), std::future_status::ready);
+        return BML_OK;
+    };
+
+    for (Action action : {Action::None, Action::Unsubscribe, Action::Close}) {
+        SCOPED_TRACE(static_cast<int>(action));
+        Probe probe{m_Runtime, m_Provider, m_Consumer, empty, queued, action};
+        ASSERT_EQ(m_Runtime.Subscribe(m_Provider, topic, nullptr,
+            [](BML_ImcTopicId, const BML_ImcMessage *, void *) {}, nullptr, &probe.Sub), BML_OK);
+        ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, trigger, nullptr, handler, &probe), BML_OK);
+        BML_ImcFuture result = nullptr;
+        ASSERT_EQ(m_Runtime.CallRpc(m_Consumer, trigger, nullptr, nullptr, &result), BML_OK);
+        ASSERT_EQ(probe.Publish.get(), BML_OK);
+        ASSERT_EQ(probe.Call.get(), BML_OK);
+        EXPECT_EQ(m_Runtime.FutureRelease(result), BML_OK);
+        EXPECT_EQ(calls.load(), 0);
+        m_Runtime.Pump();
+        EXPECT_EQ(calls.exchange(0), 1);
+        EXPECT_EQ(m_Runtime.FutureRelease(probe.Pending), BML_OK);
+        if (action == Action::None)
+            EXPECT_EQ(m_Runtime.Unsubscribe(m_Provider, probe.Sub), BML_OK);
+        if (action != Action::Close)
+            EXPECT_EQ(m_Runtime.UnregisterRpc(m_Provider, trigger), BML_OK);
+        else
+            m_Provider = nullptr;
+    }
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Consumer, trigger, nullptr, EchoRpc, nullptr), BML_OK);
+    m_Runtime.SetInvocationGate(nullptr);
+}
+
 TEST_F(ImcRuntimeTest, CloseClientCompletesAfterReentrantImcCallback) {
     BML_ImcRpcId rpc = 0;
     ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/reentrant-close", &rpc),

@@ -109,7 +109,7 @@ public:
     public:
         MutationLock() = default;
 
-        explicit MutationLock(ModInvocationGate &gate)
+        explicit MutationLock(ModInvocationGate &gate, bool tryOnly = false)
             : m_Gate(&gate) {
             for (auto &entry : s_MutationEntries) {
                 if (entry.Gate == &gate) {
@@ -118,7 +118,15 @@ public:
                 }
             }
 
-            m_Lock = std::unique_lock<std::shared_mutex>(gate.m_Mutex);
+            m_Lock = std::unique_lock<std::shared_mutex>(gate.m_Mutex, std::defer_lock);
+            if (tryOnly) {
+                if (!m_Lock.try_lock()) {
+                    m_Gate = nullptr;
+                    return;
+                }
+            } else {
+                m_Lock.lock();
+            }
             s_MutationEntries.push_back({&gate, 1});
             m_OwnsUnderlyingLock = true;
         }
@@ -137,6 +145,8 @@ public:
             }
             return *this;
         }
+
+        explicit operator bool() const noexcept { return m_Gate != nullptr; }
 
         ~MutationLock() {
             unlock();
@@ -182,6 +192,8 @@ public:
     MutationLock LockMutation() {
         return MutationLock(*this);
     }
+
+    MutationLock TryLockMutation() { return MutationLock(*this, true); }
 
     bool IsCallActiveOnCurrentThread() const {
         for (const auto &entry : s_CallEntries) {
