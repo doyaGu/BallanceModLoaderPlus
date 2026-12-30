@@ -913,6 +913,108 @@ TEST_F(ImcRuntimeTest, CleanupOwnerRevokesRegistrationsBeforeDispatch) {
     EXPECT_EQ(delivered.load(std::memory_order_relaxed), 0);
 }
 
+struct HeldRpc {
+    std::promise<void> Entered;
+    std::promise<void> Resume;
+
+    static int Handle(BML_ImcRpcId, const BML_ImcMessage *, BML_ImcResponse *, void *data) {
+        auto &self = *static_cast<HeldRpc *>(data);
+        self.Entered.set_value();
+        return self.Resume.get_future().wait_for(std::chrono::seconds(10)) ==
+                       std::future_status::ready ? BML_OK : BML_ERROR_TIMEOUT;
+    }
+};
+
+TEST_F(ImcRuntimeTest, PendingTeardownCannotBlockQueueOnlySubmissions) {
+    using namespace std::chrono_literals;
+    BML::ModInvocationGate gate;
+    m_Runtime.SetInvocationGate(&gate);
+    BML_ImcRpcId blocking{}, queued{};
+    BML_ImcTopicId empty{}, topic{};
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Consumer, "hold", &blocking), BML_OK);
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Consumer, "queued", &queued), BML_OK);
+    ASSERT_EQ(m_Runtime.GetTopicId(m_Consumer, "empty", &empty), BML_OK);
+    ASSERT_EQ(m_Runtime.GetTopicId(m_Consumer, "messages", &topic), BML_OK);
+    std::atomic<int> calls{0}, messages{0};
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Consumer, queued, nullptr, CountingRpc, &calls), BML_OK);
+    BML_ImcSubscription live{};
+    ASSERT_EQ(m_Runtime.Subscribe(m_Consumer, topic, nullptr, CountTopic, &messages, &live), BML_OK);
+    BML_ImcRpcRegistrationOptions options = BML_IMC_RPC_REGISTRATION_OPTIONS_INIT;
+    options.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
+
+    enum class Action { None, Close, Unsubscribe };
+    for (Action action : {Action::None, Action::Close, Action::Unsubscribe}) {
+        SCOPED_TRACE(static_cast<int>(action));
+        HeldRpc held;
+        ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, blocking, &options, HeldRpc::Handle, &held),
+                  BML_OK);
+        BML_ImcClient other{};
+        BML_ImcSubscription sub{};
+        ASSERT_EQ(m_Runtime.OpenClient("other", &other), BML_OK);
+        BML_ImcTopicId unrelated{};
+        ASSERT_EQ(m_Runtime.GetTopicId(other, "unrelated", &unrelated), BML_OK);
+        ASSERT_EQ(m_Runtime.Subscribe(other, unrelated, nullptr, CountTopic, &messages, &sub), BML_OK);
+        BML_ImcFuture outer{}, pending{};
+        auto running = std::async(std::launch::async, [&] {
+            return m_Runtime.CallRpc(m_Consumer, blocking, nullptr, nullptr, &outer);
+        });
+        ASSERT_EQ(held.Entered.get_future().wait_for(2s), std::future_status::ready);
+        std::promise<void> started;
+        std::future<int> writer;
+        if (action != Action::None) {
+            writer = std::async(std::launch::async, [&] {
+                started.set_value();
+                return action == Action::Close ? m_Runtime.CloseClient(other)
+                                               : m_Runtime.Unsubscribe(other, sub);
+            });
+            started.get_future().wait();
+            EXPECT_EQ(writer.wait_for(30ms), std::future_status::timeout);
+        }
+        auto publish = std::async(std::launch::async, [&] {
+            BML_ImcMessage message = BML_IMC_MESSAGE_INIT;
+            message.Data = "x";
+            message.DataSize = 1;
+            size_t delivered = 99;
+            EXPECT_EQ(m_Runtime.Publish(m_Consumer, empty, &message, &delivered), BML_OK);
+            EXPECT_EQ(delivered, 0u);
+            EXPECT_EQ(m_Runtime.Publish(m_Consumer, topic, &message, &delivered), BML_OK);
+            EXPECT_EQ(delivered, 1u);
+        });
+        CompletionObservation completion{};
+        auto call = std::async(std::launch::async, [&] {
+            ASSERT_EQ(m_Runtime.CallRpc(m_Consumer, queued, nullptr, nullptr, &pending), BML_OK);
+            EXPECT_EQ(m_Runtime.FutureOnComplete(m_Consumer, pending, CountCompletion, &completion),
+                      BML_OK);
+        });
+        const auto limit = std::chrono::steady_clock::now() + 2s;
+        EXPECT_EQ(publish.wait_until(limit), std::future_status::ready);
+        EXPECT_EQ(call.wait_until(limit), std::future_status::ready);
+        if (writer.valid())
+            EXPECT_EQ(writer.wait_for(0s), std::future_status::timeout);
+        held.Resume.set_value();
+        EXPECT_EQ(running.get(), BML_OK);
+        if (writer.valid())
+            EXPECT_EQ(writer.get(), BML_OK);
+        publish.get();
+        call.get();
+        EXPECT_EQ(completion.Calls.load(), 0);
+        EXPECT_EQ(m_Runtime.FutureAwait(outer, 0), BML_OK);
+        EXPECT_EQ(m_Runtime.FutureRelease(outer), BML_OK);
+        EXPECT_EQ(calls.load(), 0);
+        EXPECT_EQ(messages.load(), 0);
+        m_Runtime.Pump();
+        EXPECT_EQ(calls.exchange(0), 1);
+        EXPECT_EQ(messages.exchange(0), 1);
+        EXPECT_EQ(completion.Calls.load(), 1);
+        EXPECT_EQ(completion.Future, pending);
+        EXPECT_EQ(m_Runtime.FutureRelease(pending), BML_OK);
+        EXPECT_EQ(m_Runtime.UnregisterRpc(m_Provider, blocking), BML_OK);
+        if (action != Action::Close)
+            EXPECT_EQ(m_Runtime.CloseClient(other), BML_OK);
+    }
+    m_Runtime.SetInvocationGate(nullptr);
+}
+
 TEST_F(ImcRuntimeTest, UnloadDoesNotBlockQueuedRpcOrPublishers) {
     BML::ModInvocationGate gate;
     m_Runtime.SetInvocationGate(&gate);

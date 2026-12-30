@@ -238,6 +238,7 @@ struct ImcRuntime::State {
 
     ImcRuntime *Runtime;
     ModInvocationGate CallbackGate;
+    std::shared_mutex SubmissionMutex;
     ModInvocationGate *InvocationGate;
     const std::thread::id MainThread;
     std::atomic<bool> ShuttingDown{false};
@@ -288,8 +289,8 @@ struct ImcRuntime::State {
 
     class Operation {
     public:
-        explicit Operation(State &state)
-            : m_State(&state), m_Lock(state.CallbackGate.LockCall()) {}
+        Operation(State &state, ModInvocationGate::CallLock lock)
+            : m_State(&state), m_Lock(std::move(lock)) {}
         Operation(const Operation &) = delete;
         Operation &operator=(const Operation &) = delete;
         Operation(Operation &&other) noexcept
@@ -310,22 +311,38 @@ struct ImcRuntime::State {
         ModInvocationGate::CallLock m_Lock;
     };
 
-    Operation LockOperation() { return Operation(*this); }
+    Operation LockOperation() { return Operation(*this, CallbackGate.LockCall()); }
 
-    // Never wait on the loader while holding CallbackGate: OnUnload may be
-    // joining this worker. Queuing work needs no permission to run Mod code.
-    int TryEnterInline(ModInvocationGate::CallLock &lock) noexcept {
-        if (!InvocationGate)
-            return BML_OK;
-        try {
-            lock = InvocationGate->TryLockCall();
-            return lock ? BML_OK : BML_ERROR_BUSY;
-        } catch (const std::bad_alloc &) {
-            return BML_ERROR_OUT_OF_MEMORY;
-        } catch (...) {
-            return BML_ERROR_FAIL;
+    // Writers first wait for callbacks, then exclude submissions. Never wait
+    // for either callback gate while submitting: a callback may join this thread.
+    struct Submission {
+        explicit Submission(State &state) : Runtime(state), Lock(state.SubmissionMutex) {}
+
+        int EnterInline() noexcept {
+            try {
+                if (Runtime.InvocationGate) {
+                    Invocation = Runtime.InvocationGate->TryLockCall();
+                    if (!Invocation)
+                        return BML_ERROR_BUSY;
+                }
+                auto callback = Runtime.CallbackGate.TryLockCall();
+                if (!callback)
+                    return BML_ERROR_BUSY;
+                Dispatch.emplace(Runtime, std::move(callback));
+                Lock.unlock(); // No submission lock across user code, including reentry.
+                return BML_OK;
+            } catch (const std::bad_alloc &) {
+                return BML_ERROR_OUT_OF_MEMORY;
+            } catch (...) {
+                return BML_ERROR_FAIL;
+            }
         }
-    }
+
+        State &Runtime;
+        ModInvocationGate::CallLock Invocation;
+        std::optional<Operation> Dispatch;
+        std::shared_lock<std::shared_mutex> Lock;
+    };
 
     void AddClientRef(BML_ImcClient client) noexcept {
         client->References.fetch_add(1, std::memory_order_relaxed);
@@ -550,8 +567,11 @@ struct ImcRuntime::State {
 
         // A callback that deferred its own close may be joining this worker.
         // Leave the queue intact for the last operation or the next pump.
-        if (auto mutation = CallbackGate.TryLockMutation())
-            DrainDeferredTeardownLocked();
+        if (auto mutation = CallbackGate.TryLockMutation()) {
+            std::unique_lock submission(SubmissionMutex, std::try_to_lock);
+            if (submission)
+                DrainDeferredTeardownLocked();
+        }
     }
 
     void DrainDeferredTeardownLocked() noexcept {
@@ -740,7 +760,7 @@ void ImcRuntime::SetInvocationGate(ModInvocationGate *invocationGate) noexcept {
 }
 
 int ImcRuntime::OpenClient(const std::string &ownerId, BML_ImcClient *outClient) {
-    auto operation = m_State->LockOperation();
+    std::shared_lock submission(m_State->SubmissionMutex);
     if (!outClient || ownerId.empty())
         return BML_ERROR_INVALID_PARAMETER;
     *outClient = nullptr;
@@ -778,6 +798,7 @@ int ImcRuntime::CloseClient(BML_ImcClient client) {
         return status;
     }
     auto mutation = m_State->CallbackGate.LockMutation();
+    std::unique_lock submission(m_State->SubmissionMutex);
     if (!owned->PublicReference.exchange(false, std::memory_order_acq_rel)) {
         m_State->ReleaseClientRef(owned);
         return BML_ERROR_INVALID_HANDLE;
@@ -849,7 +870,7 @@ int ImcRuntime::RegisterRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
                             BML_ImcRpcHandler handler, void *userdata) {
     if (m_State->CallbackGate.IsCallActiveOnCurrentThread())
         return BML_ERROR_BUSY;
-    auto operation = m_State->LockOperation();
+    std::shared_lock submission(m_State->SubmissionMutex);
     auto *owned = m_State->AcquireClient(client);
     if (!owned)
         return BML_ERROR_INVALID_HANDLE;
@@ -891,6 +912,7 @@ int ImcRuntime::UnregisterRpc(BML_ImcClient client, BML_ImcRpcId rpcId) {
         return BML_ERROR_BUSY;
     }
     auto mutation = m_State->CallbackGate.LockMutation();
+    std::unique_lock submission(m_State->SubmissionMutex);
     BML_ImcClient registeredOwner = nullptr;
     {
         std::unique_lock lock(m_State->RpcMutex);
@@ -915,8 +937,7 @@ int ImcRuntime::CallRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
                         const BML_ImcMessage *request,
                         const BML_ImcCallOptions *options,
                         BML_ImcFuture *outFuture) {
-    ModInvocationGate::CallLock invocation;
-    auto operation = m_State->LockOperation();
+    State::Submission submission(*m_State);
     if (!outFuture)
         return BML_ERROR_INVALID_PARAMETER;
     *outFuture = nullptr;
@@ -945,7 +966,7 @@ int ImcRuntime::CallRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
     }
 
     const bool inlineCall = execution == BML_IMC_EXECUTION_CALLER_THREAD || IsMainThread();
-    const int access = inlineCall ? m_State->TryEnterInline(invocation) : BML_OK;
+    const int access = inlineCall ? submission.EnterInline() : BML_OK;
     if (access != BML_OK) {
         m_State->ReleaseClientRef(owned);
         return access;
@@ -1150,7 +1171,7 @@ int ImcRuntime::FutureGetError(BML_ImcFuture future, int *outError) {
 
 int ImcRuntime::FutureOnComplete(BML_ImcClient client, BML_ImcFuture future,
                                  BML_ImcFutureCallback callback, void *userdata) {
-    auto operation = m_State->LockOperation();
+    std::shared_lock submission(m_State->SubmissionMutex);
     auto *callbackOwner = m_State->AcquireClient(client);
     auto *owned = m_State->AcquireFuture(future);
     if (!callbackOwner || !owned) {
@@ -1201,7 +1222,7 @@ int ImcRuntime::Subscribe(BML_ImcClient client, BML_ImcTopicId topicId,
                           const BML_ImcSubscribeOptions *options,
                           BML_ImcTopicHandler handler, void *userdata,
                           BML_ImcSubscription *outSubscription) {
-    auto operation = m_State->LockOperation();
+    std::shared_lock submission(m_State->SubmissionMutex);
     if (!outSubscription)
         return BML_ERROR_INVALID_PARAMETER;
     *outSubscription = nullptr;
@@ -1275,6 +1296,7 @@ int ImcRuntime::Unsubscribe(BML_ImcClient client,
         return status;
     }
     auto mutation = m_State->CallbackGate.LockMutation();
+    std::unique_lock submission(m_State->SubmissionMutex);
     {
         std::unique_lock lock(m_State->SubscriptionMutex);
         const auto found = m_State->Subscriptions.find(subscription);
@@ -1320,8 +1342,7 @@ int ImcRuntime::GetSubscriptionDroppedCount(BML_ImcClient client,
 
 int ImcRuntime::Publish(BML_ImcClient client, BML_ImcTopicId topicId,
                         const BML_ImcMessage *message, size_t *outDelivered) {
-    ModInvocationGate::CallLock invocation;
-    auto operation = m_State->LockOperation();
+    State::Submission submission(*m_State);
     if (outDelivered)
         *outDelivered = 0;
     auto *owned = m_State->AcquireClient(client);
@@ -1353,7 +1374,7 @@ int ImcRuntime::Publish(BML_ImcClient client, BML_ImcTopicId topicId,
                    (sub->ExpectedPayloadType == BML_IMC_INVALID_ID ||
                     sub->ExpectedPayloadType == message->PayloadType);
         });
-    const int access = inlineDelivery ? m_State->TryEnterInline(invocation) : BML_OK;
+    const int access = inlineDelivery ? submission.EnterInline() : BML_OK;
     if (access != BML_OK) {
         for (auto *subscription : subscriptions)
             m_State->ReleaseSubscriptionRef(subscription);
@@ -1551,6 +1572,7 @@ void ImcRuntime::CleanupOwner(const std::string &ownerId) {
     if (m_State->CallbackGate.IsCallActiveOnCurrentThread())
         return;
     auto mutation = m_State->CallbackGate.LockMutation();
+    std::unique_lock submission(m_State->SubmissionMutex);
     m_State->DrainDeferredTeardownLocked();
     std::vector<BML_ImcClient> clients;
     {
@@ -1613,6 +1635,7 @@ void ImcRuntime::Shutdown() {
     if (!m_State || m_State->ShuttingDown.exchange(true, std::memory_order_acq_rel))
         return;
     auto mutation = m_State->CallbackGate.LockMutation();
+    std::unique_lock submission(m_State->SubmissionMutex);
 
     m_State->DrainDeferredTeardownLocked();
     /* Shutdown is a terminal invalidation point. ModContext has already stopped
