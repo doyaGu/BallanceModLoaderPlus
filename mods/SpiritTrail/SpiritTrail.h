@@ -133,6 +133,8 @@ private:
     bool m_PlayPaused = false;
 
     struct Record {
+        enum class Status { Unreadable, Missing, Ready };
+        Status status = Status::Unreadable;
         int hsscore = INT_MIN;
         float srscore = FLT_MAX;
 
@@ -145,7 +147,6 @@ private:
         std::vector<std::pair<int, int>> trafo;
     };
     Record m_Record, m_Play[2];
-    bool m_Invalid[2] = {};
 
     IProperty *m_Enabled = nullptr;
     IProperty *m_HSSR = nullptr;

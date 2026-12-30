@@ -2,6 +2,8 @@
 
 #include <stdio.h>
 #include "RecordFile.h"
+#define NOMINMAX
+#include <Windows.h>
 
 IMod *BMLEntry(IBML *bml) {
     return new SpiritTrail(bml);
@@ -45,12 +47,18 @@ std::string GetFileHash(const char *filename) {
     return res;
 }
 
-static bool SaveRecord(const std::string &path, int size, const std::vector<unsigned char> &packed) {
-    std::ofstream file(path, std::ios::binary);
+static bool SaveRecord(const std::string &path, int size, const std::vector<unsigned char> &packed, bool replace) {
+    char temp[MAX_PATH];
+    if (!GetTempFileNameA(path.substr(0, path.find_last_of('\\')).c_str(), "bml", 0, temp))
+        return false;
+    std::ofstream file(temp, std::ios::binary);
     file.write(reinterpret_cast<const char *>(&size), sizeof(size));
     file.write(reinterpret_cast<const char *>(packed.data()), packed.size());
     file.close();
-    return file.good();
+    if (file.good() && MoveFileExA(temp, path.c_str(), replace ? MOVEFILE_REPLACE_EXISTING : 0))
+        return true;
+    DeleteFileA(temp);
+    return false;
 }
 
 void SpiritTrail::FinishSave() {
@@ -261,15 +269,16 @@ void SpiritTrail::PreparePlaying() {
                 auto &record = m_Play[i];
                 record = {};
                 try {
-                    std::ifstream file(recfile[i], std::ios::binary);
-                    if (!file)
-                        continue;
-                    std::vector<unsigned char> bytes;
-                    Trail::Header h;
-                    if (!Trail::Read(file, bytes) || !Trail::Validate(bytes, balls, h)) {
-                        m_Invalid[i] = true;
+                    if (GetFileAttributesA(recfile[i].c_str()) == INVALID_FILE_ATTRIBUTES) {
+                        if (GetLastError() == ERROR_FILE_NOT_FOUND)
+                            record.status = Record::Status::Missing;
                         continue;
                     }
+                    std::ifstream file(recfile[i], std::ios::binary);
+                    std::vector<unsigned char> bytes;
+                    Trail::Header h;
+                    if (!Trail::Read(file, bytes) || !Trail::Validate(bytes, balls, h))
+                        continue;
                     if (bool(i) == selected) {
                         record.states.resize(h.poses);
                         auto *p = bytes.data() + sizeof(h);
@@ -284,8 +293,8 @@ void SpiritTrail::PreparePlaying() {
                     }
                     record.hsscore = h.hs;
                     record.srscore = h.sr;
+                    record.status = Record::Status::Ready;
                 } catch (const std::exception &) {
-                    m_Invalid[i] = true;
                     record = {};
                 }
             }
@@ -301,7 +310,7 @@ void SpiritTrail::StartPlaying() {
             m_LoadPlay.join();
 
         for (int i = 0; i < 2; ++i)
-            if (std::exchange(m_Invalid[i], false))
+            if (m_Play[i].status == Record::Status::Unreadable)
                 GetLogger()->Warn("Ignoring invalid %s trail for sector %d", i ? "SR" : "HS", m_CurSector);
         if (!m_Play[m_PlayHSSR].states.empty() && !m_Play[m_PlayHSSR].trafo.empty()) {
             m_IsPlaying = true;
@@ -326,7 +335,6 @@ void SpiritTrail::StopPlaying() {
     if (m_LoadPlay.joinable())
         m_LoadPlay.join();
     m_WaitPlaying = false;
-    m_Invalid[0] = m_Invalid[1] = false;
     if (m_IsPlaying) {
         m_IsPlaying = false;
         for (int i = 0; i < 2; i++) {
@@ -387,8 +395,12 @@ void SpiritTrail::EndRecording() {
         m_Record.hsscore = GetHSScore() - m_StartHS;
         m_Record.srscore = GetSRScore();
 
-        bool savehs = m_Record.hsscore > m_Play[0].hsscore,
-            savesr = m_Record.srscore < m_Play[1].srscore;
+        // Playback may already have stopped. Keep each file's read status until the next load.
+        const auto hsStatus = m_Play[0].status, srStatus = m_Play[1].status;
+        const bool savehs = hsStatus == Record::Status::Missing ||
+            (hsStatus == Record::Status::Ready && m_Record.hsscore > m_Play[0].hsscore);
+        const bool savesr = srStatus == Record::Status::Missing ||
+            (srStatus == Record::Status::Ready && m_Record.srscore < m_Play[1].srscore);
         if ((savehs || savesr) && !m_Record.states.empty() && !m_Record.trafo.empty()) {
             int ssize = sizeof(Record::State) * m_Record.states.size();
             int tsize = sizeof(std::pair<int, int>) * m_Record.trafo.size();
@@ -407,15 +419,15 @@ void SpiritTrail::EndRecording() {
 
             FinishSave();
             m_SavingSector = m_CurSector;
-            m_SaveRecord = std::jthread([this, savehs, savesr, hspath, srpath, size,
+            m_SaveRecord = std::jthread([this, savehs, savesr, hsStatus, srStatus, hspath, srpath, size,
                                          buffer = std::move(buffer)] {
                 m_Saved = false;
                 try {
                     std::vector<unsigned char> packed;
                     if (!Trail::Compress(buffer.data(), size, packed))
                         return;
-                    const bool hs = !savehs || SaveRecord(hspath, size, packed);
-                    const bool sr = !savesr || SaveRecord(srpath, size, packed);
+                    const bool hs = !savehs || SaveRecord(hspath, size, packed, hsStatus == Record::Status::Ready);
+                    const bool sr = !savesr || SaveRecord(srpath, size, packed, srStatus == Record::Status::Ready);
                     m_Saved = hs && sr;
                 } catch (const std::exception &) {
                     // FinishSave reports failure on the game thread.
