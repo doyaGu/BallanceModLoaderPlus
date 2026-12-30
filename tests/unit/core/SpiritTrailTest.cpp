@@ -1,0 +1,56 @@
+#include <gtest/gtest.h>
+#include <sstream>
+#include "../../../mods/SpiritTrail/RecordFile.h"
+
+namespace {
+std::vector<unsigned char> TrailBytes() {
+    std::vector<unsigned char> data(16 + 28 + 8);
+    Trail::Header header{250, 3.5f, 1, 1};
+    memcpy(data.data(), &header, 16);
+    data[48] = 2;
+    return data;
+}
+
+TEST(SpiritTrail, ChecksLegacyCompressedLengthAndStream) {
+    auto data = TrailBytes();
+    std::string packed(128, '\0');
+    mz_ulong len = 124, size = static_cast<mz_ulong>(data.size());
+    memcpy(packed.data(), &size, 4);
+    ASSERT_EQ(MZ_OK, mz_compress(reinterpret_cast<unsigned char *>(packed.data() + 4), &len,
+                                data.data(), size));
+    packed.resize(4 + len);
+    std::vector<unsigned char> unpacked;
+    auto read = [&](const std::string &text) {
+        std::istringstream file(text);
+        return Trail::Read(file, unpacked);
+    };
+    ASSERT_TRUE(read(packed));
+    EXPECT_EQ(data, unpacked);
+    EXPECT_FALSE(read(packed.substr(0, 3)));
+    EXPECT_FALSE(read(packed.substr(0, packed.size() - 1)));
+    EXPECT_FALSE(read(packed + "x"));
+    packed[0]++;
+    EXPECT_FALSE(read(packed));
+    packed[3] = 127;
+    EXPECT_FALSE(read(packed));
+}
+
+TEST(SpiritTrail, RejectsInvalidCountsFramesBallsAndNonFiniteValues) {
+    auto data = TrailBytes();
+    Trail::Header h;
+    ASSERT_TRUE(Trail::Validate(data, 3, h));
+    EXPECT_EQ(h.hs, 250);
+    EXPECT_FLOAT_EQ(h.sr, 3.5f);
+    EXPECT_FALSE(Trail::Validate(data, 2, h));
+    for (int offset : {4, 8, 12, 16, 44, 48}) {
+        auto invalid = data;
+        memset(invalid.data() + offset, 0xff, 4);
+        EXPECT_FALSE(Trail::Validate(invalid, 3, h)) << offset;
+    }
+    data.resize(16);
+    memset(data.data(), 0, 16);
+    EXPECT_FALSE(Trail::Validate(data, 3, h));
+    data.clear();
+    EXPECT_FALSE(Trail::Validate(data, 3, h));
+}
+} // namespace

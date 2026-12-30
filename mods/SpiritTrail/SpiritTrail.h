@@ -132,8 +132,8 @@ private:
     bool m_PlayPaused = false;
 
     struct Record {
-        int hsscore;
-        float srscore;
+        int hsscore = INT_MIN;
+        float srscore = FLT_MAX;
 
         struct State {
             VxVector pos;
@@ -145,7 +145,7 @@ private:
     };
     Record m_Record, m_Play[2];
     std::thread m_LoadPlay;
-    bool m_LoadingPlay = false;
+    bool m_Invalid[2] = {};
 
     IProperty *m_Enabled = nullptr;
     IProperty *m_HSSR = nullptr;

@@ -1,7 +1,7 @@
 #include "SpiritTrail.h"
 
 #include <stdio.h>
-#include <sys/stat.h>
+#include "RecordFile.h"
 
 IMod *BMLEntry(IBML *bml) {
     return new SpiritTrail(bml);
@@ -43,36 +43,6 @@ std::string GetFileHash(const char *filename) {
 
     delete[] data.first;
     return res;
-}
-
-void WriteDataToFile(char *data, int size, const char *filename) {
-    if (!data || size == 0 || !filename)
-        return;
-
-    FILE *fp = fopen(filename, "wb");
-    fwrite(data, size, 1, fp);
-    fclose(fp);
-}
-
-std::pair<char *, int> UncompressDataFromFile(const char *filename) {
-    if (!filename) return {nullptr, 0};
-
-    FILE *fp = fopen(filename, "rb");
-    if (!fp) return {nullptr, 0};
-
-    fseek(fp, 0, SEEK_END);
-    int nsize = ftell(fp) - 4;
-    fseek(fp, 0, SEEK_SET);
-
-    int size;
-    char *buffer = new char[nsize];
-    fread(&size, 4, 1, fp);
-    fread(buffer, nsize, 1, fp);
-    fclose(fp);
-
-    char *res = CKUnPackData(size, buffer, nsize);
-    delete[] buffer;
-    return {res, size};
 }
 
 void CompressDataToFile(char *data, int size, const char *filename) {
@@ -222,7 +192,7 @@ void SpiritTrail::OnProcess() {
             if (m_PlayBall >= 0 && m_PlayBall < m_DualBalls.size()) {
                 CKObject *playerBall = m_CurLevel->GetElementObject(0, 1);
                 CK3dObject *ball = m_DualBalls[m_PlayBall].obj;
-                ball->Show(playerBall->IsVisible() ? CKSHOW : CKHIDE);
+                ball->Show(playerBall && playerBall->IsVisible() ? CKSHOW : CKHIDE);
 
                 float portion = (m_PlayTimer / delta + 1);
                 Record::State &cur = states[m_PlayFrame], &next = states[m_PlayFrame + 1];
@@ -280,26 +250,37 @@ void SpiritTrail::PreparePlaying() {
                                       (m_RecordDir + "sr" + std::to_string(m_CurSector) + ".rec")};
             m_PlayHSSR = m_HSSR->GetBoolean();
 
-            struct stat buf = {0};
+            static_assert(sizeof(Record::State) == 28 && sizeof(std::pair<int, int>) == 8);
             for (int i = 0; i < 2; i++) {
-                if (stat(recfile[i].c_str(), &buf) == 0) {
-                    std::pair<char *, int> data = UncompressDataFromFile(recfile[i].c_str());
-                    m_Play[i].hsscore = *reinterpret_cast<int *>(data.first);
-                    m_Play[i].srscore = *reinterpret_cast<float *>(data.first + 4);
-                    if (bool(i) == m_PlayHSSR) {
-                        int ssize = *reinterpret_cast<int *>(data.first + 8);
-                        int tsize = *reinterpret_cast<int *>(data.first + 12);
-                        m_Play[i].states.resize(ssize);
-                        memcpy(&m_Play[i].states[0], data.first + 16, ssize * sizeof(Record::State));
-                        m_Play[i].trafo.resize(tsize);
-                        memcpy(&m_Play[i].trafo[0], data.first + 16 + ssize * sizeof(Record::State),
-                               tsize * sizeof(std::pair<int, int>));
+                auto &record = m_Play[i];
+                record = {};
+                try {
+                    std::ifstream file(recfile[i], std::ios::binary);
+                    if (!file)
+                        continue;
+                    std::vector<unsigned char> bytes;
+                    Trail::Header h;
+                    if (!Trail::Read(file, bytes) || !Trail::Validate(bytes, m_DualBalls.size(), h)) {
+                        m_Invalid[i] = true;
+                        continue;
                     }
-
-                    CKDeletePointer(data.first);
-                } else {
-                    m_Play[i].hsscore = INT_MIN;
-                    m_Play[i].srscore = FLT_MAX;
+                    if (bool(i) == m_PlayHSSR) {
+                        record.states.resize(h.poses);
+                        auto *p = bytes.data() + sizeof(h);
+                        memcpy(record.states.data(), p, h.poses * sizeof(Record::State));
+                        record.trafo.resize(h.changes);
+                        p += h.poses * sizeof(Record::State);
+                        for (auto &change : record.trafo) {
+                            memcpy(&change.first, p, 4);
+                            memcpy(&change.second, p + 4, 4);
+                            p += 8;
+                        }
+                    }
+                    record.hsscore = h.hs;
+                    record.srscore = h.sr;
+                } catch (const std::exception &) {
+                    m_Invalid[i] = true;
+                    record = {};
                 }
             }
         });
@@ -313,7 +294,10 @@ void SpiritTrail::StartPlaying() {
         if (m_LoadPlay.joinable())
             m_LoadPlay.join();
 
-        if (m_Play[m_PlayHSSR].hsscore > INT_MIN) {
+        for (int i = 0; i < 2; ++i)
+            if (std::exchange(m_Invalid[i], false))
+                GetLogger()->Warn("Ignoring invalid %s trail for sector %d", i ? "SR" : "HS", m_CurSector);
+        if (!m_Play[m_PlayHSSR].states.empty() && !m_Play[m_PlayHSSR].trafo.empty()) {
             m_IsPlaying = true;
             m_PlayPaused = false;
             m_PlayTimer = -1000.0f / TICK_SPEED;
@@ -407,7 +391,7 @@ void SpiritTrail::EndRecording() {
 
         bool savehs = m_Record.hsscore > m_Play[0].hsscore,
             savesr = m_Record.srscore < m_Play[1].srscore;
-        if (savehs || savesr) {
+        if ((savehs || savesr) && !m_Record.states.empty() && !m_Record.trafo.empty()) {
             int ssize = sizeof(Record::State) * m_Record.states.size();
             int tsize = sizeof(std::pair<int, int>) * m_Record.trafo.size();
             int size = 16 + ssize + tsize;

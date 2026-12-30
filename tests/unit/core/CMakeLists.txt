@@ -1,3 +1,5 @@
+add_bml_test(SpiritTrailTest SOURCES SpiritTrailTest.cpp DEPENDENCIES zip)
+
 add_bml_test(DualBallControlTest SOURCES DualBallControlTest.cpp)
 
 add_bml_test(DynamicFovTest SOURCES DynamicFovTest.cpp)
