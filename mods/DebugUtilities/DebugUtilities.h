@@ -60,6 +60,7 @@ private:
     LevelLifetime m_Level;
     void CancelLevelActions();
     void CancelSummon();
+    void ReleaseChangeBall();
     void FinishReset(CK3dEntity *ball);
     void BindTransformation(CKBehavior *script);
     void OnEditScript_Gameplay_Ingame(CKBehavior *script);
@@ -92,7 +93,7 @@ private:
     bool m_SuicideCd = false;
 
     IProperty *m_ChangeBall[3] = {};
-    int m_ChangeBallCd = 0;
+    uint64_t m_ChangeBallBlock = 0;
 
     IProperty *m_SpeedNotification = nullptr;
     IProperty *m_SpeedupBall = nullptr;

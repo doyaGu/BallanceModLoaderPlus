@@ -212,8 +212,10 @@ void DebugUtilities::UpdateBallForceKey(int index, bool enabled) {
 }
 
 void DebugUtilities::OnCheatEnabled(bool enable) {
-    if (!enable)
+    if (!enable) {
         CancelSummon();
+        ReleaseChangeBall();
+    }
     if (!enable && abs(m_SpeedTimes - 1.0f) > EPSILON)
         ChangeBallSpeed(1.0f);
     UpdateBallForceKey(0, enable);
@@ -235,9 +237,13 @@ void DebugUtilities::CancelSummon() {
 void DebugUtilities::CancelLevelActions() {
     CancelSummon();
     m_Level.Reset();
-    if (m_ChangeBallCd) {
-        m_InputHook->Unblock(CK_INPUT_DEVICE_KEYBOARD);
-        m_ChangeBallCd = 0;
+    ReleaseChangeBall();
+}
+
+void DebugUtilities::ReleaseChangeBall() {
+    if (m_ChangeBallBlock) {
+        m_InputHook->ReleaseBlock(m_ChangeBallBlock);
+        m_ChangeBallBlock = 0;
     }
 }
 
@@ -516,7 +522,7 @@ void DebugUtilities::OnProcess_Suicide() {
 }
 
 void DebugUtilities::OnProcess_ChangeBall() {
-    if (!m_SetNewBall || !m_CurTrafo || m_ChangeBallCd != 0) {
+    if (!m_SetNewBall || !m_CurTrafo || m_ChangeBallBlock != 0) {
         return;
     }
 
@@ -524,21 +530,32 @@ void DebugUtilities::OnProcess_ChangeBall() {
 
     for (int i = 0; i < 3; i++) {
         if (m_InputHook->IsKeyPressed(m_ChangeBall[i]->GetKey())) {
+            const auto block = m_InputHook->AcquireBlock(InputHook::INPUT_BLOCK_KEYBOARD);
+            if (!block)
+                return;
+            m_ChangeBallBlock = block;
             CKMessageManager *mm = m_BML->GetMessageManager();
             CKMessageType ballDeactivate = mm->AddMessageType("BallNav deactivate");
 
             mm->SendMessageSingle(ballDeactivate, m_BML->GetGroupByName("All_Gameplay"));
             mm->SendMessageSingle(ballDeactivate, m_BML->GetGroupByName("All_Sound"));
-            m_InputHook->Block(CK_INPUT_DEVICE_KEYBOARD);
-            m_ChangeBallCd = 2;
 
             auto alive = m_Level.Watch(BML::Context(this), m_CKContext);
             auto valid = m_Level.Watch(BML::Context(this), m_CKContext, m_CurLevel, m_SetNewBall, m_CurTrafo);
-            m_BML->AddTimer(0.01f, [this, i, alive, valid]() {
+            m_BML->AddTimer(0.01f, [this, i, alive, valid, block]() {
                 if (!alive())
                     return;
-                m_InputHook->Unblock(CK_INPUT_DEVICE_KEYBOARD);
-                m_ChangeBallCd = 0;
+                if (block != m_ChangeBallBlock) {
+                    // Balance the queued deactivation unless a newer change took over.
+                    if (!m_ChangeBallBlock) {
+                        auto *messages = m_BML->GetMessageManager();
+                        const auto activate = messages->AddMessageType("BallNav activate");
+                        messages->SendMessageSingle(activate, m_BML->GetGroupByName("All_Gameplay"));
+                        messages->SendMessageSingle(activate, m_BML->GetGroupByName("All_Sound"));
+                    }
+                    return;
+                }
+                ReleaseChangeBall();
                 if (!valid())
                     return;
                 auto *curBall = (CK3dEntity *) m_CurLevel->GetElementObject(0, 1);
