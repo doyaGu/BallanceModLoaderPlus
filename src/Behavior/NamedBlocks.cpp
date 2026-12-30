@@ -99,6 +99,20 @@ int ClearForce(Owner c, CK3dEntity *target) {
     });
 }
 
+// Both public loaders run on the CK thread and share one suffix per load.
+void RenameLoadedObjects(CKContext *ck, XObjectArray &objects) {
+    static uint64_t serial = 0;
+    const auto suffix = "_BMLLoad_" + std::to_string(++serial);
+    for (auto *id = objects.Begin(); id != objects.End(); ++id) {
+        auto *obj = ck->GetObject(*id);
+        if (obj && CKIsChildClassOf(obj, CKCID_BEOBJECT)) {
+            std::string name = obj->GetName() ? obj->GetName() : "";
+            name += suffix;
+            obj->SetName(name.data());
+        }
+    }
+}
+
 int Load(Owner c, const LoadOptions *o, Visitor visit, void *data) {
     return Run(c, [&](ModContext &host, bool system) {
         if (!o || !o->File || !*o->File || !o->MasterName || !visit)
@@ -150,18 +164,8 @@ int Load(Owner c, const LoadOptions *o, Visitor visit, void *data) {
                     (!main.Domain || primary == obj))
                     main = ref;
             }
-            if (o->Rename) {
-                static uint64_t serial = 0;
-                auto suffix = "_BMLLoad_" + std::to_string(++serial);
-                for (auto *id = list->Begin(); id != list->End(); ++id) {
-                    auto *obj = ck->GetObject(*id);
-                    if (obj && CKIsChildClassOf(obj, CKCID_BEOBJECT)) {
-                        std::string renamed = obj->GetName() ? obj->GetName() : "";
-                        renamed += suffix;
-                        obj->SetName(renamed.data());
-                    }
-                }
-            }
+            if (o->Rename)
+                RenameLoadedObjects(ck, *list);
             return visit(data, main, refs.data(), refs.size());
         });
     });

@@ -40,7 +40,6 @@ public:
 private:
     CKContext *m_Context;
     std::unique_ptr<NamedBlocks::Block> m_LastLoad;
-    unsigned int m_LoadCount = 0;
     std::map<CKBehavior *, uint64_t> m_Labels;
 };
 } // namespace BML

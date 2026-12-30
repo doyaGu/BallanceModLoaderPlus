@@ -1,4 +1,7 @@
 #include <BML/ScriptHelper.h>
+#include <BML/ExecuteBB.h>
+#include <BML/BB/Objects.hpp>
+#include <charconv>
 #include <BML/Guids/TT_ParticleSystems_RT.h>
 #include <BML/BB/Logics.hpp>
 #include <algorithm>
@@ -63,6 +66,46 @@ private:
         if (std::find(m_GameplayScripts.begin(), m_GameplayScripts.end(),
                       script) == m_GameplayScripts.end())
             m_GameplayScripts.push_back(script);
+    }
+
+    bool CheckLoadNames(BML::Context ctx) {
+        BML::BB::LoadOptions options;
+        options.File = "3D Entities\\PH\\P_Box.nmo";
+        // CK may reuse the mesh and materials from the current level.
+        options.MasterName = "P_Box_MF";
+        options.Rename = true;
+        options.AddToScene = false;
+        auto *ck = m_BML->GetCKContext();
+        uint64_t last = 0;
+        auto check = [&](CKObject *object) {
+            if (!object || !object->GetName())
+                return false;
+            constexpr std::string_view prefix = "P_Box_MF_BMLLoad_";
+            std::string_view name(object->GetName());
+            if (!name.starts_with(prefix))
+                return false;
+            name.remove_prefix(prefix.size());
+            uint64_t suffix{};
+            auto parsed = std::from_chars(name.data(), name.data() + name.size(), suffix);
+            if (parsed.ec != std::errc{} || parsed.ptr != name.data() + name.size() ||
+                !suffix || (last && suffix != last + 1))
+                return false;
+            last = suffix;
+            return true;
+        };
+        // A script may already have loaded this file. Check the sequence
+        // without assuming that the first suffix is one.
+        for (int i = 0; i < 2; ++i) {
+            auto result = ctx.Behavior().Call(BML::BB::LoadObject(options));
+            if (!result || result->Objects.empty() ||
+                !check(ck->GetObject(ctx.Resolve(result->MainObject).ValueOr(0))))
+                return false;
+            auto legacy = ExecuteBB::ObjectLoad(options.File.c_str(), true,
+                                                options.MasterName.c_str(), CKCID_3DOBJECT, false);
+            if (!legacy.first || !check(legacy.second))
+                return false;
+        }
+        return true;
     }
 
     bool Overclock() const {
@@ -167,7 +210,7 @@ private:
             return "retire";
         if (!script->Close() || script->IsValid())
             return "close-script";
-        return "complete";
+        return CheckLoadNames(ctx) ? "complete" : "object-load-names";
     }
 };
 } // namespace

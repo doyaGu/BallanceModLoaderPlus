@@ -19,6 +19,7 @@ struct LoadOptions {
 using Visitor = int(BML_CDECL *)(void *, BML_ObjectRef, const BML_ObjectRef *, size_t);
 int SetForce(BML_ModContextHandle owner, CK3dEntity *target, const Force *options);
 int ClearForce(BML_ModContextHandle owner, CK3dEntity *target);
+void RenameLoadedObjects(CKContext *ck, XObjectArray &objects);
 int Load(BML_ModContextHandle owner, const LoadOptions *options, Visitor visitor, void *data);
 void Process(CKContext *context) noexcept;
 void ObjectsToBeDeleted(CKContext *context, const CK_ID *ids, int count) noexcept;

@@ -1,6 +1,7 @@
 #include "Api/ExecuteBBAdapter.h"
 
 #include "Behavior/Detached.h"
+#include "Behavior/NamedBlocks.h"
 #include "Behavior/World.h"
 #include "BML/Guids/Interface.h"
 #include "BML/Guids/Logics.h"
@@ -136,17 +137,8 @@ std::pair<XObjectArray *, CKObject *> ExecuteBBAdapter::LoadObjects(
     auto **out = static_cast<XObjectArray **>(load->bb->GetOutputParameterWriteDataPtr(0));
     auto *objects = out ? *out : nullptr;
     auto *master = load->bb->GetOutputParameterObject(1);
-    if (objects && rename) {
-        auto suffix = "_BMLLoad_" + std::to_string(++m_LoadCount);
-        for (auto *id = objects->Begin(); id != objects->End(); ++id) {
-            auto *obj = m_Context->GetObject(*id);
-            if (obj && CKIsChildClassOf(obj, CKCID_BEOBJECT)) {
-                std::string name = obj->GetName() ? obj->GetName() : "";
-                name += suffix;
-                obj->SetName(name.data());
-            }
-        }
-    }
+    if (objects && rename)
+        NamedBlocks::RenameLoadedObjects(m_Context, *objects);
     m_LastLoad = std::move(load);
     return {objects, master};
 }
