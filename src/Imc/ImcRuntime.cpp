@@ -905,7 +905,7 @@ int ImcRuntime::RegisterRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
 }
 
 int ImcRuntime::UnregisterRpc(BML_ImcClient client, BML_ImcRpcId rpcId) {
-    auto *owned = m_State->AcquireClient(client, false);
+    auto *owned = m_State->AcquireClient(client);
     if (!owned)
         return BML_ERROR_INVALID_HANDLE;
     if (m_State->CallbackGate.IsCallActiveOnCurrentThread()) {
@@ -914,6 +914,11 @@ int ImcRuntime::UnregisterRpc(BML_ImcClient client, BML_ImcRpcId rpcId) {
     }
     auto mutation = m_State->CallbackGate.LockMutation();
     std::unique_lock submission(m_State->SubmissionMutex);
+    // An in-flight callback may have closed this client while we waited.
+    if (!owned->Active.load(std::memory_order_acquire)) {
+        m_State->ReleaseClientRef(owned);
+        return BML_ERROR_INVALID_HANDLE;
+    }
     BML_ImcClient registeredOwner = nullptr;
     {
         std::unique_lock lock(m_State->RpcMutex);

@@ -166,6 +166,37 @@ TEST_F(ImcRuntimeTest, RpcAvailabilityTracksTheCurrentHandlerWithoutInvokingIt) 
     EXPECT_EQ(available, 0);
 }
 
+TEST_F(ImcRuntimeTest, UnregisterRpcRejectsClosedClientsRegardlessOfFutureLifetime) {
+    BML_ImcRpcId rpc{};
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Consumer, "sample/v1/rpc/reuse", &rpc), BML_OK);
+    for (bool retainFuture : {false, true}) {
+        SCOPED_TRACE(retainFuture);
+        BML_ImcClient original{};
+        ASSERT_EQ(m_Runtime.OpenClient("original", &original), BML_OK);
+        ASSERT_EQ(m_Runtime.RegisterRpc(original, rpc, nullptr, EchoRpc, nullptr), BML_OK);
+        BML_ImcFuture future{};
+        if (retainFuture)
+            ASSERT_EQ(m_Runtime.CallRpc(original, rpc, nullptr, nullptr, &future), BML_OK);
+
+        ASSERT_EQ(m_Runtime.CloseClient(original), BML_OK);
+        EXPECT_EQ(m_Runtime.UnregisterRpc(original, rpc), BML_ERROR_INVALID_HANDLE);
+        EXPECT_EQ(m_Runtime.UnregisterRpc(m_Consumer, rpc), BML_ERROR_NOT_FOUND);
+
+        ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, EchoRpc, nullptr), BML_OK);
+        EXPECT_EQ(m_Runtime.UnregisterRpc(original, rpc), BML_ERROR_INVALID_HANDLE);
+        EXPECT_EQ(m_Runtime.UnregisterRpc(m_Consumer, rpc), BML_ERROR_ACCESS_DENIED);
+        if (retainFuture) {
+            EXPECT_EQ(m_Runtime.FutureAwait(future, 0), BML_OK);
+            EXPECT_EQ(m_Runtime.FutureRelease(future), BML_OK);
+            EXPECT_EQ(m_Runtime.UnregisterRpc(original, rpc), BML_ERROR_INVALID_HANDLE);
+        }
+        int available = 0;
+        EXPECT_EQ(m_Runtime.IsRpcAvailable(m_Consumer, rpc, &available), BML_OK);
+        EXPECT_EQ(available, 1);
+        EXPECT_EQ(m_Runtime.UnregisterRpc(m_Provider, rpc), BML_OK);
+    }
+}
+
 TEST(ImcClientHandleTest, ClosedHandleNeverAliasesANewerClient) {
     BML::ImcRuntime runtime;
     BML_ImcClient stale = nullptr;
@@ -1546,10 +1577,13 @@ TEST_F(ImcRuntimeTest, CloseClientCompletesAfterReentrantImcCallback) {
     options.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
     ASSERT_EQ(m_Runtime.RegisterRpc(
                   m_Provider, rpc, &options,
-                  [](BML_ImcRpcId, const BML_ImcMessage *, BML_ImcResponse *, void *userdata) {
+                  [](BML_ImcRpcId id, const BML_ImcMessage *, BML_ImcResponse *, void *userdata) {
                       auto *callback = static_cast<CallbackState *>(userdata);
-                      callback->CloseStatus =
-                          callback->Runtime->CloseClient(callback->Client);
+                      auto &runtime = *callback->Runtime;
+                      const auto client = callback->Client;
+                      EXPECT_EQ(runtime.UnregisterRpc(client, id), BML_ERROR_BUSY);
+                      callback->CloseStatus = runtime.CloseClient(client);
+                      EXPECT_EQ(runtime.UnregisterRpc(client, id), BML_ERROR_INVALID_HANDLE);
                       return BML_OK;
                   },
                   &state),
