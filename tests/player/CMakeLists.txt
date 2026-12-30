@@ -171,6 +171,12 @@ bml_add_player_test(BehaviorScriptHookTest
         ${BML_PLAYER_PROBE_SOURCES}
 )
 
+if (BML_WITH_ANGELSCRIPT)
+    target_compile_definitions(BehaviorScriptHookTest PRIVATE BML_TEST_SCRIPT_API)
+    target_include_directories(BehaviorScriptHookTest PRIVATE
+            "${CKANGELSCRIPT_INCLUDE_DIR}" "${CKANGELSCRIPT_ANGELSCRIPT_INCLUDE_DIR}")
+endif ()
+
 # The runtime probe exercises the shipped Loader through the same public
 # interface and fixture plugins as external Mods.
 bml_add_player_test(BehaviorRuntimeSemanticsTest

@@ -4,6 +4,10 @@
 
 #include "PlayerProbe.h"
 
+#ifdef BML_TEST_SCRIPT_API
+#include "ScriptApiDump.h"
+#endif
+
 #include <cstdlib>
 #include <cstring>
 
@@ -48,6 +52,14 @@ public:
             BML::PlayerTest::ProbeReport::Skip("angelscript-disabled");
             return;
         }
+#ifdef BML_TEST_SCRIPT_API
+        if (const auto *path = _wgetenv(L"BML_TEST_API_PATH")) {
+            if (!DumpScriptApi(m_BML->GetCKContext(), path, GetLogger())) {
+                Report(false, "script-api-export");
+                return;
+            }
+        }
+#endif
         if (!CreateScriptHookGraph()) {
             DestroyScriptHookGraph();
             Report(false, "script-hook-graph-create-failed");

@@ -93,7 +93,8 @@ if (-not $FixtureDll) {
 if (-not $TransportFixture) {
     $TransportFixture = Join-Path $releaseBin 'BehaviorTransportFixture.dll'
 }
-if (-not $ScriptMod) {
+$useDefaultScript = -not $ScriptMod
+if ($useDefaultScript) {
     $ScriptMod = Join-Path $PSScriptRoot 'BehaviorLifecycleScript.mod.as'
 }
 if (-not $BmlConfig) {
@@ -105,17 +106,26 @@ if (-not $ArtifactsDirectory) {
         "build-dev\player-behavior-acceptance-$timestamp"
 }
 
-# Only the fixture copy is specialized. A script fault ends its Mod, so each
-# fault mode needs a fresh Player run.
-if ($HookFault -ne 'None') {
-    if ($DisableAngelScript) { throw 'Hook fault cases require AngelScript.' }
+# Compile the actual authoring examples in the same VM as the lifecycle probe.
+if ($DisableAngelScript -and $HookFault -ne 'None') { throw 'Hook fault cases require AngelScript.' }
+if (!$DisableAngelScript -and ($useDefaultScript -or $HookFault -ne 'None')) {
     $source = [IO.File]::ReadAllText($ScriptMod)
-    $marker = 'string faultMode = "None";'
-    if (-not $source.Contains($marker)) { throw 'Missing HookBlock fault selector.' }
+    if ($useDefaultScript) {
+        foreach ($locale in @('en', 'zh-CN')) {
+            $doc = [IO.File]::ReadAllText((Join-Path $layout.RepoRoot "docs/$locale/behavior-authoring.md"))
+            $sample = [regex]::Match($doc, '(?s)\x60{3}angelscript\s+(.*?)\x60{3}')
+            if (!$sample.Success) { throw "Missing $locale Behavior script example" }
+            $source += "`nclass Example_$($locale.Replace('-', '_')) {`n$($sample.Groups[1].Value)`n}`n"
+        }
+    }
+    if ($HookFault -ne 'None') {
+        $marker = 'string faultMode = "None";'
+        if (!$source.Contains($marker)) { throw 'Missing HookBlock fault selector.' }
+        $source = $source.Replace($marker, $marker.Replace('None', $HookFault))
+    }
     New-Item -ItemType Directory -Path $ArtifactsDirectory -Force | Out-Null
     $ScriptMod = Join-Path $ArtifactsDirectory "HookFault-$HookFault.mod.as"
-    [IO.File]::WriteAllText($ScriptMod, $source.Replace($marker, $marker.Replace('None', $HookFault)),
-                           [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($ScriptMod, $source, [Text.UTF8Encoding]::new($false))
 }
 
 $scriptModRelative = 'ModLoader\Mods\BehaviorLifecycleScript.mod.as'
@@ -167,9 +177,11 @@ if ($debugArtifacts.Count -gt 0) {
     throw "Behavior Player acceptance requires Release or RelWithDebInfo native artifacts; Debug artifact: $($debugArtifacts[0])"
 }
 
+$apiPath = Join-Path ([IO.Path]::GetFullPath($ArtifactsDirectory)) "api-$([guid]::NewGuid()).as"
 $run = Invoke-BMLPlayerRun -BallanceRoot $BallanceRoot -LoaderDll $BuildDll `
     -Install $install -Remove $remove `
     -Environment @{
+        BML_TEST_API_PATH = $apiPath
         BML_PLAYER_DISABLE_ANGELSCRIPT =
             $(if ($DisableAngelScript) { '1' } else { $null })
     } `
@@ -254,6 +266,12 @@ $checks['ScriptHookRetirement'] = $(if ($DisableAngelScript) {
         $log.Contains('ScriptHookRetirement retired=true callbacks=1')
     })
 if (-not $DisableAngelScript) {
+    $api = if (Test-Path -LiteralPath $apiPath) { [IO.File]::ReadAllText($apiPath) }
+    $reference = [IO.File]::ReadAllText((Join-Path $layout.RepoRoot 'docs/api/bml-script-mod-api.as'))
+    $checks['ScriptApi'] = $api -ceq $reference.Replace("`r`n", "`n")
+    if ($api) {
+        Move-Item -LiteralPath $apiPath -Destination (Join-Path $ArtifactsDirectory 'bml-script-mod-api.as') -Force
+    }
     $checks['ContextCopies'] = $log.Contains('Behavior context copies: status=pass')
     $checks['FacadeBindings'] = $log.Contains('Facade bindings: status=pass')
     $checks['BehaviorScriptApi'] = $log.Contains('Behavior script calls: status=pass')
