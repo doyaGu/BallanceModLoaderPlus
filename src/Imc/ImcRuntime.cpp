@@ -131,6 +131,11 @@ struct BML_ImcSubscription_T_Impl {
     std::atomic<uint32_t> Queued{0};
     std::unique_ptr<BoundedQueue<SharedMessage *>> Queue;
 
+    bool IsActive() const noexcept {
+        return Active.load(std::memory_order_acquire) &&
+               Owner->Active.load(std::memory_order_acquire);
+    }
+
     bool TryReserveQueueSlot() noexcept {
         uint32_t queued = Queued.load(std::memory_order_relaxed);
         while (queued < Capacity) {
@@ -210,6 +215,8 @@ struct RpcHandlerEntry {
     BML_ImcRpcHandler Handler = nullptr;
     void *Userdata = nullptr;
     BML_ImcExecution Execution = BML_IMC_EXECUTION_GAME_THREAD;
+
+    bool IsActive() const noexcept { return Owner->Active.load(std::memory_order_acquire); }
 };
 
 } // namespace
@@ -594,8 +601,7 @@ struct ImcRuntime::State {
         result.Prepare(Subscriptions.size());
         for (const auto &[handle, subscription] : Subscriptions) {
             (void)handle;
-            if (!subscription->Active.load(std::memory_order_acquire) ||
-                (topic != 0 && subscription->Topic != topic))
+            if ((topic != 0 && subscription->Topic != topic) || !subscription->IsActive())
                 continue;
             AddSubscriptionRef(subscription);
             result.Push(subscription);
@@ -679,7 +685,7 @@ struct ImcRuntime::State {
             AddClientRef(entry.Owner);
         }
 
-        if (!entry.Owner->Active.load(std::memory_order_acquire)) {
+        if (!entry.IsActive()) {
             ReleaseClientRef(entry.Owner);
             Complete(future, BML_IMC_FUTURE_FAILED,
                      BML_ERROR_IMC_PROVIDER_UNLOADED);
@@ -831,8 +837,8 @@ int ImcRuntime::IsRpcAvailable(BML_ImcClient client, BML_ImcRpcId rpcId,
     }
     {
         std::shared_lock lock(m_State->RpcMutex);
-        *outAvailable = m_State->RpcHandlers.find(rpcId) !=
-                        m_State->RpcHandlers.end() ? 1 : 0;
+        const auto handler = m_State->RpcHandlers.find(rpcId);
+        *outAvailable = handler != m_State->RpcHandlers.end() && handler->second.IsActive();
     }
     m_State->ReleaseClientRef(owned);
     return BML_OK;
@@ -930,7 +936,7 @@ int ImcRuntime::CallRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
     {
         std::shared_lock lock(m_State->RpcMutex);
         const auto handler = m_State->RpcHandlers.find(rpcId);
-        if (handler == m_State->RpcHandlers.end()) {
+        if (handler == m_State->RpcHandlers.end() || !handler->second.IsActive()) {
             m_State->ReleaseClientRef(owned);
             return BML_ERROR_IMC_ENDPOINT_NOT_FOUND;
         }
@@ -1372,6 +1378,11 @@ int ImcRuntime::Publish(BML_ImcClient client, BML_ImcTopicId topicId,
     size_t delivered = 0;
     int failure = BML_OK;
     for (auto *subscription : subscriptions) {
+        // An earlier inline subscriber can close the owner of a later one.
+        if (!subscription->IsActive()) {
+            m_State->ReleaseSubscriptionRef(subscription);
+            continue;
+        }
         if (subscription->ExpectedPayloadType != BML_IMC_INVALID_ID &&
             subscription->ExpectedPayloadType != shared->PayloadType) {
             subscription->Dropped.fetch_add(1, std::memory_order_relaxed);
@@ -1388,11 +1399,8 @@ int ImcRuntime::Publish(BML_ImcClient client, BML_ImcTopicId topicId,
             view.MessageId = shared->MessageId;
             view.TimestampNs = shared->Timestamp;
             try {
-                if (subscription->Active.load(std::memory_order_acquire) &&
-                    subscription->Owner->Active.load(std::memory_order_acquire)) {
-                    subscription->Handler(topicId, &view, subscription->Userdata);
-                    ++delivered;
-                }
+                subscription->Handler(topicId, &view, subscription->Userdata);
+                ++delivered;
             } catch (const std::bad_alloc &) {
                 failure = BML_ERROR_OUT_OF_MEMORY;
                 subscription->Dropped.fetch_add(1, std::memory_order_relaxed);
@@ -1506,8 +1514,7 @@ void ImcRuntime::Pump(size_t rpcBudget, size_t messageBudgetPerSubscription,
                     if (m_State->InvocationGate)
                         invocation.emplace(m_State->InvocationGate->LockCall());
                     auto operation = m_State->LockOperation();
-                    if (subscription->Active.load(std::memory_order_acquire) &&
-                        subscription->Owner->Active.load(std::memory_order_acquire))
+                    if (subscription->IsActive())
                         subscription->Handler(subscription->Topic, &view,
                                               subscription->Userdata);
                 } catch (...) {
@@ -1704,7 +1711,7 @@ int ImcRuntime::GetTopicSubscriberCount(BML_ImcClient client, BML_ImcTopicId top
         std::shared_lock lock(m_State->SubscriptionMutex);
         for (const auto &[handle, subscription] : m_State->Subscriptions) {
             (void)handle;
-            if (subscription->Topic == topicId && subscription->Active.load(std::memory_order_acquire))
+            if (subscription->Topic == topicId && subscription->IsActive())
                 ++count;
         }
     }
@@ -1730,11 +1737,16 @@ int ImcRuntime::GetStats(BML_ImcClient client, BML_ImcStats *outStats) {
     outStats->MessagesDropped = m_State->MessagesDropped.load(std::memory_order_relaxed);
     {
         std::shared_lock lock(m_State->RpcMutex);
-        outStats->ActiveRpcHandlers = static_cast<uint32_t>(m_State->RpcHandlers.size());
+        const auto &handlers = m_State->RpcHandlers;
+        outStats->ActiveRpcHandlers = static_cast<uint32_t>(std::count_if(
+            handlers.begin(), handlers.end(), [](const auto &item) { return item.second.IsActive(); }));
     }
     {
         std::shared_lock lock(m_State->SubscriptionMutex);
-        outStats->ActiveSubscriptions = static_cast<uint32_t>(m_State->Subscriptions.size());
+        const auto &subscriptions = m_State->Subscriptions;
+        outStats->ActiveSubscriptions = static_cast<uint32_t>(std::count_if(
+            subscriptions.begin(), subscriptions.end(),
+            [](const auto &item) { return item.second->IsActive(); }));
     }
     outStats->PendingRpcCalls = static_cast<uint32_t>(m_State->RpcQueue.ApproximateSize());
     m_State->ReleaseClientRef(owned);

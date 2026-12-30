@@ -1274,6 +1274,98 @@ TEST_F(ImcRuntimeTest, DeferredTeardownNeverMakesUnrelatedWorkersWaitForTheCallb
     m_Runtime.SetInvocationGate(nullptr);
 }
 
+TEST_F(ImcRuntimeTest, DeferredCloseImmediatelyExcludesInactiveRoutesAndSubscribers) {
+    BML_ImcRpcId rpc = 0;
+    BML_ImcTopicId owned = 0, mixed = 0;
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "close", &rpc), BML_OK);
+    ASSERT_EQ(m_Runtime.GetTopicId(m_Consumer, "owned", &owned), BML_OK);
+    ASSERT_EQ(m_Runtime.GetTopicId(m_Consumer, "mixed", &mixed), BML_OK);
+    std::atomic<int> closedHits{0}, liveHits{0};
+    BML_ImcSubscription sub{};
+    for (auto topic : {owned, mixed}) {
+        ASSERT_EQ(m_Runtime.Subscribe(m_Provider, topic, nullptr, CountTopic, &closedHits, &sub),
+                  BML_OK);
+    }
+    BML_ImcSubscribeOptions options = BML_IMC_SUBSCRIBE_OPTIONS_INIT;
+    options.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
+    ASSERT_EQ(m_Runtime.Subscribe(m_Provider, mixed, &options, CountTopic, &closedHits, &sub), BML_OK);
+    ASSERT_EQ(m_Runtime.Subscribe(m_Consumer, mixed, nullptr, CountTopic, &liveHits, &sub), BML_OK);
+    struct Probe {
+        BML::ImcRuntime &Runtime;
+        BML_ImcClient Provider, Caller;
+        BML_ImcTopicId Owned, Mixed;
+    } probe{m_Runtime, m_Provider, m_Consumer, owned, mixed};
+    auto handler = [](BML_ImcRpcId id, const BML_ImcMessage *, BML_ImcResponse *, void *data) {
+        auto &p = *static_cast<Probe *>(data);
+        int available = 0;
+        size_t count = 0;
+        EXPECT_EQ(p.Runtime.IsRpcAvailable(p.Caller, id, &available), BML_OK);
+        EXPECT_EQ(available, 1);
+        EXPECT_EQ(p.Runtime.GetTopicSubscriberCount(p.Caller, p.Mixed, &count), BML_OK);
+        EXPECT_EQ(count, 3u);
+        EXPECT_EQ(p.Runtime.CloseClient(p.Provider), BML_OK);
+        EXPECT_EQ(p.Runtime.IsRpcAvailable(p.Caller, id, &available), BML_OK);
+        EXPECT_EQ(available, 0);
+        BML_ImcFuture rejected = nullptr;
+        EXPECT_EQ(p.Runtime.CallRpc(p.Caller, id, nullptr, nullptr, &rejected),
+                  BML_ERROR_IMC_ENDPOINT_NOT_FOUND);
+        EXPECT_EQ(rejected, nullptr);
+        BML_ImcMessage message = BML_IMC_MESSAGE_INIT;
+        message.Data = "x";
+        message.DataSize = 1;
+        for (auto topic : {p.Owned, p.Mixed}) {
+            const size_t expected = topic == p.Owned ? 0u : 1u;
+            EXPECT_EQ(p.Runtime.GetTopicSubscriberCount(p.Caller, topic, &count), BML_OK);
+            EXPECT_EQ(count, expected);
+            size_t delivered = 99;
+            EXPECT_EQ(p.Runtime.Publish(p.Caller, topic, &message, &delivered), BML_OK);
+            EXPECT_EQ(delivered, expected);
+        }
+        BML_ImcStats stats = BML_IMC_STATS_INIT;
+        EXPECT_EQ(p.Runtime.GetStats(p.Caller, &stats), BML_OK);
+        EXPECT_EQ(stats.ActiveRpcHandlers, 0u);
+        EXPECT_EQ(stats.ActiveSubscriptions, 1u);
+        EXPECT_EQ(stats.MessagesDelivered, 1u);
+        return BML_OK;
+    };
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, handler, &probe), BML_OK);
+    BML_ImcFuture result{};
+    ASSERT_EQ(m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &result), BML_OK);
+    m_Provider = nullptr;
+    EXPECT_EQ(m_Runtime.FutureAwait(result, 0), BML_OK);
+    EXPECT_EQ(m_Runtime.FutureRelease(result), BML_OK);
+    EXPECT_EQ(liveHits.load(), 0);
+    m_Runtime.Pump();
+    EXPECT_EQ(closedHits.load(), 0);
+    EXPECT_EQ(liveHits.load(), 1);
+}
+
+TEST_F(ImcRuntimeTest, InlineCloseSkipsLaterSubscriptionsInTheSameSnapshot) {
+    BML_ImcTopicId topic = 0;
+    ASSERT_EQ(m_Runtime.GetTopicId(m_Consumer, "close-inline", &topic), BML_OK);
+    struct Probe {
+        BML::ImcRuntime &Runtime;
+        BML_ImcClient Provider;
+        int Hits = 0;
+    } probe{m_Runtime, m_Provider};
+    auto close = [](BML_ImcTopicId, const BML_ImcMessage *, void *data) {
+        auto &p = *static_cast<Probe *>(data);
+        ++p.Hits;
+        EXPECT_EQ(p.Runtime.CloseClient(p.Provider), BML_OK);
+    };
+    BML_ImcSubscribeOptions options = BML_IMC_SUBSCRIBE_OPTIONS_INIT;
+    options.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
+    BML_ImcSubscription first{}, second{};
+    ASSERT_EQ(m_Runtime.Subscribe(m_Provider, topic, &options, close, &probe, &first), BML_OK);
+    ASSERT_EQ(m_Runtime.Subscribe(m_Provider, topic, &options, close, &probe, &second), BML_OK);
+    BML_ImcMessage message = BML_IMC_MESSAGE_INIT;
+    size_t delivered = 0;
+    EXPECT_EQ(m_Runtime.Publish(m_Consumer, topic, &message, &delivered), BML_OK);
+    EXPECT_EQ(probe.Hits, 1);
+    EXPECT_EQ(delivered, 1u);
+    m_Provider = nullptr;
+}
+
 TEST_F(ImcRuntimeTest, CloseClientCompletesAfterReentrantImcCallback) {
     BML_ImcRpcId rpc = 0;
     ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/reentrant-close", &rpc),
