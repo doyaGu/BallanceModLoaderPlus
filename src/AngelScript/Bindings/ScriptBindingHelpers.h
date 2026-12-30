@@ -9,10 +9,12 @@
 #include <utility>
 
 namespace BML {
+
 class ScopedScriptNamespace {
     asIScriptEngine *engine;
     std::string previous;
     int status;
+
 public:
     ScopedScriptNamespace(asIScriptEngine *e, const char *name)
         : engine(e), previous(e->GetDefaultNamespace()), status(e->SetDefaultNamespace(name)) {}
@@ -25,7 +27,7 @@ public:
 struct ScriptRegistrationContext {
     asIScriptEngine *engine;
     const char **error;
-    const char *surface = "Behavior";
+    const char *surface;
     asIScriptEngine *Engine() const { return engine; }
 
     int Fail(const std::string &detail) {
@@ -36,10 +38,9 @@ struct ScriptRegistrationContext {
         }
         return asERROR;
     }
-    bool Check(int code, const char *decl) {
+    void Check(int code, const char *decl) {
         if (code < 0)
             throw std::runtime_error(std::string(decl) + " (" + std::to_string(code) + ")");
-        return true;
     }
 };
 
@@ -82,52 +83,45 @@ inline void AssignGenericValue(asIScriptGeneric *gen) {
 }
 
 template <class T>
-inline int RegisterValueType(ScriptRegistrationContext &reg, const char *name) {
-    const int code = reg.Engine()->RegisterObjectType(
-        name, sizeof(T), asOBJ_VALUE | asGetTypeTraits<T>());
-    return reg.Check(code, name) ? asSUCCESS : code;
+inline void RegisterValueType(ScriptRegistrationContext &reg, const char *name) {
+    reg.Check(reg.Engine()->RegisterObjectType(name, sizeof(T), asOBJ_VALUE | asGetTypeTraits<T>()), name);
 }
 
 template <class T>
-inline int RegisterValueMethods(ScriptRegistrationContext &reg,
-                                const char *name,
-                                asGENFUNC_t customDefaultConstruct = nullptr) {
-    asIScriptEngine *engine = reg.Engine();
-    asGENFUNC_t ctor = customDefaultConstruct;
+inline void RegisterValueMethods(ScriptRegistrationContext &reg, const char *name,
+                                 asGENFUNC_t ctor = nullptr) {
     if constexpr (std::is_default_constructible_v<T>) {
         if (!ctor)
             ctor = &ConstructGenericValue<T>;
     }
     if (!ctor)
-        return reg.Fail(std::string("Missing default constructor for ") + name);
-    int code = engine->RegisterObjectBehaviour(
-        name, asBEHAVE_CONSTRUCT, "void f()", asFUNCTION(ctor), asCALL_GENERIC);
-    if (!reg.Check(code, name))
-        return code;
+        throw std::runtime_error(std::string("Missing default constructor for ") + name);
+
+    auto *engine = reg.Engine();
+    auto behavior = [&](asEBehaviours kind, const char *decl, asGENFUNC_t fn) {
+        reg.Check(engine->RegisterObjectBehaviour(name, kind, decl, asFUNCTION(fn), asCALL_GENERIC), name);
+    };
+    behavior(asBEHAVE_CONSTRUCT, "void f()", ctor);
     const std::string copy = std::string("void f(const ") + name + " &in)";
-    code = engine->RegisterObjectBehaviour(
-        name, asBEHAVE_CONSTRUCT, copy.c_str(),
-        asFUNCTION(CopyGenericValue<T>), asCALL_GENERIC);
-    if (!reg.Check(code, name))
-        return code;
-    code = engine->RegisterObjectBehaviour(
-        name, asBEHAVE_DESTRUCT, "void f()",
-        asFUNCTION(DestroyGenericValue<T>), asCALL_GENERIC);
-    if (!reg.Check(code, name))
-        return code;
+    behavior(asBEHAVE_CONSTRUCT, copy.c_str(), CopyGenericValue<T>);
+    behavior(asBEHAVE_DESTRUCT, "void f()", DestroyGenericValue<T>);
     const std::string assign = std::string(name) + " &opAssign(const " + name + " &in)";
-    code = engine->RegisterObjectMethod(
-        name, assign.c_str(), asFUNCTION(AssignGenericValue<T>), asCALL_GENERIC);
-    return reg.Check(code, name) ? asSUCCESS : code;
+    reg.Check(engine->RegisterObjectMethod(name, assign.c_str(), asFUNCTION(AssignGenericValue<T>),
+                                           asCALL_GENERIC), assign.c_str());
 }
 
 template <class T>
-inline int RegisterRefMethods(ScriptRegistrationContext &reg, const char *name) {
+inline void RegisterValue(ScriptRegistrationContext &reg, const char *name) {
+    RegisterValueType<T>(reg, name);
+    RegisterValueMethods<T>(reg, name);
+}
+
+template <class T>
+inline void RegisterRefMethods(ScriptRegistrationContext &reg, const char *name) {
     reg.Check(reg.Engine()->RegisterObjectBehaviour(name, asBEHAVE_ADDREF, "void f()",
-                                                    asMETHOD(T, AddRef), asCALL_THISCALL), name);
+                                                   asMETHOD(T, AddRef), asCALL_THISCALL), name);
     reg.Check(reg.Engine()->RegisterObjectBehaviour(name, asBEHAVE_RELEASE, "void f()",
-                                                    asMETHOD(T, Release), asCALL_THISCALL), name);
-    return asSUCCESS;
+                                                   asMETHOD(T, Release), asCALL_THISCALL), name);
 }
 } // namespace Bindings
 } // namespace BML

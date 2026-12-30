@@ -156,100 +156,28 @@ float BMLAS_UI_GetMenuSizeY() {
     return Bui::GetMenuSize().y;
 }
 
-int BMLAS_UI_CalcPageCount(int totalCount, int pageSize) {
-    return Bui::CalcPageCount(totalCount, pageSize);
-}
-
-bool BMLAS_UI_CanPrevPage(int pageIndex) {
-    return Bui::CanPrevPage(pageIndex);
-}
-
-bool BMLAS_UI_CanNextPage(int pageIndex, int totalCount, int pageSize) {
-    return Bui::CanNextPage(pageIndex, totalCount, pageSize);
-}
-
-bool BMLAS_UI_MainButton(const std::string &label) {
+template <bool (*Draw)(const char *, ImGuiButtonFlags)>
+bool DrawButton(const std::string &label) {
     if (!BMLAS_UI_BeginRenderCall())
         return false;
     Bui::ImGuiContextScope scope;
-    return Bui::MainButton(label.c_str());
+    return Draw(label.c_str(), 0);
 }
 
-bool BMLAS_UI_OkButton(const std::string &label) {
+template <bool (*Draw)(const char *, bool *, ImGuiButtonFlags)>
+bool DrawSelectable(const std::string &label, bool *selected) {
     if (!BMLAS_UI_BeginRenderCall())
         return false;
     Bui::ImGuiContextScope scope;
-    return Bui::OkButton(label.c_str());
+    return Draw(label.c_str(), selected, 0);
 }
 
-bool BMLAS_UI_BackButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    Bui::ImGuiContextScope scope;
-    return Bui::BackButton(label.c_str());
+template <auto Draw> bool DrawSelectableButton(const std::string &label) {
+    return DrawSelectable<Draw>(label, nullptr);
 }
 
-bool BMLAS_UI_OptionButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    Bui::ImGuiContextScope scope;
-    return Bui::OptionButton(label.c_str());
-}
-
-bool BMLAS_UI_LevelButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    Bui::ImGuiContextScope scope;
-    return Bui::LevelButton(label.c_str());
-}
-
-bool BMLAS_UI_LevelButtonSelected(const std::string &label, bool &selected) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    Bui::ImGuiContextScope scope;
-    return Bui::LevelButton(label.c_str(), &selected);
-}
-
-bool BMLAS_UI_SmallButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    Bui::ImGuiContextScope scope;
-    return Bui::SmallButton(label.c_str());
-}
-
-bool BMLAS_UI_SmallButtonSelected(const std::string &label, bool &selected) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    Bui::ImGuiContextScope scope;
-    return Bui::SmallButton(label.c_str(), &selected);
-}
-
-bool BMLAS_UI_LeftButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    Bui::ImGuiContextScope scope;
-    return Bui::LeftButton(label.c_str());
-}
-
-bool BMLAS_UI_RightButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    Bui::ImGuiContextScope scope;
-    return Bui::RightButton(label.c_str());
-}
-
-bool BMLAS_UI_PlusButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    Bui::ImGuiContextScope scope;
-    return Bui::PlusButton(label.c_str());
-}
-
-bool BMLAS_UI_MinusButton(const std::string &label) {
-    if (!BMLAS_UI_BeginRenderCall())
-        return false;
-    Bui::ImGuiContextScope scope;
-    return Bui::MinusButton(label.c_str());
+template <auto Draw> bool DrawSelectedButton(const std::string &label, bool &selected) {
+    return DrawSelectable<Draw>(label, &selected);
 }
 
 bool BMLAS_UI_KeyButton(const std::string &label, bool &toggled, int &keyChord) {
@@ -487,21 +415,21 @@ static const ScriptFunction kUiFunctions[] = {
     {"float GetMenuPosY()", asFUNCTION(BMLAS_UI_GetMenuPosY), asCALL_CDECL},
     {"float GetMenuSizeX()", asFUNCTION(BMLAS_UI_GetMenuSizeX), asCALL_CDECL},
     {"float GetMenuSizeY()", asFUNCTION(BMLAS_UI_GetMenuSizeY), asCALL_CDECL},
-    {"int CalcPageCount(int totalCount, int pageSize)", asFUNCTION(BMLAS_UI_CalcPageCount), asCALL_CDECL},
-    {"bool CanPrevPage(int pageIndex)", asFUNCTION(BMLAS_UI_CanPrevPage), asCALL_CDECL},
-    {"bool CanNextPage(int pageIndex, int totalCount, int pageSize)", asFUNCTION(BMLAS_UI_CanNextPage), asCALL_CDECL},
-    {"bool MainButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_MainButton), asCALL_GENERIC},
-    {"bool OkButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_OkButton), asCALL_GENERIC},
-    {"bool BackButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_BackButton), asCALL_GENERIC},
-    {"bool OptionButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_OptionButton), asCALL_GENERIC},
-    {"bool LevelButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_LevelButton), asCALL_GENERIC},
-    {"bool LevelButton(const string &in label, bool &inout selected)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_LevelButtonSelected), asCALL_GENERIC},
-    {"bool SmallButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_SmallButton), asCALL_GENERIC},
-    {"bool SmallButton(const string &in label, bool &inout selected)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_SmallButtonSelected), asCALL_GENERIC},
-    {"bool LeftButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_LeftButton), asCALL_GENERIC},
-    {"bool RightButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_RightButton), asCALL_GENERIC},
-    {"bool PlusButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_PlusButton), asCALL_GENERIC},
-    {"bool MinusButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_MinusButton), asCALL_GENERIC},
+    {"int CalcPageCount(int totalCount, int pageSize)", asFUNCTION(Bui::CalcPageCount), asCALL_CDECL},
+    {"bool CanPrevPage(int pageIndex)", asFUNCTION(Bui::CanPrevPage), asCALL_CDECL},
+    {"bool CanNextPage(int pageIndex, int totalCount, int pageSize)", asFUNCTION(Bui::CanNextPage), asCALL_CDECL},
+    {"bool MainButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&DrawButton<Bui::MainButton>), asCALL_GENERIC},
+    {"bool OkButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&DrawButton<Bui::OkButton>), asCALL_GENERIC},
+    {"bool BackButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&DrawButton<Bui::BackButton>), asCALL_GENERIC},
+    {"bool OptionButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&DrawButton<Bui::OptionButton>), asCALL_GENERIC},
+    {"bool LevelButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&DrawSelectableButton<Bui::LevelButton>), asCALL_GENERIC},
+    {"bool LevelButton(const string &in label, bool &inout selected)", BML_AS_GENERIC_FUNCTION(&DrawSelectedButton<Bui::LevelButton>), asCALL_GENERIC},
+    {"bool SmallButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&DrawSelectableButton<Bui::SmallButton>), asCALL_GENERIC},
+    {"bool SmallButton(const string &in label, bool &inout selected)", BML_AS_GENERIC_FUNCTION(&DrawSelectedButton<Bui::SmallButton>), asCALL_GENERIC},
+    {"bool LeftButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&DrawButton<Bui::LeftButton>), asCALL_GENERIC},
+    {"bool RightButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&DrawButton<Bui::RightButton>), asCALL_GENERIC},
+    {"bool PlusButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&DrawButton<Bui::PlusButton>), asCALL_GENERIC},
+    {"bool MinusButton(const string &in label)", BML_AS_GENERIC_FUNCTION(&DrawButton<Bui::MinusButton>), asCALL_GENERIC},
     {"bool KeyButton(const string &in label, bool &inout toggled, int &inout keyChord)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_KeyButton), asCALL_GENERIC},
     {"void Title(const string &in text, float y = 0.13f, float scale = 1.5f)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_Title), asCALL_GENERIC},
     {"void WrappedText(const string &in text, float width, float baseX = 0.0f, float scale = 1.0f)", BML_AS_GENERIC_FUNCTION(&BMLAS_UI_WrappedText), asCALL_GENERIC},

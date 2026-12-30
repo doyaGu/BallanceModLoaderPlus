@@ -90,9 +90,9 @@ void Factories(ScriptRegistrationContext &r) {
 
     auto *e = r.Engine();
     ScopedScriptNamespace ns(e, "BML::BB");
-    Check(r, ns.Status(), "BML::BB");
+    r.Check(ns.Status(), "BML::BB");
     auto add = [&](const char *decl, asSFuncPtr fn) {
-        Check(r, e->RegisterGlobalFunction(decl, fn, asCALL_GENERIC), decl);
+        r.Check(e->RegisterGlobalFunction(decl, fn, asCALL_GENERIC), decl);
     };
     add("BML::VoidBehavior WakeUp(BML::ObjectRef)", BML_AS_GENERIC_FUNCTION(&BB::WakeUp));
     add("BML::VoidBehavior SendMessage(const string &in,const BML::ObjectRef &in)",

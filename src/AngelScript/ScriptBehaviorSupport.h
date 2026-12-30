@@ -169,33 +169,26 @@ struct Bind {
         auto invoke = +[](asIScriptGeneric *g) {
             InvokeGenericBinding("Behavior", [g] { Apply<F>(g, +F{}); });
         };
-        if (!reg.Check(reg.Engine()->RegisterObjectMethod(name, decl.c_str(), asFUNCTION(invoke),
-                                                          asCALL_GENERIC),
-                       decl.c_str()))
-            throw std::runtime_error(decl);
+        reg.Check(reg.Engine()->RegisterObjectMethod(name, decl.c_str(), asFUNCTION(invoke),
+                                                    asCALL_GENERIC), decl.c_str());
     }
 };
 
 template <class T> void Value(ScriptRegistrationContext &reg, const char *name) {
-    if (Bindings::RegisterValueType<T>(reg, name) < 0 ||
-        Bindings::RegisterValueMethods<T>(reg, name) < 0)
-        throw std::runtime_error(name);
+    Bindings::RegisterValue<T>(reg, name);
 }
 
 template <class T> void Reference(ScriptRegistrationContext &reg, const char *name) {
-    if (!reg.Check(reg.Engine()->RegisterObjectType(name, 0, asOBJ_REF), name) ||
-        Bindings::RegisterRefMethods<T>(reg, name) < 0)
-        throw std::runtime_error(name);
+    reg.Check(reg.Engine()->RegisterObjectType(name, 0, asOBJ_REF), name);
+    Bindings::RegisterRefMethods<T>(reg, name);
 }
 
 inline void Enum(ScriptRegistrationContext &reg, const char *name,
                  std::initializer_list<const char *> values) {
-    if (!reg.Check(reg.Engine()->RegisterEnum(name), name))
-        throw std::runtime_error(name);
+    reg.Check(reg.Engine()->RegisterEnum(name), name);
     int n = 0;
     for (auto v : values)
-        if (!reg.Check(reg.Engine()->RegisterEnumValue(name, v, n++), v))
-            throw std::runtime_error(v);
+        reg.Check(reg.Engine()->RegisterEnumValue(name, v, n++), v);
 }
 
 } // namespace BML::ScriptBehaviorSupport

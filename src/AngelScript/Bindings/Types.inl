@@ -9,15 +9,12 @@ struct ScriptType {
 template <class T> ScriptType ValueType(const char *name) {
     return {name, sizeof(T), asOBJ_VALUE | asGetTypeTraits<T>(),
             [](BML::ScriptRegistrationContext &reg, const char *type) {
-                if (BML::Bindings::RegisterValueMethods<T>(reg, type) < 0)
-                    throw std::runtime_error(type);
+                BML::Bindings::RegisterValueMethods<T>(reg, type);
             }};
 }
 
 template <class T> ScriptType RefType(const char *name) {
-    return {name, 0, asOBJ_REF, [](BML::ScriptRegistrationContext &reg, const char *type) {
-                BML::Bindings::RegisterRefMethods<T>(reg, type);
-            }};
+    return {name, 0, asOBJ_REF, BML::Bindings::RegisterRefMethods<T>};
 }
 
 static const ScriptType kTypes[] = {

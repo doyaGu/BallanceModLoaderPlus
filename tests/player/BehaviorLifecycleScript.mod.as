@@ -60,6 +60,7 @@ class LifecyclePlayerTest {
         CKBehavior@ source = ctx.BorrowScriptByName("__BML_ScriptHook_Source");
         if (owner is null || source is null) return;
         if (patch is null) {
+          VerifyFacadeBindings(ctx);
           if (!VerifyBehaviorBindings(ctx)) throw("Behavior bindings");
           auto b = ctx.Behavior();
           BML::GraphSnapshot graph;
@@ -142,6 +143,51 @@ class OutputProbe {
         valid = !task.IsFinished() && task.GetResult(pending) == BML::ERROR_NOT_READY &&
                 data.IsActive(0) && sub.IsValid() && sub.Cancel() == 0 && !sub.IsValid();
     }
+}
+
+// Exercise both value lifetimes and the native/generic boundary in the game VM.
+void VerifyFacadeBindings(const BML::ModContext &in ctx) {
+    BML::CommandDefinition command;
+    command.Name = "copied command name longer than a small string";
+    command.Hidden = true;
+    BML::CommandDefinition copy(command);
+    BML::CommandDefinition assigned;
+    assigned = copy;
+    command.Name = "changed";
+    copy.Hidden = false;
+    if (!assigned.Hidden || assigned.Name != copy.Name || command.Name == assigned.Name)
+        throw("command value lifetime");
+
+    BML::ObjectLoadOptions load;
+    load.File = "PH/P_Box.nmo";
+    load.Rename = false;
+    BML::ObjectLoadOptions loadCopy = load;
+    load.File = "";
+    if (loadCopy.Rename || BML::Path::FileName(loadCopy.File) != "P_Box.nmo")
+        throw("object load options");
+
+    BML::Gameplay::LevelState level;
+    level.ResetMatrix.m03 = 42.5f;
+    BML::Gameplay::LevelState saved;
+    saved = level;
+    level.ResetMatrix.m03 = 0;
+    if (saved.ResetMatrix.m03 != 42.5f || BML::UI::CalcPageCount(11, 5) != 3)
+        throw("gameplay value or UI namespace");
+
+    BML::InputHook@ input = ctx.BorrowInputManager();
+    if (input is null || !input.IsValid)
+        throw("input binding");
+    CKKEYBOARD invalid = CKKEYBOARD(999);
+    uint stamp = 123;
+    if (input.IsKeyDown(invalid) || input.IsKeyDown(invalid, stamp) || stamp != 0)
+        throw("key down overloads");
+    stamp = 123;
+    if (input.IsKeyToggled(invalid) || input.IsKeyToggled(invalid, stamp) || stamp != 0 ||
+        input.GetKeyName(invalid) != "" || input.IsJoystickAttached(-1))
+        throw("invalid input fallback");
+    if (BML::CK::GetId(null) != 0 || BML::CK::GetName(null) != "")
+        throw("null engine object");
+    ctx.LogInfo("Facade bindings: status=pass");
 }
 
 bool VerifyBehaviorBindings(const BML::ModContext &in ctx) {

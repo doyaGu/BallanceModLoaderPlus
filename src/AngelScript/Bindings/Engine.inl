@@ -4,54 +4,6 @@ bool BMLAS_IsObjectValid(CKObject *object) {
            BML::ScriptFacadeAccess::IsObjectValid(context->GetCKContext(), object);
 }
 
-int BMLAS_GetObjectId(CKObject *object) {
-    return BML::ScriptFacadeAccess::GetObjectId(object);
-}
-
-std::string BMLAS_GetObjectName(CKObject *object) {
-    return BML::ScriptFacadeAccess::GetObjectName(object);
-}
-
-int BMLAS_GetObjectClassId(CKObject *object) {
-    return BML::ScriptFacadeAccess::GetObjectClassId(object);
-}
-
-bool BMLAS_IsObjectVisible(CKObject *object) {
-    return BML::ScriptFacadeAccess::IsObjectVisible(object);
-}
-
-bool BMLAS_IsObjectDynamic(CKObject *object) {
-    return BML::ScriptFacadeAccess::IsObjectDynamic(object);
-}
-
-int BMLAS_GetBeObjectPriority(CKBeObject *object) {
-    return BML::ScriptFacadeAccess::GetBeObjectPriority(object);
-}
-
-int BMLAS_GetBeObjectScriptCount(CKBeObject *object) {
-    return BML::ScriptFacadeAccess::GetBeObjectScriptCount(object);
-}
-
-int BMLAS_GetBeObjectAttributeCount(CKBeObject *object) {
-    return BML::ScriptFacadeAccess::GetBeObjectAttributeCount(object);
-}
-
-VxVector BMLAS_Get3dEntityPosition(CK3dEntity *entity) {
-    return BML::ScriptFacadeAccess::Get3dEntityPosition(entity);
-}
-
-VxVector BMLAS_Get3dEntityScale(CK3dEntity *entity, bool local) {
-    return BML::ScriptFacadeAccess::Get3dEntityScale(entity, local);
-}
-
-int BMLAS_Get3dEntityChildCount(CK3dEntity *entity) {
-    return BML::ScriptFacadeAccess::Get3dEntityChildCount(entity);
-}
-
-CK3dEntity *BMLAS_Get3dEntityParent(CK3dEntity *entity) {
-    return BML::ScriptFacadeAccess::Get3dEntityParent(entity);
-}
-
 void BMLAS_SetIC(CKBeObject *object, bool hierarchy) {
     ModContext *ctx = nullptr;
     if (RequireContext(ctx) && object)
@@ -459,24 +411,24 @@ static const ScriptFunction kObjectLoadResultMethods[] = {
 
 static const ScriptFunction kCkFunctions[] = {
     {"bool IsValid(CKObject@ object)", asFUNCTION(BMLAS_IsObjectValid), asCALL_CDECL},
-    {"int GetId(CKObject@ object)", asFUNCTION(BMLAS_GetObjectId), asCALL_CDECL},
-    {"string GetName(CKObject@ object)", BML_AS_GENERIC_FUNCTION(&BMLAS_GetObjectName), asCALL_GENERIC},
-    {"int GetClassId(CKObject@ object)", asFUNCTION(BMLAS_GetObjectClassId), asCALL_CDECL},
-    {"bool IsVisible(CKObject@ object)", asFUNCTION(BMLAS_IsObjectVisible), asCALL_CDECL},
-    {"bool IsDynamic(CKObject@ object)", asFUNCTION(BMLAS_IsObjectDynamic), asCALL_CDECL},
-    {"int GetPriority(CKBeObject@ object)", asFUNCTION(BMLAS_GetBeObjectPriority), asCALL_CDECL},
-    {"int GetScriptCount(CKBeObject@ object)", asFUNCTION(BMLAS_GetBeObjectScriptCount), asCALL_CDECL},
-    {"int GetAttributeCount(CKBeObject@ object)", asFUNCTION(BMLAS_GetBeObjectAttributeCount), asCALL_CDECL},
+    {"int GetId(CKObject@ object)", asFUNCTION(Access::GetObjectId), asCALL_CDECL},
+    {"string GetName(CKObject@ object)", BML_AS_GENERIC_FUNCTION(&Access::GetObjectName), asCALL_GENERIC},
+    {"int GetClassId(CKObject@ object)", asFUNCTION(Access::GetObjectClassId), asCALL_CDECL},
+    {"bool IsVisible(CKObject@ object)", asFUNCTION(Access::IsObjectVisible), asCALL_CDECL},
+    {"bool IsDynamic(CKObject@ object)", asFUNCTION(Access::IsObjectDynamic), asCALL_CDECL},
+    {"int GetPriority(CKBeObject@ object)", asFUNCTION(Access::GetBeObjectPriority), asCALL_CDECL},
+    {"int GetScriptCount(CKBeObject@ object)", asFUNCTION(Access::GetBeObjectScriptCount), asCALL_CDECL},
+    {"int GetAttributeCount(CKBeObject@ object)", asFUNCTION(Access::GetBeObjectAttributeCount), asCALL_CDECL},
     {"void SetIC(CKBeObject@ object, bool hierarchy = false)", asFUNCTION(BMLAS_SetIC), asCALL_CDECL},
     {"void RestoreIC(CKBeObject@ object, bool hierarchy = false)", asFUNCTION(BMLAS_RestoreIC), asCALL_CDECL},
     {"void Show(CKBeObject@ object, CK_OBJECT_SHOWOPTION show = CKSHOW, bool hierarchy = false)", asFUNCTION(BMLAS_Show), asCALL_CDECL},
-    {"VxVector GetPosition(CK3dEntity@ entity)", asFUNCTION(BMLAS_Get3dEntityPosition), asCALL_CDECL},
+    {"VxVector GetPosition(CK3dEntity@ entity)", asFUNCTION(Access::Get3dEntityPosition), asCALL_CDECL},
     {"void SetPosition(CK3dEntity@ entity, const VxVector &in position)", asFUNCTION(BMLAS_CK_Set3dEntityPosition), asCALL_CDECL},
-    {"VxVector GetScale(CK3dEntity@ entity, bool local = true)", asFUNCTION(BMLAS_Get3dEntityScale), asCALL_CDECL},
+    {"VxVector GetScale(CK3dEntity@ entity, bool local = true)", asFUNCTION(Access::Get3dEntityScale), asCALL_CDECL},
     {"void SetScale(CK3dEntity@ entity, const VxVector &in scale, bool local = true)", asFUNCTION(BMLAS_CK_Set3dEntityScale), asCALL_CDECL},
-    {"int GetChildCount(CK3dEntity@ entity)", asFUNCTION(BMLAS_Get3dEntityChildCount), asCALL_CDECL},
+    {"int GetChildCount(CK3dEntity@ entity)", asFUNCTION(Access::Get3dEntityChildCount), asCALL_CDECL},
     {"CK3dEntity@ BorrowChild(CK3dEntity@ entity, int index)", asFUNCTION(BMLAS_CK_Borrow3dEntityChild), asCALL_CDECL},
-    {"CK3dEntity@ BorrowParent(CK3dEntity@ entity)", asFUNCTION(BMLAS_Get3dEntityParent), asCALL_CDECL},
+    {"CK3dEntity@ BorrowParent(CK3dEntity@ entity)", asFUNCTION(Access::Get3dEntityParent), asCALL_CDECL},
     {"int GetRowCount(CKDataArray@ array)", asFUNCTION(BMLAS_CK_GetDataArrayRowCount), asCALL_CDECL},
     {"int GetColumnCount(CKDataArray@ array)", asFUNCTION(BMLAS_CK_GetDataArrayColumnCount), asCALL_CDECL},
     {"string GetColumnName(CKDataArray@ array, int column)", BML_AS_GENERIC_FUNCTION(&BMLAS_CK_GetDataArrayColumnName), asCALL_GENERIC},

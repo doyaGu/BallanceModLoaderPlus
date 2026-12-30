@@ -59,22 +59,15 @@ template <class T> bool Element(asIScriptEngine *e, const char *name) {
 
 template <class T>
 void Methods(ScriptRegistrationContext &r, const char *name, asGENFUNC_t init = nullptr) {
-    if (Bindings::RegisterValueMethods<T>(r, name, init) < 0)
-        throw std::runtime_error(name);
+    Bindings::RegisterValueMethods<T>(r, name, init);
 }
 
 template <class T, auto Init> void Constructible(ScriptRegistrationContext &r, const char *name) {
-    if (Bindings::RegisterValueType<T>(r, name) < 0)
-        throw std::runtime_error(name);
+    Bindings::RegisterValueType<T>(r, name);
     auto init = +[](asIScriptGeneric *g) {
         InvokeGenericBinding("Behavior constructor", [&] { new (GenericObject(g)) T(Init()); });
     };
     Methods<T>(r, name, init);
-}
-
-void Check(ScriptRegistrationContext &r, int code, const char *name) {
-    if (!r.Check(code, name))
-        throw std::runtime_error(name);
 }
 
 void Types(ScriptRegistrationContext &r) {
@@ -107,8 +100,7 @@ void Types(ScriptRegistrationContext &r) {
     Methods<Link>(r, "Link");
     Methods<NodeView>(r, "NodeView");
     Methods<LinkView>(r, "LinkView");
-    if (Bindings::RegisterRefMethods<Editing>(r, "Edit") < 0)
-        throw std::runtime_error("Edit");
+    Bindings::RegisterRefMethods<Editing>(r, "Edit");
     Reference<Installed>(r, "Patch");
     Reference<Frame>(r, "HookContext");
     Reference<Scene>(r, "Script");
@@ -132,12 +124,12 @@ void Types(ScriptRegistrationContext &r) {
           "void TaskSubscriptionObserver(const Task@,const Outputs &in,EventHandle@)",
           "void InstanceObserver(InstanceRef,const Outputs &in)",
           "void InstanceSubscriptionObserver(InstanceRef,const Outputs &in,EventHandle@)"})
-        Check(r, e->RegisterFuncdef(d), d);
+        r.Check(e->RegisterFuncdef(d), d);
 }
 
 template <class T>
 void Field(ScriptRegistrationContext &r, const char *type, const char *decl, size_t offset) {
-    Check(r, r.Engine()->RegisterObjectProperty(type, decl, static_cast<int>(offset)), decl);
+    r.Check(r.Engine()->RegisterObjectProperty(type, decl, static_cast<int>(offset)), decl);
 }
 
 template <class F> void Keys(F fn) {
@@ -233,10 +225,8 @@ void Descriptions(ScriptRegistrationContext &r) {
     Field<Guid>(r, "Guid", "uint d1", offsetof(Guid, Data1));
     Field<Guid>(r, "Guid", "uint d2", offsetof(Guid, Data2));
     auto ctor = [&](const char *name, const char *decl, asGENFUNC_t fn) {
-        Check(r,
-              e->RegisterObjectBehaviour(name, asBEHAVE_CONSTRUCT, decl, asFUNCTION(fn),
-                                         asCALL_GENERIC),
-              decl);
+        r.Check(e->RegisterObjectBehaviour(name, asBEHAVE_CONSTRUCT, decl, asFUNCTION(fn),
+                                           asCALL_GENERIC), decl);
     };
     ctor("Guid", "void f(uint,uint)", [](asIScriptGeneric *g) {
         new (GenericObject(g)) Guid{g->GetArgDWord(0), g->GetArgDWord(1)};
@@ -277,7 +267,7 @@ void Descriptions(ScriptRegistrationContext &r) {
     });
     {
         ScopedScriptNamespace ns(e, "BML::Type");
-        Check(r, ns.Status(), "BML::Type");
+        r.Check(ns.Status(), "BML::Type");
         static const struct {
             const char *decl;
             Guid guid;
@@ -304,28 +294,25 @@ void Descriptions(ScriptRegistrationContext &r) {
             {"const BML::Guid Vec3", BML_BehaviorVec3Type()},
         };
         for (const auto &t : types)
-            Check(r, e->RegisterGlobalProperty(t.decl, const_cast<Guid *>(&t.guid)), t.decl);
+            r.Check(e->RegisterGlobalProperty(t.decl, const_cast<Guid *>(&t.guid)), t.decl);
     }
     {
         ScopedScriptNamespace ns(e, "BML::Value");
-        Check(r, ns.Status(), "BML::Value");
+        r.Check(ns.Status(), "BML::Value");
         auto factory = [&]<class T>(S, S arg) {
             using A = std::conditional_t<std::is_arithmetic_v<T>, T, const T &>;
             auto decl = "BML::Value As(const BML::Guid &in," + arg + ")";
-            Check(r,
-                  e->RegisterGlobalFunction(decl.c_str(), BML_AS_GENERIC_FUNCTION(&Tagged<A>),
-                                            asCALL_GENERIC),
-                  decl.c_str());
+            r.Check(e->RegisterGlobalFunction(decl.c_str(), BML_AS_GENERIC_FUNCTION(&Tagged<A>),
+                                              asCALL_GENERIC), decl.c_str());
         };
         Values(factory);
         factory.template operator()<uint32_t>("uint", "uint");
     }
     ScopedScriptNamespace ns(e, "BML::BB");
-    Check(r, ns.Status(), "BML::BB");
-    Check(r,
-          e->RegisterGlobalFunction("BML::FloatBehavior PerSecond(float rate)",
-                                    BML_AS_GENERIC_FUNCTION(&BB::PerSecond), asCALL_GENERIC),
-          "PerSecond");
+    r.Check(ns.Status(), "BML::BB");
+    r.Check(e->RegisterGlobalFunction("BML::FloatBehavior PerSecond(float rate)",
+                                      BML_AS_GENERIC_FUNCTION(&BB::PerSecond), asCALL_GENERIC),
+            "PerSecond");
 }
 
 static Owner Caller(ScriptModContextView *ctx) {
@@ -409,10 +396,10 @@ bool RegisterBehaviorSnapshots(asIScriptEngine *e) {
 
 int RegisterScriptBehavior(asIScriptEngine *engine, const char **errorMessage) {
     using namespace BehaviorBindings;
-    ScriptRegistrationContext r{engine, errorMessage};
+    ScriptRegistrationContext r{engine, errorMessage, "Behavior"};
     try {
         ScopedScriptNamespace ns(engine, "BML");
-        Check(r, ns.Status(), "BML");
+        r.Check(ns.Status(), "BML");
         Types(r);
         FactoryTypes(r);
         Descriptions(r);

@@ -14,7 +14,7 @@
 #include "ScriptMod.h"
 #include "ScriptModRuntime.h"
 #include "ScriptFunctionSupport.h"
-#include "ScriptStringInterop.h"
+#include "Bindings/ScriptBindingHelpers.h"
 
 namespace {
 
@@ -56,64 +56,6 @@ struct Resetpoint {
 
 std::string g_FacadeRegistrationError;
 
-template <typename T>
-void ConstructValue(T *self) {
-    new (self) T();
-}
-
-template <typename T>
-void CopyConstructValue(const T &other, T *self) {
-    new (self) T(other);
-}
-
-template <typename T>
-void DestructValue(T *self) {
-    self->~T();
-}
-
-template <typename T>
-T &AssignValue(const T &other, T *self) {
-    *self = other;
-    return *self;
-}
-
-#define BML_AS_DEFINE_IMC_VALUE(Type, Suffix)                                     \
-    static void Construct##Suffix(Type *self) { ConstructValue(self); }            \
-    static void CopyConstruct##Suffix(const Type &other, Type *self) {              \
-        CopyConstructValue(other, self);                                            \
-    }                                                                                \
-    static void Destruct##Suffix(Type *self) { DestructValue(self); }               \
-    static Type &Assign##Suffix(const Type &other, Type *self) {                    \
-        return AssignValue(other, self);                                            \
-    }
-
-BML_AS_DEFINE_IMC_VALUE(LevelState, LevelState)
-BML_AS_DEFINE_IMC_VALUE(EnergyState, EnergyState)
-BML_AS_DEFINE_IMC_VALUE(CatalogEntry, CatalogEntry)
-BML_AS_DEFINE_IMC_VALUE(Checkpoint, Checkpoint)
-BML_AS_DEFINE_IMC_VALUE(Resetpoint, Resetpoint)
-
-#undef BML_AS_DEFINE_IMC_VALUE
-
-struct ValueTypeRegistration {
-    const char *Name;
-    int Size;
-    asDWORD Flags;
-    asSFuncPtr Construct;
-    asSFuncPtr CopyConstruct;
-    asSFuncPtr Destruct;
-    asSFuncPtr Assign;
-};
-
-template <typename T>
-ValueTypeRegistration ValueType(const char *name,
-                                asSFuncPtr construct,
-                                asSFuncPtr copyConstruct,
-                                asSFuncPtr destruct,
-                                asSFuncPtr assign) {
-    return {name, sizeof(T), asOBJ_VALUE | asGetTypeTraits<T>(), construct, copyConstruct, destruct, assign};
-}
-
 bool Register(asIScriptEngine *engine, int status, const char *declaration, const char **errorMessage) {
     if (status >= 0)
         return true;
@@ -126,46 +68,6 @@ bool Register(asIScriptEngine *engine, int status, const char *declaration, cons
     if (engine)
         engine->SetDefaultNamespace("");
     return false;
-}
-
-bool RegisterValue(asIScriptEngine *engine, const ValueTypeRegistration &registration, const char **errorMessage) {
-    const std::string copyConstructor = std::string("void f(const ") + registration.Name + " &in)";
-    const std::string assign = std::string(registration.Name) + " &opAssign(const " + registration.Name + " &in)";
-    return Register(engine,
-                    engine->RegisterObjectType(registration.Name, registration.Size, registration.Flags),
-                    registration.Name,
-                    errorMessage) &&
-           Register(engine,
-                    engine->RegisterObjectBehaviour(registration.Name,
-                                                    asBEHAVE_CONSTRUCT,
-                                                    "void f()",
-                                                    registration.Construct,
-                                                    asCALL_CDECL_OBJLAST),
-                    "value default constructor",
-                    errorMessage) &&
-           Register(engine,
-                    engine->RegisterObjectBehaviour(registration.Name,
-                                                    asBEHAVE_CONSTRUCT,
-                                                    copyConstructor.c_str(),
-                                                    registration.CopyConstruct,
-                                                    asCALL_CDECL_OBJLAST),
-                    "value copy constructor",
-                    errorMessage) &&
-           Register(engine,
-                    engine->RegisterObjectBehaviour(registration.Name,
-                                                    asBEHAVE_DESTRUCT,
-                                                    "void f()",
-                                                    registration.Destruct,
-                                                    asCALL_CDECL_OBJLAST),
-                    "value destructor",
-                    errorMessage) &&
-           Register(engine,
-                    engine->RegisterObjectMethod(registration.Name,
-                                                 assign.c_str(),
-                                                 registration.Assign,
-                                                 asCALL_CDECL_OBJLAST),
-                    "value assignment",
-                    errorMessage);
 }
 
 ModContext *GetCurrentModContext() {
@@ -308,16 +210,16 @@ int ReadResetpoint(int index, Resetpoint &out) {
 bool RegisterGameplay(asIScriptEngine *engine, const char **errorMessage) {
     if (!Register(engine, engine->SetDefaultNamespace("BML::Gameplay"), "namespace BML::Gameplay", errorMessage))
         return false;
-    const ValueTypeRegistration values[] = {
-        ValueType<LevelState>("LevelState", asFUNCTION(ConstructLevelState), asFUNCTION(CopyConstructLevelState), asFUNCTION(DestructLevelState), asFUNCTION(AssignLevelState)),
-        ValueType<EnergyState>("EnergyState", asFUNCTION(ConstructEnergyState), asFUNCTION(CopyConstructEnergyState), asFUNCTION(DestructEnergyState), asFUNCTION(AssignEnergyState)),
-        ValueType<CatalogEntry>("CatalogEntry", asFUNCTION(ConstructCatalogEntry), asFUNCTION(CopyConstructCatalogEntry), asFUNCTION(DestructCatalogEntry), asFUNCTION(AssignCatalogEntry)),
-        ValueType<Checkpoint>("Checkpoint", asFUNCTION(ConstructCheckpoint), asFUNCTION(CopyConstructCheckpoint), asFUNCTION(DestructCheckpoint), asFUNCTION(AssignCheckpoint)),
-        ValueType<Resetpoint>("Resetpoint", asFUNCTION(ConstructResetpoint), asFUNCTION(CopyConstructResetpoint), asFUNCTION(DestructResetpoint), asFUNCTION(AssignResetpoint)),
-    };
-    for (const ValueTypeRegistration &value : values) {
-        if (!RegisterValue(engine, value, errorMessage))
-            return false;
+    BML::ScriptRegistrationContext reg{engine, errorMessage, "gameplay"};
+    try {
+        BML::Bindings::RegisterValue<LevelState>(reg, "LevelState");
+        BML::Bindings::RegisterValue<EnergyState>(reg, "EnergyState");
+        BML::Bindings::RegisterValue<CatalogEntry>(reg, "CatalogEntry");
+        BML::Bindings::RegisterValue<Checkpoint>(reg, "Checkpoint");
+        BML::Bindings::RegisterValue<Resetpoint>(reg, "Resetpoint");
+    } catch (const std::exception &e) {
+        reg.Fail(e.what());
+        return false;
     }
 #define BML_AS_PROPERTY(Type, Declaration, Field) \
     if (!Register(engine, engine->RegisterObjectProperty(Type, Declaration, Field), Declaration, errorMessage)) return false

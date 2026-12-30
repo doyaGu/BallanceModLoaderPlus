@@ -18,14 +18,13 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
-#include <span>
-#include "Bindings/ScriptBindingHelpers.h"
 #include <new>
+#include <span>
 #include <string_view>
 #include <vector>
 #include <utility>
 
-#include "ScriptStringInterop.h"
+#include "Bindings/ScriptBindingHelpers.h"
 
 #include <angelscript.h>
 
@@ -243,6 +242,10 @@ struct ScriptEnumValue {
     int Value;
 };
 
+namespace Access = BML::ScriptFacadeAccess;
+
+// Each module keeps adapters next to their script declarations. Both validation
+// and registration walk the same groups after all types have been declared.
 #include "Bindings/Core.inl"
 #include "Bindings/Input.inl"
 #include "Bindings/Config.inl"
@@ -650,6 +653,7 @@ bool BML_TryRegisterAngelScriptBindings(ModContext *context) {
     types.Register = [](asIScriptEngine *engine, CKAngelScript *, void *, const char **) -> int {
         return BML::RegisterBehaviorSnapshots(engine) ? asSUCCESS : asERROR;
     };
+    g_LastRegistrationError.clear();
     const auto registered = api.RegisterEngineExtension(angelScript, &types, &result);
     if (registered != CKAS_OK) {
         if (context->GetLogger())
