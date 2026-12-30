@@ -1,3 +1,4 @@
+#include "BML/Guids/Hooks.h"
 class BehaviorScene : public BehaviorEdit {
 protected:
     struct WatchHook {
@@ -419,6 +420,12 @@ TEST_F(BehaviorScene, CopiesNeverInheritListenersAndKeepTheirOwnDefaultFlow) {
     auto *shim = copy(original), *custom = copy(ByName("User")), *watch = copy(ByName("Tap"));
     ASSERT_TRUE(shim && custom && watch);
     ASSERT_NE(shim, original);
+    for (auto *copy : {shim, custom, watch}) {
+        EXPECT_EQ(copy->GetPrototypeGuid(), HOOKS_HOOKBLOCK_GUID);
+        ASSERT_EQ(copy->GetLocalParameterCount(), 3);
+        EXPECT_EQ(copy->GetLocalParameter(2)->GetGUID(), CKPGUID_BOOL);
+    }
+    custom->ActivateOutput(2);
     Fire(shim);
     EXPECT_TRUE(shim->IsOutputActive(0));
     Fire(custom, 1);
@@ -435,6 +442,7 @@ TEST_F(BehaviorScene, CopiesNeverInheritListenersAndKeepTheirOwnDefaultFlow) {
     Fire(shim);
     EXPECT_TRUE(shim->IsOutputActive(0));
     Fire(custom);
+    EXPECT_FALSE(custom->IsOutputActive(0));
     EXPECT_EQ(a.calls + b.calls + tap.calls, 2);
     host.CK()->DestroyObject(custom);
     host.CK()->DestroyObject(shim);

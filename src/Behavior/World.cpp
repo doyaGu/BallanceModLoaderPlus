@@ -19,9 +19,6 @@ using namespace GraphDetail;
 using Token = uint64_t;
 using Ref = BML_ObjectRef;
 
-// Keep the shipped HookBlock prototype and its three locals intact.
-const CKGUID managedHookGuid(0x650a8b2d, 0x445cfbea);
-
 struct Listener {
     Token patch;
     Callback callback;
@@ -730,6 +727,8 @@ bool Detach(CKBehavior *node, Token key) {
     state.hooks.erase(node);
     return true;
 }
+template <bool passThrough> int Execute(const CKBehaviorContext &context);
+
 CKBehavior *Hook(Token key, CKBehavior *graph, CKBehaviorLink *edge, CKBehaviorIO *port, const char *name,
                  unsigned inputs, unsigned outputs, Callback cb) {
     return Make<CKBehavior>([&]() -> CKBehavior * {
@@ -751,7 +750,7 @@ CKBehavior *Hook(Token key, CKBehavior *graph, CKBehaviorLink *edge, CKBehaviorI
             return !n || Detach(n, key);
         });
         if (!node) {
-            node = NewNode(graph, cb.legacy ? HOOKS_HOOKBLOCK_GUID : managedHookGuid);
+            node = NewNode(graph, HOOKS_HOOKBLOCK_GUID);
             if (!node)
                 return nullptr;
             *token = Save(node);
@@ -760,10 +759,10 @@ CKBehavior *Hook(Token key, CKBehavior *graph, CKBehaviorLink *edge, CKBehaviorI
             p.graph = Save(graph);
             p.custom = custom;
             node->SetName(const_cast<char *>(name));
-            if (!cb.legacy) {
-                CKBOOL pass = edge != nullptr;
-                node->SetLocalParameterValue(0, &pass, sizeof(pass));
-            }
+            // CK copies the execution function, but never the listener registry.
+            // Taps and custom hooks stay silent without a live binding.
+            if (!edge && !cb.legacy)
+                node->SetFunction(Execute<false>);
             for (unsigned i = 0; i < inputs; ++i)
                 if (!node->CreateInput("In"))
                     return nullptr;
@@ -799,14 +798,8 @@ void Disable(Listener &listener) {
     if (cb.state && cb.release)
         cb.release(cb.state);
 }
-int Execute(const CKBehaviorContext &context) {
+template <bool passThrough> int Execute(const CKBehaviorContext &context) {
     auto *node = context.Behavior;
-    // Unbound legacy blocks (including copies) pass every output. A managed
-    // copy retains only its flow policy, never the original callback.
-    const bool legacy = node->GetPrototypeGuid() == HOOKS_HOOKBLOCK_GUID;
-    CKBOOL pass = TRUE;
-    if (!legacy)
-        node->GetLocalParameterValue(0, &pass);
     int legacyResult = CKBR_OK;
     const int rc = Guard([&] {
         std::vector<uint8_t> inputs(node->GetInputCount()), outputs(node->GetOutputCount());
@@ -814,7 +807,7 @@ int Execute(const CKBehaviorContext &context) {
             inputs[i] = node->IsInputActive(i) != FALSE;
             node->ActivateInput(i, FALSE);
         }
-        bool skip = false;
+        bool skip = !passThrough;
         auto it = state.hooks.find(node);
         if (it != state.hooks.end() && Get(it->second.self) == node && !state.current && !state.restoring) {
             auto &p = it->second;
@@ -823,7 +816,7 @@ int Execute(const CKBehaviorContext &context) {
                 ~Exit() { --state.inFlight; }
             } exit;
             Execution call{node, context.DeltaTime, inputs.data(), p.custom ? outputs.data() : nullptr,
-                           pass ? &skip : nullptr, &context};
+                           passThrough ? &skip : nullptr, &context};
             for (auto &item : p.listeners) {
                 auto entry = state.changes.find(item.patch);
                 if (item.disabled || !item.callback.state || entry == state.changes.end())
@@ -841,7 +834,7 @@ int Execute(const CKBehaviorContext &context) {
                                  : Runtime::Invoke(change.owner, Runtime::Access::Callback, invoke);
                 if (invoked && item.callback.legacy && !result) {
                     legacyResult = call.legacyResult;
-                    pass = FALSE; // The adapter selected the complete output set.
+                    skip = true; // The adapter selected the complete output set.
                 }
                 if (invoked && result) {
                     item.disabled = true;
@@ -852,36 +845,30 @@ int Execute(const CKBehaviorContext &context) {
                 }
             }
         }
-        if (pass && legacy)
+        if (!skip)
             std::fill(outputs.begin(), outputs.end(), 1);
-        else if (pass && !skip && !outputs.empty())
-            outputs[0] = 1;
         // Reentry has already written its own selection to the same CK node.
         // Publish the entire outer frame, including outputs it did not select.
         for (int i = 0; i < int(outputs.size()); ++i)
             node->ActivateOutput(i, outputs[i] != 0);
         return BML_OK;
     });
-    if (rc && pass && node->GetOutputCount())
-        for (int i = 0; i < (legacy ? node->GetOutputCount() : 1); ++i)
+    if (rc && passThrough)
+        for (int i = 0; i < node->GetOutputCount(); ++i)
             node->ActivateOutput(i);
     return legacyResult;
 }
-template <bool legacy> CKERROR Prototype(CKBehaviorPrototype **out) {
-    auto *p = CreateCKBehaviorPrototype(legacy ? "HookBlock" : "BML Behavior Hook");
+CKERROR Prototype(CKBehaviorPrototype **out) {
+    auto *p = CreateCKBehaviorPrototype("HookBlock");
     if (!p)
         return CKERR_OUTOFMEMORY;
-    if constexpr (legacy) {
-        p->DeclareLocalParameter("Callback Binding", CKPGUID_POINTER);
-        p->DeclareLocalParameter("Argument", CKPGUID_POINTER);
-        p->DeclareLocalParameter("Auto Activate Outputs", CKPGUID_BOOL);
-    } else {
-        p->DeclareLocalParameter("Pass through", CKPGUID_BOOL);
-    }
+    p->DeclareLocalParameter("Callback Binding", CKPGUID_POINTER);
+    p->DeclareLocalParameter("Argument", CKPGUID_POINTER);
+    p->DeclareLocalParameter("Auto Activate Outputs", CKPGUID_BOOL);
     p->SetBehaviorFlags(
         static_cast<CK_BEHAVIOR_FLAGS>(CKBEHAVIOR_VARIABLEINPUTS | CKBEHAVIOR_VARIABLEOUTPUTS));
     p->SetFlags(CK_BEHAVIORPROTOTYPE_NORMAL);
-    p->SetFunction(Execute);
+    p->SetFunction(Execute<true>);
     *out = p;
     return CK_OK;
 }
@@ -1210,25 +1197,20 @@ GraphRuntime::Window::~Window() {
 bool GraphRuntime::Editing() noexcept {
     return state.current || state.restoring;
 }
-static void RegisterHook(XObjectDeclarationArray *registry, CKSTRING name, CKGUID guid,
-                         CKDLL_CREATEPROTOFUNCTION create) {
-    auto *decl = CreateCKObjectDeclaration(name);
+void GraphRuntime::Register(XObjectDeclarationArray *registry) {
+    auto *decl = CreateCKObjectDeclaration("HookBlock");
     if (!decl)
         return;
     decl->SetDescription("Behavior hook");
     decl->SetCategory("Hook");
     decl->SetType(CKDLL_BEHAVIORPROTOTYPE);
-    decl->SetGuid(guid);
+    decl->SetGuid(HOOKS_HOOKBLOCK_GUID);
     decl->SetAuthorGuid(CKGUID(0x3a086b4d, 0x2f4a4f01));
     decl->SetAuthorName("doyaGu");
     decl->SetVersion(0x00010000);
-    decl->SetCreationFunction(create);
+    decl->SetCreationFunction(Prototype);
     decl->SetCompatibleClassId(CKCID_BEOBJECT);
     CKStoreDeclaration(registry, decl);
-}
-void GraphRuntime::Register(XObjectDeclarationArray *registry) {
-    RegisterHook(registry, "HookBlock", HOOKS_HOOKBLOCK_GUID, Prototype<true>);
-    RegisterHook(registry, "BML Behavior Hook", managedHookGuid, Prototype<false>);
 }
 void GraphRuntime::Drain() {
     if (state.pending)

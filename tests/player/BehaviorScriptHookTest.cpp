@@ -188,6 +188,22 @@ private:
                 Report(false, "script-hook-inserted-input-missing");
                 return;
             }
+            // A CK copy of a custom hook has no listener and must stay silent.
+            auto *ck = m_BML->GetCKContext();
+            auto *copy = CKBehavior::Cast(ck->CopyObject(inserted));
+            if (!copy) {
+                Report(false, "hook-copy-missing");
+                return;
+            }
+            copy->ActivateInput(0);
+            copy->ActivateOutput(0);
+            copy->Execute(0);
+            const bool silent = !copy->IsOutputActive(0);
+            ck->DestroyObject(copy);
+            if (!silent) {
+                Report(false, "hook-copy-output");
+                return;
+            }
             // Clear the prior output so a second pass cannot reuse a stale signal.
             const float delta = m_BML->GetCKContext()->m_BehaviorContext.DeltaTime;
             for (int i = 0; i < 2; ++i) {

@@ -297,6 +297,16 @@ private:
         hook->Execute(0);
         if (hook->IsOutputActive(0) || hook->IsOutputActive(1))
             return false;
+        auto *context = m_BML->GetCKContext();
+        auto *copy = CKBehavior::Cast(context->CopyObject(hook));
+        if (!legacyLayout(copy))
+            return false;
+        copy->ActivateInput(0);
+        copy->Execute(0);
+        const bool passed = m_HookSeen == hook && copy->IsOutputActive(0) && copy->IsOutputActive(1);
+        context->DestroyObject(copy);
+        if (!passed)
+            return false;
         auto count = root->GetSubBehaviorCount();
         return !ExecuteBB::CreateHookBlock(root, nullptr, nullptr, -1, 0) &&
                root->GetSubBehaviorCount() == count;
