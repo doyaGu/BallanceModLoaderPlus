@@ -27,10 +27,23 @@ class ScriptImcInterop {
     bool reported = false;
 
     void OnLoad(const BML::ModContext &in ctx) {
+        BML::ModContext copy = ctx;
+        BML::ModContext empty;
+        bool available = true;
+        uint64 subscribers = 1;
+        string route = "test.scriptinterop/v1/rpc/script_echo";
+        if (BML::Detail::IsImcRpcAvailable(empty, route, available) != BML::ERROR_INVALID_HANDLE ||
+            available || empty._GetImcSubscriberCount(route, subscribers) != BML::ERROR_INVALID_HANDLE ||
+            subscribers != 0 || empty._OpenImcProvider() !is null ||
+            BML::Detail::OpenImcProvider(empty) !is null)
+            return;
+
         Test::Scriptinterop::Handlers handlers;
         @handlers.ScriptEcho = Test::Scriptinterop::ScriptEchoHandler(this.OnScriptEcho);
-        int providerStatus = provider.Start(ctx, handlers);
-        providerReady = providerStatus == BML::ERROR_OK;
+        int providerStatus = provider.Start(copy, handlers);
+        providerReady = providerStatus == BML::ERROR_OK &&
+            copy._IsImcRpcAvailable(route, available) == BML::ERROR_OK && available &&
+            BML::Detail::IsImcRpcAvailable(ctx, route, available) == BML::ERROR_OK && available;
 
         Test::Scriptinterop::DynamicEchoHandler@ dynamicHandler =
             Test::Scriptinterop::DynamicEchoHandler(this.OnDynamicEcho);
@@ -202,7 +215,8 @@ class ScriptImcInterop {
             scriptLoopbackReply && dynamicLoopbackReply && scriptNoticePublished &&
             lifecycleNoticePublished) {
             uint64 dropped = 0;
-            bool handlesOk = initialCall !is null && initialCall.IsComplete &&
+            bool handlesOk = initialCall !is null && initialCall.IsComplete && !initialCall.IsValid &&
+                initialCall.Cancel() == BML::ERROR_INVALID_HANDLE &&
                 initialCall.Status == BML::ERROR_OK && noticeAck !is null &&
                 noticeAck.IsComplete && noticeAck.Status == BML::ERROR_OK &&
                 scriptLoopback !is null && scriptLoopback.IsComplete &&
@@ -224,6 +238,11 @@ class ScriptImcInterop {
     void OnUnload(const BML::ModContext &in ctx) {
         int subscriptionStatus = nativeNotice is null
             ? BML::ERROR_INVALID_HANDLE : nativeNotice.Cancel();
+        uint64 dropped = 1;
+        if (nativeNotice is null || nativeNotice.IsValid ||
+            nativeNotice.GetDroppedCount(dropped) != BML::ERROR_INVALID_HANDLE || dropped != 0 ||
+            nativeNotice.Cancel() != BML::ERROR_INVALID_HANDLE)
+            return;
         @nativeNotice = null;
         int providerStatus = provider.Close();
         ctx.LogInfo("Script IMC interop unload: provider_closed=" +

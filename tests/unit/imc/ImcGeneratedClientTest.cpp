@@ -252,6 +252,51 @@ int BML_Imc_GetSubscriptionDroppedCount(BML_ImcClient, BML_ImcSubscription subsc
 }
 }
 
+int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out) {
+    static const auto api = [] {
+        BML_Imc table{};
+        table.Header = BML_IFACE_HEADER(BML_Imc, BML_IMC_INTERFACE_ID, 1, 0);
+        table.OpenClient = [](BML_ModContextHandle token, BML_ImcClient *client) {
+            return token == 42 ? BML_Imc_OpenClient("test.provider", client)
+                               : BML_ERROR_INVALID_HANDLE;
+        };
+        return table;
+    }();
+    *out = nullptr;
+    if (std::strcmp(id, BML_IMC_INTERFACE_ID) != 0 || major != 1) return BML_ERROR_NOT_FOUND;
+    *out = &api;
+    return BML_OK;
+}
+
+TEST(ImcGeneratedClientTest, ContextClientsNeverReuseAnotherGenerationOrAnAdoptedHandle) {
+    ResetMock();
+    const BML_ModContextHandle owner = 42;
+    const BML::Context other(owner + 1);
+    Sample::Client client;
+    EXPECT_EQ(client.Open(other), BML_ERROR_INVALID_HANDLE);
+    ASSERT_EQ(client.Open(owner), BML_OK);
+    EXPECT_TRUE(client.VerifyOwner(owner));
+    EXPECT_EQ(client.EnsureOpen(other), BML_ERROR_ACCESS_DENIED);
+    EXPECT_EQ(client.EnsureOpen(BML::Context(owner)), BML_OK);
+    EXPECT_EQ(client.Close(), BML_OK);
+    EXPECT_FALSE(client.VerifyOwner(owner));
+    BML_ImcClient raw = nullptr;
+    ASSERT_EQ(BML_Imc_OpenClient(nullptr, &raw), BML_OK);
+    ASSERT_EQ(client.Adopt(raw), BML_OK);
+    EXPECT_EQ(client.EnsureOpen(owner), BML_ERROR_ACCESS_DENIED);
+    EXPECT_EQ(client.Close(), BML_OK);
+    ASSERT_EQ(client.Open(NULL), BML_OK);
+    EXPECT_EQ(client.Close(), BML_OK);
+    Sample::Provider provider;
+    ASSERT_EQ(provider.Open(owner), BML_OK);
+    EXPECT_EQ(provider.Close(), BML_OK);
+    BML::Imc::LazyClient<Sample::Client> lazy;
+    ASSERT_EQ(lazy.EnsureOpen(owner), BML_OK);
+    EXPECT_EQ(lazy.EnsureOpen(other), BML_ERROR_ACCESS_DENIED);
+    EXPECT_EQ(lazy.Get().Close(), BML_OK);
+    EXPECT_EQ(g_OpenClients.load(), g_CloseClients.load());
+}
+
 TEST(ImcGeneratedClientTest, LazyClientOpensTheTransportOnce) {
     ResetMock();
     constexpr int ThreadCount = 8;

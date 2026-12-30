@@ -27,15 +27,36 @@ public:
     void OnLoad() override {
         BML::PlayerTest::ProbeReport::Reset();
 
+        const BML::Context ctx(this);
+        const auto *imc = BML::FindInterface<BML_Imc>(BML_IMC_INTERFACE_ID, BML_IMC_INTERFACE_MAJOR);
+        const void *wrong = imc;
+        BML_ImcClient raw = nullptr;
+        BML_ImcStats stats = BML_IMC_STATS_INIT;
+        BML::Imc::LazyClient<Interop::Client> lazy;
+        if (!ctx.Handle() || !imc || !BML_IFACE_HAS(imc, BML_Imc, GetStats) ||
+            imc->Header.MinorVersion != 0 ||
+            BML_GetInterface(BML_IMC_INTERFACE_ID, 2, &wrong) != BML_ERROR_VERSION_MISMATCH || wrong ||
+            imc->OpenClient(0, &raw) != BML_ERROR_INVALID_HANDLE || raw ||
+            imc->OpenClient(ctx.Handle(), &raw) != BML_OK || !raw ||
+            BML_Imc_GetStats(raw, &stats) != BML_OK || BML_Imc_CloseClient(raw) != BML_OK ||
+            imc->GetStats(raw, &stats) != BML_ERROR_INVALID_HANDLE ||
+            BML_Imc_OpenClient(nullptr, &raw) != BML_OK ||
+            imc->GetStats(raw, &stats) != BML_OK || imc->CloseClient(raw) != BML_OK ||
+            lazy.EnsureOpen(ctx) != BML_OK || lazy.EnsureOpen(ctx) != BML_OK ||
+            lazy.EnsureOpen(BML::Context{}) != BML_ERROR_ACCESS_DENIED) {
+            Finish(false, "context-transport");
+            return;
+        }
         Interop::Provider::Handlers handlers;
         handlers.Userdata = this;
         handlers.NativeEcho = &NativeEcho;
-        const int providerStatus = m_Provider.Start(handlers);
-        const int clientStatus = m_Client.Open();
+        const int providerStatus = m_Provider.Start(handlers, ctx.Handle());
+        const int clientStatus = m_Client.Open(ctx);
         const int subscriptionStatus = m_Client.SubscribeScriptNotice(
             m_ScriptNotice, &OnScriptNotice, this, 8);
         m_Ready = providerStatus == BML_OK && clientStatus == BML_OK &&
-                  subscriptionStatus == BML_OK;
+                  subscriptionStatus == BML_OK && m_Client.EnsureOpen(ctx) == BML_OK &&
+                  m_Client.EnsureOpen(BML::Context{}) == BML_ERROR_ACCESS_DENIED;
         GetLogger()->Info("Script IMC native setup: provider=%d client=%d "
                           "subscription=%d",
                           providerStatus, clientStatus, subscriptionStatus);

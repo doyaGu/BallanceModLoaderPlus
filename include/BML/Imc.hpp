@@ -39,6 +39,7 @@
 #define BML_IMC_HPP
 
 #include "BML/ImcWire.hpp"
+#include "BML/Context.hpp"
 
 #include <array>
 #include <atomic>
@@ -52,25 +53,59 @@
 
 namespace BML::Imc {
 
+template <auto Member, class... Args>
+[[nodiscard]] int InvokeImc(Args &&...args) noexcept {
+    const void *table = nullptr;
+    const int status = BML_GetInterface(BML_IMC_INTERFACE_ID, BML_IMC_INTERFACE_MAJOR, &table);
+    if (status != BML_OK) return status;
+    const auto *api = static_cast<const BML_Imc *>(table);
+    if (!api || api->Header.StructSize < BML_IMC_INTERFACE_SIZE ||
+        api->Header.MajorVersion != BML_IMC_INTERFACE_MAJOR || !(api->*Member))
+        return BML_ERROR_VERSION_MISMATCH;
+    return (api->*Member)(std::forward<Args>(args)...);
+}
+
+// Constrain raw tokens so Open(NULL) still selects the 0.3.x owner-ID overload.
+template <class T>
+using EnableContextHandle = std::enable_if_t<std::is_same_v<T, BML_ModContextHandle>, int>;
+
+inline int GetTopicSubscriberCount(BML_ImcClient client, BML_ImcTopicId topic, size_t *count) {
+    return BML_Imc_GetTopicSubscriberCount(client, topic, count);
+}
+
 template <class Client>
 class LazyClient {
 public:
     [[nodiscard]] int EnsureOpen(const char *ownerId = nullptr) noexcept {
-        if (m_Ready.load(std::memory_order_acquire))
-            return BML_OK;
-        std::lock_guard lock(m_Mutex);
-        if (m_Ready.load(std::memory_order_relaxed))
-            return BML_OK;
-        const int status = m_Client.Open(ownerId);
-        if (status == BML_OK)
-            m_Ready.store(true, std::memory_order_release);
-        return status;
+        return Ensure(ownerId, [] { return BML_OK; });
+    }
+
+    template <class Token, EnableContextHandle<Token> = 0>
+    [[nodiscard]] int EnsureOpen(Token token) noexcept { return EnsureOpen(Context(token)); }
+
+    [[nodiscard]] int EnsureOpen(const Context &ctx) noexcept {
+        return Ensure(ctx, [&] {
+            return m_Client.VerifyOwner(ctx.Handle()) ? BML_OK : BML_ERROR_ACCESS_DENIED;
+        });
     }
 
     Client &Get() noexcept { return m_Client; }
     const Client &Get() const noexcept { return m_Client; }
 
 private:
+    template <typename Owner, typename Check>
+    int Ensure(const Owner &owner, Check check) noexcept {
+        if (m_Ready.load(std::memory_order_acquire))
+            return check();
+        std::lock_guard lock(m_Mutex);
+        if (m_Ready.load(std::memory_order_relaxed))
+            return check();
+        const int status = m_Client.Open(owner);
+        if (status == BML_OK)
+            m_Ready.store(true, std::memory_order_release);
+        return status;
+    }
+
     Client m_Client;
     std::atomic<bool> m_Ready{false};
     std::mutex m_Mutex;
@@ -370,6 +405,32 @@ public:
         return status == BML_OK ? Adopt(client) : status;
     }
 
+    template <class Token, EnableContextHandle<Token> = 0>
+    [[nodiscard]] int Open(Token token) noexcept { return Open(Context(token)); }
+
+    [[nodiscard]] int Open(const Context &ctx) noexcept {
+        const int closeStatus = Close();
+        if (m_Client) return closeStatus;
+        BML_ImcClient client = nullptr;
+        const int status = InvokeImc<&BML_Imc::OpenClient>(ctx.Handle(), &client);
+        if (status != BML_OK) return status;
+        const int adopted = Adopt(client);
+        if (adopted == BML_OK) m_Context = ctx.Handle();
+        return adopted;
+    }
+
+    [[nodiscard]] bool VerifyOwner(BML_ModContextHandle ctx) const noexcept {
+        return m_Client && ctx && ctx == m_Context;
+    }
+
+    template <class Token, EnableContextHandle<Token> = 0>
+    [[nodiscard]] int EnsureOpen(Token token) noexcept { return EnsureOpen(Context(token)); }
+
+    [[nodiscard]] int EnsureOpen(const Context &ctx) noexcept {
+        if (!m_Client) return Open(ctx);
+        return VerifyOwner(ctx.Handle()) ? BML_OK : BML_ERROR_ACCESS_DENIED;
+    }
+
     [[nodiscard]] int Adopt(BML_ImcClient client) noexcept {
         const int closeStatus = Close();
         if (m_Client) return closeStatus;
@@ -399,6 +460,7 @@ public:
         const int status = BML_Imc_CloseClient(m_Client);
         if (status == BML_OK || status == BML_ERROR_INVALID_HANDLE) {
             m_Client = nullptr;
+            m_Context = 0;
             m_Ids.fill(BML_IMC_INVALID_ID);
         }
         return status;
@@ -428,6 +490,7 @@ private:
     const RouteBinding *m_Routes = nullptr;
     std::array<std::uint32_t, Count> m_Ids{};
     BML_ImcClient m_Client = nullptr;
+    BML_ModContextHandle m_Context = 0;
 };
 
 // One subscription to one topic, decoding each message to the topic's payload
