@@ -25,6 +25,10 @@ class ScriptImcInterop {
     bool scriptNoticePublished = false;
     bool lifecycleNoticePublished = false;
     bool reported = false;
+    BML::ImcRequestRef@ busyCall;
+    BML::ImcRequestRef@ failedCall;
+    int busyRuns = 0, failRuns = 0;
+    int busyReplies = 0, failReplies = 0;
     int rejectedCalls = 0;
     int rawCalls = 0;
 
@@ -144,6 +148,14 @@ class ScriptImcInterop {
 
     int OnScriptEcho(const Test::Scriptinterop::Number &in request,
                      Test::Scriptinterop::Number &out response) {
+        if (request.Value == 888) {
+            ++busyRuns;
+            return BML::ERROR_BUSY;
+        }
+        if (request.Value == 889) {
+            ++failRuns;
+            return BML::ERROR_FAIL;
+        }
         response.Value = request.Value + 1;
         if (request.Value == 30)
             nativeCallerServed = !request.HasLabels;
@@ -203,7 +215,31 @@ class ScriptImcInterop {
         dynamicLoopbackReply = status == BML::ERROR_OK && response.Value == 71;
     }
 
+    void OnErrorReply(int status, const Test::Scriptinterop::Number &in response) {
+        if (status == BML::ERROR_BUSY)
+            ++busyReplies;
+        if (status == BML::ERROR_FAIL)
+            ++failReplies;
+    }
+
+    bool ErrorCallsComplete() {
+        return busyRuns == 1 && failRuns == 1 && busyReplies == 1 && failReplies == 1 &&
+            busyCall !is null && busyCall.IsComplete && !busyCall.IsValid &&
+            busyCall.Status == BML::ERROR_BUSY && busyCall.Cancel() == BML::ERROR_INVALID_HANDLE &&
+            failedCall !is null && failedCall.IsComplete && !failedCall.IsValid &&
+            failedCall.Status == BML::ERROR_FAIL && failedCall.Cancel() == BML::ERROR_INVALID_HANDLE;
+    }
+
     void OnProcess(const BML::ModContext &in ctx) {
+        if (busyCall is null && providerReady) {
+            Test::Scriptinterop::Number request;
+            Test::Scriptinterop::ScriptEchoCallback@ callback =
+                Test::Scriptinterop::ScriptEchoCallback(this.OnErrorReply);
+            request.Value = 888;
+            @busyCall = Test::Scriptinterop::BeginCallScriptEcho(ctx, request, callback, 250);
+            request.Value = 889;
+            @failedCall = Test::Scriptinterop::BeginCallScriptEcho(ctx, request, callback, 250);
+        }
         bool nativeEchoAvailable = false;
         if (initialCall is null &&
             Test::Scriptinterop::IsNativeEchoAvailable(
@@ -294,7 +330,7 @@ class ScriptImcInterop {
                 dynamicLoopback.Status == BML::ERROR_OK &&
                 nativeNotice.GetDroppedCount(dropped) == BML::ERROR_OK &&
                 dropped == 0;
-            if (!handlesOk || rejectedCalls != 3 || rawCalls != 0)
+            if (!handlesOk || !ErrorCallsComplete() || rejectedCalls != 3 || rawCalls != 0)
                 return;
             ctx.LogInfo("Script IMC interop: status=pass rpc_client=true " +
                         "rpc_provider=true topic_subscriber=true topic_publisher=true " +
@@ -308,7 +344,7 @@ class ScriptImcInterop {
         int subscriptionStatus = nativeNotice is null
             ? BML::ERROR_INVALID_HANDLE : nativeNotice.Cancel();
         uint64 dropped = 1;
-        if (nativeNotice is null || nativeNotice.IsValid ||
+        if (!ErrorCallsComplete() || nativeNotice is null || nativeNotice.IsValid ||
             nativeNotice.GetDroppedCount(dropped) != BML::ERROR_INVALID_HANDLE || dropped != 0 ||
             nativeNotice.Cancel() != BML::ERROR_INVALID_HANDLE)
             return;

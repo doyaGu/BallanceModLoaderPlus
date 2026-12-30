@@ -13,6 +13,7 @@
 #include "Imc/ImcRuntime.h"
 #include "Loader/ModContext.h"
 #include "ScriptFunctionSupport.h"
+#include "ScriptImcCompletion.h"
 #include "ScriptImcRecord.h"
 #include "ScriptMod.h"
 #include "ScriptModRuntime.h"
@@ -65,7 +66,7 @@ struct RequestEntry {
     unsigned int Generation = 0;
     BML_ImcFuture Future = nullptr;
     BML_ImcPayloadTypeId ExpectedPayload = BML_IMC_INVALID_ID;
-    int ImmediateStatus = BML_ERROR_BUSY;
+    std::optional<int> SubmissionStatus;
     asIScriptFunction *Callback = nullptr;
     std::shared_ptr<ScriptImcRequestRef::Control> Control;
 };
@@ -257,31 +258,6 @@ int OnRpc(BML_ImcRpcId, const BML_ImcMessage *message,
         return BML_ERROR_IMC_TARGET_EXECUTION_FAILED;
     }
     return reply.Commit(response, invocation.ResponsePayload);
-}
-
-int FutureCompletionStatus(ImcRuntime &runtime, BML_ImcFuture future,
-                           BML_ImcMessage &message) {
-    BML_ImcFutureState state = BML_IMC_FUTURE_PENDING;
-    int status = runtime.FutureGetState(future, &state);
-    if (status != BML_OK)
-        return status;
-    switch (state) {
-    case BML_IMC_FUTURE_PENDING:
-        return BML_ERROR_BUSY;
-    case BML_IMC_FUTURE_READY:
-        return runtime.FutureGetResult(future, &message);
-    case BML_IMC_FUTURE_FAILED: {
-        int error = BML_ERROR_FAIL;
-        status = runtime.FutureGetError(future, &error);
-        return status == BML_OK ? error : status;
-    }
-    case BML_IMC_FUTURE_CANCELLED:
-        return BML_ERROR_CANCELLED;
-    case BML_IMC_FUTURE_TIMED_OUT:
-        return BML_ERROR_TIMEOUT;
-    default:
-        return BML_ERROR_FAIL;
-    }
 }
 
 } // namespace
@@ -945,7 +921,7 @@ ScriptImcRequestRef *ScriptImcService::Call(
     if (found != state->Requests.end()) {
         found->second.Future = future;
         found->second.ExpectedPayload = expected;
-        found->second.ImmediateStatus = status;
+        found->second.SubmissionStatus = status;
         if (status != BML_OK)
             control->Status.store(status, std::memory_order_release);
     } else if (future) {
@@ -1149,17 +1125,17 @@ void ScriptImcService::ProcessQueuedCallbacks() {
     for (int id : requestIds) {
         RequestEntry entry;
         BML_ImcMessage message = BML_IMC_MESSAGE_INIT;
-        int status = BML_ERROR_BUSY;
+        int status;
         {
             std::lock_guard<std::mutex> guard(state->Mutex);
             const auto found = state->Requests.find(id);
             if (found == state->Requests.end())
                 continue;
-            status = found->second.ImmediateStatus;
-            if (status == BML_OK && found->second.Future)
-                status = FutureCompletionStatus(imc, found->second.Future, message);
-            if (status == BML_ERROR_BUSY)
+            const auto result = PollScriptImcRequest(imc, found->second.SubmissionStatus,
+                                                     found->second.Future, message);
+            if (!result)
                 continue;
+            status = *result;
             if (status == BML_OK && message.PayloadType != found->second.ExpectedPayload)
                 status = BML_ERROR_IMC_SCHEMA_MISMATCH;
             entry = std::move(found->second);

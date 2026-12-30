@@ -1,3 +1,4 @@
+#include "AngelScript/ScriptImcCompletion.h"
 #include "Imc/ImcRuntime.h"
 #include "Loader/ModInvocationGate.h"
 
@@ -992,6 +993,42 @@ TEST_F(ImcRuntimeTest, InlineDispatchRefusesContentionBeforeAnyDeliveryAndRecove
     EXPECT_EQ(messages.load(), 1);
     m_Runtime.Pump();
     EXPECT_EQ(messages.load(), 2);
+    m_Runtime.SetInvocationGate(nullptr);
+}
+
+TEST_F(ImcRuntimeTest, ScriptPollDistinguishesPendingFromBusyAtSubmissionAndCompletion) {
+    BML::ModInvocationGate gate;
+    m_Runtime.SetInvocationGate(&gate);
+    BML_ImcRpcId rpc = 0;
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "busy", &rpc), BML_OK);
+    auto busy = [](BML_ImcRpcId, const BML_ImcMessage *, BML_ImcResponse *, void *) {
+        return BML_ERROR_BUSY;
+    };
+    BML_ImcFuture future = nullptr;
+    BML_ImcMessage message = BML_IMC_MESSAGE_INIT;
+    auto submit = [&] { return m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &future); };
+    auto poll = [&](std::optional<int> status) {
+        return BML::PollScriptImcRequest(m_Runtime, status, future, message);
+    };
+    EXPECT_FALSE(poll(std::nullopt));
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, busy, nullptr), BML_OK);
+    ASSERT_EQ(std::async(std::launch::async, submit).get(), BML_OK);
+    EXPECT_FALSE(poll(BML_OK));
+    m_Runtime.Pump();
+    EXPECT_EQ(poll(BML_OK), BML_ERROR_BUSY);
+    EXPECT_EQ(m_Runtime.FutureRelease(future), BML_OK);
+    ASSERT_EQ(m_Runtime.UnregisterRpc(m_Provider, rpc), BML_OK);
+    BML_ImcRpcRegistrationOptions options = BML_IMC_RPC_REGISTRATION_OPTIONS_INIT;
+    options.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, &options, busy, nullptr), BML_OK);
+    auto unload = gate.LockMutation();
+    auto submission = std::async(std::launch::async, submit);
+    EXPECT_EQ(submission.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+    unload.unlock();
+    const int status = submission.get();
+    EXPECT_EQ(status, BML_ERROR_BUSY);
+    EXPECT_EQ(future, nullptr);
+    EXPECT_EQ(poll(status), BML_ERROR_BUSY);
     m_Runtime.SetInvocationGate(nullptr);
 }
 
