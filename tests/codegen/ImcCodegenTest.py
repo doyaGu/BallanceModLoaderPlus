@@ -107,7 +107,12 @@ def main() -> int:
         if not abi_path.exists() or not header_path.exists() or not script_path.exists():
             raise AssertionError("initial generation did not create interface lock and binding")
 
-        if "BML::Imc::Generated::Test::Codegen::SampleMode SampleMode{};" not in header_path.read_text(encoding="utf-8"):
+        header = header_path.read_text(encoding="utf-8")
+        if "BML_Imc_" in header or "ownerId" in header:
+            raise AssertionError("generated C++ bindings still depend on legacy IMC entry points")
+        if "Start(const Handlers &handlers, const ::BML::Context &ctx)" not in header:
+            raise AssertionError("generated C++ provider requires an explicit instance context")
+        if "BML::Imc::Generated::Test::Codegen::SampleMode SampleMode{};" not in header:
             raise AssertionError("same-name enum fields must use a qualified C++ type")
         script = script_path.read_text(encoding="utf-8")
         expected_script_fragments = (

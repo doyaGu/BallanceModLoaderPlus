@@ -1732,10 +1732,6 @@ bool ModLoader::RegisterMod(IMod *mod, const std::shared_ptr<void> &dllHandle) {
     return false;
 }
 
-std::string ModLoader::GetNativeImcOwnerId(
-    const void *callerAddress, const char *requestedOwnerId) const {
-    return GetNativeModOwnerId(callerAddress, requestedOwnerId);
-}
 
 std::string ModLoader::GetBehaviorOwnerId(const void *caller, std::uint64_t handle) const {
     if (!handle)

@@ -1343,25 +1343,18 @@ def append_imc_provider(lines: list[str], api: ApiDefinition) -> None:
         lines.append(f"        {name}Handler {name} = nullptr;")
     lines.extend([
         "    };", "",
-        "    [[nodiscard]] int Open(const char *ownerId = nullptr) noexcept { const int status = Close(); return m_Transport.IsOpen() ? status : m_Transport.Open(ownerId); }",
-        "    template<class Token, ::BML::Imc::EnableContextHandle<Token> = 0>",
-        "    [[nodiscard]] int Open(Token token) noexcept { return Open(::BML::Context(token)); }",
+        "    [[nodiscard]] int Open(BML_ModContextHandle token) noexcept { return Open(::BML::Context(token)); }",
         "    [[nodiscard]] int Open(const ::BML::Context &ctx) noexcept { const int status = Close(); return m_Transport.IsOpen() ? status : m_Transport.Open(ctx); }",
         "    [[nodiscard]] int Close() noexcept { const int status = m_Transport.Close(); if (!m_Transport.IsOpen()) ResetSlots(); return status; }",
         "    bool IsOpen() const noexcept { return m_Transport.IsOpen(); }",
         "    Client &Transport() noexcept { return m_Transport; }",
         "    const Client &Transport() const noexcept { return m_Transport; }", "",
-        "    [[nodiscard]] int Start(const Handlers &handlers, const char *ownerId = nullptr) noexcept { return StartImpl(handlers, ownerId); }",
-        "    template<class Token, ::BML::Imc::EnableContextHandle<Token> = 0>",
-        "    [[nodiscard]] int Start(const Handlers &handlers, Token token) noexcept { return StartImpl(handlers, token); }",
-        "    [[nodiscard]] int Start(const Handlers &handlers, const ::BML::Context &ctx) noexcept { return StartImpl(handlers, ctx); }",
-        "private:",
-        "    template<class Owner>",
-        "    int StartImpl(const Handlers &handlers, const Owner &owner) noexcept {",
+        "    [[nodiscard]] int Start(const Handlers &handlers, BML_ModContextHandle token) noexcept { return Start(handlers, ::BML::Context(token)); }",
+        "    [[nodiscard]] int Start(const Handlers &handlers, const ::BML::Context &ctx) noexcept {",
         "        if (IsOpen()) return BML_ERROR_ALREADY_EXISTS;",
         f"        if (!({' || '.join(f'handlers.{camel(endpoint.name)}' for endpoint in rpc_endpoints)})) return BML_ERROR_INVALID_PARAMETER;",
         "        if (handlers.Execution != BML_IMC_EXECUTION_GAME_THREAD && handlers.Execution != BML_IMC_EXECUTION_CALLER_THREAD) return BML_ERROR_INVALID_PARAMETER;",
-        "        int status = m_Transport.Open(owner);",
+        "        int status = m_Transport.Open(ctx);",
     ])
     for endpoint in rpc_endpoints:
         name = camel(endpoint.name)
@@ -1371,7 +1364,6 @@ def append_imc_provider(lines: list[str], api: ApiDefinition) -> None:
         "        const int cleanupStatus = Close();",
         "        return cleanupStatus == BML_OK || cleanupStatus == BML_ERROR_INVALID_HANDLE ? status : cleanupStatus;",
         "    }", "",
-        "public:",
     ])
     for endpoint in rpc_endpoints:
         name = camel(endpoint.name)

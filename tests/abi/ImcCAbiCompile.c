@@ -24,20 +24,20 @@ typedef char SubscribeOptionsPrefixMustBe24Bytes[(BML_IMC_SUBSCRIBE_OPTIONS_1_0_
 typedef char StatsPrefixMustBe76Bytes[(BML_IMC_STATS_1_0_SIZE == 76u) ? 1 : -1];
 #endif
 
-int bml_imc_c_abi_compile_probe(void) {
+int bml_imc_c_abi_compile_probe(const BML_Imc *imc) {
     BML_ImcMessage message = BML_IMC_MESSAGE_INIT;
     BML_ImcRpcRegistrationOptions registration = BML_IMC_RPC_REGISTRATION_OPTIONS_INIT;
     BML_ImcCallOptions call_options = BML_IMC_CALL_OPTIONS_INIT;
     BML_ImcSubscribeOptions subscribe_options = BML_IMC_SUBSCRIBE_OPTIONS_INIT;
     BML_ImcStats stats = BML_IMC_STATS_INIT;
     BML_ObjectRef object = {BML_OBJECT_DOMAIN_VIRTOOLS, 7u, 2u};
-    int (BML_CDECL *open_client)(const char *, BML_ImcClient *) =
-        &BML_Imc_OpenClient;
+    int (BML_CDECL *open_client)(BML_ModContextHandle, BML_ImcClient *) =
+        imc->OpenClient;
     int (BML_CDECL *is_rpc_available)(BML_ImcClient, BML_ImcRpcId, int *) =
-        &BML_Imc_IsRpcAvailable;
+        imc->IsRpcAvailable;
     int (BML_CDECL *get_topic_subscribers)(BML_ImcClient, BML_ImcTopicId,
                                             size_t *) =
-        &BML_Imc_GetTopicSubscriberCount;
+        imc->GetTopicSubscriberCount;
     return (int)(message.Size + registration.Size + call_options.Size +
                  subscribe_options.Size + stats.Size + object.Slot +
                  (open_client != 0) + (is_rpc_available != 0) +

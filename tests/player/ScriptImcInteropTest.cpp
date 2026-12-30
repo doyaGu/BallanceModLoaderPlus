@@ -5,6 +5,8 @@
 #include "PlayerProbe.h"
 #include "test_scriptinterop_imc.hpp"
 
+#include <future>
+
 namespace {
 
 namespace Interop = BML::Imc::Generated::Test::Scriptinterop;
@@ -38,13 +40,21 @@ public:
             BML_GetInterface(BML_IMC_INTERFACE_ID, 2, &wrong) != BML_ERROR_VERSION_MISMATCH || wrong ||
             imc->OpenClient(0, &raw) != BML_ERROR_INVALID_HANDLE || raw ||
             imc->OpenClient(ctx.Handle(), &raw) != BML_OK || !raw ||
-            BML_Imc_GetStats(raw, &stats) != BML_OK || BML_Imc_CloseClient(raw) != BML_OK ||
-            imc->GetStats(raw, &stats) != BML_ERROR_INVALID_HANDLE ||
-            BML_Imc_OpenClient(nullptr, &raw) != BML_OK ||
             imc->GetStats(raw, &stats) != BML_OK || imc->CloseClient(raw) != BML_OK ||
-            lazy.EnsureOpen(ctx) != BML_OK || lazy.EnsureOpen(ctx) != BML_OK ||
+            imc->GetStats(raw, &stats) != BML_ERROR_INVALID_HANDLE ||
+            lazy.EnsureOpen(ctx) != BML_OK ||
             lazy.EnsureOpen(BML::Context{}) != BML_ERROR_ACCESS_DENIED) {
             Finish(false, "context-transport");
+            return;
+        }
+        const bool workerPassed = std::async(std::launch::async, [&] {
+            Interop::Client other;
+            return other.Open(ctx) == BML_ERROR_WRONG_THREAD && !other.IsOpen() &&
+                   lazy.EnsureOpen(ctx) == BML_OK &&
+                   imc->GetStats(lazy.Get().Handle(), &stats) == BML_OK;
+        }).get();
+        if (!workerPassed) {
+            Finish(false, "context-thread");
             return;
         }
         Interop::Provider::Handlers handlers;

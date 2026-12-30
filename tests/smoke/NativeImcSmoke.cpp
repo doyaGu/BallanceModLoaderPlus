@@ -218,14 +218,15 @@ private:
     }
 
     // The loader publishes no .imc interface of its own, so the only way a native
-    // Mod exercises the loader's IMC exports is by publishing one itself. This one
+    // Mod exercises the loader's IMC table is by publishing one itself. This one
     // plays both sides: the provider answers the RPC and publishes the topic, the
     // client calls and subscribes.
     bool CheckImc() {
         Smoke::Provider::Handlers handlers;
         handlers.Userdata = this;
         handlers.Echo = &EchoHandler;
-        if (m_ImcProvider.Start(handlers) != BML_OK || m_ImcClient.Open() != BML_OK)
+        const BML::Context ctx(this);
+        if (m_ImcProvider.Start(handlers, ctx) != BML_OK || m_ImcClient.Open(ctx) != BML_OK)
             return false;
 
         bool available = false;

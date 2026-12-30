@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -63,12 +64,12 @@ protected:
     void SetUp() override {
         ASSERT_EQ(g_Runtime, nullptr);
         g_Runtime = &m_Runtime;
-        ASSERT_EQ(m_Provider.Open("bml.core.test"), BML_OK);
+        ASSERT_EQ(m_Provider.Open(BML::Context(1)), BML_OK);
         ASSERT_EQ(m_Provider.RegisterState(
                           &ReadScalarState, &m_Source,
                           BML_IMC_EXECUTION_CALLER_THREAD),
                   BML_OK);
-        ASSERT_EQ(m_Client.Open("consumer.test"), BML_OK);
+        ASSERT_EQ(m_Client.Open(BML::Context(2)), BML_OK);
     }
 
     void TearDown() override {
@@ -84,94 +85,43 @@ protected:
     SampleApi::Client m_Client;
 };
 
+template <auto Method, class... Args>
+int BML_CDECL Forward(Args... args) {
+    return Runtime() ? (Runtime()->*Method)(args...) : BML_ERROR_FROZEN;
+}
 } // namespace
 
-BML_EXPORT int BML_Imc_OpenClient(const char *ownerId,
-                                  BML_ImcClient *outClient) {
-    auto *runtime = Runtime();
-    if (!runtime) {
-        if (outClient)
-            *outClient = nullptr;
-        return BML_ERROR_FROZEN;
-    }
-    return runtime->OpenClient(ownerId ? ownerId : "", outClient);
-}
-
-BML_EXPORT int BML_Imc_CloseClient(BML_ImcClient client) {
-    auto *runtime = Runtime();
-    return runtime ? runtime->CloseClient(client) : BML_ERROR_FROZEN;
-}
-
-BML_EXPORT int BML_Imc_GetRpcId(BML_ImcClient client, const char *name,
-                                BML_ImcRpcId *outId) {
-    auto *runtime = Runtime();
-    return runtime ? runtime->GetRpcId(client, name, outId) : BML_ERROR_FROZEN;
-}
-
-BML_EXPORT int BML_Imc_GetPayloadTypeId(BML_ImcClient client, const char *name,
-                                        BML_ImcPayloadTypeId *outId) {
-    auto *runtime = Runtime();
-    return runtime ? runtime->GetPayloadTypeId(client, name, outId)
-                   : BML_ERROR_FROZEN;
-}
-
-BML_EXPORT int BML_Imc_GetTopicId(BML_ImcClient client, const char *name,
-                                  BML_ImcTopicId *outId) {
-    auto *runtime = Runtime();
-    return runtime ? runtime->GetTopicId(client, name, outId) : BML_ERROR_FROZEN;
-}
-
-BML_EXPORT int BML_Imc_IsRpcAvailable(BML_ImcClient client,
-                                      BML_ImcRpcId rpcId,
-                                      int *outAvailable) {
-    auto *runtime = Runtime();
-    return runtime ? runtime->IsRpcAvailable(client, rpcId, outAvailable)
-                   : BML_ERROR_FROZEN;
-}
-
-BML_EXPORT int BML_Imc_RegisterRpc(
-        BML_ImcClient client, BML_ImcRpcId rpcId,
-        const BML_ImcRpcRegistrationOptions *options,
-        BML_ImcRpcHandler handler, void *userdata) {
-    auto *runtime = Runtime();
-    return runtime ? runtime->RegisterRpc(client, rpcId, options, handler, userdata)
-                   : BML_ERROR_FROZEN;
-}
-
-BML_EXPORT int BML_Imc_CallRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
-                               const BML_ImcMessage *request,
-                               const BML_ImcCallOptions *options,
-                               BML_ImcFuture *outFuture) {
-    auto *runtime = Runtime();
-    return runtime ? runtime->CallRpc(client, rpcId, request, options, outFuture)
-                   : BML_ERROR_FROZEN;
-}
-
-BML_EXPORT int BML_Imc_ResponseReserve(BML_ImcResponse *response, size_t size,
-                                       void **outData) {
-    return BML::ImcRuntime::ResponseReserve(response, size, outData);
-}
-
-BML_EXPORT int BML_Imc_ResponseCommit(BML_ImcResponse *response, size_t size,
-                                      BML_ImcPayloadTypeId payloadType) {
-    return BML::ImcRuntime::ResponseCommit(response, size, payloadType);
-}
-
-BML_EXPORT int BML_Imc_FutureAwait(BML_ImcFuture future, uint32_t timeoutMs) {
-    auto *runtime = Runtime();
-    return runtime ? runtime->FutureAwait(future, timeoutMs) : BML_ERROR_FROZEN;
-}
-
-BML_EXPORT int BML_Imc_FutureGetResult(BML_ImcFuture future,
-                                       BML_ImcMessage *outMessage) {
-    auto *runtime = Runtime();
-    return runtime ? runtime->FutureGetResult(future, outMessage)
-                   : BML_ERROR_FROZEN;
-}
-
-BML_EXPORT int BML_Imc_FutureRelease(BML_ImcFuture future) {
-    auto *runtime = Runtime();
-    return runtime ? runtime->FutureRelease(future) : BML_ERROR_FROZEN;
+int BML_CDECL BML_GetInterface(const char *id, uint16_t major, const void **out) {
+    static const auto api = [] {
+        BML_Imc table{};
+        table.Header = BML_IFACE_HEADER(BML_Imc, BML_IMC_INTERFACE_ID, 1, 0);
+        table.OpenClient = [](BML_ModContextHandle token, BML_ImcClient *client) {
+            if (!Runtime()) return BML_ERROR_FROZEN;
+            switch (token) {
+            case 1: return Runtime()->OpenClient("bml.core.test", client);
+            case 2: return Runtime()->OpenClient("consumer.test", client);
+            case 3: return Runtime()->OpenClient("self-closing.provider", client);
+            default: return BML_ERROR_INVALID_HANDLE;
+            }
+        };
+        table.CloseClient = Forward<&BML::ImcRuntime::CloseClient>;
+        table.GetRpcId = Forward<&BML::ImcRuntime::GetRpcId>;
+        table.GetPayloadTypeId = Forward<&BML::ImcRuntime::GetPayloadTypeId>;
+        table.GetTopicId = Forward<&BML::ImcRuntime::GetTopicId>;
+        table.IsRpcAvailable = Forward<&BML::ImcRuntime::IsRpcAvailable>;
+        table.RegisterRpc = Forward<&BML::ImcRuntime::RegisterRpc>;
+        table.CallRpc = Forward<&BML::ImcRuntime::CallRpc>;
+        table.ResponseReserve = BML::ImcRuntime::ResponseReserve;
+        table.ResponseCommit = BML::ImcRuntime::ResponseCommit;
+        table.FutureAwait = Forward<&BML::ImcRuntime::FutureAwait>;
+        table.FutureGetResult = Forward<&BML::ImcRuntime::FutureGetResult>;
+        table.FutureRelease = Forward<&BML::ImcRuntime::FutureRelease>;
+        return table;
+    }();
+    *out = nullptr;
+    if (std::strcmp(id, BML_IMC_INTERFACE_ID) != 0 || major != 1) return BML_ERROR_NOT_FOUND;
+    *out = &api;
+    return BML_OK;
 }
 
 TEST_F(ImcGeneratedRuntimeIntegrationTest,
@@ -224,7 +174,7 @@ TEST_F(ImcGeneratedRuntimeIntegrationTest,
     SampleApi::Provider::Handlers handlers{};
     handlers.Userdata = &source;
     handlers.State = &ReadScalarStateAndDestroyProvider;
-    ASSERT_EQ(provider->Start(handlers, "self-closing.provider"), BML_OK);
+    ASSERT_EQ(provider->Start(handlers, BML::Context(3)), BML_OK);
 
     SampleApi::ScalarStateValue state{};
     EXPECT_EQ(m_Client.CallState(state), BML_OK);
@@ -244,22 +194,25 @@ TEST_F(ImcGeneratedRuntimeIntegrationTest,
     SampleApi::ScalarStateValue state{};
     auto invokeGenerated = [&] { return m_Client.CallState(state) == BML_OK; };
     const BML_ImcCallOptions callOptions = BML_IMC_CALL_OPTIONS_INIT;
+    const void *service = nullptr;
+    ASSERT_EQ(BML_GetInterface(BML_IMC_INTERFACE_ID, 1, &service), BML_OK);
+    const auto *api = static_cast<const BML_Imc *>(service);
     auto invokeTransport = [&] {
         BML_ImcFuture future = nullptr;
-        int status = BML_Imc_CallRpc(m_Client.Handle(), m_Client.StateRpcId(),
+        int status = api->CallRpc(m_Client.Handle(), m_Client.StateRpcId(),
                                      nullptr, &callOptions, &future);
         if (status == BML_OK)
-            status = BML_Imc_FutureAwait(future, callOptions.TimeoutMs);
+            status = api->FutureAwait(future, callOptions.TimeoutMs);
 
         BML_ImcMessage message = BML_IMC_MESSAGE_INIT;
         if (status == BML_OK)
-            status = BML_Imc_FutureGetResult(future, &message);
+            status = api->FutureGetResult(future, &message);
         if (status == BML_OK &&
             message.PayloadType != m_Client.ScalarStatePayloadType())
             status = BML_ERROR_TYPE_MISMATCH;
 
         const int releaseStatus = future
-            ? BML_Imc_FutureRelease(future)
+            ? api->FutureRelease(future)
             : BML_OK;
         return status == BML_OK && releaseStatus == BML_OK;
     };

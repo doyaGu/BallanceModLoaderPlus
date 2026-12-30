@@ -11,6 +11,7 @@
 namespace BML {
 
 class ModInvocationGate;
+extern const BML_Imc ImcInterface;
 
 class ImcRuntime {
 public:

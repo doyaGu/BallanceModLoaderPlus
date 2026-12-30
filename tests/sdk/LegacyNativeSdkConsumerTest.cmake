@@ -219,7 +219,7 @@ static_assert(!std::is_move_constructible_v<InstalledPage>);
     const auto *imc = BML::FindInterface<BML_Imc>(BML_IMC_INTERFACE_ID, BML_IMC_INTERFACE_MAJOR);
     BML_ImcClient client = nullptr;
     if (imc && imc->OpenClient(context.Handle(), &client) == BML_OK)
-        (void) BML_Imc_CloseClient(client);
+        (void) imc->CloseClient(client);
     const auto service = context.Behavior();
     auto block = BML::Block({0x12345678u, 0x9abcdef0u}).Pin("Value", 2.0f);
     (void) service.Validate(block);

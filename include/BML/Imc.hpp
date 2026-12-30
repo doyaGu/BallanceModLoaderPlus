@@ -6,9 +6,8 @@
 // generated client rarely names any of it directly. Reach for these when publishing an
 // interface of one's own, or when calling something no .imc file describes.
 //
-// LazyClient opens a client the first time something needs it and hands the same one out
-// afterwards, so a Mod does not have to find a place in its startup to open one. It locks
-// while opening, so it can be reached from more than one thread.
+// Open LazyClient on the game thread before sharing it with workers. Stop those workers
+// before closing the underlying client or replacing it.
 //
 // MessageBuffer holds a payload while it is being sent, on the stack up to
 // BML_IMC_INLINE_PAYLOAD_SIZE bytes and on the heap past that. Because the loader borrows
@@ -42,7 +41,6 @@
 #include "BML/Context.hpp"
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -65,49 +63,27 @@ template <auto Member, class... Args>
     return (api->*Member)(std::forward<Args>(args)...);
 }
 
-// Constrain raw tokens so Open(NULL) still selects the 0.3.x owner-ID overload.
-template <class T>
-using EnableContextHandle = std::enable_if_t<std::is_same_v<T, BML_ModContextHandle>, int>;
-
 inline int GetTopicSubscriberCount(BML_ImcClient client, BML_ImcTopicId topic, size_t *count) {
-    return BML_Imc_GetTopicSubscriberCount(client, topic, count);
+    return InvokeImc<&BML_Imc::GetTopicSubscriberCount>(client, topic, count);
 }
 
 template <class Client>
 class LazyClient {
 public:
-    [[nodiscard]] int EnsureOpen(const char *ownerId = nullptr) noexcept {
-        return Ensure(ownerId, [] { return BML_OK; });
+    [[nodiscard]] int EnsureOpen(BML_ModContextHandle token) noexcept {
+        return EnsureOpen(Context(token));
     }
 
-    template <class Token, EnableContextHandle<Token> = 0>
-    [[nodiscard]] int EnsureOpen(Token token) noexcept { return EnsureOpen(Context(token)); }
-
     [[nodiscard]] int EnsureOpen(const Context &ctx) noexcept {
-        return Ensure(ctx, [&] {
-            return m_Client.VerifyOwner(ctx.Handle()) ? BML_OK : BML_ERROR_ACCESS_DENIED;
-        });
+        std::lock_guard lock(m_Mutex);
+        return m_Client.EnsureOpen(ctx);
     }
 
     Client &Get() noexcept { return m_Client; }
     const Client &Get() const noexcept { return m_Client; }
 
 private:
-    template <typename Owner, typename Check>
-    int Ensure(const Owner &owner, Check check) noexcept {
-        if (m_Ready.load(std::memory_order_acquire))
-            return check();
-        std::lock_guard lock(m_Mutex);
-        if (m_Ready.load(std::memory_order_relaxed))
-            return check();
-        const int status = m_Client.Open(owner);
-        if (status == BML_OK)
-            m_Ready.store(true, std::memory_order_release);
-        return status;
-    }
-
     Client m_Client;
-    std::atomic<bool> m_Ready{false};
     std::mutex m_Mutex;
 };
 
@@ -137,7 +113,7 @@ private:
 class FutureGuard {
 public:
     explicit FutureGuard(BML_ImcFuture future = nullptr) noexcept : m_Future(future) {}
-    ~FutureGuard() { if (m_Future) (void)BML_Imc_FutureRelease(m_Future); }
+    ~FutureGuard() { if (m_Future) (void)InvokeImc<&BML_Imc::FutureRelease>(m_Future); }
     FutureGuard(const FutureGuard &) = delete;
     FutureGuard &operator=(const FutureGuard &) = delete;
     BML_ImcFuture Get() const noexcept { return m_Future; }
@@ -166,29 +142,29 @@ public:
     BML_ImcFuture Handle() const noexcept { return m_Future; }
 
     [[nodiscard]] int GetState(BML_ImcFutureState &out) const noexcept {
-        return m_Future ? BML_Imc_FutureGetState(m_Future, &out)
+        return m_Future ? InvokeImc<&BML_Imc::FutureGetState>(m_Future, &out)
                         : BML_ERROR_INVALID_HANDLE;
     }
 
     [[nodiscard]] int Await(std::uint32_t timeoutMs = 5000u) const noexcept {
-        return m_Future ? BML_Imc_FutureAwait(m_Future, timeoutMs)
+        return m_Future ? InvokeImc<&BML_Imc::FutureAwait>(m_Future, timeoutMs)
                         : BML_ERROR_INVALID_HANDLE;
     }
 
     [[nodiscard]] int Cancel() noexcept {
-        return m_Future ? BML_Imc_FutureCancel(m_Future)
+        return m_Future ? InvokeImc<&BML_Imc::FutureCancel>(m_Future)
                         : BML_ERROR_INVALID_HANDLE;
     }
 
     [[nodiscard]] int GetError(int &out) const noexcept {
-        return m_Future ? BML_Imc_FutureGetError(m_Future, &out)
+        return m_Future ? InvokeImc<&BML_Imc::FutureGetError>(m_Future, &out)
                         : BML_ERROR_INVALID_HANDLE;
     }
 
     [[nodiscard]] int Release() noexcept {
         if (!m_Future)
             return BML_OK;
-        const int status = BML_Imc_FutureRelease(m_Future);
+        const int status = InvokeImc<&BML_Imc::FutureRelease>(m_Future);
         if (status == BML_OK || status == BML_ERROR_INVALID_HANDLE)
             m_Future = nullptr;
         return status;
@@ -240,7 +216,7 @@ public:
         if (!IsValid() || !m_Decode)
             return BML_ERROR_INVALID_HANDLE;
         BML_ImcMessage message = BML_IMC_MESSAGE_INIT;
-        int status = BML_Imc_FutureGetResult(Handle(), &message);
+        int status = InvokeImc<&BML_Imc::FutureGetResult>(Handle(), &message);
         if (status != BML_OK)
             return status;
         if (message.PayloadType != m_PayloadType)
@@ -311,12 +287,12 @@ template <class Output>
     BML_ImcCallOptions options = BML_IMC_CALL_OPTIONS_INIT;
     options.TimeoutMs = timeoutMs;
     BML_ImcFuture future = nullptr;
-    int status = BML_Imc_CallRpc(client, rpcId, request, &options, &future);
+    int status = InvokeImc<&BML_Imc::CallRpc>(client, rpcId, request, &options, &future);
     if (status != BML_OK)
         return status;
     status = out.Adopt(future, outputPayload, decodeFunction);
     if (status != BML_OK)
-        (void)BML_Imc_FutureRelease(future);
+        (void)InvokeImc<&BML_Imc::FutureRelease>(future);
     return status;
 }
 
@@ -330,12 +306,12 @@ template <class Output>
     BML_ImcCallOptions options = BML_IMC_CALL_OPTIONS_INIT;
     options.TimeoutMs = timeoutMs;
     BML_ImcFuture future = nullptr;
-    int status = BML_Imc_CallRpc(client, rpcId, request, &options, &future);
+    int status = InvokeImc<&BML_Imc::CallRpc>(client, rpcId, request, &options, &future);
     if (status != BML_OK)
         return status;
     status = out.Adopt(future);
     if (status != BML_OK)
-        (void)BML_Imc_FutureRelease(future);
+        (void)InvokeImc<&BML_Imc::FutureRelease>(future);
     return status;
 }
 
@@ -357,10 +333,10 @@ template <class Value, class SizeFunction, class EncodeFunction>
     if (!response || payloadType == BML_IMC_INVALID_ID) return BML_ERROR_INVALID_PARAMETER;
     const std::size_t size = sizeFunction(value);
     void *data = nullptr;
-    int status = BML_Imc_ResponseReserve(response, size, &data);
+    int status = InvokeImc<&BML_Imc::ResponseReserve>(response, size, &data);
     if (status != BML_OK) return status;
     status = encodeFunction(value, data, size);
-    return status == BML_OK ? BML_Imc_ResponseCommit(response, size, payloadType) : status;
+    return status == BML_OK ? InvokeImc<&BML_Imc::ResponseCommit>(response, size, payloadType) : status;
 }
 
 template <class Value, class SizeFunction, class EncodeFunction>
@@ -373,7 +349,7 @@ template <class Value, class SizeFunction, class EncodeFunction>
     MessageBuffer buffer;
     BML_ImcMessage message{};
     const int status = EncodeMessage(value, payloadType, buffer, message, sizeFunction, encodeFunction);
-    return status == BML_OK ? BML_Imc_Publish(client, topicId, &message, outDelivered) : status;
+    return status == BML_OK ? InvokeImc<&BML_Imc::Publish>(client, topicId, &message, outDelivered) : status;
 }
 
 enum class RouteKind : std::uint8_t {
@@ -397,16 +373,7 @@ public:
     ClientBase(const ClientBase &) = delete;
     ClientBase &operator=(const ClientBase &) = delete;
 
-    [[nodiscard]] int Open(const char *ownerId = nullptr) noexcept {
-        const int closeStatus = Close();
-        if (m_Client) return closeStatus;
-        BML_ImcClient client = nullptr;
-        const int status = BML_Imc_OpenClient(ownerId, &client);
-        return status == BML_OK ? Adopt(client) : status;
-    }
-
-    template <class Token, EnableContextHandle<Token> = 0>
-    [[nodiscard]] int Open(Token token) noexcept { return Open(Context(token)); }
+    [[nodiscard]] int Open(BML_ModContextHandle token) noexcept { return Open(Context(token)); }
 
     [[nodiscard]] int Open(const Context &ctx) noexcept {
         const int closeStatus = Close();
@@ -423,8 +390,7 @@ public:
         return m_Client && ctx && ctx == m_Context;
     }
 
-    template <class Token, EnableContextHandle<Token> = 0>
-    [[nodiscard]] int EnsureOpen(Token token) noexcept { return EnsureOpen(Context(token)); }
+    [[nodiscard]] int EnsureOpen(BML_ModContextHandle token) noexcept { return EnsureOpen(Context(token)); }
 
     [[nodiscard]] int EnsureOpen(const Context &ctx) noexcept {
         if (!m_Client) return Open(ctx);
@@ -441,13 +407,13 @@ public:
             const RouteBinding &route = m_Routes[index];
             switch (route.Kind) {
             case RouteKind::Payload:
-                status = BML_Imc_GetPayloadTypeId(m_Client, route.Name, &m_Ids[index]);
+                status = InvokeImc<&BML_Imc::GetPayloadTypeId>(m_Client, route.Name, &m_Ids[index]);
                 break;
             case RouteKind::Rpc:
-                status = BML_Imc_GetRpcId(m_Client, route.Name, &m_Ids[index]);
+                status = InvokeImc<&BML_Imc::GetRpcId>(m_Client, route.Name, &m_Ids[index]);
                 break;
             case RouteKind::Topic:
-                status = BML_Imc_GetTopicId(m_Client, route.Name, &m_Ids[index]);
+                status = InvokeImc<&BML_Imc::GetTopicId>(m_Client, route.Name, &m_Ids[index]);
                 break;
             }
         }
@@ -457,7 +423,7 @@ public:
 
     [[nodiscard]] int Close() noexcept {
         if (!m_Client) return BML_OK;
-        const int status = BML_Imc_CloseClient(m_Client);
+        const int status = InvokeImc<&BML_Imc::CloseClient>(m_Client);
         if (status == BML_OK || status == BML_ERROR_INVALID_HANDLE) {
             m_Client = nullptr;
             m_Context = 0;
@@ -469,10 +435,6 @@ public:
     BML_ImcClient Handle() const noexcept { return m_Client; }
     bool IsOpen() const noexcept { return m_Client != nullptr; }
 
-    [[nodiscard]] int EnsureOpen(const char *ownerId = nullptr) noexcept {
-        return m_Client ? BML_OK : Open(ownerId);
-    }
-
 protected:
     explicit ClientBase(const RouteBinding (&routes)[Count]) noexcept : m_Routes(routes) {}
     ~ClientBase() { (void)Close(); }
@@ -481,7 +443,7 @@ protected:
 
     [[nodiscard]] int RpcAvailable(std::size_t index, bool &out) const noexcept {
         int available = 0;
-        const int status = BML_Imc_IsRpcAvailable(m_Client, m_Ids[index], &available);
+        const int status = InvokeImc<&BML_Imc::IsRpcAvailable>(m_Client, m_Ids[index], &available);
         if (status == BML_OK) out = available != 0;
         return status;
     }
@@ -525,14 +487,14 @@ public:
         options.Backpressure = backpressure;
         options.Capacity = capacity;
         options.ExpectedPayloadType = payload;
-        const int status = BML_Imc_Subscribe(client, topic, &options, &Dispatch, this, &m_Subscription);
+        const int status = InvokeImc<&BML_Imc::Subscribe>(client, topic, &options, &Dispatch, this, &m_Subscription);
         if (status != BML_OK) Reset();
         return status;
     }
 
     [[nodiscard]] int Close() noexcept {
         if (!m_Subscription) return BML_OK;
-        const int status = BML_Imc_Unsubscribe(m_Client, m_Subscription);
+        const int status = InvokeImc<&BML_Imc::Unsubscribe>(m_Client, m_Subscription);
         if (status == BML_OK || status == BML_ERROR_INVALID_HANDLE) Reset();
         return status;
     }
@@ -540,7 +502,7 @@ public:
     bool IsOpen() const noexcept { return m_Subscription != nullptr; }
 
     [[nodiscard]] int DroppedCount(std::uint64_t &out) const noexcept {
-        return m_Subscription ? BML_Imc_GetSubscriptionDroppedCount(m_Client, m_Subscription, &out)
+        return m_Subscription ? InvokeImc<&BML_Imc::GetSubscriptionDroppedCount>(m_Client, m_Subscription, &out)
                               : BML_ERROR_INVALID_HANDLE;
     }
 
@@ -662,7 +624,7 @@ template <class Binding, class Handler>
     slot = {handler, userdata, requestPayload, responsePayload, false};
     BML_ImcRpcRegistrationOptions options = BML_IMC_RPC_REGISTRATION_OPTIONS_INIT;
     options.Execution = execution;
-    const int status = BML_Imc_RegisterRpc(client, rpcId, &options, &Binding::Thunk, &slot);
+    const int status = InvokeImc<&BML_Imc::RegisterRpc>(client, rpcId, &options, &Binding::Thunk, &slot);
     if (status == BML_OK) slot.Registered = true;
     else slot = {};
     return status;
@@ -672,7 +634,7 @@ template <class Handler>
 [[nodiscard]] int UnregisterRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
                                 RpcSlot<Handler> &slot) noexcept {
     if (!slot.Registered) return BML_ERROR_NOT_FOUND;
-    const int status = BML_Imc_UnregisterRpc(client, rpcId);
+    const int status = InvokeImc<&BML_Imc::UnregisterRpc>(client, rpcId);
     if (status == BML_OK) slot = {};
     return status;
 }

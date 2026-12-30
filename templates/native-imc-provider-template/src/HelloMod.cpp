@@ -27,7 +27,7 @@ public:
     void OnLoad() override {
         Service::Provider::Handlers handlers{};
         handlers.Increment = &Increment;
-        const int status = m_Provider.Start(handlers);
+        const int status = m_Provider.Start(handlers, BML::Context(this));
         GetLogger()->Info("Native profile IMC provider: start_status=%d", status);
     }
 

@@ -32,15 +32,14 @@
 // a struct from its _INIT macro and change what is needed rather than zeroing it.
 // Set Size on output records too; the loader never writes beyond that capacity.
 //
-// A client is opened once per Mod and stands for that Mod's IMC state. Pass null for
-// ownerId and the loader works out which Mod's DLL called; pass a name and it has to be
-// that Mod's own, or the call is refused. Everything else takes the client, which is how
-// the loader knows whose registrations to revoke when the Mod unloads.
+// Query BML_IMC_INTERFACE_ID with BML_GetInterface and open the client on the
+// game thread with the owning Mod's context. The loader uses that identity to
+// revoke the client's registrations when the Mod unloads.
 //
 // Names become ids through the three Get*Id functions, and an id is a cache key inside
 // this process, not something to store or send anywhere. Those functions make the id up
 // on the spot for a name nobody has used, so an id in hand says nothing about anyone
-// being there to answer: BML_Imc_IsRpcAvailable is a snapshot, and a call still has to
+// being there to answer: IsRpcAvailable is a snapshot, and a call still has to
 // handle BML_ERROR_IMC_ENDPOINT_NOT_FOUND.
 //
 // Which thread a handler runs on is chosen when it is registered, not when it is called.
@@ -59,7 +58,7 @@
 // call is still pending.
 //
 // Bytes are borrowed everywhere. The Data of a BML_ImcMessage handed to a handler is good
-// only until that handler returns, and the one from BML_Imc_FutureGetResult only until
+// only until that handler returns, and the one from FutureGetResult only until
 // the future is released, so copy out anything to be kept. A response is written from
 // inside the handler, either by reserving space and committing what was written or by
 // handing over a buffer to copy, and not after the handler has returned.
@@ -214,82 +213,7 @@ typedef void (BML_CDECL *BML_ImcTopicHandler)(BML_ImcTopicId topicId,
 typedef void (BML_CDECL *BML_ImcFutureCallback)(BML_ImcFuture future,
                                                  void *userdata);
 
-/* ownerId may be NULL for automatic caller-DLL ownership resolution.  When it
- * is non-NULL, BML verifies that the caller DLL owns that mod ID. */
-BML_EXPORT int BML_CDECL BML_Imc_OpenClient(const char *ownerId,
-                                             BML_ImcClient *outClient);
-/* A successful close invalidates the public token immediately. */
-BML_EXPORT int BML_CDECL BML_Imc_CloseClient(BML_ImcClient client);
-
-BML_EXPORT int BML_CDECL BML_Imc_GetRpcId(BML_ImcClient client, const char *name,
-                                           BML_ImcRpcId *outId);
-BML_EXPORT int BML_CDECL BML_Imc_GetTopicId(BML_ImcClient client, const char *name,
-                                             BML_ImcTopicId *outId);
-BML_EXPORT int BML_CDECL BML_Imc_GetPayloadTypeId(
-    BML_ImcClient client, const char *name, BML_ImcPayloadTypeId *outId);
-/* Returns a point-in-time handler snapshot for a known RPC ID. Registration
- * may change immediately after this call; callers must still handle an
- * endpoint-not-found result from BML_Imc_CallRpc. */
-BML_EXPORT int BML_CDECL BML_Imc_IsRpcAvailable(
-    BML_ImcClient client, BML_ImcRpcId rpcId, int *outAvailable);
-
-BML_EXPORT int BML_CDECL BML_Imc_RegisterRpc(
-    BML_ImcClient client, BML_ImcRpcId rpcId,
-    const BML_ImcRpcRegistrationOptions *options, BML_ImcRpcHandler handler,
-    void *userdata);
-BML_EXPORT int BML_CDECL BML_Imc_UnregisterRpc(BML_ImcClient client,
-                                                BML_ImcRpcId rpcId);
-BML_EXPORT int BML_CDECL BML_Imc_CallRpc(
-    BML_ImcClient client, BML_ImcRpcId rpcId, const BML_ImcMessage *request,
-    const BML_ImcCallOptions *options, BML_ImcFuture *outFuture);
-
-BML_EXPORT int BML_CDECL BML_Imc_ResponseReserve(
-    BML_ImcResponse *response, size_t size, void **outData);
-BML_EXPORT int BML_CDECL BML_Imc_ResponseCommit(
-    BML_ImcResponse *response, size_t size, BML_ImcPayloadTypeId payloadType);
-BML_EXPORT int BML_CDECL BML_Imc_ResponseWrite(
-    BML_ImcResponse *response, const void *data, size_t size,
-    BML_ImcPayloadTypeId payloadType);
-
-BML_EXPORT int BML_CDECL BML_Imc_FutureGetState(
-    BML_ImcFuture future, BML_ImcFutureState *outState);
-/* timeoutMs == 0 is a non-blocking poll and is safe on the game thread.
- * A pending wait with a nonzero timeout is rejected on the game thread. */
-BML_EXPORT int BML_CDECL BML_Imc_FutureAwait(BML_ImcFuture future,
-                                              uint32_t timeoutMs);
-BML_EXPORT int BML_CDECL BML_Imc_FutureCancel(BML_ImcFuture future);
-BML_EXPORT int BML_CDECL BML_Imc_FutureGetResult(
-    BML_ImcFuture future, BML_ImcMessage *outMessage);
-BML_EXPORT int BML_CDECL BML_Imc_FutureGetError(BML_ImcFuture future,
-                                                 int *outError);
-BML_EXPORT int BML_CDECL BML_Imc_FutureOnComplete(
-    BML_ImcClient client, BML_ImcFuture future,
-    BML_ImcFutureCallback callback, void *userdata);
-/* Invalidates the public token immediately. Queued runtime work may retain the
- * private state until completion, but this token cannot be used or revived. */
-BML_EXPORT int BML_CDECL BML_Imc_FutureRelease(BML_ImcFuture future);
-
-BML_EXPORT int BML_CDECL BML_Imc_Subscribe(
-    BML_ImcClient client, BML_ImcTopicId topicId,
-    const BML_ImcSubscribeOptions *options, BML_ImcTopicHandler handler,
-    void *userdata, BML_ImcSubscription *outSubscription);
-/* A successful unsubscribe invalidates the public token immediately. */
-BML_EXPORT int BML_CDECL BML_Imc_Unsubscribe(
-    BML_ImcClient client, BML_ImcSubscription subscription);
-BML_EXPORT int BML_CDECL BML_Imc_GetSubscriptionDroppedCount(
-    BML_ImcClient client, BML_ImcSubscription subscription,
-    uint64_t *outCount);
-BML_EXPORT int BML_CDECL BML_Imc_Publish(
-    BML_ImcClient client, BML_ImcTopicId topicId,
-    const BML_ImcMessage *message, size_t *outDelivered);
-BML_EXPORT int BML_CDECL BML_Imc_GetTopicSubscriberCount(
-    BML_ImcClient client, BML_ImcTopicId topicId, size_t *outCount);
-
-BML_EXPORT int BML_CDECL BML_Imc_GetStats(BML_ImcClient client,
-                                           BML_ImcStats *outStats);
-
 // Context-based clients use the current Mod generation. Acquire on the game thread.
-// Both entry points share all IDs, registrations, queues and handle lifetimes.
 #define BML_IMC_MESSAGE_SIZE BML_IMC_MESSAGE_1_0_SIZE
 #define BML_IMC_RPC_REGISTRATION_OPTIONS_SIZE BML_IMC_RPC_REGISTRATION_OPTIONS_1_0_SIZE
 #define BML_IMC_CALL_OPTIONS_SIZE BML_IMC_CALL_OPTIONS_1_0_SIZE

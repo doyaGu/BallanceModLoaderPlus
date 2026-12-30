@@ -327,26 +327,19 @@ public:
         WriteHandler Write = nullptr;
     };
 
-    [[nodiscard]] int Open(const char *ownerId = nullptr) noexcept { const int status = Close(); return m_Transport.IsOpen() ? status : m_Transport.Open(ownerId); }
-    template<class Token, ::BML::Imc::EnableContextHandle<Token> = 0>
-    [[nodiscard]] int Open(Token token) noexcept { return Open(::BML::Context(token)); }
+    [[nodiscard]] int Open(BML_ModContextHandle token) noexcept { return Open(::BML::Context(token)); }
     [[nodiscard]] int Open(const ::BML::Context &ctx) noexcept { const int status = Close(); return m_Transport.IsOpen() ? status : m_Transport.Open(ctx); }
     [[nodiscard]] int Close() noexcept { const int status = m_Transport.Close(); if (!m_Transport.IsOpen()) ResetSlots(); return status; }
     bool IsOpen() const noexcept { return m_Transport.IsOpen(); }
     Client &Transport() noexcept { return m_Transport; }
     const Client &Transport() const noexcept { return m_Transport; }
 
-    [[nodiscard]] int Start(const Handlers &handlers, const char *ownerId = nullptr) noexcept { return StartImpl(handlers, ownerId); }
-    template<class Token, ::BML::Imc::EnableContextHandle<Token> = 0>
-    [[nodiscard]] int Start(const Handlers &handlers, Token token) noexcept { return StartImpl(handlers, token); }
-    [[nodiscard]] int Start(const Handlers &handlers, const ::BML::Context &ctx) noexcept { return StartImpl(handlers, ctx); }
-private:
-    template<class Owner>
-    int StartImpl(const Handlers &handlers, const Owner &owner) noexcept {
+    [[nodiscard]] int Start(const Handlers &handlers, BML_ModContextHandle token) noexcept { return Start(handlers, ::BML::Context(token)); }
+    [[nodiscard]] int Start(const Handlers &handlers, const ::BML::Context &ctx) noexcept {
         if (IsOpen()) return BML_ERROR_ALREADY_EXISTS;
         if (!(handlers.Arrays || handlers.Entity || handlers.State || handlers.Write)) return BML_ERROR_INVALID_PARAMETER;
         if (handlers.Execution != BML_IMC_EXECUTION_GAME_THREAD && handlers.Execution != BML_IMC_EXECUTION_CALLER_THREAD) return BML_ERROR_INVALID_PARAMETER;
-        int status = m_Transport.Open(owner);
+        int status = m_Transport.Open(ctx);
         if (status == BML_OK && handlers.Arrays) status = RegisterArrays(handlers.Arrays, handlers.Userdata, handlers.Execution);
         if (status == BML_OK && handlers.Entity) status = RegisterEntity(handlers.Entity, handlers.Userdata, handlers.Execution);
         if (status == BML_OK && handlers.State) status = RegisterState(handlers.State, handlers.Userdata, handlers.Execution);
@@ -356,7 +349,6 @@ private:
         return cleanupStatus == BML_OK || cleanupStatus == BML_ERROR_INVALID_HANDLE ? status : cleanupStatus;
     }
 
-public:
     [[nodiscard]] int RegisterArrays(ArraysHandler handler, void *userdata = nullptr, BML_ImcExecution execution = BML_IMC_EXECUTION_GAME_THREAD) noexcept {
         return ::BML::Imc::RegisterRpc<ArraysBinding>(m_Transport.Handle(), m_Transport.ArraysRpcId(), m_Arrays, handler, userdata, execution,
                                       BML_IMC_INVALID_ID, m_Transport.ArrayStatePayloadType());

@@ -1,24 +1,42 @@
-#include "BML/Imc.h"
-
 #include "Imc/ImcRuntime.h"
 #include "Loader/ModContext.h"
 
-#include <intrin.h>
 #include <new>
-#include <string>
+#include <type_traits>
 
 namespace {
 
-BML::ImcRuntime *CurrentRuntime() noexcept {
-    ModContextLease context;
-    return context ? &context->GetImcRuntime() : nullptr;
+using Runtime = BML::ImcRuntime;
+
+// Borrow the runtime for the whole call, including any inline callbacks.
+// Response writers operate on the buffer supplied to the handler.
+template <auto Operation, class... Args>
+int BML_CDECL Invoke(Args... args) noexcept {
+    try {
+        ModContextLease host;
+        if constexpr (std::is_member_function_pointer_v<decltype(Operation)>)
+            return host ? (host->GetImcRuntime().*Operation)(args...) : BML_ERROR_FROZEN;
+        else
+            return Operation(args...);
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
 }
 
-template <typename Function>
-int GuardImc(Function &&function) noexcept {
+int BML_CDECL OpenImcClient(BML_ModContextHandle token, BML_ImcClient *out) {
+    if (!out)
+        return BML_ERROR_INVALID_PARAMETER;
+    *out = nullptr;
     try {
-        ModContextLease context;
-        return function();
+        ModContextLease host;
+        if (!host || !host->AreModsLoaded())
+            return BML_ERROR_FROZEN;
+        if (!host->IsMainThread())
+            return BML_ERROR_WRONG_THREAD;
+        const auto *owner = host->FindContextOwner(token);
+        return owner ? host->GetImcRuntime().OpenClient(*owner, out) : BML_ERROR_INVALID_HANDLE;
     } catch (const std::bad_alloc &) {
         return BML_ERROR_OUT_OF_MEMORY;
     } catch (...) {
@@ -28,216 +46,31 @@ int GuardImc(Function &&function) noexcept {
 
 } // namespace
 
-BML_EXPORT int BML_CDECL BML_Imc_OpenClient(const char *ownerId,
-                                             BML_ImcClient *outClient) {
-    const void *callerReturnAddress = _ReturnAddress();
-    return GuardImc([&, callerReturnAddress] {
-        if (!outClient)
-            return BML_ERROR_INVALID_PARAMETER;
-        *outClient = nullptr;
-        ModContextLease context;
-        if (!context)
-            return BML_ERROR_FROZEN;
-        const std::string resolved = context->GetNativeImcOwnerId(
-            callerReturnAddress, ownerId);
-        if (resolved.empty() || (ownerId && resolved != ownerId))
-            return BML_ERROR_ACCESS_DENIED;
-        return context->GetImcRuntime().OpenClient(resolved, outClient);
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_CloseClient(BML_ImcClient client) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->CloseClient(client) : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_GetRpcId(BML_ImcClient client, const char *name,
-                                           BML_ImcRpcId *outId) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->GetRpcId(client, name, outId) : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_GetTopicId(BML_ImcClient client, const char *name,
-                                             BML_ImcTopicId *outId) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->GetTopicId(client, name, outId) : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_GetPayloadTypeId(
-    BML_ImcClient client, const char *name, BML_ImcPayloadTypeId *outId) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->GetPayloadTypeId(client, name, outId) : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_IsRpcAvailable(
-    BML_ImcClient client, BML_ImcRpcId rpcId, int *outAvailable) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->IsRpcAvailable(client, rpcId, outAvailable)
-                       : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_RegisterRpc(
-    BML_ImcClient client, BML_ImcRpcId rpcId,
-    const BML_ImcRpcRegistrationOptions *options, BML_ImcRpcHandler handler,
-    void *userdata) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->RegisterRpc(client, rpcId, options, handler, userdata)
-                       : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_UnregisterRpc(BML_ImcClient client,
-                                                BML_ImcRpcId rpcId) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->UnregisterRpc(client, rpcId) : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_CallRpc(
-    BML_ImcClient client, BML_ImcRpcId rpcId, const BML_ImcMessage *request,
-    const BML_ImcCallOptions *options, BML_ImcFuture *outFuture) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->CallRpc(client, rpcId, request, options, outFuture)
-                       : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_ResponseReserve(
-    BML_ImcResponse *response, size_t size, void **outData) {
-    return GuardImc([&] { return BML::ImcRuntime::ResponseReserve(response, size, outData); });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_ResponseCommit(
-    BML_ImcResponse *response, size_t size, BML_ImcPayloadTypeId payloadType) {
-    return GuardImc([&] { return BML::ImcRuntime::ResponseCommit(response, size, payloadType); });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_ResponseWrite(
-    BML_ImcResponse *response, const void *data, size_t size,
-    BML_ImcPayloadTypeId payloadType) {
-    return GuardImc([&] { return BML::ImcRuntime::ResponseWrite(response, data, size, payloadType); });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_FutureGetState(
-    BML_ImcFuture future, BML_ImcFutureState *outState) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->FutureGetState(future, outState) : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_FutureAwait(BML_ImcFuture future,
-                                              uint32_t timeoutMs) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->FutureAwait(future, timeoutMs) : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_FutureCancel(BML_ImcFuture future) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->FutureCancel(future) : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_FutureGetResult(
-    BML_ImcFuture future, BML_ImcMessage *outMessage) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->FutureGetResult(future, outMessage) : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_FutureGetError(BML_ImcFuture future,
-                                                 int *outError) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->FutureGetError(future, outError) : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_FutureOnComplete(
-    BML_ImcClient client, BML_ImcFuture future,
-    BML_ImcFutureCallback callback, void *userdata) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->FutureOnComplete(client, future, callback, userdata)
-                       : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_FutureRelease(BML_ImcFuture future) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->FutureRelease(future) : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_Subscribe(
-    BML_ImcClient client, BML_ImcTopicId topicId,
-    const BML_ImcSubscribeOptions *options, BML_ImcTopicHandler handler,
-    void *userdata, BML_ImcSubscription *outSubscription) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->Subscribe(client, topicId, options, handler, userdata,
-                                            outSubscription)
-                       : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_Unsubscribe(
-    BML_ImcClient client, BML_ImcSubscription subscription) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->Unsubscribe(client, subscription) : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_GetSubscriptionDroppedCount(
-    BML_ImcClient client, BML_ImcSubscription subscription,
-    uint64_t *outCount) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->GetSubscriptionDroppedCount(client, subscription, outCount)
-                       : BML_ERROR_FROZEN;
-    });
-}
-BML_EXPORT int BML_CDECL BML_Imc_Publish(
-    BML_ImcClient client, BML_ImcTopicId topicId,
-    const BML_ImcMessage *message, size_t *outDelivered) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->Publish(client, topicId, message, outDelivered)
-                       : BML_ERROR_FROZEN;
-    });
-}
-
-BML_EXPORT int BML_CDECL BML_Imc_GetTopicSubscriberCount(
-    BML_ImcClient client, BML_ImcTopicId topicId, size_t *outCount) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->GetTopicSubscriberCount(client, topicId, outCount)
-                       : BML_ERROR_FROZEN;
-    });
-}
-BML_EXPORT int BML_CDECL BML_Imc_GetStats(BML_ImcClient client,
-                                           BML_ImcStats *outStats) {
-    return GuardImc([&] {
-        auto *runtime = CurrentRuntime();
-        return runtime ? runtime->GetStats(client, outStats) : BML_ERROR_FROZEN;
-    });
-}
+const BML_Imc BML::ImcInterface = {
+    BML_IFACE_HEADER(BML_Imc, BML_IMC_INTERFACE_ID, BML_IMC_INTERFACE_MAJOR, BML_IMC_INTERFACE_MINOR),
+    OpenImcClient,
+    Invoke<&Runtime::CloseClient>,
+    Invoke<&Runtime::GetRpcId>,
+    Invoke<&Runtime::GetTopicId>,
+    Invoke<&Runtime::GetPayloadTypeId>,
+    Invoke<&Runtime::IsRpcAvailable>,
+    Invoke<&Runtime::RegisterRpc>,
+    Invoke<&Runtime::UnregisterRpc>,
+    Invoke<&Runtime::CallRpc>,
+    Invoke<&Runtime::ResponseReserve>,
+    Invoke<&Runtime::ResponseCommit>,
+    Invoke<&Runtime::ResponseWrite>,
+    Invoke<&Runtime::FutureGetState>,
+    Invoke<&Runtime::FutureAwait>,
+    Invoke<&Runtime::FutureCancel>,
+    Invoke<&Runtime::FutureGetResult>,
+    Invoke<&Runtime::FutureGetError>,
+    Invoke<&Runtime::FutureOnComplete>,
+    Invoke<&Runtime::FutureRelease>,
+    Invoke<&Runtime::Subscribe>,
+    Invoke<&Runtime::Unsubscribe>,
+    Invoke<&Runtime::GetSubscriptionDroppedCount>,
+    Invoke<&Runtime::Publish>,
+    Invoke<&Runtime::GetTopicSubscriberCount>,
+    Invoke<&Runtime::GetStats>,
+};

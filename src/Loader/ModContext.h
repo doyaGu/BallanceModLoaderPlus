@@ -150,9 +150,6 @@ public:
     std::uint64_t GetModGeneration(const IMod *mod) const;
     std::uint64_t GetModRegistryRevision() const;
     IMod *FindMod(const char *id) const override;
-    std::string GetNativeImcOwnerId(
-        const void *callerAddress,
-        const char *requestedOwnerId = nullptr) const;
     std::string GetNativeModOwnerId(
         const void *callerAddress,
         const char *requestedOwnerId = nullptr) const;

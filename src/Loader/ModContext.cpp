@@ -1075,9 +1075,6 @@ IMod *ModContext::GetMod(int index) { return m_Loader.GetMod(index); }
 std::uint64_t ModContext::GetModGeneration(const IMod *mod) const { return m_Loader.GetModGeneration(mod); }
 std::uint64_t ModContext::GetModRegistryRevision() const { return m_Loader.GetModRegistryRevision(); }
 IMod *ModContext::FindMod(const char *id) const { return m_Loader.FindMod(id); }
-std::string ModContext::GetNativeImcOwnerId(const void *callerAddress, const char *ownerId) const {
-    return m_Loader.GetNativeImcOwnerId(callerAddress, ownerId);
-}
 std::string ModContext::GetNativeModOwnerId(const void *callerAddress, const char *ownerId) const {
     return m_Loader.GetNativeModOwnerId(callerAddress, ownerId);
 }
