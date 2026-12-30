@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <memory>
 #include <string>
-#include <vector>
 
 #include "CKAll.h"
 #include "ScriptDiagnostic.h"
@@ -17,6 +16,7 @@ namespace BML {
 class HookContext;
 class ScriptBehaviorService;
 class ScriptHookBlockServiceState;
+struct ScriptHookBlockEntry;
 class ScriptMod;
 class ScriptModContextView;
 
@@ -46,9 +46,7 @@ private:
 
 class ScriptHookBlockRef {
 public:
-    ScriptHookBlockRef(std::weak_ptr<ScriptHookBlockServiceState> state,
-                       unsigned int id,
-                       unsigned int generation);
+    explicit ScriptHookBlockRef(const std::shared_ptr<ScriptHookBlockEntry> &entry) : m_Entry(entry) {}
 
     void AddRef();
     void Release();
@@ -67,14 +65,12 @@ public:
 
 private:
     int m_RefCount = 1;
-    std::weak_ptr<ScriptHookBlockServiceState> m_State;
-    unsigned int m_Id = 0;
-    unsigned int m_Generation = 0;
+    std::shared_ptr<ScriptHookBlockEntry> Resolve() const;
+    std::weak_ptr<ScriptHookBlockEntry> m_Entry;
 };
 
 class ScriptHookBlockService {
 public:
-    ScriptHookBlockService();
     ~ScriptHookBlockService();
 
     // Close patches before the script releases its Behavior owner.
@@ -110,7 +106,6 @@ public:
 
 private:
     std::shared_ptr<ScriptHookBlockServiceState> m_State;
-    std::vector<std::shared_ptr<ScriptHookBlockServiceState>> m_RetiredStates;
 };
 
 } // namespace BML

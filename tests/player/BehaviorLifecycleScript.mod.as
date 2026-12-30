@@ -6,6 +6,7 @@
          bml="0.3.15"]
 class LifecyclePlayerTest {
     BML::HookBlockRef@ hook;
+    BML::HookBlockRef@ previous;
     BML::ObjectRef createdBlock;
     BML::HookBlockEvent savedEvent;
     string faultMode = "None";
@@ -36,6 +37,11 @@ class LifecyclePlayerTest {
       if (!savedEvent.IsValid || !savedEvent.ActivateOutput(0) || savedEvent.ActivateOutput(1))
         throw("HookBlock event frame");
       const bool uninstalled = hook !is null && hook.Uninstall();
+      if (!uninstalled || !hook.Uninstall() || hook.IsValid || hook.IsInstalled ||
+          hook.SetEnabled(true) || hook.SetAutoActivateOutputs(false) ||
+          hook.BorrowBlock() !is null || hook.BorrowOwnerScript() !is null ||
+          hook.BlockId != 0 || hook.Name != "")
+        throw("retiring HookBlock reference");
       ctx.LogInfo("ScriptHookRetirement callback=1 uninstall=" +
                   (uninstalled ? "true" : "false"));
 
@@ -71,6 +77,15 @@ class LifecyclePlayerTest {
           return;
         }
         if (hits == 0) return;
+        if (previous is null) {
+          @previous = ctx.CreateHookBlock(owner, BML::HookBlockCallback(this.OnHook));
+          if (previous is null || !previous.IsValid || previous.IsInstalled ||
+              !previous.SetEnabled(false) || previous.Enabled ||
+              !previous.SetAutoActivateOutputs(false) || previous.AutoActivateOutputs ||
+              !previous.Uninstall() || previous.IsValid)
+            throw("standalone HookBlock lifetime");
+          return;
+        }
         if (patch.Close() != 0 || patch.IsValid() || marker.IsValid())
           throw("retire Behavior patch");
         ctx.LogInfo("Behavior script callbacks: status=pass hook=" + hits);
@@ -79,6 +94,9 @@ class LifecyclePlayerTest {
         @hook = ctx.InsertHookBlockAfter(
             owner, source, callback, "__BML_ScriptHook_Inserted", 0, -1);
         if (hook !is null) {
+          if (!hook.IsValid || !hook.IsInstalled || !hook.Enabled || !hook.AutoActivateOutputs ||
+              previous.SetEnabled(true) || previous.BorrowBlock() !is null)
+            throw("replacement HookBlock identity");
           if (faultMode == "Manual") hook.AutoActivateOutputs = false;
           createdBlock = ctx.Reference(hook.BorrowBlock());
           BML::ObjectRef copy;
@@ -102,6 +120,8 @@ class LifecyclePlayerTest {
         if (savedEvent.IsValid || savedEvent.BorrowBlock() !is null || savedEvent.ActivateOutput(0))
           throw("stale HookBlock event");
         if (createdBlock.IsValid()) return;
+        if (previous.IsValid || previous.Uninstall() || hook.Uninstall())
+          throw("expired HookBlock reference");
         uint staleId;
         if (ctx.Resolve(createdBlock, staleId) == 0)
           throw("stale Behavior object");
