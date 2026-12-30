@@ -102,6 +102,8 @@ set(BML_PUBLIC_HEADERS
         ${BML_INCLUDE_DIR}/BML/DataShare.h
         ${BML_INCLUDE_DIR}/BML/DataShare.hpp
         ${BML_INCLUDE_DIR}/BML/Types.h
+        ${BML_INCLUDE_DIR}/BML/Context.h
+        ${BML_INCLUDE_DIR}/BML/Context.hpp
         ${BML_INCLUDE_DIR}/BML/Imc.h
         ${BML_INCLUDE_DIR}/BML/ImcWire.hpp
         ${BML_INCLUDE_DIR}/BML/Imc.hpp
