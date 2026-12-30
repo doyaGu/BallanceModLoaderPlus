@@ -5,6 +5,17 @@
 typedef char ObjectRefMustBeThreeWords[(sizeof(BML_ObjectRef) == sizeof(uint32_t) * 3u) ? 1 : -1];
 typedef char Mat4MustBeSixteenFloats[(sizeof(BML_Mat4) == sizeof(float) * 16u) ? 1 : -1];
 
+typedef char ImcTableLayout[(sizeof(BML_Imc) == sizeof(BML_InterfaceHeader) + 25 * sizeof(void *)) ? 1 : -1];
+
+int bml_imc_open(BML_ModContextHandle ctx, BML_ImcClient *client) {
+    const void *table = NULL;
+    int status = BML_GetInterface(BML_IMC_INTERFACE_ID, BML_IMC_INTERFACE_MAJOR, &table);
+    const BML_Imc *imc = (const BML_Imc *)table;
+    if (status != BML_OK) return status;
+    if (!BML_IFACE_HAS(imc, BML_Imc, OpenClient)) return BML_ERROR_VERSION_MISMATCH;
+    return imc->OpenClient(ctx, client);
+}
+
 #if UINTPTR_MAX == UINT32_MAX
 typedef char MessagePrefixMustBe40Bytes[(BML_IMC_MESSAGE_1_0_SIZE == 40u) ? 1 : -1];
 typedef char RpcOptionsPrefixMustBe12Bytes[(BML_IMC_RPC_REGISTRATION_OPTIONS_1_0_SIZE == 12u) ? 1 : -1];

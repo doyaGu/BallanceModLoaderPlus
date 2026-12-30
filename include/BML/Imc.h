@@ -79,7 +79,7 @@
 #ifndef BML_IMC_H
 #define BML_IMC_H
 
-#include "BML/Defines.h"
+#include "BML/Context.h"
 
 BML_BEGIN_CDECLS
 
@@ -287,6 +287,59 @@ BML_EXPORT int BML_CDECL BML_Imc_GetTopicSubscriberCount(
 
 BML_EXPORT int BML_CDECL BML_Imc_GetStats(BML_ImcClient client,
                                            BML_ImcStats *outStats);
+
+// Context-based clients use the current Mod generation. Acquire on the game thread.
+// Both entry points share all IDs, registrations, queues and handle lifetimes.
+#define BML_IMC_MESSAGE_SIZE BML_IMC_MESSAGE_1_0_SIZE
+#define BML_IMC_RPC_REGISTRATION_OPTIONS_SIZE BML_IMC_RPC_REGISTRATION_OPTIONS_1_0_SIZE
+#define BML_IMC_CALL_OPTIONS_SIZE BML_IMC_CALL_OPTIONS_1_0_SIZE
+#define BML_IMC_SUBSCRIBE_OPTIONS_SIZE BML_IMC_SUBSCRIBE_OPTIONS_1_0_SIZE
+#define BML_IMC_STATS_SIZE BML_IMC_STATS_1_0_SIZE
+
+#define BML_IMC_INTERFACE_ID "bml.imc"
+#define BML_IMC_INTERFACE_MAJOR 1u
+#define BML_IMC_INTERFACE_MINOR 0u
+#define BML_IMC_INTERFACE_SIZE sizeof(BML_Imc)
+
+typedef struct BML_Imc {
+    BML_InterfaceHeader Header;
+    int (BML_CDECL *OpenClient)(BML_ModContextHandle ctx, BML_ImcClient *outClient);
+    int (BML_CDECL *CloseClient)(BML_ImcClient client);
+    int (BML_CDECL *GetRpcId)(BML_ImcClient client, const char *name, BML_ImcRpcId *outId);
+    int (BML_CDECL *GetTopicId)(BML_ImcClient client, const char *name, BML_ImcTopicId *outId);
+    int (BML_CDECL *GetPayloadTypeId)(BML_ImcClient client, const char *name,
+        BML_ImcPayloadTypeId *outId);
+    int (BML_CDECL *IsRpcAvailable)(BML_ImcClient client, BML_ImcRpcId rpcId, int *outAvailable);
+    int (BML_CDECL *RegisterRpc)(BML_ImcClient client, BML_ImcRpcId rpcId,
+        const BML_ImcRpcRegistrationOptions *options, BML_ImcRpcHandler handler, void *userdata);
+    int (BML_CDECL *UnregisterRpc)(BML_ImcClient client, BML_ImcRpcId rpcId);
+    int (BML_CDECL *CallRpc)(BML_ImcClient client, BML_ImcRpcId rpcId, const BML_ImcMessage *request,
+        const BML_ImcCallOptions *options, BML_ImcFuture *outFuture);
+    int (BML_CDECL *ResponseReserve)(BML_ImcResponse *response, size_t size, void **outData);
+    int (BML_CDECL *ResponseCommit)(BML_ImcResponse *response, size_t size,
+        BML_ImcPayloadTypeId payloadType);
+    int (BML_CDECL *ResponseWrite)(BML_ImcResponse *response, const void *data, size_t size,
+        BML_ImcPayloadTypeId payloadType);
+    int (BML_CDECL *FutureGetState)(BML_ImcFuture future, BML_ImcFutureState *outState);
+    int (BML_CDECL *FutureAwait)(BML_ImcFuture future, uint32_t timeoutMs);
+    int (BML_CDECL *FutureCancel)(BML_ImcFuture future);
+    int (BML_CDECL *FutureGetResult)(BML_ImcFuture future, BML_ImcMessage *outMessage);
+    int (BML_CDECL *FutureGetError)(BML_ImcFuture future, int *outError);
+    int (BML_CDECL *FutureOnComplete)(BML_ImcClient client, BML_ImcFuture future,
+        BML_ImcFutureCallback callback, void *userdata);
+    int (BML_CDECL *FutureRelease)(BML_ImcFuture future);
+    int (BML_CDECL *Subscribe)(BML_ImcClient client, BML_ImcTopicId topicId,
+        const BML_ImcSubscribeOptions *options, BML_ImcTopicHandler handler, void *userdata,
+        BML_ImcSubscription *outSubscription);
+    int (BML_CDECL *Unsubscribe)(BML_ImcClient client, BML_ImcSubscription subscription);
+    int (BML_CDECL *GetSubscriptionDroppedCount)(BML_ImcClient client, BML_ImcSubscription subscription,
+        uint64_t *outCount);
+    int (BML_CDECL *Publish)(BML_ImcClient client, BML_ImcTopicId topicId,
+        const BML_ImcMessage *message, size_t *outDelivered);
+    int (BML_CDECL *GetTopicSubscriberCount)(BML_ImcClient client, BML_ImcTopicId topicId,
+        size_t *outCount);
+    int (BML_CDECL *GetStats)(BML_ImcClient client, BML_ImcStats *outStats);
+} BML_Imc;
 
 #pragma pack(pop)
 

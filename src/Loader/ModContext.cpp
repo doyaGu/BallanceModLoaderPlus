@@ -491,13 +491,13 @@ uint64_t ModContext::BehaviorOwner(const std::string &id) {
     return it->second;
 }
 
-bool ModContext::HasBehaviorOwner(uint64_t token) const noexcept {
+const std::string *ModContext::FindContextOwner(uint64_t token) const noexcept {
     if (!token)
-        return false;
+        return nullptr;
     for (const auto &[id, current] : m_BehaviorOwners)
         if (token == current)
-            return true;
-    return false;
+            return &id;
+    return nullptr;
 }
 
 bool ModContext::RetireBehaviorOwner(IMod *mod) noexcept {

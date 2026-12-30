@@ -325,7 +325,8 @@ public:
     bool IsLoaderOwnerActive() const noexcept { return m_LoaderToken != 0; }
     uint64_t BehaviorOwner(IMod *mod);
     uint64_t BehaviorOwner(const std::string &id);
-    bool HasBehaviorOwner(uint64_t token) const noexcept;
+    const std::string *FindContextOwner(uint64_t token) const noexcept;
+    bool HasBehaviorOwner(uint64_t token) const noexcept { return FindContextOwner(token) != nullptr; }
     bool RetireBehaviorOwner(IMod *mod) noexcept;
     BML::GameFontCatalog &GetGameFonts() noexcept { return m_GameFonts; }
     const BML::GameFontCatalog &GetGameFonts() const noexcept { return m_GameFonts; }

@@ -5,6 +5,7 @@
 // base Mods may add provider-owned instances to the registry below. The rules
 // for changing either kind after it ships are in Interface.h.
 #include "BML/Gameplay.h"
+#include "BML/Imc.h"
 #include "BML/Behavior.h"
 #include "BML/Interface.h"
 #include "BML/ModMenu.h"
@@ -488,7 +489,56 @@ const BML_BehaviorContextInterface kBehaviorContext = {
     }
 };
 
+int BML_CDECL OpenImcClient(BML_ModContextHandle token, BML_ImcClient *out) {
+    if (!out)
+        return BML_ERROR_INVALID_PARAMETER;
+    *out = nullptr;
+    try {
+        ModContextLease host;
+        if (!host || !host->AreModsLoaded())
+            return BML_ERROR_FROZEN;
+        if (!host->IsMainThread())
+            return BML_ERROR_WRONG_THREAD;
+        const auto *owner = host->FindContextOwner(token);
+        return owner ? host->GetImcRuntime().OpenClient(*owner, out) : BML_ERROR_INVALID_HANDLE;
+    } catch (const std::bad_alloc &) {
+        return BML_ERROR_OUT_OF_MEMORY;
+    } catch (...) {
+        return BML_ERROR_FAIL;
+    }
+}
+
+const BML_Imc kImc = {
+    BML_IFACE_HEADER(BML_Imc, BML_IMC_INTERFACE_ID, BML_IMC_INTERFACE_MAJOR, BML_IMC_INTERFACE_MINOR),
+    OpenImcClient,
+    BML_Imc_CloseClient,
+    BML_Imc_GetRpcId,
+    BML_Imc_GetTopicId,
+    BML_Imc_GetPayloadTypeId,
+    BML_Imc_IsRpcAvailable,
+    BML_Imc_RegisterRpc,
+    BML_Imc_UnregisterRpc,
+    BML_Imc_CallRpc,
+    BML_Imc_ResponseReserve,
+    BML_Imc_ResponseCommit,
+    BML_Imc_ResponseWrite,
+    BML_Imc_FutureGetState,
+    BML_Imc_FutureAwait,
+    BML_Imc_FutureCancel,
+    BML_Imc_FutureGetResult,
+    BML_Imc_FutureGetError,
+    BML_Imc_FutureOnComplete,
+    BML_Imc_FutureRelease,
+    BML_Imc_Subscribe,
+    BML_Imc_Unsubscribe,
+    BML_Imc_GetSubscriptionDroppedCount,
+    BML_Imc_Publish,
+    BML_Imc_GetTopicSubscriberCount,
+    BML_Imc_GetStats,
+};
+
 const InterfaceEntry kInterfaces[] = {
+    {BML_IMC_INTERFACE_ID, BML_IMC_INTERFACE_MAJOR, &kImc},
     {BML_BEHAVIOR_INTERFACE_ID, BML_BEHAVIOR_INTERFACE_MAJOR,
      &BML::BehaviorRuntime::Calls()},
     {BML_BEHAVIOR_CONTEXT_ID, BML_BEHAVIOR_CONTEXT_MAJOR, &kBehaviorContext},

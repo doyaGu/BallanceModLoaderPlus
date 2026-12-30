@@ -1021,6 +1021,48 @@ TEST_F(ImcRuntimeTest, UnsubscribeCompletesAfterReentrantTopicCallback) {
     EXPECT_EQ(delivered, 0u);
 }
 
+TEST_F(ImcRuntimeTest, CloseAndOwnerCleanupWaitForAnInFlightProviderThenPermitReuse) {
+    BML_ImcRpcId rpc = 0;
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/retire", &rpc), BML_OK);
+    struct Barrier {
+        std::promise<void> Entered;
+        std::promise<void> Resume;
+    } barrier;
+    BML_ImcRpcRegistrationOptions options = BML_IMC_RPC_REGISTRATION_OPTIONS_INIT;
+    options.Execution = BML_IMC_EXECUTION_CALLER_THREAD;
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, &options,
+        [](BML_ImcRpcId, const BML_ImcMessage *, BML_ImcResponse *, void *user) {
+            auto &barrier = *static_cast<Barrier *>(user);
+            barrier.Entered.set_value();
+            barrier.Resume.get_future().wait();
+            return BML_OK;
+        }, &barrier), BML_OK);
+
+    BML_ImcFuture future = nullptr;
+    auto call = std::async(std::launch::async, [&] {
+        return m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &future);
+    });
+    auto entered = barrier.Entered.get_future().wait_for(std::chrono::seconds(5));
+    if (entered != std::future_status::ready) {
+        barrier.Resume.set_value();
+        FAIL() << "Provider never entered";
+    }
+    auto close = std::async(std::launch::async, [&] { return m_Runtime.CloseClient(m_Provider); });
+    auto cleanup = std::async(std::launch::async, [&] { m_Runtime.CleanupOwner("test.provider"); });
+    EXPECT_EQ(close.wait_for(std::chrono::milliseconds(20)), std::future_status::timeout);
+    EXPECT_EQ(cleanup.wait_for(std::chrono::milliseconds(20)), std::future_status::timeout);
+    barrier.Resume.set_value();
+    EXPECT_EQ(call.get(), BML_OK);
+    cleanup.get();
+    const int status = close.get();
+    EXPECT_TRUE(status == BML_OK || status == BML_ERROR_INVALID_HANDLE);
+    EXPECT_EQ(m_Runtime.FutureAwait(future, 0), BML_OK);
+    EXPECT_EQ(m_Runtime.FutureRelease(future), BML_OK);
+    EXPECT_EQ(m_Runtime.CloseClient(m_Provider), BML_ERROR_INVALID_HANDLE);
+    ASSERT_EQ(m_Runtime.OpenClient("test.provider", &m_Provider), BML_OK);
+    EXPECT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, EchoRpc, nullptr), BML_OK);
+}
+
 TEST_F(ImcRuntimeTest, UnregisterWaitsForConcurrentCallerThreadRpc) {
     BML_ImcRpcId rpc = 0;
     ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "sample/v1/rpc/blocking", &rpc), BML_OK);

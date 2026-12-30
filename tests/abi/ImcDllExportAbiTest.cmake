@@ -17,10 +17,30 @@ endif()
 
 foreach(required_export
         BML_Imc_OpenClient
+        BML_Imc_CloseClient
+        BML_Imc_GetRpcId
+        BML_Imc_GetTopicId
+        BML_Imc_GetPayloadTypeId
         BML_Imc_IsRpcAvailable
+        BML_Imc_RegisterRpc
+        BML_Imc_UnregisterRpc
         BML_Imc_CallRpc
+        BML_Imc_ResponseReserve
+        BML_Imc_ResponseCommit
+        BML_Imc_ResponseWrite
+        BML_Imc_FutureGetState
+        BML_Imc_FutureAwait
+        BML_Imc_FutureCancel
+        BML_Imc_FutureGetResult
+        BML_Imc_FutureGetError
+        BML_Imc_FutureOnComplete
+        BML_Imc_FutureRelease
         BML_Imc_Subscribe
-        BML_Imc_Publish)
+        BML_Imc_Unsubscribe
+        BML_Imc_GetSubscriptionDroppedCount
+        BML_Imc_Publish
+        BML_Imc_GetTopicSubscriberCount
+        BML_Imc_GetStats)
     string(FIND "${exports}" "${required_export}" required_export_index)
     if(required_export_index EQUAL -1)
         message(FATAL_ERROR "Missing required C IMC export: ${required_export}")

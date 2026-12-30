@@ -150,6 +150,7 @@ set(public_facade_probe [=[
 #include <BML/Behavior.hpp>
 #include <BML/BB/Logics.hpp>
 #include <BML/Command.hpp>
+#include <BML/Imc.hpp>
 #include <BML/DataShare.hpp>
 #include <BML/Interface.hpp>
 #include <BML/ModMenu.hpp>
@@ -215,6 +216,10 @@ static_assert(!std::is_move_constructible_v<InstalledPage>);
 
 [[maybe_unused]] void CompileBehaviorAuthoringSurface(IMod &mod) {
     BML::Context context(&mod);
+    const auto *imc = BML::FindInterface<BML_Imc>(BML_IMC_INTERFACE_ID, BML_IMC_INTERFACE_MAJOR);
+    BML_ImcClient client = nullptr;
+    if (imc && imc->OpenClient(context.Handle(), &client) == BML_OK)
+        (void) BML_Imc_CloseClient(client);
     const auto service = context.Behavior();
     auto block = BML::Block({0x12345678u, 0x9abcdef0u}).Pin("Value", 2.0f);
     (void) service.Validate(block);
