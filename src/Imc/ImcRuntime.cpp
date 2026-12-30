@@ -598,7 +598,8 @@ struct ImcRuntime::State {
     }
 
     void ScheduleCallbackLocked(BML_ImcFuture_T *future) {
-        if (!future->Callback || future->CallbackQueued)
+        if (!future->Callback || future->CallbackQueued ||
+            !future->PublicReference.load(std::memory_order_acquire))
             return;
         auto *item = CompletionPool.Construct();
         if (!item)
@@ -1519,7 +1520,10 @@ void ImcRuntime::Pump(size_t rpcBudget, size_t messageBudgetPerSubscription,
             if (m_State->InvocationGate)
                 invocation.emplace(m_State->InvocationGate->LockCall());
             auto operation = m_State->LockOperation();
-            if (completion->Owner->Active.load(std::memory_order_acquire))
+            // The queue pins private storage only. This final read competes
+            // with FutureRelease without holding a lock across user code.
+            if (completion->Owner->Active.load(std::memory_order_acquire) &&
+                completion->Future->PublicReference.load(std::memory_order_acquire))
                 completion->Callback(completion->Future->Handle, completion->Userdata);
         } catch (...) {
         }

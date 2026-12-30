@@ -470,6 +470,64 @@ TEST_F(ImcRuntimeTest, CompletionCallbacksRunFromPump) {
     EXPECT_EQ(m_Runtime.FutureRelease(future), BML_OK);
 }
 
+TEST_F(ImcRuntimeTest, ReleasedFuturesNeverDispatchPendingCompletions) {
+    BML_ImcRpcId rpc{};
+    std::atomic<int> calls{0};
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "release", &rpc), BML_OK);
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, CountingRpc, &calls), BML_OK);
+    enum Scenario { Pending, AlreadyQueued, Cancelled, Retained };
+    for (auto scenario : {Pending, AlreadyQueued, Cancelled, Retained}) {
+        SCOPED_TRACE(scenario);
+        CompletionObservation observed;
+        BML_ImcFuture future{};
+        ASSERT_EQ(std::async(std::launch::async, [&] {
+            return m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &future);
+        }).get(), BML_OK);
+        ASSERT_EQ(m_Runtime.FutureOnComplete(m_Consumer, future, CountCompletion, &observed), BML_OK);
+        if (scenario == AlreadyQueued)
+            m_Runtime.Pump(1, 0, 0);
+        if (scenario == Cancelled)
+            ASSERT_EQ(m_Runtime.FutureCancel(future), BML_OK);
+        if (scenario != Retained)
+            ASSERT_EQ(m_Runtime.FutureRelease(future), BML_OK);
+        m_Runtime.Pump();
+        EXPECT_EQ(observed.Calls.load(), scenario == Retained ? 1 : 0);
+        if (scenario == Retained) {
+            EXPECT_EQ(observed.Future, future);
+            EXPECT_EQ(m_Runtime.FutureAwait(future, 0), BML_OK);
+            EXPECT_EQ(m_Runtime.FutureRelease(future), BML_OK);
+        }
+        EXPECT_EQ(m_Runtime.FutureRelease(future), BML_ERROR_INVALID_HANDLE);
+    }
+    // Releasing observation does not cancel the actual work.
+    EXPECT_EQ(calls.load(), 3);
+}
+
+TEST_F(ImcRuntimeTest, CompletionCanFinishDuringConcurrentFutureRelease) {
+    BML_ImcRpcId rpc{};
+    std::atomic<int> calls{0};
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Provider, "in-flight", &rpc), BML_OK);
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, CountingRpc, &calls), BML_OK);
+    BML_ImcFuture future{};
+    ASSERT_EQ(m_Runtime.CallRpc(m_Consumer, rpc, nullptr, nullptr, &future), BML_OK);
+    struct Data {
+        BML::ImcRuntime *Runtime;
+        bool Finished = false;
+    } data{&m_Runtime};
+    ASSERT_EQ(m_Runtime.FutureOnComplete(m_Consumer, future,
+        [](BML_ImcFuture handle, void *userdata) {
+            auto &data = *static_cast<Data *>(userdata);
+            EXPECT_EQ(data.Runtime->FutureAwait(handle, 0), BML_OK);
+            EXPECT_EQ(std::async(std::launch::async, [&] {
+                return data.Runtime->FutureRelease(handle);
+            }).get(), BML_OK);
+            data.Finished = true;
+        }, &data), BML_OK);
+    m_Runtime.Pump();
+    EXPECT_TRUE(data.Finished);
+    EXPECT_EQ(m_Runtime.FutureAwait(future, 0), BML_ERROR_INVALID_HANDLE);
+}
+
 TEST_F(ImcRuntimeTest, PumpBoundsSelfReplenishingCompletionCallbacks) {
     BML_ImcRpcId rpc = BML_IMC_INVALID_ID;
     ASSERT_EQ(m_Runtime.GetRpcId(m_Provider,

@@ -254,6 +254,8 @@ typedef struct BML_Imc {
     int (BML_CDECL *FutureGetError)(BML_ImcFuture future, int *outError);
     int (BML_CDECL *FutureOnComplete)(BML_ImcClient client, BML_ImcFuture future,
         BML_ImcFutureCallback callback, void *userdata);
+    /* Release suppresses unadmitted completions, without cancelling the RPC
+     * or waiting for callbacks already in progress. */
     int (BML_CDECL *FutureRelease)(BML_ImcFuture future);
     int (BML_CDECL *Subscribe)(BML_ImcClient client, BML_ImcTopicId topicId,
         const BML_ImcSubscribeOptions *options, BML_ImcTopicHandler handler, void *userdata,
