@@ -129,6 +129,7 @@ bml_add_player_test(RejectedEntryInspectorTest
 
 bml_add_player_test(BundledModsTest
         BundledModsTest.cpp
+        GameplayInputDriver.cpp
         ${BML_PLAYER_PROBE_SOURCES}
 )
 

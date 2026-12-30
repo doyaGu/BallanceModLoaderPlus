@@ -2,6 +2,7 @@
 #include <BML/UI.h>
 #include <BML/Speedrun.h>
 #include "PlayerProbe.h"
+#include "GameplayInputDriver.h"
 
 namespace {
 using namespace BML::PlayerTest;
@@ -16,7 +17,14 @@ public:
     const char *GetDescription() override { return "Checks bundled Mods in Level 01"; }
     DECLARE_BML_VERSION;
 
-    void OnLoad() override { ProbeReport::Reset(); }
+    void OnLoad() override {
+        ProbeReport::Reset();
+        auto *input = static_cast<CKInputManager *>(m_BML->GetCKContext()->GetManagerByGuid(INPUT_MANAGER_GUID));
+        if (!input || !m_Input.Attach(input))
+            ProbeReport::Fail("input");
+    }
+
+    void OnUnload() override { m_Input.Detach(); }
 
     void OnPostStartMenu() override {
         if (auto *segment = m_BML->FindMod("Segment")) {
@@ -69,11 +77,26 @@ public:
             m_BML->ExecuteCommand("nsp");
             ball->SetName(oldName.data());
             m_BML->ExecuteCommand("sector 2");
-        } else if (m_Frame > 12) {
+        } else if (m_Frame == 45) {
             auto *data = m_BML->GetArrayByName("IngameParameter");
             int sector = 0;
             if (!data || !data->GetElementValue(0, 1, &sector) || sector != 2)
                 return ProbeReport::Fail("sector");
+            // Test config binds Transport to Left. The rejected custom ball must
+            // leave the original wood-ball spawn in sector 1 intact.
+            m_Input.SetEnabled(true);
+            m_Input.SetMask(GameplayKeyLeft);
+        } else if (m_Frame == 47) {
+            m_Input.SetMask(GameplayKeyNone);
+        } else if (m_Frame == 90) {
+            m_Input.SetEnabled(false);
+            auto *data = m_BML->GetArrayByName("IngameParameter");
+            auto *level = m_BML->GetArrayByName("CurrentLevel");
+            auto *ball = level ? level->GetElementObject(0, 1) : nullptr;
+            int sector = 0;
+            if (!data || !data->GetElementValue(0, 1, &sector) || sector != 1 || !ball ||
+                !ball->GetName() || std::strcmp(ball->GetName(), "Ball_Wood"))
+                return ProbeReport::Fail("transport");
             m_BML->EnableCheat(false);
             trail->OnPostResetLevel();
             trail->OnStartLevel();
@@ -126,6 +149,7 @@ private:
                elapsed == m_BML->GetSRScore();
     }
 
+    GameplayInputDriver m_Input;
     bool m_EmptySession = false;
     int m_Frame = 0;
 };

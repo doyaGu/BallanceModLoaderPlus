@@ -16,7 +16,9 @@ New-Item -ItemType Directory -Force -Path $ArtifactsDirectory | Out-Null
 $cfg = Join-Path $ArtifactsDirectory 'SpiritTrail.cfg'
 "Misc {`n    B Enable 1`n}" | Set-Content -Encoding ascii $cfg
 '[]' | Set-Content -Encoding ascii "$ArtifactsDirectory/SegmentRecords.json"
+"Main {`n    K Transport 203`n}" | Set-Content -Encoding ascii "$ArtifactsDirectory/NewSpawn.cfg"
 $plan = @(
+    @{Source = "$ArtifactsDirectory/NewSpawn.cfg"; Destination = 'ModLoader/Configs/NewSpawn.cfg'}
     @{Source = $cfg; Destination = 'ModLoader/Configs/SpiritTrail.cfg'}
     @{Source = "$ArtifactsDirectory/SegmentRecords.json"; Destination = 'ModLoader/Configs/SegmentRecords.json'}
     @{Source = "$PSScriptRoot/BehaviorAcceptance.cfg"; Destination = 'ModLoader/Configs/BML.cfg'}
@@ -35,6 +37,7 @@ $checks = $flow.Checks
 $checks['Gameplay'] = $run.ModLoaderLog.Contains('detail=sticky-travel-trail-spawn-sector')
 $checks['KnownSpawn'] = $run.ModLoaderLog.Contains('Set NSpawn Point to (sector 1,')
 $checks['UnknownSpawn'] = $run.ModLoaderLog.Contains('Cannot save an NSpawn point for this ball type.')
+$checks['Transport'] = $run.ModLoaderLog.Contains('NewSpawn Reset Ball')
 $checks['StickyPatch'] = -not ($run.ModLoaderLog -match 'BallSticky/(WARN|ERROR)')
 $checks['TrailReload'] = -not ($run.ModLoaderLog -match 'Ignoring invalid .* trail|Failed to save Spirit Trail')
 $output = Join-Path (Resolve-Path -LiteralPath $ArtifactsDirectory).Path 'Trails'
