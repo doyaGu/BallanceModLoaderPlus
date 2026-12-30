@@ -964,6 +964,7 @@ bool ScriptMod::RebindServices() {
         m_DataShareRequests.Bind(m_Context, this, &m_Runtime, &m_ContextView) &&
         m_Imc.Bind(m_Context, this) &&
         m_HookBlocks.Bind(m_Context, this, &m_ContextView, &m_Behavior)) {
+        m_ContextView = ScriptModContextView(m_Context, this, m_Behavior.Handle());
         return true;
     }
 

@@ -317,7 +317,8 @@ void Descriptions(ScriptRegistrationContext &r) {
 
 static Owner Caller(ScriptModContextView *ctx) {
     auto *mod = ScriptModRuntime::GetCurrentScriptMod();
-    return mod && mod->BorrowContextView() == ctx ? mod->Behaviors().Handle() : 0;
+    const auto current = mod ? mod->Behaviors().Handle() : 0;
+    return ctx && ctx->MatchesBehaviorOwner(mod, current) ? current : 0;
 }
 
 void ServiceMethods(ScriptRegistrationContext &r) {

@@ -254,6 +254,7 @@ $checks['ScriptHookRetirement'] = $(if ($DisableAngelScript) {
         $log.Contains('ScriptHookRetirement retired=true callbacks=1')
     })
 if (-not $DisableAngelScript) {
+    $checks['ContextCopies'] = $log.Contains('Behavior context copies: status=pass')
     $checks['FacadeBindings'] = $log.Contains('Facade bindings: status=pass')
     $checks['BehaviorScriptApi'] = $log.Contains('Behavior script calls: status=pass')
     $checks['BehaviorScriptCallbacks'] = $log -match 'Behavior script callbacks: status=pass hook=[1-9][0-9]*'

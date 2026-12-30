@@ -1,6 +1,7 @@
 #ifndef BML_SCRIPTMODCONTEXTVIEW_H
 #define BML_SCRIPTMODCONTEXTVIEW_H
 
+#include <cstdint>
 #include <string>
 
 #include "CKAll.h"
@@ -30,7 +31,13 @@ class ScriptTimerRef;
 class ScriptModContextView {
 public:
     ScriptModContextView() = default;
-    ScriptModContextView(ModContext *context, ScriptMod *owner);
+    ScriptModContextView(ModContext *context, ScriptMod *owner, uint64_t behaviorOwner = 0)
+        : m_Context(context), m_Owner(owner), m_BehaviorOwner(behaviorOwner) {}
+
+    // A copied view stays bound to the service generation that issued it.
+    bool MatchesBehaviorOwner(const ScriptMod *caller, uint64_t current) const {
+        return m_Context && caller && caller == m_Owner && current && current == m_BehaviorOwner;
+    }
 
     bool HasContext() const { return m_Context != nullptr; }
     std::string GetModId() const;
@@ -223,6 +230,7 @@ public:
 private:
     ModContext *m_Context = nullptr;
     ScriptMod *m_Owner = nullptr;
+    uint64_t m_BehaviorOwner = 0;
 };
 
 } // namespace BML

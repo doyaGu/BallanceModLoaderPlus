@@ -12,9 +12,6 @@
 
 namespace BML {
 
-ScriptModContextView::ScriptModContextView(ModContext *context, ScriptMod *owner)
-    : m_Context(context), m_Owner(owner) {}
-
 std::string ScriptModContextView::GetModId() const {
     return m_Owner ? m_Owner->GetID() : "";
 }

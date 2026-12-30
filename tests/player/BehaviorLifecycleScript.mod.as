@@ -61,6 +61,7 @@ class LifecyclePlayerTest {
         if (owner is null || source is null) return;
         if (patch is null) {
           VerifyFacadeBindings(ctx);
+          VerifyContextCopies(ctx, owner);
           if (!VerifyBehaviorBindings(ctx)) throw("Behavior bindings");
           auto b = ctx.Behavior();
           BML::GraphSnapshot graph;
@@ -143,6 +144,36 @@ class OutputProbe {
         valid = !task.IsFinished() && task.GetResult(pending) == BML::ERROR_NOT_READY &&
                 data.IsActive(0) && sub.IsValid() && sub.Cancel() == 0 && !sub.IsValid();
     }
+}
+
+void CheckContext(const BML::ModContext &in view, CKBehavior@ obj,
+                  const BML::ObjectRef &in original, int expected) {
+    float step;
+    uint id;
+    BML::ObjectRef byId;
+    uint objectId = uint(BML::CK::GetId(obj));
+    if (view.Behavior().Call(BML::BB::PerSecond(10.0f), step) != expected ||
+        view.Resolve(original, id) != expected ||
+        view.Reference(objectId, byId) != expected ||
+        view.Reference(obj).IsValid() != (expected == 0))
+        throw("Behavior context admission");
+    if (expected == 0 && (id != objectId || view.Resolve(byId, id) != 0 || id != objectId))
+        throw("object identity changed");
+}
+
+void VerifyContextCopies(const BML::ModContext &in ctx, CKBehavior@ obj) {
+    BML::ModContext borrowed, copied, empty;
+    if (!BML::BorrowCurrentContext(borrowed) || !borrowed.HasContext || borrowed.ModId != ctx.ModId)
+        throw("borrow current context");
+    copied = ctx;
+    auto original = ctx.Reference(obj);
+    CheckContext(ctx, obj, original, 0);
+    CheckContext(copied, obj, original, 0);
+    CheckContext(borrowed, obj, original, 0);
+    CheckContext(empty, obj, original, BML::ERROR_INVALID_HANDLE);
+    copied = empty;
+    CheckContext(copied, obj, original, BML::ERROR_INVALID_HANDLE);
+    ctx.LogInfo("Behavior context copies: status=pass");
 }
 
 // Exercise both value lifetimes and the native/generic boundary in the game VM.
