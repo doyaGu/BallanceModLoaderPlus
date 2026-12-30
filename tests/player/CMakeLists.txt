@@ -127,6 +127,11 @@ bml_add_player_test(RejectedEntryInspectorTest
         RejectedEntryInspectorTest.cpp
 )
 
+bml_add_player_test(BundledRegressionTest
+        BundledRegressionTest.cpp
+        ${BML_PLAYER_PROBE_SOURCES}
+)
+
 bml_add_player_test(BundledModsTest
         BundledModsTest.cpp
         GameplayInputDriver.cpp
