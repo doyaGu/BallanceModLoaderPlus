@@ -8,18 +8,13 @@ void BMLExit(IMod *mod) {
     delete mod;
 }
 
-template<typename T>
-void *func_addr(T func) {
-    return *reinterpret_cast<void **>(&func);
-}
-
 void MapScripts::OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName, CK_CLASSID filterClass,
                               CKBOOL addToScene, CKBOOL reuseMeshes, CKBOOL reuseMaterials, CKBOOL dynamic,
                               XObjectArray *objArray, CKObject *masterObj) {
-#define FILL_MAP(FUNC) \
-    m_MapScripts[func_addr(&MapScripts::FUNC)] = m_BML->GetScriptByName("BML_" #FUNC)
-
     if (isMap) {
+        m_Context = BML::Context(this);
+        m_MapScripts.clear();
+#define FILL_MAP(FUNC) m_MapScripts[#FUNC] = {m_Context, m_BML->GetScriptByName("BML_" #FUNC)}
         FILL_MAP(OnPostLoadLevel);
         FILL_MAP(OnStartLevel);
         FILL_MAP(OnPreResetLevel);
@@ -51,122 +46,122 @@ void MapScripts::OnLoadObject(const char *filename, CKBOOL isMap, const char *ma
 #undef FILL_MAP
 }
 
-#define ACT_SCRIPT(FUNC) { \
-    CKBehavior* script = m_MapScripts[func_addr(&MapScripts::FUNC)]; \
-    if (script != nullptr) { \
-        CKBeObject* obj = script->GetOwner(); \
-        CKScene* scene = m_BML->GetCKContext()->GetCurrentScene(); \
-        scene->Activate(obj, false); \
-        scene->Activate(script, true); \
-    } \
+void MapScripts::Activate(std::string_view event) {
+    const auto found = m_MapScripts.find(event);
+    auto *ck = m_BML->GetCKContext();
+    if (found == m_MapScripts.end() || !ck || !ck->GetCurrentScene())
+        return;
+    auto *script = found->second.Get(m_Context, ck);
+    if (!script || !script->GetOwner())
+        return;
+    ck->GetCurrentScene()->Activate(script->GetOwner(), false);
+    ck->GetCurrentScene()->Activate(script, true);
 }
 
 void MapScripts::OnPostLoadLevel() {
-    ACT_SCRIPT(OnPostLoadLevel);
+    Activate("OnPostLoadLevel");
 }
 
 void MapScripts::OnStartLevel() {
-    ACT_SCRIPT(OnStartLevel);
+    Activate("OnStartLevel");
 }
 
 void MapScripts::OnPreResetLevel() {
-    ACT_SCRIPT(OnPreResetLevel);
+    Activate("OnPreResetLevel");
 }
 
 void MapScripts::OnPostResetLevel() {
-    ACT_SCRIPT(OnPostResetLevel);
+    Activate("OnPostResetLevel");
 }
 
 void MapScripts::OnPauseLevel() {
-    ACT_SCRIPT(OnPauseLevel);
+    Activate("OnPauseLevel");
 }
 
 void MapScripts::OnUnpauseLevel() {
-    ACT_SCRIPT(OnUnpauseLevel);
+    Activate("OnUnpauseLevel");
 }
 
 void MapScripts::OnPreExitLevel() {
-    ACT_SCRIPT(OnPreExitLevel);
+    Activate("OnPreExitLevel");
 }
 
 void MapScripts::OnPreNextLevel() {
-    ACT_SCRIPT(OnPreNextLevel);
+    Activate("OnPreNextLevel");
 }
 
 void MapScripts::OnDead() {
-    ACT_SCRIPT(OnDead);
+    Activate("OnDead");
 }
 
 void MapScripts::OnPreEndLevel() {
-    ACT_SCRIPT(OnPreEndLevel);
+    Activate("OnPreEndLevel");
 }
 
 void MapScripts::OnPostEndLevel() {
-    ACT_SCRIPT(OnPostEndLevel);
+    Activate("OnPostEndLevel");
 }
 
 void MapScripts::OnCounterActive() {
-    ACT_SCRIPT(OnCounterActive);
+    Activate("OnCounterActive");
 }
 
 void MapScripts::OnCounterInactive() {
-    ACT_SCRIPT(OnCounterInactive);
+    Activate("OnCounterInactive");
 }
 
 void MapScripts::OnBallNavActive() {
-    ACT_SCRIPT(OnBallNavActive);
+    Activate("OnBallNavActive");
 }
 
 void MapScripts::OnBallNavInactive() {
-    ACT_SCRIPT(OnBallNavInactive);
+    Activate("OnBallNavInactive");
 }
 
 void MapScripts::OnCamNavActive() {
-    ACT_SCRIPT(OnCamNavActive);
+    Activate("OnCamNavActive");
 }
 
 void MapScripts::OnCamNavInactive() {
-    ACT_SCRIPT(OnCamNavInactive);
+    Activate("OnCamNavInactive");
 }
 
 void MapScripts::OnBallOff() {
-    ACT_SCRIPT(OnBallOff);
+    Activate("OnBallOff");
 }
 
 void MapScripts::OnPreCheckpointReached() {
-    ACT_SCRIPT(OnPreCheckpointReached);
+    Activate("OnPreCheckpointReached");
 }
 
 void MapScripts::OnPostCheckpointReached() {
-    ACT_SCRIPT(OnPostCheckpointReached);
+    Activate("OnPostCheckpointReached");
 }
 
 void MapScripts::OnLevelFinish() {
-    ACT_SCRIPT(OnLevelFinish);
+    Activate("OnLevelFinish");
 }
 
 void MapScripts::OnGameOver() {
-    ACT_SCRIPT(OnGameOver);
+    Activate("OnGameOver");
 }
 
 void MapScripts::OnExtraPoint() {
-    ACT_SCRIPT(OnExtraPoint);
+    Activate("OnExtraPoint");
 }
 
 void MapScripts::OnPreSubLife() {
-    ACT_SCRIPT(OnPreSubLife);
+    Activate("OnPreSubLife");
 }
 
 void MapScripts::OnPostSubLife() {
-    ACT_SCRIPT(OnPostSubLife);
+    Activate("OnPostSubLife");
 }
 
 void MapScripts::OnPreLifeUp() {
-    ACT_SCRIPT(OnPreLifeUp);
+    Activate("OnPreLifeUp");
 }
 
 void MapScripts::OnPostLifeUp() {
-    ACT_SCRIPT(OnPostLifeUp);
+    Activate("OnPostLifeUp");
 }
-
-#undef ACT_SCRIPT

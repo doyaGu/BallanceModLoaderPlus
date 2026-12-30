@@ -3,6 +3,9 @@
 #include <BML/BMLAll.h>
 
 #include <map>
+#include <string_view>
+#include <BML/Context.hpp>
+#include "../Common/CheckedObject.h"
 
 MOD_EXPORT IMod *BMLEntry(IBML *bml);
 MOD_EXPORT void BMLExit(IMod *mod);
@@ -29,6 +32,8 @@ public:
 	void OnPauseLevel() override;
 	void OnUnpauseLevel() override;
 	void OnPreExitLevel() override;
+	void OnPostExitLevel() override { m_MapScripts.clear(); }
+	void OnPostNextLevel() override { m_MapScripts.clear(); }
 	void OnPreNextLevel() override;
 	void OnDead() override;
 	void OnPreEndLevel() override;
@@ -52,5 +57,7 @@ public:
 	void OnPostLifeUp() override;
 
 private:
-	std::map<void*, CKBehavior*> m_MapScripts;
+	BML::Context m_Context;
+	std::map<std::string_view, CheckedObject<CKBehavior>> m_MapScripts;
+	void Activate(std::string_view event);
 };
