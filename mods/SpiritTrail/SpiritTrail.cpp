@@ -456,7 +456,7 @@ void SpiritTrail::EndRecording() {
                 }
             });
         }
-
-        StopRecording();
     }
+    // A checkpoint or finish retires the death timer even if cheats already stopped recording.
+    StopRecording();
 }
