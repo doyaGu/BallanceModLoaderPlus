@@ -25,8 +25,70 @@ class ScriptImcInterop {
     bool scriptNoticePublished = false;
     bool lifecycleNoticePublished = false;
     bool reported = false;
+    int rejectedCalls = 0;
+    int rawCalls = 0;
+
+    void OnRawCall(const BML::Detail::ImcRecord &in request,
+                   BML::Detail::ImcReply &inout reply) {
+        ++rawCalls;
+        reply.Complete(BML::ERROR_OK);
+    }
+
+    void OnRejected(int status, const BML::Detail::ImcRecord &in result) {
+        if (status == BML::ERROR_INVALID_PARAMETER)
+            ++rejectedCalls;
+    }
+
+    bool CheckNames(const BML::ModContext &in ctx) {
+        const int invalid = BML::ERROR_INVALID_PARAMETER;
+        string suffix = "\x00trailing";
+        string route = "test.scriptinterop/v1/rpc/empty";
+        string topic = "test.scriptinterop/v1/topic/empty";
+        string payload = "test.scriptinterop/v1/payload/empty";
+        BML::Detail::ImcRecord record;
+        BML::Detail::ImcProviderRef@ raw = ctx._OpenImcProvider();
+        BML::Detail::ImcRpcHandler@ handler = BML::Detail::ImcRpcHandler(this.OnRawCall);
+        bool available = true;
+        if (raw is null || suffix.length() != 9 ||
+            raw._RegisterRpc(route + suffix, "", "", handler) != invalid ||
+            raw._RegisterRpc(route, payload + suffix, "", handler) != invalid ||
+            raw._RegisterRpc(route, "", payload + suffix, handler) != invalid ||
+            raw._RegisterRpc(route, "", "", handler) != BML::ERROR_OK ||
+            raw._UnregisterRpc(route + suffix) != invalid ||
+            ctx._IsImcRpcAvailable(route + suffix, available) != invalid || available ||
+            BML::Detail::IsImcRpcAvailable(ctx, route + suffix, available) != invalid || available ||
+            ctx._IsImcRpcAvailable(route, available) != BML::ERROR_OK || !available)
+            return false;
+
+        BML::Detail::ImcCompletion@ callback = BML::Detail::ImcCompletion(this.OnRejected);
+        BML::ImcRequestRef@ a = ctx._CallImc(route + suffix, "", "", record, callback);
+        BML::ImcRequestRef@ b = BML::Detail::CallImc(ctx, route, payload + suffix, "", record, callback);
+        BML::ImcRequestRef@ c = ctx._CallImc(route, "", payload + suffix, record, callback);
+        if (a is null || b is null || c is null || a.Status != invalid ||
+            b.Status != invalid || c.Status != invalid || rawCalls != 0 ||
+            raw._UnregisterRpc(route) != BML::ERROR_OK)
+            return false;
+
+        BML::Detail::ImcTopicCallback@ receive = BML::Detail::ImcTopicCallback(this.OnRejected);
+        BML::ImcSubscriptionRef@ badTopic = ctx._SubscribeImc(topic + suffix, payload, receive);
+        BML::ImcSubscriptionRef@ badType = BML::Detail::SubscribeImc(ctx, topic, payload + suffix, receive);
+        uint64 count = 1;
+        return badTopic !is null && badType !is null &&
+            badTopic.Status == invalid && !badTopic.IsValid &&
+            badType.Status == invalid && !badType.IsValid &&
+            ctx._GetImcSubscriberCount(topic + suffix, count) == invalid && count == 0 &&
+            raw._GetSubscriberCount(topic + suffix, count) == invalid && count == 0 &&
+            raw._GetSubscriberCount(topic, count) == BML::ERROR_OK && count == 0 &&
+            ctx._PublishImc(topic + suffix, payload, record, count) == invalid && count == 0 &&
+            raw._Publish(topic, payload + suffix, record, count) == invalid && count == 0 &&
+            raw.Close() == BML::ERROR_OK;
+    }
 
     void OnLoad(const BML::ModContext &in ctx) {
+        if (!CheckNames(ctx)) {
+            ctx.LogError("Script IMC name validation failed");
+            return;
+        }
         BML::ModContext copy = ctx;
         BML::ModContext empty;
         bool available = true;
@@ -232,7 +294,7 @@ class ScriptImcInterop {
                 dynamicLoopback.Status == BML::ERROR_OK &&
                 nativeNotice.GetDroppedCount(dropped) == BML::ERROR_OK &&
                 dropped == 0;
-            if (!handlesOk)
+            if (!handlesOk || rejectedCalls != 3 || rawCalls != 0)
                 return;
             ctx.LogInfo("Script IMC interop: status=pass rpc_client=true " +
                         "rpc_provider=true topic_subscriber=true topic_publisher=true " +

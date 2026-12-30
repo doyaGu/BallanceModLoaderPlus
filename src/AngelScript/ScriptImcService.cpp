@@ -42,6 +42,18 @@ struct ScriptImcProviderRef::Control {
 
 namespace {
 
+// Script strings carry lengths. Only identifiers cross the C string boundary.
+// An empty RPC payload name explicitly means no request or no response.
+bool ValidName(const std::string &name) {
+    return !name.empty() && name.find('\0') == std::string::npos;
+}
+
+bool ValidRpcNames(const std::string &route, const std::string &request,
+                   const std::string &response) {
+    return ValidName(route) && (request.empty() || ValidName(request)) &&
+           (response.empty() || ValidName(response));
+}
+
 struct PendingTopic {
     int SubscriptionId = 0;
     BML_ImcPayloadTypeId PayloadType = BML_IMC_INVALID_ID;
@@ -358,7 +370,7 @@ public:
     int Publish(const std::string &topic, const std::string &payload,
                 const ScriptImcRecord &message, std::uint64_t &delivered) {
         delivered = 0;
-        if (topic.empty() || payload.empty())
+        if (!ValidName(topic) || !ValidName(payload))
             return BML_ERROR_INVALID_PARAMETER;
         int status = EnsureClient();
         if (status != BML_OK)
@@ -389,7 +401,7 @@ public:
 
     int GetSubscriberCount(const std::string &topic, std::uint64_t &count) {
         count = 0;
-        if (topic.empty())
+        if (!ValidName(topic))
             return BML_ERROR_INVALID_PARAMETER;
         int status = EnsureClient();
         if (status != BML_OK)
@@ -410,7 +422,8 @@ public:
                             const std::string &requestPayload,
                             const std::string &responsePayload,
                             asIScriptFunction *handler) {
-        if (route.empty() || !handler || !HasRpcHandlerSignature(handler))
+        if (!ValidRpcNames(route, requestPayload, responsePayload) ||
+            !handler || !HasRpcHandlerSignature(handler))
             return BML_ERROR_INVALID_PARAMETER;
 
         BML_ImcClient providerClient = nullptr;
@@ -486,7 +499,7 @@ public:
 
     int UnregisterProviderRpc(int providerId, unsigned int generation,
                               const std::string &route) {
-        if (route.empty())
+        if (!ValidName(route))
             return BML_ERROR_INVALID_PARAMETER;
 
         BML_ImcClient providerClient = nullptr;
@@ -834,7 +847,7 @@ int ScriptImcService::IsRpcAvailable(const std::string &route, bool &available) 
     std::shared_ptr<ScriptImcServiceState> state = m_State;
     if (!state)
         return BML_ERROR_INVALID_HANDLE;
-    if (route.empty())
+    if (!ValidName(route))
         return BML_ERROR_INVALID_PARAMETER;
     int status = state->EnsureClient();
     if (status != BML_OK)
@@ -899,7 +912,8 @@ ScriptImcRequestRef *ScriptImcService::Call(
         return nullptr;
     }
 
-    int status = route.empty() ? BML_ERROR_INVALID_PARAMETER : state->EnsureClient();
+    int status = ValidRpcNames(route, requestPayload, responsePayload)
+                     ? state->EnsureClient() : BML_ERROR_INVALID_PARAMETER;
     BML_ImcFuture future = nullptr;
     BML_ImcPayloadTypeId expected = BML_IMC_INVALID_ID;
     std::vector<std::uint8_t> bytes;
@@ -991,8 +1005,8 @@ ScriptImcSubscriptionRef *ScriptImcService::Subscribe(
         return nullptr;
     }
 
-    int status = topic.empty() || payload.empty() ? BML_ERROR_INVALID_PARAMETER
-                                                   : state->EnsureClient();
+    int status = ValidName(topic) && ValidName(payload)
+                     ? state->EnsureClient() : BML_ERROR_INVALID_PARAMETER;
     BML_ImcTopicId topicId = BML_IMC_INVALID_ID;
     BML_ImcPayloadTypeId payloadType = BML_IMC_INVALID_ID;
     BML_ImcSubscription subscription = nullptr;
