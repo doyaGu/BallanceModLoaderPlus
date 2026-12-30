@@ -66,9 +66,10 @@ class ScriptImcInterop {
         if (request.Value == 30)
             nativeCallerServed = !request.HasLabels;
         if (request.Value == 60) {
-            if (!request.HasLabels || request.Labels.length() != 3 ||
+            if (!request.HasLabels || request.Labels.length() != 4 ||
                 request.Labels[0] != "" || request.Labels[1] != "short" ||
-                request.Labels[2] != "a label longer than a small string")
+                request.Labels[2] != "a label longer than a small string" ||
+                request.Labels[3] != "一段文本\x00中文测试语句")
                 return BML::ERROR_INVALID_PARAMETER;
             response.HasLabels = true;
             response.Labels = request.Labels;
@@ -109,9 +110,10 @@ class ScriptImcInterop {
     void OnScriptLoopback(int status,
                           const Test::Scriptinterop::Number &in response) {
         scriptLoopbackReply = status == BML::ERROR_OK && response.Value == 61 &&
-            response.HasLabels && response.Labels.length() == 3 &&
+            response.HasLabels && response.Labels.length() == 4 &&
             response.Labels[0] == "" && response.Labels[1] == "reply" &&
-            response.Labels[2] == "a label longer than a small string";
+            response.Labels[2] == "a label longer than a small string" &&
+            response.Labels[3] == "一段文本\x00中文测试语句";
     }
 
     void OnDynamicLoopback(int status,
@@ -150,7 +152,7 @@ class ScriptImcInterop {
             Test::Scriptinterop::Number request;
             request.Value = 60;
             request.HasLabels = true;
-            request.Labels = {"", "short", "a label longer than a small string"};
+            request.Labels = {"", "short", "a label longer than a small string", "一段文本\x00中文测试语句"};
             Test::Scriptinterop::ScriptEchoCallback@ completion =
                 Test::Scriptinterop::ScriptEchoCallback(this.OnScriptLoopback);
             @scriptLoopback = Test::Scriptinterop::BeginCallScriptEcho(

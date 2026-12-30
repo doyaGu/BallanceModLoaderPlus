@@ -189,6 +189,18 @@ void VerifyFacadeBindings(const BML::ModContext &in ctx) {
     if (!assigned.Hidden || assigned.Name != copy.Name || command.Name == assigned.Name)
         throw("command value lifetime");
 
+    array<BML::CommandDefinition> many(32, assigned);
+    many[1] = many[1];
+    many[2].Name = "独立";
+    many[3] = many[4] = many[2];
+    many[2].Name = "";
+    if (many[1].Name != assigned.Name || many[3].Name != "独立" || many[4].Name != "独立")
+        throw("array element assignment");
+    assigned.Name = "ab\x00" "cd";
+    BML::CommandDefinition binary = assigned;
+    if (binary.Name.length() != 5 || binary.Name != assigned.Name)
+        throw("embedded zero in string property");
+
     BML::ObjectLoadOptions load;
     load.File = "PH/P_Box.nmo";
     load.Rename = false;
