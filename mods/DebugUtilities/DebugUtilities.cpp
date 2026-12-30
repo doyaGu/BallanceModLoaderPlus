@@ -212,13 +212,28 @@ void DebugUtilities::UpdateBallForceKey(int index, bool enabled) {
 }
 
 void DebugUtilities::OnCheatEnabled(bool enable) {
+    if (!enable)
+        CancelSummon();
     if (!enable && abs(m_SpeedTimes - 1.0f) > EPSILON)
         ChangeBallSpeed(1.0f);
     UpdateBallForceKey(0, enable);
     UpdateBallForceKey(1, enable);
 }
 
+void DebugUtilities::CancelSummon() {
+    if (m_CurSel < 0)
+        return;
+    auto *preview = m_Preview.Get(BML::Context(this), m_CKContext);
+    m_CurSel = -1;
+    m_Preview = {};
+    m_InputHook->ReleaseBlock(m_SummonBlock);
+    m_SummonBlock = 0;
+    if (preview)
+        m_CKContext->DestroyObject(preview);
+}
+
 void DebugUtilities::CancelLevelActions() {
+    CancelSummon();
     m_Level.Reset();
     if (m_ChangeBallCd) {
         m_InputHook->Unblock(CK_INPUT_DEVICE_KEYBOARD);
@@ -240,13 +255,18 @@ void DebugUtilities::OnPreResetLevel() {
 void DebugUtilities::OnPostResetLevel() {
     CKDataArray *ph = m_BML->GetArrayByName("PH");
     for (auto iter = m_TempBalls.rbegin(); iter != m_TempBalls.rend(); iter++) {
-        ph->RemoveRow(iter->first);
-        m_BML->GetCKContext()->DestroyObject(iter->second);
+        auto *ball = iter->second.Get(BML::Context(this), m_CKContext);
+        if (!ball)
+            continue;
+        if (ph && iter->first < ph->GetRowCount() && ph->GetElementObject(iter->first, 3) == ball)
+            ph->RemoveRow(iter->first);
+        m_CKContext->DestroyObject(ball);
     }
     m_TempBalls.clear();
 }
 
 void DebugUtilities::OnPauseLevel() {
+    CancelSummon();
     m_Paused = true;
 }
 
@@ -617,80 +637,96 @@ void DebugUtilities::OnProcess_Summon() {
 
     if (m_CurSel < 0) {
         for (int i = 0; i < 4; i++) {
-            if (m_InputHook->IsKeyDown(m_AddBall[i]->GetKey())) {
-                m_CurSel = i;
-                m_InputHook->SetBlock(true);
+            if (!m_InputHook->IsKeyPressed(m_AddBall[i]->GetKey()))
+                continue;
+            if (!m_Balls[i] || !m_CamTarget || !m_CamOrientRef)
+                return;
+            auto *preview = static_cast<CK3dEntity *>(m_CKContext->CopyObject(m_Balls[i]));
+            if (!preview)
+                return;
+            const BML::Context owner(this);
+            m_Preview = {owner, preview};
+            if (!m_Preview.Get(owner, m_CKContext)) {
+                m_CKContext->DestroyObject(preview);
+                return;
             }
-        }
-
-        if (m_CurSel >= 0) {
-            m_CurObj = (CK3dEntity *) m_BML->GetCKContext()->CopyObject(m_Balls[m_CurSel]);
+            m_CurSel = i;
+            m_SummonBlock = m_InputHook->AcquireBlock(InputHook::INPUT_BLOCK_KEYBOARD);
+            if (!m_SummonBlock)
+                return CancelSummon();
             vector = VxVector(0, 5, 0);
-            m_CurObj->SetPosition(&vector, m_CamTarget);
-            m_CurObj->Show();
+            preview->SetPosition(&vector, m_CamTarget);
+            preview->Show();
+            break;
         }
-    } else if (m_InputHook->oIsKeyDown(m_AddBall[m_CurSel]->GetKey())) {
+        return;
+    }
+
+    auto *preview = m_Preview.Get(BML::Context(this), m_CKContext);
+    if (!preview)
+        return CancelSummon();
+    if (m_InputHook->oIsKeyDown(m_AddBall[m_CurSel]->GetKey())) {
         if (m_InputHook->oIsKeyDown(m_MoveKeys[0]->GetKey())) {
             vector = VxVector(0, 0, 0.1f * m_DeltaTime);
-            m_CurObj->Translate(&vector, m_CamOrientRef);
+            preview->Translate(&vector, m_CamOrientRef);
         }
         if (m_InputHook->oIsKeyDown(m_MoveKeys[1]->GetKey())) {
             vector = VxVector(0, 0, -0.1f * m_DeltaTime);
-            m_CurObj->Translate(&vector, m_CamOrientRef);
+            preview->Translate(&vector, m_CamOrientRef);
         }
         if (m_InputHook->oIsKeyDown(m_MoveKeys[2]->GetKey())) {
             vector = VxVector(-0.1f * m_DeltaTime, 0, 0);
-            m_CurObj->Translate(&vector, m_CamOrientRef);
+            preview->Translate(&vector, m_CamOrientRef);
         }
         if (m_InputHook->oIsKeyDown(m_MoveKeys[3]->GetKey())) {
             vector = VxVector(0.1f * m_DeltaTime, 0, 0);
-            m_CurObj->Translate(&vector, m_CamOrientRef);
+            preview->Translate(&vector, m_CamOrientRef);
         }
         if (m_InputHook->oIsKeyDown(m_MoveKeys[4]->GetKey())) {
             vector = VxVector(0, 0.1f * m_DeltaTime, 0);
-            m_CurObj->Translate(&vector, m_CamOrientRef);
+            preview->Translate(&vector, m_CamOrientRef);
         }
         if (m_InputHook->oIsKeyDown(m_MoveKeys[5]->GetKey())) {
             vector = VxVector(0, -0.1f * m_DeltaTime, 0);
-            m_CurObj->Translate(&vector, m_CamOrientRef);
+            preview->Translate(&vector, m_CamOrientRef);
         }
     } else {
-        CKMesh *mesh = m_CurObj->GetMesh(0);
+        CKMesh *mesh = preview->GetMesh(0);
+        auto *ph = m_BML->GetArrayByName("PH");
+        auto *depth = m_BML->GetGroupByName("DepthTest");
+        if (!mesh || !ph || !depth || !m_CurSector)
+            return CancelSummon();
         switch (m_CurSel) {
             case 0:
-                ExecuteBB::PhysicalizeConvex(m_CurObj, false, 0.5f, 0.4f, 0.2f, "", false, true, false, 1.5f, 0.1f, mesh->GetName(), VxVector(0, 0, 0), mesh);
+                ExecuteBB::PhysicalizeConvex(preview, false, 0.5f, 0.4f, 0.2f, "", false, true, false, 1.5f, 0.1f, mesh->GetName(), VxVector(0, 0, 0), mesh);
                 break;
             case 1:
-                ExecuteBB::PhysicalizeBall(m_CurObj, false, 0.6f, 0.2f, 2.0f, "", false, true, false, 0.6f, 0.1f, mesh->GetName());
+                ExecuteBB::PhysicalizeBall(preview, false, 0.6f, 0.2f, 2.0f, "", false, true, false, 0.6f, 0.1f, mesh->GetName());
                 break;
             case 2:
-                ExecuteBB::PhysicalizeBall(m_CurObj, false, 0.7f, 0.1f, 10.0f, "", false, true, false, 0.2f, 0.1f, mesh->GetName());
+                ExecuteBB::PhysicalizeBall(preview, false, 0.7f, 0.1f, 10.0f, "", false, true, false, 0.2f, 0.1f, mesh->GetName());
                 break;
             default:
-                ExecuteBB::PhysicalizeConvex(m_CurObj, false, 0.7f, 0.3f, 1.0f, "", false, true, false, 0.1f, 0.1f, mesh->GetName(), VxVector(0, 0, 0), mesh);
+                ExecuteBB::PhysicalizeConvex(preview, false, 0.7f, 0.3f, 1.0f, "", false, true, false, 0.1f, 0.1f, mesh->GetName(), VxVector(0, 0, 0), mesh);
                 break;
         }
 
-        CKDataArray *ph = m_BML->GetArrayByName("PH");
         ph->AddRow();
         int index = ph->GetRowCount() - 1;
         ph->SetElementValueFromParameter(index, 0, m_CurSector);
         static char P_BALL_NAMES[4][13] = {"P_Ball_Paper", "P_Ball_Wood", "P_Ball_Stone", "P_Box"};
         ph->SetElementStringValue(index, 1, P_BALL_NAMES[m_CurSel]);
-        VxMatrix matrix = m_CurObj->GetWorldMatrix();
+        VxMatrix matrix = preview->GetWorldMatrix();
         ph->SetElementValue(index, 2, &matrix);
-        ph->SetElementObject(index, 3, m_CurObj);
+        ph->SetElementObject(index, 3, preview);
         CKBOOL set = false;
         ph->SetElementValue(index, 4, &set);
 
-        CKGroup *depth = m_BML->GetGroupByName("DepthTest");
-        depth->AddObject(m_CurObj);
-        m_TempBalls.emplace_back(index, m_CurObj);
-
-        m_CurSel = -1;
-        m_CurObj = nullptr;
-        m_InputHook->SetBlock(false);
-
-        GetLogger()->Info("Summoned a %s", m_CurSel < 2 ? m_CurSel == 0 ? "Paper Ball" : "Wood Ball" : m_CurSel == 2 ? "Stone Ball" : "Box");
+        depth->AddObject(preview);
+        m_TempBalls.emplace_back(index, m_Preview);
+        static const char *const names[] = {"Paper Ball", "Wood Ball", "Stone Ball", "Box"};
+        GetLogger()->Info("Summoned a %s", names[m_CurSel]);
+        m_Preview = {}; // Ownership has passed to the level.
+        CancelSummon();
     }
 }

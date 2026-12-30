@@ -1,4 +1,5 @@
 #include "GameplayInputDriver.h"
+#include <BML/InputHook.h>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -36,7 +37,7 @@ GameplayInputDriver::~GameplayInputDriver() {
     Detach();
 }
 
-bool GameplayInputDriver::Attach(CKInputManager *manager) {
+bool GameplayInputDriver::Attach(CKInputManager *manager, InputHook *input) {
     if (manager == m_Manager)
         return true;
     if (!manager || s_Instance)
@@ -52,6 +53,7 @@ bool GameplayInputDriver::Attach(CKInputManager *manager) {
         return false;
 
     m_Manager = manager;
+    m_Input = input;
     m_PreProcessSlot = slot;
     m_PreProcess = reinterpret_cast<PreProcess>(previous);
     s_Instance = this;
@@ -72,6 +74,7 @@ void GameplayInputDriver::Detach() {
     if (s_Instance == this)
         s_Instance = nullptr;
     m_Manager = nullptr;
+    m_Input = nullptr;
     m_PreProcessSlot = nullptr;
     m_PreProcess = nullptr;
 }
@@ -116,7 +119,9 @@ bool GameplayInputDriver::ReplaceSlot(void **slot, void *replacement,
 }
 
 void GameplayInputDriver::Apply(CKInputManager *manager) {
-    unsigned char *state = manager ? manager->GetKeyboardState() : nullptr;
+    // A blocked reader sees an empty buffer. The device must still send
+    // the release to the Mod that owns the keyboard block.
+    unsigned char *state = m_Input ? m_Input->oGetKeyboardState() : manager->GetKeyboardState();
     if (!state)
         return;
 

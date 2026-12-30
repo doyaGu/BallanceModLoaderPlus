@@ -20,7 +20,7 @@ public:
     void OnLoad() override {
         ProbeReport::Reset();
         auto *input = static_cast<CKInputManager *>(m_BML->GetCKContext()->GetManagerByGuid(INPUT_MANAGER_GUID));
-        if (!input || !m_Input.Attach(input))
+        if (!input || !m_Input.Attach(input, m_BML->GetInputManager()))
             ProbeReport::Fail("input");
     }
 
@@ -89,7 +89,6 @@ public:
         } else if (m_Frame == 47) {
             m_Input.SetMask(GameplayKeyNone);
         } else if (m_Frame == 90) {
-            m_Input.SetEnabled(false);
             auto *data = m_BML->GetArrayByName("IngameParameter");
             auto *level = m_BML->GetArrayByName("CurrentLevel");
             auto *ball = level ? level->GetElementObject(0, 1) : nullptr;
@@ -97,7 +96,51 @@ public:
             if (!data || !data->GetElementValue(0, 1, &sector) || sector != 1 || !ball ||
                 !ball->GetName() || std::strcmp(ball->GetName(), "Ball_Wood"))
                 return ProbeReport::Fail("transport");
+            m_Input.SetMask(GameplayKeyRight);
+        } else if (m_Frame == 93) {
+            auto *input = m_BML->GetInputManager();
+            if (input->IsBlocked(CK_INPUT_DEVICE_KEYBOARD) != 1)
+                return ProbeReport::Fail("summon-start");
+            const auto other = input->AcquireBlock(InputHook::INPUT_BLOCK_KEYBOARD);
             m_BML->EnableCheat(false);
+            const int remaining = input->IsBlocked(CK_INPUT_DEVICE_KEYBOARD);
+            input->ReleaseBlock(other);
+            if (!other || remaining != 1 || input->IsBlocked(CK_INPUT_DEVICE_KEYBOARD))
+                return ProbeReport::Fail("summon-cancel");
+            m_Input.SetMask(GameplayKeyNone);
+        } else if (m_Frame == 96) {
+            m_BML->EnableCheat(true);
+            m_Input.SetMask(GameplayKeyRight);
+        } else if (m_Frame == 99) {
+            if (!m_BML->GetInputManager()->IsBlocked(CK_INPUT_DEVICE_KEYBOARD))
+                return ProbeReport::Fail("summon-again");
+            m_BML->FindMod("DebugUtilities")->OnPauseLevel();
+            if (m_BML->GetInputManager()->IsBlocked(CK_INPUT_DEVICE_KEYBOARD))
+                return ProbeReport::Fail("summon-pause");
+            m_BML->FindMod("DebugUtilities")->OnUnpauseLevel();
+            m_Input.SetMask(GameplayKeyNone);
+        } else if (m_Frame == 103) {
+            auto *ph = m_BML->GetArrayByName("PH");
+            if (!ph)
+                return ProbeReport::Fail("summon-ph");
+            m_OriginalRows = ph->GetRowCount();
+            m_Input.SetMask(GameplayKeyRight);
+        } else if (m_Frame == 105) {
+            m_Input.SetMask(GameplayKeyNone);
+        } else if (m_Frame == 110) {
+            auto *ph = m_BML->GetArrayByName("PH");
+            if (!ph || ph->GetRowCount() != m_OriginalRows + 1 ||
+                !ph->GetElementObject(m_OriginalRows, 3) ||
+                m_BML->GetInputManager()->IsBlocked(CK_INPUT_DEVICE_KEYBOARD))
+                return ProbeReport::Fail("summon-commit");
+            // The probe calls the post-reset notification directly. Release
+            // the physical body first as the game does during a level reset.
+            ExecuteBB::Unphysicalize(static_cast<CK3dEntity *>(ph->GetElementObject(m_OriginalRows, 3)));
+            m_BML->FindMod("DebugUtilities")->OnPostResetLevel();
+            if (ph->GetRowCount() != m_OriginalRows)
+                return ProbeReport::Fail("summon-reset");
+            m_BML->EnableCheat(false);
+            m_Input.SetEnabled(false);
             trail->OnPostResetLevel();
             trail->OnStartLevel();
             ProbeReport::Pass("sticky-travel-trail-spawn-sector");
@@ -152,6 +195,7 @@ private:
     GameplayInputDriver m_Input;
     bool m_EmptySession = false;
     int m_Frame = 0;
+    int m_OriginalRows = 0;
 };
 } // namespace
 

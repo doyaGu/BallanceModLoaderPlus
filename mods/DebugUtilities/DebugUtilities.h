@@ -59,6 +59,7 @@ public:
 private:
     LevelLifetime m_Level;
     void CancelLevelActions();
+    void CancelSummon();
     void FinishReset(CK3dEntity *ball);
     void BindTransformation(CKBehavior *script);
     void OnEditScript_Gameplay_Ingame(CKBehavior *script);
@@ -121,8 +122,9 @@ private:
 
     IProperty *m_AddBall[4] = {};
     int m_CurSel = -1;
-    CK3dEntity *m_CurObj = nullptr;
+    CheckedObject<CK3dEntity> m_Preview;
+    uint64_t m_SummonBlock = 0;
     CK3dEntity *m_Balls[4] = {};
-    std::vector<std::pair<int, CK3dEntity *>> m_TempBalls;
+    std::vector<std::pair<int, CheckedObject<CK3dEntity>>> m_TempBalls;
     IProperty *m_MoveKeys[6] = {};
 };

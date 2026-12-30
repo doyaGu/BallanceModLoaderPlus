@@ -4,6 +4,8 @@
 
 #include <cstdint>
 
+class InputHook;
+
 namespace BML::PlayerTest {
 
 // The direction keys a test drives. The mask is what the shipped Ball
@@ -28,7 +30,7 @@ public:
     GameplayInputDriver(const GameplayInputDriver &) = delete;
     GameplayInputDriver &operator=(const GameplayInputDriver &) = delete;
 
-    bool Attach(CKInputManager *manager);
+    bool Attach(CKInputManager *manager, InputHook *input = nullptr);
     void Detach();
 
     void SetEnabled(bool enabled) noexcept;
@@ -51,6 +53,7 @@ private:
     static GameplayInputDriver *s_Instance;
 
     CKInputManager *m_Manager = nullptr;
+    InputHook *m_Input = nullptr;
     void **m_PreProcessSlot = nullptr;
     PreProcess m_PreProcess = nullptr;
     std::uint32_t m_RequestedMask = 0;
