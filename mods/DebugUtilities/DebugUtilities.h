@@ -38,6 +38,8 @@ public:
     void OnCheatEnabled(bool enable) override;
     void OnBallNavActive() override { m_BallNavActive = true; }
     void OnBallNavInactive() override { m_BallNavActive = false; }
+    void OnBallOff() override { CancelLevelActions(); }
+    void OnGameOver() override { CancelLevelActions(); }
 
     void OnStartLevel() override;
     void OnPreResetLevel() override;

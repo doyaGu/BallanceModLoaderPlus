@@ -273,7 +273,7 @@ void DebugUtilities::OnPostResetLevel() {
 }
 
 void DebugUtilities::OnPauseLevel() {
-    CancelSummon();
+    CancelLevelActions();
     m_Paused = true;
 }
 
@@ -309,15 +309,20 @@ void DebugUtilities::ChangeBallSpeed(float times) {
         return;
     }
 
-    if (m_BML->IsIngame()) {
-        bool notify = true;
+    const bool ingame = m_BML->IsIngame();
+    const bool restoringDefault = std::abs(times - 1.0f) <= EPSILON;
+    if (ingame || (restoringDefault && m_PhysicsBall)) {
+        bool notify = ingame;
 
-        if (!m_PhysicsBall) {
+        if (!m_PhysicsBall && ingame) {
             m_PhysicsBall = m_BML->GetArrayByName("Physicalize_GameBall");
-            CKBehavior *ingame = m_BML->GetScriptByName("Gameplay_Ingame");
-            m_Force = ScriptHelper::FindFirstBB(ingame, "Ball Navigation")->GetInputParameter(0)->GetRealSource();
+            CKBehavior *ingameScript = m_BML->GetScriptByName("Gameplay_Ingame");
+            CKBehavior *ballNav = ingameScript ? ScriptHelper::FindFirstBB(ingameScript, "Ball Navigation") : nullptr;
+            m_Force = (ballNav && ballNav->GetInputParameter(0))
+                          ? ballNav->GetInputParameter(0)->GetRealSource()
+                          : nullptr;
 
-            for (int i = 0; i < m_PhysicsBall->GetRowCount(); i++) {
+            for (int i = 0; m_PhysicsBall && i < m_PhysicsBall->GetRowCount(); i++) {
                 std::string ballName(m_PhysicsBall->GetElementStringValue(i, 0, nullptr), '\0');
                 m_PhysicsBall->GetElementStringValue(i, 0, &ballName[0]);
                 ballName.pop_back();
@@ -327,9 +332,9 @@ void DebugUtilities::ChangeBallSpeed(float times) {
             }
         }
 
-        if (m_PhysicsBall) {
-            CKObject *curBall = m_CurLevel->GetElementObject(0, 1);
-            if (curBall) {
+        if (m_PhysicsBall && m_BML->GetArrayByName("Physicalize_GameBall") == m_PhysicsBall) {
+            CKObject *curBall = (ingame && m_CurLevel) ? m_CurLevel->GetElementObject(0, 1) : nullptr;
+            if (curBall && m_Force) {
                 auto iter = m_Forces.find(curBall->GetName());
                 if (iter != m_Forces.end()) {
                     float force = iter->second;
@@ -356,6 +361,11 @@ void DebugUtilities::ChangeBallSpeed(float times) {
                 m_BML->SendIngameMessage(("Current Ball Speed Changed to " + std::to_string(times) + " times").c_str());
 
             m_SpeedTimes = times;
+        } else if (restoringDefault) {
+            m_PhysicsBall = nullptr;
+            m_Force = nullptr;
+            m_Forces.clear();
+            m_SpeedTimes = 1.0f;
         }
     }
 }
@@ -445,6 +455,10 @@ void DebugUtilities::SetSector(int sector) {
 
 void DebugUtilities::OnEditScript_Gameplay_Ingame(CKBehavior *script) {
     GetLogger()->Info("Debug Ball Force");
+    m_PhysicsBall = nullptr;
+    m_Force = nullptr;
+    m_Forces.clear();
+    m_SpeedTimes = 1.0f;
     CKBehavior *ballNav = FindFirstBB(script, "Ball Navigation");
     CKBehavior *nop[2] = {nullptr, nullptr};
     FindBB(ballNav, [&nop](CKBehavior *beh) {
@@ -557,11 +571,21 @@ void DebugUtilities::OnProcess_ChangeBall() {
                     return;
                 }
                 ReleaseChangeBall();
-                if (!valid())
+                auto restoreBallNav = [this]() {
+                    auto *messages = m_BML->GetMessageManager();
+                    const auto activate = messages->AddMessageType("BallNav activate");
+                    messages->SendMessageSingle(activate, m_BML->GetGroupByName("All_Gameplay"));
+                    messages->SendMessageSingle(activate, m_BML->GetGroupByName("All_Sound"));
+                };
+                if (!valid()) {
+                    restoreBallNav();
                     return;
+                }
                 auto *curBall = (CK3dEntity *) m_CurLevel->GetElementObject(0, 1);
-                if (!curBall)
+                if (!curBall) {
+                    restoreBallNav();
                     return;
+                }
                 ExecuteBB::Unphysicalize(curBall);
 
                 SetParamString(m_CurTrafo, trafoTypes[i]);
