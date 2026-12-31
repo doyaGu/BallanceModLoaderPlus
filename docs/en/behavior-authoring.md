@@ -4,7 +4,7 @@ BML+ 0.3.15 exposes `bml.behavior` major 2, minor 0. Query it by ID **and** majo
 
 ## Run a Building Block
 
-Construct `BML::Context ctx(this)` inside a registered Mod. The context identifies this Mod generation and expires at retirement. Use Behavior on the main thread. `PerSecond` converts a rate into the change for the current frame.
+Construct `BML::Context ctx(this)` in `OnLoad` or a later callback (never in the `IMod` constructor before registration). The context identifies this Mod generation and expires at retirement. Use Behavior on the main thread. `PerSecond` converts a rate into the change for the current frame.
 
 ```cpp
 #include <BML/Behavior.hpp>
@@ -23,7 +23,7 @@ BML::Result<float> Step(IMod *mod, float rate) {
 | `Start` | Begins immediately. A launch error means no task was created. Once launched, check `State()` or `IsFinished()` and read `GetResult()` repeatedly. `Cancel()` requests cancellation. Dropping a task handle does not cancel the work. |
 | `Spawn` | Creates a reusable instance. Set writable parameters and call `Activate()` to schedule inputs. `Close()` invalidates all copies. The last owning handle closes the instance. `Ref()` gives a weak reference and `Lock()` attempts to acquire ownership. |
 
-`Call` on an untyped description returns `Result<Outputs>`. `IsActive` tests the union of output activations, and `Get<T>` reads final parameter values. Use `Out` for explicit lookup errors. No activated output is required for execution to succeed. `Returns<T>` selects a typed result and `Returns()` discards it. For intermediate outputs, subscribe through `OnOutput` or pass the observer to `Start` to see the first step.
+`Call` on an untyped description returns `Result<Outputs>`. `IsActive(key)` tests whether that output port activated (accumulated across steps in `Task::GetResult()`), and `Get<T>` reads final parameter values. Use `Out` for explicit lookup errors. No activated output is required for execution to succeed. `Returns<T>` selects a typed result and `Returns()` discards it. For intermediate outputs, subscribe through `OnOutput` or pass the observer to `Start` to see the first step.
 
 ## Build a graph
 
@@ -73,7 +73,7 @@ int Observe(IMod *mod, uint32_t scriptId) {
 
 `Inspect` defaults to the logical graph. Use `View::Physical` to inspect inserted nodes. `Next`, `Previous`, `NextLink` and `PreviousLink` follow CK connection order. `FindUnique` rejects ambiguous names. Reinspect after structural changes. `Commit` accepts one edit or a batch. Use `patch.Resolve` on created nodes and ports to get live references. `Replace` updates a patch atomically, `SetEnabled` controls admission, and `Close` requests restoration. Reinstall on the next load of the relevant game script.
 
-`HookBefore` and `HookAfter` attach immediately adjacent to a node. `Hook` targets a connection, `Tap` observes a port, and `CreateHook` creates a custom block. Ordinary hooks pass through unless `Skip()` is called. Each invocation has a separate frame. A custom hook must activate its own outputs. Keep the frame inside the callback. Do not hold raw CK pointers across world changes.
+`HookBefore` and `HookAfter` attach immediately adjacent to a node. `Hook` targets a connection, `Tap` observes a port, and `CreateHook` creates a custom block. Ordinary hooks pass through unless `Skip()` is called. Each invocation has a separate frame. A custom hook must activate its own outputs. While a hook is executing, synchronous `Commit`, `Replace`, and `SetEnabled` targeting that same top-level script return `BML_ERROR_BUSY` (edits to other scripts remain available, and `Close` defers restoration to the next safe point). Keep the frame inside the callback. Do not hold raw CK pointers across world changes.
 
 ## C interface
 

@@ -4,7 +4,7 @@ BML+ 0.3.15 提供 `bml.behavior` 2.0。查询时同时指定接口 ID 和主版
 
 ## 执行 Building Block
 
-在已注册的 Mod 内构造 `BML::Context ctx(this)`。凭证绑定当前 Mod 实例代次，卸载后失效。Behavior 操作在主线程执行。下面的 `PerSecond` 将每秒变化量换算为当前帧的变化量。
+在 `OnLoad` 或之后的回调中构造 `BML::Context ctx(this)`（不要在注册完成前的 `IMod` 构造函数中获取）。凭证绑定当前 Mod 实例代次，卸载后失效。Behavior 操作在主线程执行。下面的 `PerSecond` 将每秒变化量换算为当前帧的变化量。
 
 ```cpp
 #include <BML/Behavior.hpp>
@@ -23,7 +23,7 @@ BML::Result<float> Step(IMod *mod, float rate) {
 | `Start` | 立即启动。启动失败表示任务未建立。建立后通过 `State()` 或 `IsFinished()` 检查状态，可重复读取 `GetResult()`。`Cancel()` 请求取消。释放句柄不取消任务。 |
 | `Spawn` | 创建可复用实例。设置可写参数后，用 `Activate()` 提交待激活输入。`Close()` 使所有副本失效。最后一个拥有者释放时自动关闭。`Ref()` 返回弱引用，`Lock()` 尝试重新获得所有权。 |
 
-普通描述的 `Call` 返回 `Result<Outputs>`。`IsActive` 查询本次执行中曾激活的输出，`Get<T>` 读取最终参数值。需要区分查询错误时用 `Out`。没有输出激活也可以正常完成。`Returns<T>` 指定返回值类型，`Returns()` 忽略结果。通过 `OnOutput` 订阅中间输出。需要观察首步输出时，在 `Start` 时传入回调。
+普通描述的 `Call` 返回 `Result<Outputs>`。`IsActive(key)` 查询指定输出端口是否已激活（在 `Task::GetResult()` 中为跨步累计激活状态），`Get<T>` 读取最终参数值。需要区分查询错误时用 `Out`。没有输出激活也可以正常完成。`Returns<T>` 指定返回值类型，`Returns()` 忽略结果。通过 `OnOutput` 订阅中间输出。需要观察首步输出时，在 `Start` 时传入回调。
 
 ## 构建行为图
 
@@ -73,7 +73,7 @@ int Observe(IMod *mod, uint32_t scriptId) {
 
 `Inspect` 默认查看逻辑图。查看插入的节点时使用 `View::Physical`。`Next`、`Previous`、`NextLink` 和 `PreviousLink` 按 CK 连接顺序查询。`FindUnique` 遇到重名会报错。结构变更后重新获取快照。`Commit` 可一次提交一个或多个编辑。通过 `patch.Resolve` 获得新节点和端口的实时引用。`Replace` 原子替换补丁，`SetEnabled` 控制回调准入，`Close` 请求恢复。游戏脚本重新加载时需要重新安装补丁。
 
-`HookBefore` 和 `HookAfter` 紧邻节点执行。`Hook` 作用于一条连接，`Tap` 观察端口，`CreateHook` 创建自定义节点。普通 Hook 默认放行，调用 `Skip()` 可阻断后续节点。每次执行都有独立的回调上下文，自定义 Hook 需要显式激活输出。回调结束后不要继续使用上下文。切换世界后不要复用裸 CK 指针。
+`HookBefore` 和 `HookAfter` 紧邻节点执行。`Hook` 作用于一条连接，`Tap` 观察端口，`CreateHook` 创建自定义节点。普通 Hook 默认放行，调用 `Skip()` 可阻断后续节点。每次执行都有独立的回调上下文，自定义 Hook 需要显式激活输出。Hook 回调执行期间，对当前所属顶层脚本自身执行同步 `Commit`、`Replace` 或 `SetEnabled` 会返回 `BML_ERROR_BUSY`（对其他脚本的编辑不受影响，`Close` 则自动延迟至下一安全点恢复）。回调结束后不要继续使用上下文。切换世界后不要复用裸 CK 指针。
 
 ## C 接口
 

@@ -412,7 +412,7 @@ public:
         return Returns([key = std::move(key)](const Outputs &o) { return o.Get<T>(key); });
     }
 
-    template <class T>
+    template <class T = void>
         requires std::is_void_v<T>
     TypedBehavior<void> Returns() const {
         return TypedBehavior<void>(*this, [](const Outputs &) { return Result<void>::Success(); });
