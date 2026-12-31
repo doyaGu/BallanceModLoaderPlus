@@ -6,6 +6,7 @@
 #include "BML/Gameplay.h"
 #include "BML/Behavior.h"
 #include "BML/Command.h"
+#include "BML/Imc.h"
 #include "BML/Interface.h"
 #include "BML/ModMenu.h"
 #include "BML/Time.h"
@@ -278,6 +279,35 @@ TEST(InterfaceStructOffsets, SpeedrunInterface) {
     EXPECT_GOLDEN_OFFSET(BML_SpeedrunInterface, PauseTimer, 24);
     EXPECT_GOLDEN_OFFSET(BML_SpeedrunInterface, ResetTimer, 28);
     ExpectGrowthRules<BML_SpeedrunInterface>("bml.speedrun", 32, 0, BML_SPEEDRUN_INTERFACE_MINOR);
+}
+
+TEST(InterfaceStructOffsets, ImcInterface) {
+    EXPECT_GOLDEN_OFFSET(BML_Imc, OpenClient, 12);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, CloseClient, 16);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, GetRpcId, 20);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, GetTopicId, 24);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, GetPayloadTypeId, 28);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, IsRpcAvailable, 32);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, RegisterRpc, 36);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, UnregisterRpc, 40);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, CallRpc, 44);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, ResponseReserve, 48);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, ResponseCommit, 52);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, ResponseWrite, 56);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, FutureGetState, 60);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, FutureAwait, 64);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, FutureCancel, 68);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, FutureGetResult, 72);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, FutureGetError, 76);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, FutureOnComplete, 80);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, FutureRelease, 84);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, Subscribe, 88);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, Unsubscribe, 92);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, GetSubscriptionDroppedCount, 96);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, Publish, 100);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, GetTopicSubscriberCount, 104);
+    EXPECT_GOLDEN_OFFSET(BML_Imc, GetStats, 108);
+    ExpectGrowthRules<BML_Imc>("bml.imc", 112, 0, BML_IMC_INTERFACE_MINOR);
 }
 
 } // namespace
