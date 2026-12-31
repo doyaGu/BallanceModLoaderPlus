@@ -198,13 +198,13 @@ void CustomMaps::BindMenuEntry() {
     if (!m_BML)
         return;
 
-    m_LevelButton = m_BML->Get2dEntityByName("M_Start_But_01");
+    m_LevelButton = m_BML->ObjectRefs().Issue(m_BML->Get2dEntityByName("M_Start_But_01"));
     CKBehavior *menuStart = m_BML->GetScriptByName("Menu_Start");
     auto menu = BML::GraphRuntime::System(m_CKContext).Inspect(m_BML->ObjectRefs().Issue(menuStart));
     auto exit = menu ? menu->FindUnique("Exit").ValueOr({}) : BML::NodeView{};
     m_ExitStart = exit.Ref().ValueOr({});
 
-    if ((!m_LevelButton || !m_ExitStart.IsValid()) && m_Logger)
+    if ((!LevelButton() || !m_ExitStart.IsValid()) && m_Logger)
         m_Logger->Warn("Custom map menu entry is unavailable in the current Menu.nmo");
 }
 
@@ -231,7 +231,8 @@ void CustomMaps::OnProcess() {
     PollLoadResult();
     m_Menu.Render();
 
-    if (!m_Menu.IsOpen() && IsRuntimeReady() && m_LevelButton->IsVisible()) {
+    CK2dEntity *levelButton = LevelButton();
+    if (!m_Menu.IsOpen() && IsRuntimeReady() && levelButton && levelButton->IsVisible()) {
         const ImVec2 &viewportSize = ImGui::GetMainViewport()->Size;
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
@@ -275,7 +276,7 @@ void CustomMaps::OnStartLevel() {
             TryCompleteLoad();
         }
     }
-    m_LevelButton = nullptr;
+    m_LevelButton = {};
     m_ExitStart = {};
 }
 
@@ -528,7 +529,7 @@ bool CustomMaps::BeginLoad(const std::wstring &path, LoadOrigin origin,
 bool CustomMaps::IsRuntimeReady() const {
     return m_BML && m_CKContext && m_DataShare && m_LevelNumber &&
            m_LevelLoader && m_LevelLoader->IsReady() && CurrentLevel() &&
-           m_LevelButton && m_ExitStart.IsValid();
+           LevelButton() && m_ExitStart.IsValid();
 }
 
 bool CustomMaps::PublishLoadMetadata(const std::string &sourcePath) {
@@ -672,6 +673,10 @@ void CustomMaps::ResetLevelLoader() {
         m_Logger->Error("Cannot restore custom map script patch (%d)", closed.Code());
 }
 
+CK2dEntity *CustomMaps::LevelButton() const {
+    return Resolve<CK2dEntity>(m_BML, m_LevelButton);
+}
+
 CKDataArray *CustomMaps::CurrentLevel() const {
     return Resolve<CKDataArray>(m_BML, m_CurrentLevel);
 }
@@ -693,7 +698,7 @@ void CustomMaps::ReleaseDataShare() {
 
 void CustomMaps::ResetScriptBindings() {
     ResetLevelLoader();
-    m_LevelButton = nullptr;
+    m_LevelButton = {};
     m_ExitStart = {};
     m_CurrentLevel = {};
 }

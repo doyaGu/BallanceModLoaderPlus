@@ -78,6 +78,7 @@ private:
     void CompleteLoadFailure(const char *reason);
     BML::Result<void> RollbackLoad();
     void ReactivateStartMenu();
+    CK2dEntity *LevelButton() const;
     CKDataArray *CurrentLevel() const;
     void RefreshLevelLoader();
     void ResetLevelLoader();
@@ -102,7 +103,7 @@ private:
     IProperty *m_ShowTooltip = nullptr;
     IProperty *m_MaxDepth = nullptr;
 
-    CK2dEntity *m_LevelButton = nullptr;
+    BML_ObjectRef m_LevelButton{};
     BML::NodeRef m_ExitStart;
     BML_ObjectRef m_CurrentLevel{};
 };
