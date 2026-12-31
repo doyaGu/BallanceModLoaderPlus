@@ -257,6 +257,7 @@ void NewSpawn::OnProcess() {
         if (!current_ball || !m_curSector || !m_ingameParam || !m_dynamicPos || !m_phyNewBall || !m_setNewBall || !m_curTrafo)
             return;
         StopSpirit();
+        const auto request = ++m_TransportId;
         m_CancelTransport = false;
         CKContext *ctx = m_BML->GetCKContext();
         //[transport] Ball position transport
@@ -269,11 +270,11 @@ void NewSpawn::OnProcess() {
         auto alive = m_Level.Watch(BML::Context(this), ctx, m_dynamicPos);
         auto valid = m_Level.Watch(BML::Context(this), ctx, m_curLevel, current_ball, m_phyNewBall,
                                    m_setNewBall, m_curTrafo, m_curSector, m_ingameParam);
-        m_BML->AddTimer(2ul, [this, current_ball, alive, valid, ballDeact,
+        m_BML->AddTimer(2ul, [this, request, current_ball, alive, valid, ballDeact,
                               sector = cmdspawnp_ptr->get_curSector(),
                               matrix = cmdspawnp_ptr->get_matrix(),
                               type = cmdspawnp_ptr->get_ball_type()]() mutable {
-            if (!alive())
+            if (!alive() || request != m_TransportId)
                 return;
             auto *mm = m_BML->GetMessageManager();
             auto *camMF = m_BML->Get3dEntityByName("Cam_MF");

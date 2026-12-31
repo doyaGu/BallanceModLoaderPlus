@@ -83,6 +83,10 @@ public:
                       CK_CLASSID filterClass, CKBOOL addtoscene, CKBOOL reuseMeshes, CKBOOL reuseMaterials,
                       CKBOOL dynamic, XObjectArray *objArray, CKObject *masterObj) override;
 
+    void OnBallOff() override { RetireTransport(); }
+    void OnDead() override { RetireTransport(); }
+    void OnLevelFinish() override { RetireTransport(); }
+    void OnGameOver() override { RetireTransport(); }
     void OnPreNextLevel() override { m_Level.Reset(); }
     void OnUnload() override { m_Level.Reset(); }
 
@@ -116,6 +120,13 @@ private:
     int GetCurrentBall();
     void SetCurrentBall(int curBall);
 
+    void RetireTransport() {
+        // The game owns navigation now. Leave committed checkpoint updates alone.
+        ++m_TransportId;
+        Ball_Active = false;
+        StopSpirit();
+    }
+
     void StopSpirit() {
         StopRecording();
         if (m_isPlaying)
@@ -134,6 +145,7 @@ private:
     //[transport]
     LevelLifetime m_Level;
     bool Ball_Active = false;
+    unsigned m_TransportId = 0;
     bool m_CancelTransport = false;
     IProperty *prop_enabled = nullptr;
     IProperty *reset_prop_enabled = nullptr;
