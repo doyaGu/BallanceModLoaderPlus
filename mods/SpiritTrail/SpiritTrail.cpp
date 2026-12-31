@@ -14,26 +14,79 @@ void BMLExit(IMod *mod) {
     delete mod;
 }
 
-std::pair<char *, int> ReadDataFromFile(const char *filename) {
-    if (!filename) return {nullptr, 0};
-    FILE *fp = fopen(filename, "rb");
-    if (!fp) return {nullptr, 0};
-
-    fseek(fp, 0, SEEK_END);
-    int size = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-
-    char *buffer = new char[size];
-    fread(buffer, size, 1, fp);
-    fclose(fp);
-
-    return {buffer, size};
+namespace {
+std::wstring WideFromCodePage(UINT codePage, DWORD flags, const char *text) {
+    if (!text || !*text)
+        return {};
+    const int needed = ::MultiByteToWideChar(codePage, flags, text, -1, nullptr, 0);
+    if (needed <= 1)
+        return {};
+    std::wstring wide(static_cast<size_t>(needed - 1), L'\0');
+    if (::MultiByteToWideChar(codePage, flags, text, -1, wide.data(), needed) != needed)
+        return {};
+    return wide;
 }
 
-std::string GetFileHash(const char *filename) {
-    if (!filename) return "";
-    auto data = ReadDataFromFile(filename);
-    if (!data.first) return "";
+bool ExistingRegularFileW(const std::wstring &path) {
+    if (path.empty())
+        return false;
+    const DWORD attrs = ::GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+std::wstring ResolveMapPathW(IBML *bml, const char *filename) {
+    if (!filename || !*filename)
+        return {};
+    if (std::wstring utf8 = WideFromCodePage(CP_UTF8, MB_ERR_INVALID_CHARS, filename);
+        ExistingRegularFileW(utf8)) {
+        return utf8;
+    }
+    XString resolved = filename;
+    if (bml && bml->GetPathManager())
+        bml->GetPathManager()->ResolveFileName(resolved, DATA_PATH_IDX);
+    if (std::wstring utf8 = WideFromCodePage(CP_UTF8, MB_ERR_INVALID_CHARS, resolved.CStr());
+        ExistingRegularFileW(utf8)) {
+        return utf8;
+    }
+    if (std::wstring acp = WideFromCodePage(CP_ACP, 0, resolved.CStr());
+        ExistingRegularFileW(acp)) {
+        return acp;
+    }
+    return {};
+}
+} // namespace
+
+std::pair<char *, int> ReadDataFromFileW(const std::wstring &filename) {
+    if (filename.empty())
+        return {nullptr, 0};
+    FILE *fp = _wfopen(filename.c_str(), L"rb");
+    if (!fp)
+        return {nullptr, 0};
+
+    if (fseek(fp, 0, SEEK_END) != 0) {
+        fclose(fp);
+        return {nullptr, 0};
+    }
+    const long size = ftell(fp);
+    if (size <= 0 || fseek(fp, 0, SEEK_SET) != 0) {
+        fclose(fp);
+        return {nullptr, 0};
+    }
+
+    std::unique_ptr<char[]> buffer(new (std::nothrow) char[static_cast<size_t>(size)]);
+    if (!buffer || fread(buffer.get(), 1, static_cast<size_t>(size), fp) != static_cast<size_t>(size)) {
+        fclose(fp);
+        return {nullptr, 0};
+    }
+    fclose(fp);
+
+    return {buffer.release(), static_cast<int>(size)};
+}
+
+std::string GetFileHashW(const std::wstring &filename) {
+    auto data = ReadDataFromFileW(filename);
+    if (!data.first)
+        return "";
 
     std::string res;
     int segm[] = {0, data.second / 4, data.second / 2, data.second * 3 / 4, data.second};
@@ -121,11 +174,15 @@ void SpiritTrail::OnLoadObject(const char *filename, CKBOOL isMap, const char *m
                                CKBOOL addToScene, CKBOOL reuseMeshes, CKBOOL reuseMaterials, CKBOOL dynamic,
                                XObjectArray *objArray, CKObject *masterObj) {
     if (isMap) {
-        m_CurMap = filename;
-        XString filepath = filename;
-        m_BML->GetPathManager()->ResolveFileName(filepath, DATA_PATH_IDX);
-        m_RecordDir = "..\\ModLoader\\Trails\\" + GetFileHash(filepath.CStr()) + "\\";
-        VxMakeDirectory((CKSTRING) m_RecordDir.c_str());
+        m_CurMap = filename ? filename : "";
+        const std::string hash = GetFileHashW(ResolveMapPathW(m_BML, filename));
+        if (hash.empty()) {
+            m_RecordDir.clear();
+            GetLogger()->Warn("Cannot compute Spirit Trail hash for map: %s", m_CurMap.c_str());
+        } else {
+            m_RecordDir = "..\\ModLoader\\Trails\\" + hash + "\\";
+            VxMakeDirectory((CKSTRING) m_RecordDir.c_str());
+        }
     }
 
     if (!strcmp(filename, "3D Entities\\Balls.nmo")) {
@@ -280,7 +337,7 @@ void SpiritTrail::SetCurrentBall(int curBall) {
 }
 
 void SpiritTrail::PreparePlaying() {
-    if (!m_IsPlaying && m_Enabled->GetBoolean() && !m_WaitPlaying) {
+    if (!m_IsPlaying && m_Enabled->GetBoolean() && !m_WaitPlaying && !m_RecordDir.empty()) {
         m_WaitPlaying = true;
 
         if (m_SavingSector == m_CurSector)
@@ -376,7 +433,7 @@ void SpiritTrail::StopPlaying() {
 }
 
 void SpiritTrail::PrepareRecording() {
-    if (!m_IsRecording && !m_BML->IsCheatEnabled() && m_Enabled->GetBoolean() && !m_WaitRecording) {
+    if (!m_IsRecording && !m_BML->IsCheatEnabled() && m_Enabled->GetBoolean() && !m_WaitRecording && !m_RecordDir.empty()) {
         m_WaitRecording = true;
     }
 }
