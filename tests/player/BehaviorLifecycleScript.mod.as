@@ -171,6 +171,8 @@ void VerifyContextCopies(const BML::ModContext &in ctx, CKBehavior@ obj) {
     CheckContext(copied, obj, original, 0);
     CheckContext(borrowed, obj, original, 0);
     CheckContext(empty, obj, original, BML::ERROR_INVALID_HANDLE);
+    if (empty.ModId != "" || empty.BorrowLogger() !is null || empty.BorrowConfig() !is null)
+        throw("empty context owner guard");
     copied = empty;
     CheckContext(copied, obj, original, BML::ERROR_INVALID_HANDLE);
     ctx.LogInfo("Behavior context copies: status=pass");

@@ -12,47 +12,59 @@
 
 namespace BML {
 
+ScriptMod *ScriptModContextView::AuthorizedOwner() const {
+    auto *caller = ScriptModRuntime::GetCurrentScriptMod();
+    return caller && MatchesCurrentOwner(caller, caller->Behaviors().Handle()) ? caller : nullptr;
+}
+
 std::string ScriptModContextView::GetModId() const {
-    return m_Owner ? m_Owner->GetID() : "";
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->GetID() : "";
 }
 
 std::string ScriptModContextView::GetModName() const {
-    return m_Owner ? m_Owner->GetName() : "";
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->GetName() : "";
 }
 
 void ScriptModContextView::LogInfo(const std::string &message) const {
-    if (m_Owner)
-        m_Owner->LogInfo(message);
+    if (auto *owner = AuthorizedOwner())
+        owner->LogInfo(message);
 }
 
 void ScriptModContextView::LogWarn(const std::string &message) const {
-    if (m_Owner)
-        m_Owner->LogWarn(message);
+    if (auto *owner = AuthorizedOwner())
+        owner->LogWarn(message);
 }
 
 void ScriptModContextView::LogError(const std::string &message) const {
-    if (m_Owner)
-        m_Owner->LogError(message);
+    if (auto *owner = AuthorizedOwner())
+        owner->LogError(message);
 }
 
 bool ScriptModContextView::IsReloading() const {
-    return m_Owner && m_Owner->GetReloadPhase() != ScriptModReloadPhase::None;
+    auto *owner = AuthorizedOwner();
+    return owner && owner->GetReloadPhase() != ScriptModReloadPhase::None;
 }
 
 ScriptModReloadPhase ScriptModContextView::GetReloadPhase() const {
-    return m_Owner ? m_Owner->GetReloadPhase() : ScriptModReloadPhase::None;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->GetReloadPhase() : ScriptModReloadPhase::None;
 }
 
 unsigned int ScriptModContextView::GetReloadAttemptId() const {
-    return m_Owner ? m_Owner->GetReloadAttemptId() : 0;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->GetReloadAttemptId() : 0;
 }
 
 unsigned int ScriptModContextView::GetModGeneration() const {
-    return m_Owner ? m_Owner->GetModGeneration() : 0;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->GetModGeneration() : 0;
 }
 
 unsigned int ScriptModContextView::GetRuntimeGeneration() const {
-    return m_Owner ? m_Owner->GetRuntimeGeneration() : 0;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->GetRuntimeGeneration() : 0;
 }
 
 CKContext *ScriptModContextView::GetCKContext() const {
@@ -221,66 +233,74 @@ CKBehavior *ScriptModContextView::GetScriptByName(const std::string &name) const
 }
 
 ScriptTimerRef *ScriptModContextView::AddTimer(asIScriptObject *timer) const {
-    if (m_Owner)
-        return m_Owner->AddScriptTimer(timer);
+    if (auto *owner = AuthorizedOwner())
+        return owner->AddScriptTimer(timer);
     return nullptr;
 }
 
 ScriptTimerRef *ScriptModContextView::SetTimeoutTicks(unsigned int delayTicks,
                                                       asIScriptFunction *callback,
                                                       const std::string &name) const {
-    return m_Owner ? m_Owner->AddScriptTimeoutTicks(delayTicks, callback, name) : nullptr;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->AddScriptTimeoutTicks(delayTicks, callback, name) : nullptr;
 }
 
 ScriptTimerRef *ScriptModContextView::SetTimeout(float delayMs,
                                                  asIScriptFunction *callback,
                                                  const std::string &name) const {
-    return m_Owner ? m_Owner->AddScriptTimeoutMs(delayMs, callback, name) : nullptr;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->AddScriptTimeoutMs(delayMs, callback, name) : nullptr;
 }
 
 ScriptTimerRef *ScriptModContextView::SetIntervalTicks(unsigned int delayTicks,
                                                        asIScriptFunction *callback,
                                                        const std::string &name) const {
-    return m_Owner ? m_Owner->AddScriptIntervalTicks(delayTicks, callback, name) : nullptr;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->AddScriptIntervalTicks(delayTicks, callback, name) : nullptr;
 }
 
 ScriptTimerRef *ScriptModContextView::SetInterval(float delayMs,
                                                   asIScriptFunction *callback,
                                                   const std::string &name) const {
-    return m_Owner ? m_Owner->AddScriptIntervalMs(delayMs, callback, name) : nullptr;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->AddScriptIntervalMs(delayMs, callback, name) : nullptr;
 }
 
 ScriptCommandRef *ScriptModContextView::RegisterCommand(asIScriptObject *command) const {
-    if (m_Owner)
-        return m_Owner->RegisterScriptCommand(command);
+    if (auto *owner = AuthorizedOwner())
+        return owner->RegisterScriptCommand(command);
     return nullptr;
 }
 
 ScriptCommandRef *ScriptModContextView::RegisterCommand(const ScriptCommandDefinition &definition,
                                                         asIScriptFunction *execute,
                                                         asIScriptFunction *complete) const {
-    return m_Owner ? m_Owner->RegisterScriptCommand(definition, execute, complete) : nullptr;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->RegisterScriptCommand(definition, execute, complete) : nullptr;
 }
 
 bool ScriptModContextView::UnregisterCommand(const std::string &name) const {
-    return m_Owner && m_Owner->UnregisterScriptCommand(name);
+    auto *owner = AuthorizedOwner();
+    return owner && owner->UnregisterScriptCommand(name);
 }
 
 ScriptMenuPageRef *ScriptModContextView::RegisterMenuPage(
     const ScriptMenuPageDefinition &definition,
     asIScriptFunction *draw, asIScriptFunction *enter,
     asIScriptFunction *leave) const {
-    return m_Owner ? m_Owner->RegisterScriptMenuPage(
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->RegisterScriptMenuPage(
         definition, draw, enter, leave) : nullptr;
 }
 
 bool ScriptModContextView::UnregisterMenuPage(const std::string &id) const {
-    return m_Owner && m_Owner->UnregisterScriptMenuPage(id);
+    auto *owner = AuthorizedOwner();
+    return owner && owner->UnregisterScriptMenuPage(id);
 }
 
 ScriptDataShareRequestRef *ScriptModContextView::RequestDataShare(asIScriptObject *request) const {
-    if (m_Owner)
-        return m_Owner->RequestScriptDataShare(request);
+    if (auto *owner = AuthorizedOwner())
+        return owner->RequestScriptDataShare(request);
     return nullptr;
 }
 
@@ -288,7 +308,8 @@ ScriptDataShareRequestRef *ScriptModContextView::RequestDataShare(const std::str
                                                                   int type,
                                                                   asIScriptFunction *callback,
                                                                   const std::string &name) const {
-    return m_Owner ? m_Owner->RequestScriptDataShare(key, type, callback, name) : nullptr;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->RequestScriptDataShare(key, type, callback, name) : nullptr;
 }
 
 bool ScriptModContextView::CanUseImc() const {
@@ -351,7 +372,8 @@ ScriptHookBlockRef *ScriptModContextView::CreateHookBlock(CKBehavior *ownerScrip
                                                           const std::string &name,
                                                           int inputCount,
                                                           int outputCount) const {
-    return m_Owner ? m_Owner->CreateScriptHookBlock(ownerScript, callback, name, inputCount, outputCount) : nullptr;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->CreateScriptHookBlock(ownerScript, callback, name, inputCount, outputCount) : nullptr;
 }
 
 ScriptHookBlockRef *ScriptModContextView::InsertHookBlockAfter(CKBehavior *ownerScript,
@@ -360,7 +382,8 @@ ScriptHookBlockRef *ScriptModContextView::InsertHookBlockAfter(CKBehavior *owner
                                                                const std::string &name,
                                                                int sourceOutput,
                                                                int targetInput) const {
-    return m_Owner ? m_Owner->InsertScriptHookBlockAfter(ownerScript, source, callback, name, sourceOutput, targetInput) : nullptr;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->InsertScriptHookBlockAfter(ownerScript, source, callback, name, sourceOutput, targetInput) : nullptr;
 }
 
 ScriptHookBlockRef *ScriptModContextView::InsertHookBlockBefore(CKBehavior *ownerScript,
@@ -369,7 +392,8 @@ ScriptHookBlockRef *ScriptModContextView::InsertHookBlockBefore(CKBehavior *owne
                                                                 const std::string &name,
                                                                 int sourceOutput,
                                                                 int targetInput) const {
-    return m_Owner ? m_Owner->InsertScriptHookBlockBefore(ownerScript, target, callback, name, sourceOutput, targetInput) : nullptr;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->InsertScriptHookBlockBefore(ownerScript, target, callback, name, sourceOutput, targetInput) : nullptr;
 }
 
 ScriptHookBlockRef *ScriptModContextView::InsertHookBlockBetween(CKBehavior *ownerScript,
@@ -379,7 +403,8 @@ ScriptHookBlockRef *ScriptModContextView::InsertHookBlockBetween(CKBehavior *own
                                                                  const std::string &name,
                                                                  int sourceOutput,
                                                                  int targetInput) const {
-    return m_Owner ? m_Owner->InsertScriptHookBlockBetween(ownerScript, source, target, callback, name, sourceOutput, targetInput) : nullptr;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->InsertScriptHookBlockBetween(ownerScript, source, target, callback, name, sourceOutput, targetInput) : nullptr;
 }
 
 bool ScriptModContextView::RegisterBallType(const std::string &ballFile,
@@ -394,8 +419,9 @@ bool ScriptModContextView::RegisterBallType(const std::string &ballFile,
                                             float rotDamp,
                                             float force,
                                             float radius) const {
-    return m_Owner && m_Owner->RegisterScriptBallType(ballFile, ballId, ballName, objName, friction, elasticity, mass,
-                                                      collGroup, linearDamp, rotDamp, force, radius);
+    auto *owner = AuthorizedOwner();
+    return owner && owner->RegisterScriptBallType(ballFile, ballId, ballName, objName, friction, elasticity, mass,
+                                                  collGroup, linearDamp, rotDamp, force, radius);
 }
 
 bool ScriptModContextView::RegisterFloorType(const std::string &floorName,
@@ -404,7 +430,8 @@ bool ScriptModContextView::RegisterFloorType(const std::string &floorName,
                                              float mass,
                                              const std::string &collGroup,
                                              bool enableColl) const {
-    return m_Owner && m_Owner->RegisterScriptFloorType(floorName, friction, elasticity, mass, collGroup, enableColl);
+    auto *owner = AuthorizedOwner();
+    return owner && owner->RegisterScriptFloorType(floorName, friction, elasticity, mass, collGroup, enableColl);
 }
 
 bool ScriptModContextView::RegisterModulBall(const std::string &modulName,
@@ -419,8 +446,9 @@ bool ScriptModContextView::RegisterModulBall(const std::string &modulName,
                                              float linearDamp,
                                              float rotDamp,
                                              float radius) const {
-    return m_Owner && m_Owner->RegisterScriptModulBall(modulName, fixed, friction, elasticity, mass, collGroup,
-                                                       frozen, enableColl, calcMassCenter, linearDamp, rotDamp, radius);
+    auto *owner = AuthorizedOwner();
+    return owner && owner->RegisterScriptModulBall(modulName, fixed, friction, elasticity, mass, collGroup,
+                                                   frozen, enableColl, calcMassCenter, linearDamp, rotDamp, radius);
 }
 
 bool ScriptModContextView::RegisterModulConvex(const std::string &modulName,
@@ -434,37 +462,45 @@ bool ScriptModContextView::RegisterModulConvex(const std::string &modulName,
                                                bool calcMassCenter,
                                                float linearDamp,
                                                float rotDamp) const {
-    return m_Owner && m_Owner->RegisterScriptModulConvex(modulName, fixed, friction, elasticity, mass, collGroup,
-                                                         frozen, enableColl, calcMassCenter, linearDamp, rotDamp);
+    auto *owner = AuthorizedOwner();
+    return owner && owner->RegisterScriptModulConvex(modulName, fixed, friction, elasticity, mass, collGroup,
+                                                     frozen, enableColl, calcMassCenter, linearDamp, rotDamp);
 }
 
 bool ScriptModContextView::RegisterTrafo(const std::string &modulName) const {
-    return m_Owner && m_Owner->RegisterScriptTrafo(modulName);
+    auto *owner = AuthorizedOwner();
+    return owner && owner->RegisterScriptTrafo(modulName);
 }
 
 bool ScriptModContextView::RegisterModul(const std::string &modulName) const {
-    return m_Owner && m_Owner->RegisterScriptModul(modulName);
+    auto *owner = AuthorizedOwner();
+    return owner && owner->RegisterScriptModul(modulName);
 }
 
 std::string ScriptModContextView::GetModRootUtf8() const {
-    return m_Owner ? m_Owner->GetRootDirectoryUtf8() : "";
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->GetRootDirectoryUtf8() : "";
 }
 
 std::string ScriptModContextView::ResolveModPathUtf8(const std::string &relativePath) const {
-    return m_Owner ? m_Owner->ResolveResourcePathUtf8(relativePath) : "";
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->ResolveResourcePathUtf8(relativePath) : "";
 }
 
 bool ScriptModContextView::ModFileExistsUtf8(const std::string &relativePath) const {
-    return m_Owner && m_Owner->ModFileExistsUtf8(relativePath);
+    auto *owner = AuthorizedOwner();
+    return owner && owner->ModFileExistsUtf8(relativePath);
 }
 
 bool ScriptModContextView::ModDirectoryExistsUtf8(const std::string &relativePath) const {
-    return m_Owner && m_Owner->ModDirectoryExistsUtf8(relativePath);
+    auto *owner = AuthorizedOwner();
+    return owner && owner->ModDirectoryExistsUtf8(relativePath);
 }
 
 std::string ScriptModContextView::ReadModTextFileUtf8(const std::string &relativePath,
                                                       const std::string &defaultValue) const {
-    return m_Owner ? m_Owner->ReadModTextFileUtf8(relativePath, defaultValue) : defaultValue;
+    auto *owner = AuthorizedOwner();
+    return owner ? owner->ReadModTextFileUtf8(relativePath, defaultValue) : defaultValue;
 }
 
 int ScriptModContextView::GetCommandCount() const {

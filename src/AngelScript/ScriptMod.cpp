@@ -1581,6 +1581,7 @@ bool ScriptMod::ReleaseScriptServices() {
     }
     releaseDiagnostic = ScriptDiagnostic();
     m_Behavior.Release(&releaseDiagnostic);
+    m_ContextView = ScriptModContextView(m_Context, this, m_Behavior.Handle());
     if (!releaseDiagnostic.Message.empty()) {
         Record(releaseDiagnostic);
         ok = false;

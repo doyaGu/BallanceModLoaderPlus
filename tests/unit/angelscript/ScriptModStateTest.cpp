@@ -23,6 +23,10 @@ TEST(ScriptModStateTest, ContextCopyRequiresCurrentBehaviorOwnerAndGeneration) {
     EXPECT_TRUE(live.MatchesBehaviorOwner(owner, 12));
     EXPECT_FALSE(ScriptModContextView().MatchesBehaviorOwner(owner, 12));
     EXPECT_FALSE(ScriptModContextView(host, owner).MatchesBehaviorOwner(owner, 0));
+    EXPECT_TRUE(ScriptModContextView(host, owner).MatchesCurrentOwner(owner, 0));
+    EXPECT_FALSE(ScriptModContextView(host, owner).MatchesCurrentOwner(owner, 12));
+    EXPECT_FALSE(ScriptModContextView(host, owner, 11).MatchesCurrentOwner(other, 11));
+    EXPECT_FALSE(ScriptModContextView(host, owner, 11).MatchesCurrentOwner(nullptr, 11));
 }
 
 TEST(ScriptModStateTest, ClearFailureClearsStaleDiagnostics) {

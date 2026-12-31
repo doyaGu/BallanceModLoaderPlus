@@ -35,8 +35,12 @@ public:
         : m_Context(context), m_Owner(owner), m_BehaviorOwner(behaviorOwner) {}
 
     // A copied view stays bound to the service generation that issued it.
+    bool MatchesCurrentOwner(const ScriptMod *caller, uint64_t current) const {
+        return m_Context && caller && caller == m_Owner && m_BehaviorOwner == current;
+    }
+
     bool MatchesBehaviorOwner(const ScriptMod *caller, uint64_t current) const {
-        return m_Context && caller && caller == m_Owner && current && current == m_BehaviorOwner;
+        return current && MatchesCurrentOwner(caller, current);
     }
 
     bool HasContext() const { return m_Context != nullptr; }
@@ -212,6 +216,7 @@ public:
     void SkipRenderForNextTick() const;
 
 private:
+    ScriptMod *AuthorizedOwner() const;
     bool CanUseImc() const;
     ModContext *m_Context = nullptr;
     ScriptMod *m_Owner = nullptr;
