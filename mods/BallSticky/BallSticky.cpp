@@ -136,8 +136,7 @@ void BallSticky::OnLoadScript(const char *, CKBehavior *script) {
     const auto add = [&edit](CKGUID id) { return edit.Add(BML::Block({id.d1, id.d2})); };
     BML::Port ports[2];
     for (int i = 0; i < 2; ++i) {
-        ports[i] = edit.AddLocal("Force", i == 0 ? m_StickyImpulse : -m_StickyImpulse,
-                                 BML::Access::ReadWrite);
+        ports[i] = edit.AddLocal("Force", 0.0f, BML::Access::ReadWrite);
         auto pos = edit.AddLocal("PosRef", BML::Value::As(BML_BehaviorEntityType(), m_BallRef[i]));
         for (const auto &source : matchedNodes) {
             auto keep = add(VT_LOGICS_KEEPACTIVE);
@@ -168,4 +167,6 @@ void BallSticky::OnLoadScript(const char *, CKBehavior *script) {
     m_StickyForcePort[0] = std::move(ports[0]);
     m_StickyForcePort[1] = std::move(ports[1]);
     m_BallNavEdit = patch.Take();
+    m_HasLastSticky = true;
+    m_LastSticky = false;
 }
