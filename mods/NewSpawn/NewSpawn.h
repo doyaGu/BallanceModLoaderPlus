@@ -83,6 +83,7 @@ public:
                       CK_CLASSID filterClass, CKBOOL addtoscene, CKBOOL reuseMeshes, CKBOOL reuseMaterials,
                       CKBOOL dynamic, XObjectArray *objArray, CKObject *masterObj) override;
 
+    void OnPauseLevel() override { RetireTransport(); }
     void OnBallOff() override { RetireTransport(); }
     void OnDead() override { RetireTransport(); }
     void OnLevelFinish() override { RetireTransport(); }

@@ -383,7 +383,7 @@ void NewSpawn::OnProcess() {
                 if (m_playBall >= 0 && m_playBall < m_dualBalls.size()) {
                     CKObject *playerBall = m_curLevel->GetElementObject(0, 1);
                     CK3dObject *ball = m_dualBalls[m_playBall].obj;
-                    ball->Show(playerBall->IsVisible() ? CKSHOW : CKHIDE);
+                    ball->Show(playerBall && playerBall->IsVisible() ? CKSHOW : CKHIDE);
 
                     const float portion = (m_playTimer / delta + 1);
                     const Record::State &cur = states[m_playFrame];
