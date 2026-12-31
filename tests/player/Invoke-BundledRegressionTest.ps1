@@ -98,7 +98,7 @@ foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appear
                 'LockIdle' { [IO.File]::Create($lock).Dispose() }
                 'LockNonempty' { [IO.File]::WriteAllText($lock, 'keep') }
                 default {
-                    $held = [IO.FileStream]::new($lock, 'CreateNew', 'ReadWrite', 'None', 4096, 'DeleteOnClose')
+                    $held = [IO.FileStream]::new($lock, 'CreateNew', 'ReadWrite', 'None', 4096, [IO.FileOptions]::DeleteOnClose)
                     if ($case -eq 'LockReleased') { $held.Dispose() }
                 }
             }
