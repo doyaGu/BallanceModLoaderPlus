@@ -235,6 +235,15 @@ void BMLMod::UnwindStartup(bool saveSettings) {
         }
     });
     m_TimeManager = nullptr;
+    m_FontFilename = nullptr;
+    m_FontSize = nullptr;
+    m_FontFallbacks = nullptr;
+    m_FontFallbackSize = nullptr;
+    m_UseSystemFontFallbacks = nullptr;
+    m_EnableIniSettings = nullptr;
+    m_UnlockFPS = nullptr;
+    m_FPSLimit = nullptr;
+    m_WidescreenFix = nullptr;
     if (!ok && GetLogger())
         GetLogger()->Error("One or more built-in startup stages failed to shut down.");
 }
@@ -514,6 +523,8 @@ void BMLMod::ConfigureUiFonts() {
 }
 
 void BMLMod::RefreshFontChoices() {
+    if (!m_FontFilename || !m_FontFallbacks)
+        return;
     const ModContext *context = GetRuntimeContext();
     ConfigureFontChoiceEditors(m_FontFilename, m_FontFallbacks,
                                context ? context->GetUiFontRuntime() : nullptr);

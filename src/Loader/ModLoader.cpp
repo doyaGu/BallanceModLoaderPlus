@@ -344,17 +344,41 @@ void ModLoader::UnloadMods() {
     if (AreModsInited())
         ShutdownMods();
 
-    std::vector<std::string> modNames(m_Mods.size());
+    std::vector<std::string> nonBuiltinNames;
+    std::vector<std::string> builtinNames;
     {
         std::shared_lock<std::shared_mutex> lock(m_ModRegistryMutex);
+        std::vector<std::string> modNames(m_Mods.size());
         for (const auto &entry : m_ModIndex) {
             if (entry.second < modNames.size())
                 modNames[entry.second] = entry.first;
         }
+        for (std::size_t i = 0; i < modNames.size(); ++i) {
+            if (modNames[i].empty())
+                continue;
+            if (IsBuiltinModLocked(m_Mods[i]))
+                builtinNames.push_back(std::move(modNames[i]));
+            else
+                nonBuiltinNames.push_back(std::move(modNames[i]));
+        }
     }
 
-    for (auto rit = modNames.rbegin(); rit != modNames.rend(); ++rit) {
-        if (!rit->empty())
+    for (auto rit = nonBuiltinNames.rbegin(); rit != nonBuiltinNames.rend(); ++rit)
+        UnloadMod(*rit);
+
+    bool nonBuiltinsRemain = false;
+    {
+        std::shared_lock<std::shared_mutex> lock(m_ModRegistryMutex);
+        for (const IMod *mod : m_Mods) {
+            if (!IsBuiltinModLocked(mod)) {
+                nonBuiltinsRemain = true;
+                break;
+            }
+        }
+    }
+
+    if (!nonBuiltinsRemain) {
+        for (auto rit = builtinNames.rbegin(); rit != builtinNames.rend(); ++rit)
             UnloadMod(*rit);
     }
 
@@ -1779,7 +1803,7 @@ std::string ModLoader::GetNativeModOwnerId(
         if (!invoked)
             invoked = BML::ScriptModRuntime::GetCurrentScriptMod();
 #endif
-        if (owner == invoked || (owner == m_BMLMod && !invoked))
+        if (owner == invoked || (!invoked && IsBuiltinModLocked(owner)))
             return requested->first;
         return {};
     }
@@ -1910,6 +1934,10 @@ bool ModLoader::UnregisterMod(IMod *mod) {
                                m_ActiveMods.end());
 
             m_ModDependencies.erase(mod);
+            if (mod == m_BMLMod)
+                m_BMLMod = nullptr;
+            if (mod == m_BallTypeMod)
+                m_BallTypeMod = nullptr;
         }
 
         invocationLock.unlock();

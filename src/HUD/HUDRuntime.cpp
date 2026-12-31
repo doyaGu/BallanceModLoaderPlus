@@ -134,6 +134,10 @@ void HUDRuntime::OnUnload() {
     m_FPSElement = nullptr;
     m_SRElement = nullptr;
     m_CheatElement = nullptr;
+    m_ShowTitle = nullptr;
+    m_ShowFPS = nullptr;
+    m_ShowSRTimer = nullptr;
+    m_FPSUpdateFrequency = nullptr;
     m_BML = nullptr;
 }
 
@@ -149,8 +153,10 @@ void HUDRuntime::OnProcess(float frameDeltaSeconds, float gameDeltaMilliseconds)
 }
 
 void HUDRuntime::OnMenuStart() {
-    ShowTitle(m_ShowTitle->GetBoolean());
-    ShowFPS(m_ShowFPS->GetBoolean());
+    if (m_ShowTitle)
+        ShowTitle(m_ShowTitle->GetBoolean());
+    if (m_ShowFPS)
+        ShowFPS(m_ShowFPS->GetBoolean());
 }
 
 void HUDRuntime::OnLevelStart() {

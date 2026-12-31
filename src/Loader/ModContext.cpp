@@ -1298,35 +1298,41 @@ void ModContext::SkipRenderForNextTick() {
 void ModContext::RegisterBallType(const char *ballFile, const char *ballId, const char *ballName, const char *objName,
                                   float friction, float elasticity, float mass, const char *collGroup,
                                   float linearDamp, float rotDamp, float force, float radius) {
-    m_Loader.GetBallTypeMod()->RegisterBallType(ballFile, ballId, ballName, objName, friction, elasticity,
-                                    mass, collGroup, linearDamp, rotDamp, force, radius);
+    if (auto *mod = m_Loader.GetBallTypeMod())
+        mod->RegisterBallType(ballFile, ballId, ballName, objName, friction, elasticity,
+                              mass, collGroup, linearDamp, rotDamp, force, radius);
 }
 
 void ModContext::RegisterFloorType(const char *floorName, float friction, float elasticity, float mass,
                                    const char *collGroup, bool enableColl) {
-    m_Loader.GetBallTypeMod()->RegisterFloorType(floorName, friction, elasticity, mass, collGroup, enableColl);
+    if (auto *mod = m_Loader.GetBallTypeMod())
+        mod->RegisterFloorType(floorName, friction, elasticity, mass, collGroup, enableColl);
 }
 
 void ModContext::RegisterModulBall(const char *modulName, bool fixed, float friction, float elasticity, float mass,
                                    const char *collGroup, bool frozen, bool enableColl, bool calcMassCenter,
                                    float linearDamp, float rotDamp, float radius) {
-    m_Loader.GetBallTypeMod()->RegisterModulBall(modulName, fixed, friction, elasticity, mass, collGroup,
-                                     frozen, enableColl, calcMassCenter, linearDamp, rotDamp, radius);
+    if (auto *mod = m_Loader.GetBallTypeMod())
+        mod->RegisterModulBall(modulName, fixed, friction, elasticity, mass, collGroup,
+                               frozen, enableColl, calcMassCenter, linearDamp, rotDamp, radius);
 }
 
 void ModContext::RegisterModulConvex(const char *modulName, bool fixed, float friction, float elasticity, float mass,
                                      const char *collGroup, bool frozen, bool enableColl, bool calcMassCenter,
                                      float linearDamp, float rotDamp) {
-    m_Loader.GetBallTypeMod()->RegisterModulConvex(modulName, fixed, friction, elasticity, mass, collGroup,
-                                       frozen, enableColl, calcMassCenter, linearDamp, rotDamp);
+    if (auto *mod = m_Loader.GetBallTypeMod())
+        mod->RegisterModulConvex(modulName, fixed, friction, elasticity, mass, collGroup,
+                                 frozen, enableColl, calcMassCenter, linearDamp, rotDamp);
 }
 
 void ModContext::RegisterTrafo(const char *modulName) {
-    m_Loader.GetBallTypeMod()->RegisterTrafo(modulName);
+    if (auto *mod = m_Loader.GetBallTypeMod())
+        mod->RegisterTrafo(modulName);
 }
 
 void ModContext::RegisterModul(const char *modulName) {
-    m_Loader.GetBallTypeMod()->RegisterModul(modulName);
+    if (auto *mod = m_Loader.GetBallTypeMod())
+        mod->RegisterModul(modulName);
 }
 
 void ModContext::OnProcess() {
