@@ -700,7 +700,11 @@ int CloseBatch(Id id) {
     auto patch = it->second;
     patch->closed = true;
     patch->generation.reset();
-    if (!CanEditNow()) {
+    const bool defer = EditingLocked() ||
+                       std::any_of(patch->parts.begin(), patch->parts.end(), [](const Member &part) {
+                           return part.Root() && GraphDetail::InFlight(part.Root());
+                       });
+    if (defer) {
         for (auto &part : patch->parts)
             if (part.key)
                 GraphDetail::RequestClose(patch->ctx, part.key);
@@ -761,11 +765,14 @@ int BML_CDECL SetEnabled(ContextId ctx, Id id, uint32_t enabled) {
         return BML_ERROR_INVALID_PARAMETER;
     return NamedBlocks::Run(ctx, [&](ModContext &host, bool) {
         DrainIfReady();
-        if (!CanEditNow())
+        if (EditingLocked())
             return BML_ERROR_BUSY;
         PatchData b;
         if (!Lookup(ctx, id, b) || !OpenPatch(id))
             return BML_ERROR_INVALID_HANDLE;
+        for (auto &p : b->parts)
+            if (GraphDetail::Blocked(p.Root()))
+                return BML_ERROR_BUSY;
         if (bool(b->generation) == bool(enabled))
             return BML_OK;
         Mutation guard;
@@ -798,12 +805,16 @@ int Submit(ContextId ctx, Id replace, const Id *edits, size_t count, const char 
         return BML_ERROR_INVALID_PARAMETER;
     return NamedBlocks::Run(ctx, [&](ModContext &host, bool) {
         DrainIfReady();
-        if (!CanEditNow())
+        if (EditingLocked())
             return BML_ERROR_BUSY;
         Mutation guard;
         PatchData old;
         if (replace && (!Lookup(ctx, replace, old) || !OpenPatch(replace) || !old->generation))
             return BML_ERROR_INVALID_HANDLE;
+        if (old)
+            for (auto &prior : old->parts)
+                if (GraphDetail::Blocked(prior.Root()))
+                    return BML_ERROR_BUSY;
         auto b = std::make_shared<Batch>();
         b->ctx = ctx;
         b->name = old ? old->name : name ? name : "";
@@ -818,6 +829,8 @@ int Submit(ContextId ctx, Id replace, const Id *edits, size_t count, const char 
             p.hooks = d.graph->hooks;
             if (!p.Root() || !Matches(*p.baseline))
                 return BML_ERROR_OBJECT_INVALID;
+            if (GraphDetail::Blocked(p.Root()))
+                return BML_ERROR_BUSY;
             if (!roots.insert(p.Root()).second)
                 return BML_ERROR_INVALID_PARAMETER;
             if (old && old->ConflictsWith(p))

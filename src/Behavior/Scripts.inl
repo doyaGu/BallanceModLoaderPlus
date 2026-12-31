@@ -60,7 +60,8 @@ int ReleaseScript(Id id) {
         return BML_OK;
     auto s = it->second;
     s->closing = true;
-    if (!CanEditNow()) {
+    if (executionDepth || GraphRuntime::Editing() ||
+        (s->block.Valid() && GraphDetail::InFlight(s->block.bb))) {
         if (s->links)
             GraphDetail::RequestClose(s->block.owner, s->links);
         checkScripts = true;
@@ -117,7 +118,7 @@ int BML_CDECL CreateScript(ContextId ctx, const Request *request, int32_t priori
         return BML_ERROR_INVALID_PARAMETER;
     return NamedBlocks::Run(ctx, [&](ModContext &host, bool) {
         DrainIfReady();
-        if (!CanEditNow())
+        if (executionDepth || GraphRuntime::Editing())
             return BML_ERROR_BUSY;
         Mutation guard;
         auto s = std::make_shared<SceneScript>(host.GetCKContext(), ctx);
@@ -154,7 +155,7 @@ template <int action> int BML_CDECL ChangeScript(ContextId ctx, Id id) {
         auto *n = ScriptRoot(ctx, id);
         if (!n)
             return BML_ERROR_INVALID_HANDLE;
-        if (!CanEditNow())
+        if (executionDepth || GraphRuntime::Editing())
             return BML_ERROR_BUSY;
         Mutation guard;
         auto s = scripts.at(id);

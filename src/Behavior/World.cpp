@@ -49,6 +49,7 @@ struct GraphState {
     unsigned inFlight = 0;
     bool restoring = false, pending = false;
     CKBehavior *loading = nullptr;
+    std::vector<Ref> activeRoots;
     std::map<Token, Change> changes;
     std::map<CKBehavior *, Placement> hooks;
     std::map<CKBehaviorLink *, CKBehavior *> shims;
@@ -117,6 +118,24 @@ bool Inside(CKBehavior *n, CKBehavior *graph) {
         n = parent;
     }
     return false;
+}
+CKBehavior *TopRoot(CKBehavior *n) {
+    while (n) {
+        auto *parent = n->GetParent();
+        if (!parent || parent == n)
+            return n;
+        n = parent;
+    }
+    return nullptr;
+}
+bool InFlightRoot(CKBehavior *graph) {
+    if (!state.inFlight)
+        return false;
+    auto *root = TopRoot(graph);
+    if (!root)
+        return true;
+    return std::any_of(state.activeRoots.begin(), state.activeRoots.end(),
+                       [&](Ref active) { return Get<CKBehavior>(active) == root; });
 }
 
 bool AdoptedBy(const Change &change, CKBehavior *node) {
@@ -775,12 +794,16 @@ CKBehavior *Hook(Token key, CKBehavior *graph, CKBehaviorLink *edge, CKBehaviorI
             // Taps and custom hooks stay silent without a live binding.
             if (!edge && !cb.legacy)
                 node->SetFunction(Execute<false>);
-            for (unsigned i = 0; i < inputs; ++i)
-                if (!node->CreateInput("In"))
+            for (unsigned i = 0; i < inputs; ++i) {
+                const auto portName = cb.legacy ? "In " + std::to_string(i) : std::string("In");
+                if (!node->CreateInput(const_cast<char *>(portName.c_str())))
                     return nullptr;
-            for (unsigned i = 0; i < outputs; ++i)
-                if (!node->CreateOutput("Out"))
+            }
+            for (unsigned i = 0; i < outputs; ++i) {
+                const auto portName = cb.legacy ? "Out " + std::to_string(i) : std::string("Out");
+                if (!node->CreateOutput(const_cast<char *>(portName.c_str())))
                     return nullptr;
+            }
             if (edge) {
                 auto *tail = Add(graph, node->GetOutput(0), e.to, 0);
                 if (!tail)
@@ -824,8 +847,12 @@ template <bool passThrough> int Execute(const CKBehaviorContext &context) {
         if (it != state.hooks.end() && Get(it->second.self) == node && !state.current && !state.restoring) {
             auto &p = it->second;
             ++state.inFlight;
+            state.activeRoots.push_back(Save(TopRoot(node)));
             struct Exit {
-                ~Exit() { --state.inFlight; }
+                ~Exit() {
+                    state.activeRoots.pop_back();
+                    --state.inFlight;
+                }
             } exit;
             Execution call{node, context.DeltaTime, inputs.data(), p.custom ? outputs.data() : nullptr,
                            passThrough ? &skip : nullptr, &context};
@@ -890,7 +917,7 @@ bool Restore(Token k) {
         return true;
     auto &c = it->second;
     c.closing = true;
-    if (state.inFlight || state.restoring || state.current) {
+    if (state.restoring || state.current || InFlightRoot(Get<CKBehavior>(c.root))) {
         state.pending = true;
         return false;
     }
@@ -965,7 +992,7 @@ int Open(Token who, CKBehavior *graph, Token *key) {
             return rc;
         if (!graph || !key || graph->GetCKContext() != World())
             return BML_ERROR_INVALID_PARAMETER;
-        if (state.current || state.restoring || state.inFlight)
+        if (state.current || state.restoring || InFlightRoot(graph))
             return BML_ERROR_BUSY;
         if (!SystemOwner(who) && state.loading && !Inside(graph, state.loading))
             return BML_ERROR_BUSY;
@@ -1079,11 +1106,21 @@ bool GraphDetail::RetiringLocal(CKParameter *storage) {
     return false;
 }
 
+bool GraphDetail::InFlight(CKBehavior *root) {
+    return InFlightRoot(root);
+}
+
+CKBehavior *GraphDetail::Loading() noexcept {
+    return state.loading;
+}
+
 bool GraphDetail::Blocked(CKBehavior *root) {
-    if (state.inFlight || state.current || state.restoring)
+    if (state.current || state.restoring)
         return true;
     if (!root)
-        return false;
+        return state.inFlight != 0;
+    if (InFlightRoot(root))
+        return true;
     for (auto &[_, c] : state.changes)
         if (c.closing && Get(c.root) == root)
             return true;
@@ -1230,7 +1267,7 @@ void GraphRuntime::Drain() {
     NamedBlocks::Process(World());
 }
 int GraphRuntime::Retire(Token h) {
-    if (state.inFlight || state.current || state.restoring)
+    if (state.inFlight || state.current || state.restoring || !BehaviorRuntime::CanEditNow())
         return BML_ERROR_BUSY;
     BehaviorRuntime::Retire(h);
     NamedBlocks::Retire(h);

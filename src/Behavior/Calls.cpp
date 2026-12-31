@@ -441,8 +441,13 @@ struct Mutation {
     ~Mutation() { --executionDepth; }
 };
 
+bool EditingLocked() noexcept {
+    return GraphRuntime::Editing() || (executionDepth && !GraphDetail::Loading());
+}
+
 int SceneAccess(ContextId ctx) {
-    if (ctx && BML_GetModContext() && BML_GetModContext()->IsMainThread() && executionDepth)
+    if (ctx && BML_GetModContext() && BML_GetModContext()->IsMainThread() &&
+        executionDepth && !GraphDetail::Loading())
         return BML_ERROR_BUSY;
     return ctx ? NamedBlocks::Run(
                      ctx, [](ModContext &, bool) { return BML_OK; }, Runtime::Access::Inspect)

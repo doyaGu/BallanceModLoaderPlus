@@ -665,3 +665,133 @@ TEST_F(BehaviorScene, DisableConflictReleasesDelegateAfterSafePoint) {
     EXPECT_EQ(a.released, 1);
     api.ClosePatch(ctx, patch);
 }
+
+TEST_F(BehaviorScene, HookCallbackAllowsCrossGraphEditsAndScriptControlWhileBlockingSameRootScript) {
+    auto *peer = Make("PeerGraph");
+    auto *sub = Make("SubInRoot", root);
+    auto *owner = static_cast<CKBeObject *>(
+        host.CK()->CreateObject(CKCID_3DOBJECT, const_cast<char *>("CallbackScriptOwner")));
+    auto *labelEntity = static_cast<CK2dEntity *>(
+        host.CK()->CreateObject(CKCID_2DENTITY, const_cast<char *>("CallbackLabel")));
+    ASSERT_TRUE(peer && sub && owner && labelEntity);
+
+    auto *edge = Edge(Make("A", root), Make("B", root));
+    auto view = Inspect(root), e = Get(api.BeginEdit, view);
+    ASSERT_EQ(api.Hook(ctx, e, Get(api.NextLink, Find(view, "A"), nullptr), &a.hook), BML_OK);
+    auto pRoot = Install(e);
+    auto *shim = edge->GetOutBehaviorIO()->GetOwner();
+    ASSERT_NE(shim, nullptr);
+
+    a.fn = [&](Id) {
+        // Same top-level script (root and its child subgraphs) remains locked while executing.
+        Id sameEdit = Draft(root), subSnap = Get(api.InspectChild, Find(Inspect(root), "SubInRoot")),
+           subEdit = Get(api.BeginEdit, subSnap), rejected{};
+        Local(sameEdit, 1);
+        Local(subEdit, 2);
+        EXPECT_EQ(api.Commit(ctx, &sameEdit, 1, "same-root", &rejected), BML_ERROR_BUSY);
+        EXPECT_EQ(api.Commit(ctx, &subEdit, 1, "same-root-child", &rejected), BML_ERROR_BUSY);
+        EXPECT_EQ(api.SetEnabled(ctx, pRoot, 0), BML_ERROR_BUSY);
+
+        // Cross-graph Behavior 2.0 Commit / SetEnabled / ClosePatch succeed synchronously.
+        Id peerEdit = Draft(peer);
+        Id peerLocal = Local(peerEdit, 55);
+        Id peerPatch{};
+        EXPECT_EQ(api.Commit(ctx, &peerEdit, 1, "peer-from-hook", &peerPatch), BML_OK);
+        if (peerPatch) {
+            Keep(peerPatch);
+            EXPECT_EQ(Read(Get(api.Resolve, peerPatch, peerLocal)), 55);
+            EXPECT_EQ(api.SetEnabled(ctx, peerPatch, 0), BML_OK);
+            EXPECT_EQ(api.SetEnabled(ctx, peerPatch, 1), BML_OK);
+            EXPECT_EQ(api.ClosePatch(ctx, peerPatch), BML_OK);
+        }
+
+        // Legacy unmanaged GraphRuntime::Api() edits (used by ExecuteBB / BGui::Label) succeed on
+        // another script and preserve legacy "In 0" / "Out 0" port names.
+        auto *gapi = BML::GraphRuntime::Api();
+        auto loaderOwner = host.Host().LoaderContextHandle();
+        BML::GraphOperations::Key ukey{};
+        EXPECT_EQ(gapi->Open(loaderOwner, peer, &ukey), BML_OK);
+        if (ukey) {
+            auto noopLegacy = [](void *, BML::GraphDetail::Execution *) -> int { return BML_OK; };
+            auto *legacyHook = gapi->Hook(ukey, peer, nullptr, nullptr, "HookBlock", 2, 2,
+                                          {nullptr, +noopLegacy, nullptr, true});
+            EXPECT_NE(legacyHook, nullptr);
+            EXPECT_TRUE(BML::GraphRuntime::FinishUnmanaged(loaderOwner, ukey, legacyHook));
+            if (legacyHook) {
+                EXPECT_STREQ(legacyHook->GetInput(0)->GetName(), "In 0");
+                EXPECT_STREQ(legacyHook->GetInput(1)->GetName(), "In 1");
+                EXPECT_STREQ(legacyHook->GetOutput(0)->GetName(), "Out 0");
+                EXPECT_STREQ(legacyHook->GetOutput(1)->GetName(), "Out 1");
+            }
+        }
+
+        // Creating and activating/deactivating a SceneScript succeeds inside the hook callback.
+        Id sg{}, sgIn{};
+        EXPECT_EQ(api.CreateGraph("CallbackSceneScript", &sg), BML_OK);
+        EXPECT_EQ(api.AddGraphPort(0, sg, 0, BML_BEHAVIOR_IN, "In", {}, nullptr, &sgIn), BML_OK);
+        BML_BehaviorRequest sr{};
+        sr.StructSize = sizeof sr;
+        sr.Description = sg;
+        sr.HasOwner = 1;
+        sr.Owner = host.Host().ObjectRefs().Issue(owner);
+        Id createdScript{};
+        EXPECT_EQ(api.CreateScript(ctx, &sr, 0, &createdScript), BML_OK);
+        if (createdScript) {
+            EXPECT_EQ(api.ActivateScript(ctx, createdScript), BML_OK);
+            EXPECT_EQ(api.DeactivateScript(ctx, createdScript), BML_OK);
+            EXPECT_EQ(api.RestartScript(ctx, createdScript), BML_OK);
+            EXPECT_EQ(api.CloseScript(ctx, createdScript), BML_OK);
+            EXPECT_EQ(api.Release(ctx, createdScript), BML_OK);
+        }
+        EXPECT_EQ(api.Release(0, sgIn), BML_OK);
+        EXPECT_EQ(api.Release(0, sg), BML_OK);
+        return BML_OK;
+    };
+
+    Fire(shim);
+    EXPECT_EQ(a.calls, 1);
+    EXPECT_EQ(peer->GetLocalParameterCount(), 0);
+    EXPECT_EQ(owner->GetScriptCount(), 0);
+    EXPECT_EQ(api.ClosePatch(ctx, pRoot), BML_OK);
+}
+
+TEST_F(BehaviorScene, LoadWindowDuringManagedExecutionAllowsPatchingOnlyTheLoadingScript) {
+    auto *loaded = Make("LoadedDuringCall");
+    auto *unrelated = Make("UnrelatedScript");
+    ASSERT_TRUE(loaded && unrelated);
+
+    // Run inside a managed Behavior Call (executionDepth > 0) and open GraphRuntime::Window
+    // inside the request extractor to simulate BML::BB::LoadObject -> ObjectLoadHook -> OnLoadScript.
+    bool ranWindow = false;
+    auto extract = +[](void *user, BML_ModContextHandle, Id, BML_BehaviorEmit, void *) -> int {
+        auto &fn = *static_cast<std::function<int()> *>(user);
+        return fn();
+    };
+    std::function<int()> callback = [&]() -> int {
+        ranWindow = true;
+        BML::GraphRuntime::Window window(loaded);
+
+        Id loadedEdit = Draft(loaded);
+        Id loadedLocal = Local(loadedEdit, 88);
+        Id loadedPatch{};
+        EXPECT_EQ(api.Commit(ctx, &loadedEdit, 1, "onloadscript-patch", &loadedPatch), BML_OK);
+        if (loadedPatch) {
+            Keep(loadedPatch);
+            EXPECT_EQ(Read(Get(api.Resolve, loadedPatch, loadedLocal)), 88);
+        }
+
+        Id otherEdit = Draft(unrelated), rejected{};
+        Local(otherEdit, 12);
+        EXPECT_EQ(api.Commit(ctx, &otherEdit, 1, "outside-load-window", &rejected), BML_ERROR_BUSY);
+        return BML_OK;
+    };
+    ASSERT_EQ(Input(7), BML_OK);
+    req.Extract = extract;
+    req.UserData = &callback;
+    Id callOut{};
+    ASSERT_EQ(api.Call(ctx, &req, &callOut), BML_OK);
+    EXPECT_EQ(api.Release(ctx, callOut), BML_OK);
+    EXPECT_TRUE(ranWindow);
+    EXPECT_EQ(loaded->GetLocalParameterCount(), 1);
+    EXPECT_EQ(unrelated->GetLocalParameterCount(), 0);
+}

@@ -10,5 +10,7 @@ int DisconnectStorage(uint64_t key, CKParameterOut *source, CKParameter *target)
 void RequestClose(uint64_t who, uint64_t key) noexcept;
 bool RetiringLocal(CKParameter *storage);
 bool OwnsSubgraph(uint64_t key, CKBehavior *node);
+bool InFlight(CKBehavior *root);
+CKBehavior *Loading() noexcept;
 bool Blocked(CKBehavior *root);
 } // namespace BML::GraphDetail
