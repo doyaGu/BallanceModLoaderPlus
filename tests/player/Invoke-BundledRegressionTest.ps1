@@ -43,11 +43,12 @@ function New-TrailFixture($Source, $Output, [int]$Ball, [int]$HS = 10000, [float
 
 $results = [ordered]@{}
 foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appeared','Checkpoint','CheckpointDeath',
-                  'Record','ToggleRecording','Ghost','GhostToggle','GhostCheat','CheatOn','CheatOff','NavControl','NavCancel') {
+                  'Record','ToggleRecording','Ghost','GhostToggle','GhostCheat','CheatOn','CheatOff','NavControl','NavCancel',
+                  'TransportBefore','TransportNormal','TransportAfter') {
     if (Test-Path -LiteralPath $trails) { throw 'Use a test installation without a Trails directory.' }
     $dir = (New-Item -ItemType Directory -Path "$root/$case").FullName
     $mod = switch -Regex ($case) {
-        'Record|^Ghost' { 'NewSpawn' }
+        'Record|^Ghost|^Transport' { 'NewSpawn' }
         '^Cheat|^Nav' { 'DebugUtilities' }
         default { 'SpiritTrail' }
     }
@@ -63,6 +64,13 @@ foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appear
         @{Source="$BuildBin/PlayerFlowDriver.bmodp"; Destination="ModLoader/Mods/PlayerFlowDriver.bmodp"}
         @{Source="$BuildBin/BundledRegressionTest.bmodp"; Destination="ModLoader/Mods/BundledRegressionTest.bmodp"}
     )
+    if ($case -like 'Transport*') {
+        "Debug {`n K TurnStone 25`n}" | Set-Content -Encoding ascii "$dir/DebugUtilities.cfg"
+        $plan += @(
+            @{Source="$dir/DebugUtilities.cfg"; Destination="ModLoader/Configs/DebugUtilities.cfg"}
+            @{Source="$InstallDir/Mods/DebugUtilities.bmodp"; Destination="ModLoader/Mods/DebugUtilities.bmodp"}
+        )
+    }
     $environment = @{BML_BUNDLED_CASE=$case}
     $seeded = $case -in 'Standard','Custom','Weak','Updated','Appeared'
     if ($seeded) {
@@ -109,6 +117,10 @@ foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appear
                 }
             }
         }
+    } elseif ($case -like 'Transport*') {
+        $checks['ResetCount'] = [regex]::Matches($log, 'NewSpawn Reset Ball').Count -eq [int]($case -eq 'TransportNormal')
+        # The first deactivation belongs to the initial wood-to-stone change.
+        $checks['RequestCount'] = [regex]::Matches($log, 'On Message BallNavInactive').Count -eq (1 + [int]($case -ne 'TransportBefore'))
     } elseif ($mod -eq 'NewSpawn') {
         $checks['TransportTwice'] = [regex]::Matches($log, 'NewSpawn Reset Ball').Count -eq 2
         $checks['Saved'] = $log.Contains('record is updated.') -eq ($case -ne 'ToggleRecording')

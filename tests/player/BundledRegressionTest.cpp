@@ -67,7 +67,9 @@ public:
                 ProbeReport::Pass("trail-finished");
             }
         } else if (auto *spawn = m_BML->FindMod("NewSpawn")) {
-            if (test.starts_with("Ghost"))
+            if (test.starts_with("Transport"))
+                Transport(*spawn, test, now - m_Start);
+            else if (test.starts_with("Ghost"))
                 Ghost(*spawn, test, now - m_Start);
             else
                 Spawn(*spawn, test == "ToggleRecording");
@@ -105,6 +107,38 @@ private:
             Press(spawn, CKKEY_V);
         } else if (m_Frame == 130) {
             ProbeReport::Pass("spawn-finished");
+        }
+    }
+
+    void Transport(IMod &spawn, std::string_view test, float elapsed) {
+        auto *level = m_BML->GetArrayByName("CurrentLevel");
+        auto *ball = level ? level->GetElementObject(0, 1) : nullptr;
+        if (!ball || !ball->GetName())
+            return ProbeReport::Fail("missing-ball");
+        const bool normal = test == "TransportNormal";
+        if (m_Frame == 1) {
+            auto *debug = m_BML->FindMod("DebugUtilities");
+            if (!debug || std::strcmp(ball->GetName(), "Ball_Wood"))
+                return ProbeReport::Fail("transport-setup");
+            m_BML->EnableCheat(true);
+            m_BML->ExecuteCommand("nsp");
+            Press(*debug, CKKEY_P);
+        } else if (m_Phase == 0 && elapsed >= 1000) {
+            if (!m_Navigating || std::strcmp(ball->GetName(), "Ball_Stone"))
+                return ProbeReport::Fail("not-stone");
+            if (test == "TransportBefore")
+                m_BML->EnableCheat(false);
+            Press(spawn, CKKEY_C);
+            if (test == "TransportAfter")
+                m_BML->EnableCheat(false);
+            ++m_Phase;
+        } else if (m_Phase == 1 && elapsed >= 2150) {
+            if (!m_Navigating || m_BML->GetInputManager()->IsBlocked(CK_INPUT_DEVICE_KEYBOARD))
+                return ProbeReport::Fail("transport-navigation");
+            if (m_BML->IsCheatEnabled() != normal ||
+                std::strcmp(ball->GetName(), normal ? "Ball_Wood" : "Ball_Stone"))
+                return ProbeReport::Fail("transport-result");
+            ProbeReport::Pass("transport-finished");
         }
     }
 
