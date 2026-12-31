@@ -71,8 +71,10 @@ public:
     void OnModifyConfig(const char *category, const char *key, IProperty *prop) override;
     void OnLoadScript(const char *filename, CKBehavior *script) override;
     void OnCheatEnabled(bool enable) override {
-        if (!enable)
+        if (!enable) {
+            m_CancelTransport = true;
             StopSpirit();
+        }
     }
     void OnBallNavActive() override;
     void OnBallNavInactive() override;
@@ -110,6 +112,7 @@ public:
     void set_map_filename_curlevel(const std::string &type) { map_filename_curlevel = type; }
 
 private:
+    bool RestoreSector(int set_sector);
     int GetCurrentBall();
     void SetCurrentBall(int curBall);
 
@@ -131,6 +134,7 @@ private:
     //[transport]
     LevelLifetime m_Level;
     bool Ball_Active = false;
+    bool m_CancelTransport = false;
     IProperty *prop_enabled = nullptr;
     IProperty *reset_prop_enabled = nullptr;
     IProperty *prop_key = nullptr;

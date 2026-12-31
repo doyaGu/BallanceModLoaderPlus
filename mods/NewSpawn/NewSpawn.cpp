@@ -46,6 +46,8 @@ void NewSpawn::OnModifyConfig(const char *category, const char *key, IProperty *
     enabled = prop_enabled->GetBoolean();
     reset_enabled = reset_prop_enabled->GetBoolean();
     spirit_enabled = reset_spirit_enabled->GetBoolean();
+    if (!enabled)
+        m_CancelTransport = true;
     if (!enabled || !spirit_enabled)
         StopSpirit();
     if (prop == prop_key) {
@@ -194,6 +196,49 @@ void NewSpawn::StartPlaying() {
     }
 }
 
+bool NewSpawn::RestoreSector(int set_sector) {
+    int cur_sector = ScriptHelper::GetParamValue<int>(m_curSector);
+
+    CKContext *ctx = m_BML->GetCKContext();
+    if (set_sector != cur_sector) {
+        VxMatrix matrix;
+        auto *sectorMgr = m_BML->GetScriptByName("Gameplay_SectorManager");
+        if (!sectorMgr || !ctx->GetCurrentScene() || !m_resetpoints || !m_checkpoints ||
+            set_sector < 1 || set_sector > m_resetpoints->GetRowCount() ||
+            !m_resetpoints->GetElementValue(set_sector - 1, 0, &matrix))
+            return false;
+        m_curLevel->SetElementValue(0, 3, &matrix);
+
+        m_ingameParam->SetElementValue(0, 1, &set_sector);
+        m_ingameParam->SetElementValue(0, 2, &cur_sector);
+        ScriptHelper::SetParamValue(m_curSector, set_sector);
+
+        ctx->GetCurrentScene()->Activate(sectorMgr, true);
+
+        AfterSectorChange(m_BML, m_Level, BML::Context(this), set_sector,
+                          sectorMgr, m_curLevel, m_checkpoints, [] {});
+    }
+
+    CKDataArray *ph = m_BML->GetArrayByName("PH");
+    for (int i = 0; ph && i < ph->GetRowCount(); i++) {
+        CKBOOL set = true;
+        char name[100];
+        ph->GetElementStringValue(i, 1, name);
+        if (!strcmp(name, "P_Extra_Point"))
+            ph->SetElementValue(i, 4, &set);
+    }
+
+    //[transport] Reset props
+    if (reset_enabled) {
+        m_ingameParam->SetElementValueFromParameter(0, 1, m_curSector);
+        m_ingameParam->SetElementValueFromParameter(0, 2, m_curSector);
+        CKBehavior *sectorMgr = m_BML->GetScriptByName("Gameplay_SectorManager");
+        if (sectorMgr && ctx->GetCurrentScene())
+            ctx->GetCurrentScene()->Activate(sectorMgr, true);
+    }
+    return true;
+}
+
 void NewSpawn::OnProcess() {
     if (!(enabled && m_BML->IsCheatEnabled() && m_BML->IsPlaying()))
         return;
@@ -211,57 +256,9 @@ void NewSpawn::OnProcess() {
         auto *current_ball = get_curBall();
         if (!current_ball || !m_curSector || !m_ingameParam || !m_dynamicPos || !m_phyNewBall || !m_setNewBall || !m_curTrafo)
             return;
-        int set_sector = cmdspawnp_ptr->get_curSector();
-        //[transport] Get the current sector
-        int cur_sector = ScriptHelper::GetParamValue<int>(m_curSector);
-
-        //[transport] Switch sector if (set_sector != cur_sector)
+        StopSpirit();
+        m_CancelTransport = false;
         CKContext *ctx = m_BML->GetCKContext();
-        if (m_curLevel) {
-            if (set_sector != cur_sector) {
-                VxMatrix matrix;
-                auto *sectorMgr = m_BML->GetScriptByName("Gameplay_SectorManager");
-                if (!sectorMgr || !ctx->GetCurrentScene() || !m_resetpoints || !m_checkpoints ||
-                    set_sector < 1 || set_sector > m_resetpoints->GetRowCount() ||
-                    !m_resetpoints->GetElementValue(set_sector - 1, 0, &matrix))
-                    return;
-                m_curLevel->SetElementValue(0, 3, &matrix);
-
-                m_ingameParam->SetElementValue(0, 1, &set_sector);
-                m_ingameParam->SetElementValue(0, 2, &cur_sector);
-                ScriptHelper::SetParamValue(m_curSector, set_sector);
-
-                //m_BML->SendIngameMessage(("Changed to Sector " + std::to_string(set_sector)).c_str());
-
-                ctx->GetCurrentScene()->Activate(sectorMgr, true);
-
-                AfterSectorChange(m_BML, m_Level, BML::Context(this), set_sector,
-                                  sectorMgr, m_curLevel, m_checkpoints, [] {});
-            }
-        }
-
-        StopRecording();
-        StopPlaying();
-
-        //[transport] Reset camera
-        CKDataArray *ph = m_BML->GetArrayByName("PH");
-        for (int i = 0; ph && i < ph->GetRowCount(); i++) {
-            CKBOOL set = true;
-            char name[100];
-            ph->GetElementStringValue(i, 1, name);
-            if (!strcmp(name, "P_Extra_Point"))
-                ph->SetElementValue(i, 4, &set);
-        }
-
-        //[transport] Reset props
-        if (reset_enabled) {
-            m_ingameParam->SetElementValueFromParameter(0, 1, m_curSector);
-            m_ingameParam->SetElementValueFromParameter(0, 2, m_curSector);
-            CKBehavior *sectorMgr = m_BML->GetScriptByName("Gameplay_SectorManager");
-            if (sectorMgr && ctx->GetCurrentScene())
-                ctx->GetCurrentScene()->Activate(sectorMgr, true);
-        }
-
         //[transport] Ball position transport
         CKMessageManager *mm = m_BML->GetMessageManager();
         CKMessageType ballDeact = mm->AddMessageType("BallNav deactivate");
@@ -269,17 +266,28 @@ void NewSpawn::OnProcess() {
         mm->SendMessageSingle(ballDeact, m_BML->GetGroupByName("All_Sound"));
         m_dynamicPos->ActivateInput(1);
         m_dynamicPos->Activate();
-        auto valid = m_Level.Watch(BML::Context(this), ctx, m_curLevel, current_ball,
-                                   m_dynamicPos, m_phyNewBall, m_setNewBall, m_curTrafo);
-        m_BML->AddTimer(2ul, [this, current_ball, valid, ballDeact,
+        auto alive = m_Level.Watch(BML::Context(this), ctx, m_dynamicPos);
+        auto valid = m_Level.Watch(BML::Context(this), ctx, m_curLevel, current_ball, m_phyNewBall,
+                                   m_setNewBall, m_curTrafo, m_curSector, m_ingameParam);
+        m_BML->AddTimer(2ul, [this, current_ball, alive, valid, ballDeact,
+                              sector = cmdspawnp_ptr->get_curSector(),
                               matrix = cmdspawnp_ptr->get_matrix(),
                               type = cmdspawnp_ptr->get_ball_type()]() mutable {
-            if (!valid() || get_curBall() != current_ball || !m_phyNewBall->GetParent())
-                return;
-            auto *camMF = m_BML->Get3dEntityByName("Cam_MF");
-            if (!camMF)
+            if (!alive())
                 return;
             auto *mm = m_BML->GetMessageManager();
+            auto *camMF = m_BML->Get3dEntityByName("Cam_MF");
+            if (m_CancelTransport || !m_BML->IsCheatEnabled() || !valid() || get_curBall() != current_ball ||
+                !m_phyNewBall->GetParent() || !camMF || !RestoreSector(sector)) {
+                // Balance the queued deactivation even if cheats were re-enabled before this tick.
+                m_dynamicPos->ActivateInput(0);
+                m_dynamicPos->Activate();
+                const auto activate = mm->AddMessageType("BallNav activate");
+                mm->SendMessageSingle(activate, m_BML->GetGroupByName("All_Gameplay"));
+                mm->SendMessageSingle(activate, m_BML->GetGroupByName("All_Sound"));
+                StopSpirit();
+                return;
+            }
             ExecuteBB::Unphysicalize(current_ball);
             current_ball->SetWorldMatrix(matrix);
             m_BML->RestoreIC(camMF, true);
