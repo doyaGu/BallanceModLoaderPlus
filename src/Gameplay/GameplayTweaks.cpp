@@ -98,6 +98,8 @@ void GameplayTweaks::OnLoadScript(CKBehavior *script) {
                     name == "Levelinit_build" ? &m_Level : nullptr;
         if (!ref || refs.Resolve(*ref) == script)
             return;
+        if (ref == &m_Level)
+            m_ReplaceLantern = true;
         if (ref == &m_Ingame || ref == &m_Energy)
             m_ReplaceOverclock = true;
         if (!UniqueGameScript(m_BML->GetCKContext(), script)) {
@@ -130,32 +132,39 @@ void GameplayTweaks::OnProcess() {
             if (result)
                 patch = result.Take();
         }
-        if (rc == BML_ERROR_BUSY)
+        if (GraphRuntime::RestorePending(rc))
             m_Pending = true;
         else if (rc)
             m_Logger->Warn("Cannot %s %s (%d)", enabled ? "apply" : "undo", name, rc);
     };
 
-    auto level = b.Inspect(m_Level);
-    reconcile(m_Lantern, bool(level), "lantern alpha test", [&]() -> Result<Patch> {
-        auto graph = Child(Child(*level, "set Mapping and Textures"), "Set Mat Laterne");
-        auto alpha = graph.FindUnique("Set Alpha Test");
-        if (!alpha)
-            return Result<Patch>::Failure(alpha.Code());
-        auto edit = graph.Edit();
-        auto input = alpha->Pin(0);
-        auto storage = edit.AddLocal("Lantern Alpha Test", m_LanternAlphaTest->GetBoolean(), Access::ReadWrite);
-        edit.Disconnect(input);
-        edit.BindTo(storage, input);
-        auto patch = b.Commit(edit, "Lantern alpha test");
-        if (patch) {
-            auto ref = patch->Resolve(storage);
-            if (!ref)
-                return Result<Patch>::Failure(ref.Code());
-            m_LanternInput = *ref;
-        }
-        return patch;
-    });
+    if (m_ReplaceLantern) {
+        auto closed = m_Lantern.Close();
+        m_ReplaceLantern = !closed;
+        m_Pending |= GraphRuntime::RestorePending(closed.Code());
+    }
+    if (!m_ReplaceLantern) {
+        auto level = b.Inspect(m_Level);
+        reconcile(m_Lantern, bool(level), "lantern alpha test", [&]() -> Result<Patch> {
+            auto graph = Child(Child(*level, "set Mapping and Textures"), "Set Mat Laterne");
+            auto alpha = graph.FindUnique("Set Alpha Test");
+            if (!alpha)
+                return Result<Patch>::Failure(alpha.Code());
+            auto edit = graph.Edit();
+            auto input = alpha->Pin(0);
+            auto storage = edit.AddLocal("Lantern Alpha Test", m_LanternAlphaTest->GetBoolean(), Access::ReadWrite);
+            edit.Disconnect(input);
+            edit.BindTo(storage, input);
+            auto patch = b.Commit(edit, "Lantern alpha test");
+            if (patch) {
+                auto ref = patch->Resolve(storage);
+                if (!ref)
+                    return Result<Patch>::Failure(ref.Code());
+                m_LanternInput = *ref;
+            }
+            return patch;
+        });
+    }
     if (m_ReplaceOverclock) {
         auto closed = m_OverclockPatch.Close();
         m_ReplaceOverclock = !closed;

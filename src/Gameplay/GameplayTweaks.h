@@ -38,6 +38,7 @@ private:
     };
     std::vector<LifeBall> m_LifeBalls;
     bool m_Pending = false;
+    bool m_ReplaceLantern = false;
     bool m_ReplaceOverclock = false;
 };
 
