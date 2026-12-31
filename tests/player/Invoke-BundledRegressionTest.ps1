@@ -42,7 +42,8 @@ function New-TrailFixture($Source, $Output, [int]$Ball, [int]$HS = 10000, [float
 }
 
 $results = [ordered]@{}
-foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appeared','Checkpoint','CheckpointDeath',
+foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appeared','LockHeld','LockIdle','LockReleased','LockNonempty',
+                  'Checkpoint','CheckpointDeath',
                   'Record','ToggleRecording','Ghost','GhostToggle','GhostCheat','CheatOn','CheatOff','NavControl','NavCancel',
                   'TransportBefore','TransportNormal','TransportAfter') {
     if (Test-Path -LiteralPath $trails) { throw 'Use a test installation without a Trails directory.' }
@@ -72,13 +73,14 @@ foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appear
         )
     }
     $environment = @{BML_BUNDLED_CASE=$case}
-    $seeded = $case -in 'Standard','Custom','Weak','Updated','Appeared'
+    $lockCase = $case -like 'Lock*'
+    $seeded = $lockCase -or $case -in 'Standard','Custom','Weak','Updated','Appeared'
     if ($seeded) {
         $seed = (New-Item -ItemType Directory -Path "$trails/$map").FullName
         $source = "$root/Reset/Trails/$map/hs1.rec"
         New-TrailFixture $source "$dir/best.rec" $(if ($case -eq 'Custom') {3} else {1})
         $initial = "$dir/best.rec"
-        if ($case -in 'Weak','Updated') {
+        if ($lockCase -or $case -in 'Weak','Updated') {
             $initial = "$dir/weak.rec"
             New-TrailFixture $source $initial 1 -10000 999999
         }
@@ -88,8 +90,24 @@ foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appear
         $environment.BML_TRAIL_TARGET = $seed
         $environment.BML_TRAIL_BEST = "$dir/best.rec"
     }
-    $run = Invoke-BMLPlayerRun -BallanceRoot $BallanceRoot -LoaderDll "$BuildBin/BMLPlus.dll" -Install $plan `
-        -ArtifactsDirectory $dir -PlayerWidth 800 -PlayerHeight 600 -TimeoutSeconds 60 -Environment $environment
+    $held = $null
+    try {
+        if ($lockCase) {
+            $lock = "$seed/sr1.rec.lock"
+            switch ($case) {
+                'LockIdle' { [IO.File]::Create($lock).Dispose() }
+                'LockNonempty' { [IO.File]::WriteAllText($lock, 'keep') }
+                default {
+                    $held = [IO.FileStream]::new($lock, 'CreateNew', 'ReadWrite', 'None', 4096, 'DeleteOnClose')
+                    if ($case -eq 'LockReleased') { $held.Dispose() }
+                }
+            }
+        }
+        $run = Invoke-BMLPlayerRun -BallanceRoot $BallanceRoot -LoaderDll "$BuildBin/BMLPlus.dll" -Install $plan `
+            -ArtifactsDirectory $dir -PlayerWidth 800 -PlayerHeight 600 -TimeoutSeconds 60 -Environment $environment
+    } finally {
+        if ($held) { $held.Dispose() }
+    }
     $checks = (Get-BMLPlayerFlowChecks -Run $run -Probes @('BundledRegressionTest')).Checks
     $log = $run.ModLoaderLog
     if ($mod -eq 'SpiritTrail') {
@@ -98,6 +116,14 @@ foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appear
             (Test-Path "$dir/Trails") -or !$log.Contains('Goodbye!')) { throw 'Unexpected trail location or shutdown' }
         Move-Item -LiteralPath $src.FullName -Destination "$dir/Trails"
         $files = @(Get-ChildItem -LiteralPath "$dir/Trails" -Recurse -File)
+        if ($lockCase) {
+            $blocked = $case -in 'LockHeld','LockNonempty'
+            $checks['SaveWarning'] = [regex]::Matches($log, 'Failed to save Spirit Trail recording').Count -eq [int]$blocked
+            if ($case -eq 'LockNonempty') {
+                $checks['Untouched'] = [IO.File]::ReadAllText("$dir/Trails/$map/sr1.rec.lock") -ceq 'keep'
+                $files = @($files | Where-Object Name -ne 'sr1.rec.lock')
+            }
+        }
         $sector = if ($case -like 'Checkpoint*') { 2 } else { 1 }
         $checks['Pair'] = $files.Count -eq 2 -and $files.Name -contains "hs$sector.rec" -and $files.Name -contains "sr$sector.rec"
         if ($case -eq 'Reset') {
@@ -107,8 +133,10 @@ foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appear
         if ($seeded) {
             $warnings = [regex]::Matches($log, 'Ignoring invalid .* trail').Count
             $checks['PlaybackValidation'] = if ($case -eq 'Custom') { $warnings -ge 2 } else { $warnings -eq 0 }
-            foreach ($f in $files) {
-                if ($case -eq 'Weak') {
+            foreach ($f in $files | Where-Object Extension -eq '.rec') {
+                if ($lockCase -and $blocked -and $f.Name -eq 'sr1.rec') {
+                    $checks['Protected'] = (Get-FileHash $f.FullName).Hash -eq (Get-FileHash $initial).Hash
+                } elseif ($case -eq 'Weak' -or $lockCase) {
                     $data = Read-TrailBytes $f.FullName
                     $checks[$f.Name] = [BitConverter]::ToInt32($data, 0) -gt -10000 -and
                         [BitConverter]::ToSingle($data, 4) -lt 999999
