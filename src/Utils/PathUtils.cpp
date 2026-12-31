@@ -50,10 +50,14 @@ namespace utils {
         // from reopening the parent. A native rename with a null root and just
         // the leaf name stays in the temporary file's directory.
         bool TryRenameSibling(const std::wstring &temporary, const std::wstring &destination,
-                              bool replaceExisting) {
+                              bool replaceExisting, std::uint32_t &error) {
             using SetInformation = NTSTATUS (NTAPI *)(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS);
+            using StatusToDosError = ULONG (NTAPI *)(NTSTATUS);
+            HMODULE const ntdll = ::GetModuleHandleW(L"ntdll.dll");
             static const auto setInformation = reinterpret_cast<SetInformation>(
-                ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "NtSetInformationFile"));
+                ntdll ? ::GetProcAddress(ntdll, "NtSetInformationFile") : nullptr);
+            static const auto statusToDosError = reinterpret_cast<StatusToDosError>(
+                ntdll ? ::GetProcAddress(ntdll, "RtlNtStatusToDosError") : nullptr);
             if (!setInformation)
                 return false;
 
@@ -62,8 +66,10 @@ namespace utils {
                 return false;
             ScopedFile file(::CreateFileW(temporary.c_str(), DELETE, 0, nullptr, OPEN_EXISTING,
                                           FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-            if (file.Get() == INVALID_HANDLE_VALUE)
+            if (file.Get() == INVALID_HANDLE_VALUE) {
+                error = ::GetLastError();
                 return false;
+            }
 
             const auto bytes = static_cast<DWORD>(leaf.size() * sizeof(wchar_t));
             std::vector<unsigned char> buffer(sizeof(FILE_RENAME_INFO) + bytes);
@@ -75,7 +81,12 @@ namespace utils {
 
             IO_STATUS_BLOCK result{};
             constexpr auto rename = static_cast<FILE_INFORMATION_CLASS>(10); // FileRenameInformation
-            return setInformation(file.Get(), &result, info, static_cast<ULONG>(buffer.size()), rename) == 0;
+            const NTSTATUS status = setInformation(file.Get(), &result, info, static_cast<ULONG>(buffer.size()), rename);
+            if (status == 0)
+                return true;
+            if (statusToDosError)
+                error = statusToDosError(status);
+            return false;
         }
 
         struct PendingReplacement {
@@ -1282,12 +1293,18 @@ std::wstring GetParentDirectoryW(const std::wstring &path) {
             if (!moved)
                 error = ::GetLastError();
             if (moved || (error == ERROR_SHARING_VIOLATION &&
-                          TryRenameSibling(replacement.Path, destination, replaceExisting))) {
+                          TryRenameSibling(replacement.Path, destination, replaceExisting, error))) {
                 replacement.Owned = false;
                 error = ERROR_SUCCESS;
                 return true;
             }
-            // A reader without FILE_SHARE_DELETE can also cause ACCESS_DENIED.
+            // A reader without FILE_SHARE_DELETE can also cause ACCESS_DENIED,
+            // whereas a read-only target fails permanently without sleeping.
+            if (error == ERROR_ACCESS_DENIED) {
+                const DWORD attrs = ::GetFileAttributesW(destination.c_str());
+                if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY) != 0)
+                    break;
+            }
             if (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION &&
                 error != ERROR_LOCK_VIOLATION)
                 break;

@@ -650,7 +650,7 @@ TEST_F(WatchedDirectoryTest, AtomicCreateCannotOverwriteAnExistingConfig) {
     const auto path = CreateTestFileW(L"BML.cfg", L"original");
     std::uint32_t error = ERROR_SUCCESS;
     EXPECT_FALSE(utils::WriteFileBytesAtomicW(path, "new", error, false));
-    EXPECT_NE(error, ERROR_SUCCESS);
+    EXPECT_EQ(error, ERROR_ALREADY_EXISTS);
     ExpectOnlyFile(path, "original");
 }
 
@@ -676,7 +676,7 @@ TEST_F(WatchedDirectoryTest, ReplacementPreservesReadOnlyConfig) {
     ASSERT_TRUE(::SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_READONLY));
     std::uint32_t error = ERROR_SUCCESS;
     EXPECT_FALSE(utils::WriteFileBytesAtomicW(path, "new", error));
-    EXPECT_NE(error, ERROR_SUCCESS);
+    EXPECT_EQ(error, ERROR_ACCESS_DENIED);
     EXPECT_TRUE(::SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL));
     ExpectOnlyFile(path, "original");
 }
