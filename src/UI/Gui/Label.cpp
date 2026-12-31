@@ -33,13 +33,17 @@ int ReadInt(CKParameter *value) {
 
 Label::Label(const char *name) : Element(name) {
     ModContext *context = BML_GetModContext();
+    if (!context)
+        return;
     m_Text2d = context->ExecuteBB().CreateLabel(context->GetScriptByName("Level_Init"), m_2dEntity,
                                                context->GetGameFonts().Resolve(BML::GameFont::None));
 }
 
 Label::~Label() {
-    if (m_Text2d)
-        BML_GetModContext()->ExecuteBB().DestroyLabel(m_Text2d);
+    if (m_Text2d) {
+        if (ModContext *context = BML_GetModContext())
+            context->ExecuteBB().DestroyLabel(m_Text2d);
+    }
 }
 
 const char *Label::GetText() {
@@ -53,13 +57,19 @@ void Label::SetText(const char *text) {
 }
 
 ExecuteBB::FontType Label::GetFont() {
-    const BML::GameFontCatalog &fonts = BML_GetModContext()->GetGameFonts();
+    ModContext *context = BML_GetModContext();
+    if (!context)
+        return ExecuteBB::NOFONT;
+    const BML::GameFontCatalog &fonts = context->GetGameFonts();
     return static_cast<ExecuteBB::FontType>(
         fonts.Identify(ReadInt(InputSource(m_Text2d, 0, CKPGUID_FONT))));
 }
 
 void Label::SetFont(ExecuteBB::FontType font) {
-    const BML::GameFontCatalog &fonts = BML_GetModContext()->GetGameFonts();
+    ModContext *context = BML_GetModContext();
+    if (!context)
+        return;
+    const BML::GameFontCatalog &fonts = context->GetGameFonts();
     int index = fonts.Resolve(static_cast<BML::GameFont>(font));
     if (auto *value = InputSource(m_Text2d, 0, CKPGUID_FONT))
         value->SetValue(&index, sizeof index);
