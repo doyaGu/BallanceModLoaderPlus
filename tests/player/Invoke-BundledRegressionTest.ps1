@@ -45,7 +45,9 @@ $results = [ordered]@{}
 foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appeared','LockHeld','LockIdle','LockReleased','LockNonempty',
                   'Checkpoint','CheckpointDeath',
                   'Record','ToggleRecording','Ghost','GhostToggle','GhostCheat','CheatOn','CheatOff','NavControl','NavCancel',
-                  'TransportBefore','TransportNormal','TransportAfter') {
+                  'TransportBefore','TransportNormal','TransportAfter','TransportSectorNormal','TransportSectorCancelled',
+                  'TransportSectorFinishControl','TransportSectorFinish','TransportSectorFinishOffControl','TransportSectorFinishOff',
+                  'TransportSectorDeathControl','TransportSectorDeath','TransportSectorDeathOffControl','TransportSectorDeathOff') {
     if (Test-Path -LiteralPath $trails) { throw 'Use a test installation without a Trails directory.' }
     $dir = (New-Item -ItemType Directory -Path "$root/$case").FullName
     $mod = switch -Regex ($case) {
@@ -144,6 +146,16 @@ foreach ($case in 'Reset','BallOff','Standard','Custom','Weak','Updated','Appear
                     $checks[$f.Name] = (Get-FileHash $f.FullName).Hash -eq (Get-FileHash "$dir/best.rec").Hash
                 }
             }
+        }
+    } elseif ($case -like 'TransportSector*') {
+        $checks['ResetCount'] = [regex]::Matches($log, 'NewSpawn Reset Ball').Count -eq [int]($case -eq 'TransportSectorNormal')
+        if ($case -match 'Finish|Death') {
+            $eventName = if ($case -like '*Finish*') { 'LevelFinish' } else { 'BallOff' }
+            $checks['GameEvent'] = $log.Contains("On Message $eventName")
+            $checks['NoReactivation'] = $log -notmatch "(?s)On Message $eventName.*On Message BallNavActive"
+        } else {
+            # Changing ball, switching sector and requesting transport each cycle navigation once.
+            $checks['NavigationCycles'] = [regex]::Matches($log, '(?s)On Message BallNavInactive.*?On Message BallNavActive').Count -eq 3
         }
     } elseif ($case -like 'Transport*') {
         $checks['ResetCount'] = [regex]::Matches($log, 'NewSpawn Reset Ball').Count -eq [int]($case -eq 'TransportNormal')

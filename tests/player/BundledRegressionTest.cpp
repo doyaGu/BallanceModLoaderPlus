@@ -115,7 +115,19 @@ private:
         auto *ball = level ? level->GetElementObject(0, 1) : nullptr;
         if (!ball || !ball->GetName())
             return ProbeReport::Fail("missing-ball");
-        const bool normal = test == "TransportNormal";
+        constexpr std::string_view prefix = "TransportSector";
+        const bool crossSector = test.starts_with(prefix);
+        if (crossSector)
+            test.remove_prefix(prefix.size());
+        const bool finish = test.starts_with("Finish");
+        const bool death = test.starts_with("Death");
+        const bool normal = test == "TransportNormal" || test == "Normal";
+        const bool disable = test.ends_with("Off") || test.ends_with("OffControl");
+        auto sector = [&] {
+            auto *data = m_BML->GetArrayByName("IngameParameter");
+            int value = 0;
+            return data && data->GetElementValue(0, 1, &value) ? value : 0;
+        };
         if (m_Frame == 1) {
             auto *debug = m_BML->FindMod("DebugUtilities");
             if (!debug || std::strcmp(ball->GetName(), "Ball_Wood"))
@@ -123,19 +135,35 @@ private:
             m_BML->EnableCheat(true);
             m_BML->ExecuteCommand("nsp");
             Press(*debug, CKKEY_P);
-        } else if (m_Phase == 0 && elapsed >= 1000) {
+            if (!crossSector)
+                ++m_Phase;
+        } else if (m_Phase == 0 && elapsed >= 500) {
+            m_BML->ExecuteCommand("sector 2");
+            ++m_Phase;
+        } else if (m_Phase == 1 && elapsed >= (crossSector ? 1300 : 1000)) {
+            if (crossSector && sector() != 2)
+                return ProbeReport::Fail("sector-setup");
             if (!m_Navigating || std::strcmp(ball->GetName(), "Ball_Stone"))
                 return ProbeReport::Fail("not-stone");
             if (test == "TransportBefore")
                 m_BML->EnableCheat(false);
-            Press(spawn, CKKEY_C);
-            if (test == "TransportAfter")
+            if (!test.ends_with("Control"))
+                Press(spawn, CKKEY_C);
+            if (finish)
+                m_BML->ExecuteCommand("win");
+            if (death)
+                m_BML->ExecuteCommand("kill");
+            if (test == "TransportAfter" || disable || test == "Cancelled")
                 m_BML->EnableCheat(false);
+            if (test == "Cancelled")
+                m_BML->EnableCheat(true);
             ++m_Phase;
-        } else if (m_Phase == 1 && elapsed >= 2150) {
-            if (!m_Navigating || m_BML->GetInputManager()->IsBlocked(CK_INPUT_DEVICE_KEYBOARD))
+        } else if (m_Phase == 2 && elapsed >= (crossSector ? 1550 : 2150)) {
+            if (crossSector && sector() != (normal ? 1 : 2))
+                return ProbeReport::Fail("sector-outcome");
+            if (m_Navigating != (!finish && !death) || m_BML->GetInputManager()->IsBlocked(CK_INPUT_DEVICE_KEYBOARD))
                 return ProbeReport::Fail("transport-navigation");
-            if (m_BML->IsCheatEnabled() != normal ||
+            if (m_BML->IsCheatEnabled() != (crossSector ? !disable : normal) ||
                 std::strcmp(ball->GetName(), normal ? "Ball_Wood" : "Ball_Stone"))
                 return ProbeReport::Fail("transport-result");
             ProbeReport::Pass("transport-finished");
