@@ -2285,11 +2285,11 @@ BML 会关闭该 Mod 拥有的 IMC 资源。</p>
 <a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">BML_OK</span><span class="p">;</span>
 <a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="p">}</span>
 <a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a>
-<a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a><span class="kt">int</span><span class="w"> </span><span class="nf">StartEchoProvider</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a><span class="kt">int</span><span class="w"> </span><span class="nf">StartEchoProvider</span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="n">BML</span><span class="o">::</span><span class="n">Context</span><span class="w"> </span><span class="o">&amp;</span><span class="n">ctx</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a><span class="w">    </span><span class="n">Echo</span><span class="o">::</span><span class="n">Provider</span><span class="o">::</span><span class="n">Handlers</span><span class="w"> </span><span class="n">handlers</span><span class="p">{};</span>
 <a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a><span class="w">    </span><span class="n">handlers</span><span class="p">.</span><span class="n">Echo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">&amp;</span><span class="n">HandleEcho</span><span class="p">;</span>
 <a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a><span class="w">    </span><span class="n">handlers</span><span class="p">.</span><span class="n">Execution</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BML_IMC_EXECUTION_CALLER_THREAD</span><span class="p">;</span>
-<a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">g_EchoProvider</span><span class="p">.</span><span class="n">Start</span><span class="p">(</span><span class="n">handlers</span><span class="p">);</span>
+<a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">g_EchoProvider</span><span class="p">.</span><span class="n">Start</span><span class="p">(</span><span class="n">handlers</span><span class="p">,</span><span class="w"> </span><span class="n">ctx</span><span class="p">);</span>
 <a id="__codelineno-7-19" name="__codelineno-7-19" href="#__codelineno-7-19"></a><span class="p">}</span>
 <a id="__codelineno-7-20" name="__codelineno-7-20" href="#__codelineno-7-20"></a>
 <a id="__codelineno-7-21" name="__codelineno-7-21" href="#__codelineno-7-21"></a><span class="kt">int</span><span class="w"> </span><span class="nf">StopEchoProvider</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
@@ -2307,8 +2307,12 @@ Transport，使用共享的 <code>Userdata</code> 和 <code>Execution</code> 注
 Handler 在 <code>userdata</code> 前接收 <code>const RequestValue &amp;</code>；两种形式都没有虚假的输出参数。</p>
 <p>调用线程模式只用于短小且线程安全的代码。访问 Virtools、BML UI 或其他游戏线程状态的
 Handler 必须使用 <code>BML_IMC_EXECUTION_GAME_THREAD</code>，这也是生成接口的默认值。</p>
-<p>不传 Owner ID 的 <code>Start()</code> 会从调用 DLL 解析原生 Mod。一个 DLL 包含多个 Mod 时，
-将明确的 Owner ID 作为第二个参数传入。<code>Provider::Close</code> 可以从该 Provider 自己的
+<p>使用 0.3.15 SDK 时，可在 <code>OnLoad</code> 中构造 <code>BML::Context ctx(this)</code>，再调用
+<code>provider.Start(handlers, ctx)</code> 或 <code>client.Open(ctx)</code>。两者也接受 <code>ctx.Handle()</code>。
+<code>EnsureOpen(ctx)</code> 会拒绝复用其他实例打开的客户端和未绑定凭证的接管句柄。
+需要跨线程使用时，先在游戏线程打开客户端。原有脚本生成文件继续可用。
+新生成的脚本调用 <code>BML::Detail</code> 中的函数，需要 0.3.15，参数类型仍为 <code>BML::ModContext</code>。</p>
+<p><code>Provider::Close</code> 可以从该 Provider 自己的
 回调中调用：它会立即阻止新的分派，并在最外层回调返回后完成删除。因此，生成的
 Provider 可以在自己的游戏线程 Handler 中销毁，无需维护重试状态。</p>
 <p>调用线程 Handler 可能并发执行。在 Handler 中销毁共享 Provider 或
@@ -2317,7 +2321,7 @@ Provider 可以在自己的游戏线程 Handler 中销毁，无需维护重试�
 <h2 id="4">4. 同步或异步调用<a class="headerlink" href="#4" title="Permanent link">&para;</a></h2>
 <p>普通生成方法完成整个类型化调用：</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">Echo</span><span class="o">::</span><span class="n">Client</span><span class="w"> </span><span class="n">client</span><span class="p">;</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="kt">int</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">client</span><span class="p">.</span><span class="n">Open</span><span class="p">();</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="kt">int</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">client</span><span class="p">.</span><span class="n">Open</span><span class="p">(</span><span class="n">ctx</span><span class="p">);</span>
 <a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
 <a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="n">Echo</span><span class="o">::</span><span class="n">EchoRequestValue</span><span class="w"> </span><span class="n">request</span><span class="p">;</span>
 <a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="n">request</span><span class="p">.</span><span class="n">Text</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"hello"</span><span class="p">;</span>

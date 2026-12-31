@@ -1256,7 +1256,16 @@ Most mods should not construct <code>BML_ImcMessage</code> values directly.</p>
 </tr>
 </tbody>
 </table>
-<p>The C ABI exports <code>BML_Imc_*</code> functions and uses only C scalars, fixed-layout
+<p>In 0.3.15, use <code>BML_GetInterface(BML_IMC_INTERFACE_ID, 1, &amp;table)</code> to obtain
+the <code>BML_Imc</code> table. Get a <code>BML_ModContextHandle</code> through
+<code>BML_BehaviorContextInterface::Acquire</code> using your own <code>IMod</code> address on the
+game thread. Pass it to <code>OpenClient</code> on that thread. The handle expires when
+that Mod instance retires. Native Mods importing <code>BML_Imc_*</code> must
+regenerate their C++ bindings, pass the context when opening a client or starting
+a provider, and rebuild. C callers use the function pointers in the table.
+Existing generated AngelScript bindings continue to work. A queued RPC fails
+with <code>BML_ERROR_IMC_ENDPOINT_NOT_FOUND</code> if the registration is replaced before dispatch.</p>
+<p>The C ABI uses only C scalars, fixed-layout
 structures, byte spans, callbacks, and opaque handles. C++ classes, exceptions,
 RTTI objects, and allocator-owned values never cross the module boundary.</p>
 <p><code>BML/ImcWire.hpp</code> defines the little-endian field encoding used by generated

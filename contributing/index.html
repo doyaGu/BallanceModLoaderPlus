@@ -1193,8 +1193,8 @@ For Ninja, enter an x86 Native Tools environment, omit <code>-A Win32</code>, ad
 <a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>  <span class="n">-DBML_BUILD_TESTS</span><span class="p">=</span><span class="n">ON</span> <span class="p">`</span>
 <a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>  <span class="n">-DCMAKE_INSTALL_PREFIX</span><span class="p">=</span><span class="s2">"&lt;absolute-path-to-install-dev&gt;"</span>
 <a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>
-<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">cmake</span> <span class="p">-</span><span class="n">-build</span> <span class="n">build-dev</span> <span class="p">-</span><span class="n">-config</span> <span class="n">Debug</span> <span class="p">-</span><span class="n">-target</span> <span class="n">BML</span> <span class="n">BehaviorExecutionTest</span>
-<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="n">ctest</span> <span class="p">-</span><span class="n">-test-dir</span> <span class="n">build-dev</span> <span class="n">-C</span> <span class="n">Debug</span> <span class="n">-R</span> <span class="s1">'^BehaviorExecutionTest$'</span> <span class="p">-</span><span class="n">-output-on-failure</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">cmake</span> <span class="p">-</span><span class="n">-build</span> <span class="n">build-dev</span> <span class="p">-</span><span class="n">-config</span> <span class="n">Debug</span> <span class="p">-</span><span class="n">-target</span> <span class="n">BML</span> <span class="n">BehaviorRuntimeTest</span>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="n">ctest</span> <span class="p">-</span><span class="n">-test-dir</span> <span class="n">build-dev</span> <span class="n">-C</span> <span class="n">Debug</span> <span class="n">-R</span> <span class="s1">'^BehaviorRuntimeTest$'</span> <span class="p">-</span><span class="n">-output-on-failure</span>
 </code></pre></div>
 <p>The Debug DLL is written to <code>build-dev/bin/Debug/BMLPlus.dll</code> with Visual
 Studio. A single-configuration generator writes it to
@@ -1251,12 +1251,12 @@ for an unrelated change; the runner commands and probe ownership are in
 <tbody>
 <tr>
 <td>Plugin entry, Hook Block registration, or engine interception</td>
-<td><code>src/BML.cpp</code>, <code>src/Behavior/Blocks/HookBlock.*</code>, <code>src/Hooks/</code></td>
+<td><code>src/BML.cpp</code>, <code>src/Behavior/World.cpp</code>, <code>src/Hooks/</code></td>
 <td>Win32 build plus the affected real Player scenario</td>
 </tr>
 <tr>
 <td>Building Block configuration, execution, or graph insertion</td>
-<td><code>src/Behavior/Block.*</code>, <code>src/Behavior/Runtime.*</code>, <code>include/BML/Behavior/Blocks/</code>, <code>src/Api/ExecuteBB.cpp</code></td>
+<td><code>src/Behavior/NamedBlocks.cpp</code>, <code>src/Behavior/Calls.cpp</code>, <code>include/BML/BB/</code>, <code>src/Api/ExecuteBB.cpp</code></td>
 <td>Focused Behavior and ABI tests, Win32 build, and affected Player test</td>
 </tr>
 <tr>

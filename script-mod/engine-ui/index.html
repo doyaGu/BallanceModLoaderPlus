@@ -1141,8 +1141,8 @@ of building overlapping wrappers:</p>
 <td><code>AngelScript Component</code></td>
 </tr>
 <tr>
-<td>Discover, execute, or reversibly edit Behavior graphs</td>
-<td>BML <code>BML::Behavior</code> (<code>Inspect</code>, <code>Edit</code>, <code>Patch</code>, <code>Plan</code>)</td>
+<td>Build, execute, or reversibly edit Behavior graphs</td>
+<td><code>ctx.Behavior()</code> (<code>Inspect</code>, <code>Edit</code>, <code>Commit</code>, <code>Patch</code>)</td>
 </tr>
 <tr>
 <td>Low-level CK2 Behavior/Param handles</td>
@@ -1225,23 +1225,16 @@ returns <code>false</code>.</p>
 </code></pre></div>
 <p>Definitions are value objects. Keep asset paths mod-relative.</p>
 <h2 id="behavior-authoring">Behavior authoring<a class="headerlink" href="#behavior-authoring" title="Permanent link">&para;</a></h2>
-<p><code>BML::Behavior</code> is the Script Mod projection of the same Win32 authoring model
-used by Native Mods. There is no Session to open: <code>Use</code>, <code>Find</code>, <code>Describe</code>,
-<code>Inspect</code>, <code>Edit</code>, and <code>CreateScript</code> bind to the current Script Mod and retire
-before unload or hot reload. A Script Patch currently targets one Graph and a
-Script Plan contains one Script rule. Use the Native C++ facade when one handle
-must compose multiple Graphs or multiple Script rules atomically.</p>
-<p>CKAngelScript <code>Behavior</code>/<code>BB</code>/<code>Param</code> remains available for low-level CK2 work.
-It does not provide BML owner retirement, Patch journals, or cross-world Plan
-semantics. See <a href="../../behavior-authoring/">Behavior authoring</a> section 10.</p>
+<p>Use <code>ctx.Behavior()</code> to run a <code>Block</code> or <code>Graph</code> and to inspect loaded scripts.
+<code>Inspect</code> returns a snapshot. Call <code>Edit()</code> on that snapshot and submit one edit
+or an array of edits through <code>Commit</code>. Keep the returned <code>Patch@</code> until you want
+the original graph restored. See <a href="../../behavior-authoring/">Behavior authoring</a>
+for a complete AngelScript example.</p>
 <h2 id="hook-block">Hook Block<a class="headerlink" href="#hook-block" title="Permanent link">&para;</a></h2>
-<p>Hook Block inserts a callback at a known point in an existing Virtools behavior
-graph. <code>InsertHookBlock*</code> places the block through the Script Mod's Behavior
-Session and splices it into one Link with a Patch, so removing the hook or
-unloading the Mod restores the original Link. Prefer <code>BML::Behavior</code> Hook /
-Before / After when the change belongs to a larger Patch or must follow a
-Script into later worlds through a Plan. CKAngelScript should find the owner
-script and Building Blocks.</p>
+<p><code>InsertHookBlock*</code> places a callback on one connection. Removing the hook or
+unloading the Mod restores the original link. For changes that belong to a
+larger patch, use <code>Edit.Hook</code>, <code>Edit.HookBefore</code> or <code>Edit.HookAfter</code>.
+Install hooks again when the relevant game script is reloaded.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">BML</span><span class="o">::</span><span class="n">HookBlockRef</span><span class="err">@</span><span class="w"> </span><span class="n">hook</span><span class="p">;</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="kt">int</span><span class="w"> </span><span class="nf">OnBallHook</span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="n">BML</span><span class="o">::</span><span class="n">ModContext</span><span class="w"> </span><span class="o">&amp;</span><span class="n">in</span><span class="w"> </span><span class="n">ctx</span><span class="p">,</span>

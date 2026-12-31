@@ -1214,10 +1214,10 @@ declared in the header of the same name under <code>include/BML/</code>; the res
 <td>Frozen C++ only.</td>
 </tr>
 <tr>
-<td>Discover, configure, and execute Virtools Building Blocks; inspect or edit Behavior graphs</td>
-<td>raw CK SDK and <code>ExecuteBB</code> compatibility helpers</td>
-<td><code>BML::Behavior</code> from <code>Behavior.hpp</code></td>
-<td>Use <code>BML::Behavior</code> for new authoring. It gives Prototype/Layout validation, owned Frames, checked object references, reversible Patch/Plan lifetimes, and revisioned bindings to installed Edit symbols. Use raw CK only when implementing engine-level infrastructure that intentionally owns those invariants itself.</td>
+<td>Configure and run Building Blocks, inspect or edit behavior graphs</td>
+<td>CK SDK, <code>ScriptHelper</code> and <code>ExecuteBB</code></td>
+<td><code>BML::Context(this).Behavior()</code></td>
+<td>Use <code>Call</code>, <code>Start</code> or <code>Spawn</code> for execution. Inspect a snapshot and commit one or more edits as a reversible <code>Patch</code>.</td>
 </tr>
 <tr>
 <td>Publishing an API of your own to other mods</td>

@@ -2091,10 +2091,10 @@ Mod 间普通服务走 IMC；只有必须无编码传递
 <td>只有旧式 C++。</td>
 </tr>
 <tr>
-<td>发现、配置、执行 Virtools Building Block，以及检查或编辑 Behavior Graph</td>
-<td>原始 CK SDK 与 <code>ExecuteBB</code> 兼容 helper</td>
-<td><code>Behavior.hpp</code> 的 <code>BML::Behavior</code></td>
-<td>新代码使用 <code>BML::Behavior</code>。它负责 Prototype/Layout 校验、自持有 Frame、可校验对象引用、可恢复的 Patch/Plan 生命周期，以及访问已安装 Edit symbol 的 revisioned binding。只有明确自行承担这些 invariant 的引擎基础设施才直接使用 raw CK。</td>
+<td>配置和执行 Building Block，检查或编辑行为图</td>
+<td>CK SDK、<code>ScriptHelper</code> 和 <code>ExecuteBB</code></td>
+<td><code>BML::Context(this).Behavior()</code></td>
+<td>通过 <code>Call</code>、<code>Start</code> 或 <code>Spawn</code> 执行。检查快照后，将一项或多项编辑提交为可撤销的 <code>Patch</code>。</td>
 </tr>
 <tr>
 <td>把自己的接口发布给别的 Mod</td>

@@ -1361,7 +1361,7 @@ and deploy the Mod under <code>ModLoader/Mods</code>.</p>
 </tr>
 <tr>
 <td><code>Behavior.h</code>, <code>Behavior.hpp</code></td>
-<td>Virtools Building Block discovery, authoring, execution, graph inspection, and editing</td>
+<td>Virtools Building Block construction, execution, graph inspection, and editing</td>
 </tr>
 <tr>
 <td><code>Command.h/.hpp</code>, <code>Time.h/.hpp</code>, <code>Scene.h</code>, <code>Gameplay.h</code>, <code>Speedrun.h</code>, <code>UI.h</code></td>
@@ -1402,9 +1402,7 @@ and deploy the Mod under <code>ModLoader/Mods</code>.</p>
 </tbody>
 </table>
 <p><code>BML::Result&lt;T&gt;</code> combines a BML status code with an optional value. Modules that
-need structured diagnostics can use <code>BML::Result&lt;T, ModuleStatus&gt;</code>; for example,
-<code>Behavior::Result&lt;T&gt;</code> supplies <code>Behavior::Status</code> without changing the shared
-container or the C ABI. <code>Failure()</code> normalizes a non-error code to
+need structured diagnostics can use <code>BML::Result&lt;T, ModuleStatus&gt;</code> without changing the C ABI. <code>Failure()</code> normalizes a non-error code to
 <code>BML_ERROR_FAIL</code>, so a failed <code>Result&lt;void&gt;</code> cannot appear successful.</p>
 <h2 id="custom-mods-menu-pages">Custom Mods menu pages<a class="headerlink" href="#custom-mods-menu-pages" title="Permanent link">&para;</a></h2>
 <p>A Native Mod can append Ballance-styled entries to its own details page with
@@ -1625,19 +1623,15 @@ checks in:</p>
 <li><code>BML::Gameplay</code> for cheat status, highscore, level, energy, catalog, checkpoint, and reset data;</li>
 <li><code>BML::UI</code> for the message board, mod/map menus, and HUD;</li>
 <li><code>BML::Speedrun</code> for the shared speedrun timer;</li>
-<li><code>BML::Behavior</code> for Virtools Building Block discovery, configured Runs,
-  copied Frames, graph inspection, Watches, Patches, Plans, and revisioned
-  installation bindings for installed Edit Nodes and parameter Ports.</li>
+<li><code>BML::Context(this).Behavior()</code> to execute blocks and graphs, inspect snapshots,
+  and apply reversible patches.</li>
 </ul>
 <p><code>Interface.h</code> documents the version rules: a struct grows only by appending a
 member and bumping its minor version, and <code>BML_IFACE_HAS</code> asks whether the
 running loader has a member added after the header the mod was built against.</p>
-<p><code>bml.behavior.v2</code> deliberately uses Virtools' own Prototype, Layout, Setting, Pin,
-Local, In, Out, Pout, Graph, Patch, and Plan vocabulary. Its C interface is the
-stable transport seam; Native C++ Mods should normally use <code>Behavior.hpp</code>, which
-owns strings, arrays, callbacks, handles, and Frame bytes. See
-<a href="../behavior-authoring/">Behavior authoring</a> for the complete ownership, thread,
-world-reset, error-handling, and hot-path rules.</p>
+<p><code>bml.behavior</code> 2.0 and <code>bml.behavior.context</code> 1.0 provide the C tables.
+The C++ SDK owns descriptions, snapshots, subscriptions and live references.
+See <a href="../behavior-authoring/">Behavior authoring</a> for C, C++ and AngelScript examples.</p>
 <p>The native <code>BML::Gameplay</code> collection reads return complete snapshots in a
 caller-owned <code>std::vector</code>. Read the catalog during setup and refresh level
 checkpoints or reset points when the level changes; these calls transfer the

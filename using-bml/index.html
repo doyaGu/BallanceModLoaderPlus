@@ -343,6 +343,34 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#upgrading-from-0314-to-0315" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading from 0.3.14 to 0.3.15
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Upgrading from 0.3.14 to 0.3.15">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#native-mods-that-need-attention" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native Mods that need attention
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#requirements" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1051,6 +1079,34 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#upgrading-from-0314-to-0315" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading from 0.3.14 to 0.3.15
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Upgrading from 0.3.14 to 0.3.15">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#native-mods-that-need-attention" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native Mods that need attention
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#requirements" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1211,6 +1267,43 @@
 <h1 id="use-bml">Use BML+<a class="headerlink" href="#use-bml" title="Permanent link">&para;</a></h1>
 <p>This guide is for players installing the BML+ runtime and mods. It does not
 require a compiler or the BML+ SDK.</p>
+<h2 id="upgrading-from-0314-to-0315">Upgrading from 0.3.14 to 0.3.15<a class="headerlink" href="#upgrading-from-0314-to-0315" title="Permanent link">&para;</a></h2>
+<p>Close Player and back up <code>ModLoader/Mods</code>, <code>ModLoader/Configs</code> and
+<code>ModLoader/Trails</code>. Existing CFG files, segment records and ghost recordings
+keep their formats and locations.</p>
+<ul>
+<li>The updater leaves installed Mods untouched. To get the bundled fixes,
+  select the packages you use from <code>BMLPlus-Mods-v0.3.15.zip</code> and replace
+  their namesakes. Keep packaged ZIP Mods intact and avoid duplicate copies.</li>
+<li>Extracting the main runtime archive installs CameraUtilities, DebugUtilities
+  and TravelMode. Check the Mods directory before launch if you previously
+  removed one of them.</li>
+</ul>
+<h3 id="native-mods-that-need-attention">Native Mods that need attention<a class="headerlink" href="#native-mods-that-need-attention" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Interface used</th>
+<th>Action for Mod authors</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Direct imports of <code>BML_Imc_*</code></td>
+<td>Switch to the <a href="../imc/">IMC 1.0 table</a>, regenerate C++ bindings, pass the owning Context and rebuild. Existing script calls still work.</td>
+</tr>
+<tr>
+<td>Queries for <code>bml.behavior</code> 1.0</td>
+<td>Follow the <a href="../behavior-authoring/">Behavior 2.0 guide</a> and check the query result. Major 1 queries fail. ScriptHelper and ExecuteBB remain available.</td>
+</tr>
+<tr>
+<td>Direct use of Dear ImGui</td>
+<td>Rebuild with the SDK's 1.93.1 headers and check drawing and input. The 0.3.14 SDK shipped 1.92.9b.</td>
+</tr>
+</tbody>
+</table>
+<p>If a Mod fails to load, check <code>ModLoader/ModLoader.log</code> and ask its author for
+a compatible build.</p>
 <h2 id="requirements">Requirements<a class="headerlink" href="#requirements" title="Permanent link">&para;</a></h2>
 <ul>
 <li>BallancePlayer on Windows. The original Ballance player is not supported.</li>

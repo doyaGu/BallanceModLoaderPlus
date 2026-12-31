@@ -343,6 +343,34 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0314-0315" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        从 0.3.14 升级到 0.3.15
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="从 0.3.14 升级到 0.3.15">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#mod" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        哪些原生 Mod 需要更新
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#_1" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -365,7 +393,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#mod" class="md-nav__link">
+  <a href="#mod_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         安装 Mod
@@ -443,7 +471,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#mod_1" class="md-nav__link">
+  <a href="#mod_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         原生 Mod 没有加载
@@ -454,7 +482,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#mod_2" class="md-nav__link">
+  <a href="#mod_3" class="md-nav__link">
     <span class="md-ellipsis">
       
         脚本 Mod 没有加载
@@ -465,7 +493,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#mod_3" class="md-nav__link">
+  <a href="#mod_4" class="md-nav__link">
     <span class="md-ellipsis">
       
         安装 Mod 后变慢或不稳定
@@ -1949,6 +1977,34 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0314-0315" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        从 0.3.14 升级到 0.3.15
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="从 0.3.14 升级到 0.3.15">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#mod" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        哪些原生 Mod 需要更新
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#_1" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1971,7 +2027,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#mod" class="md-nav__link">
+  <a href="#mod_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         安装 Mod
@@ -2049,7 +2105,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#mod_1" class="md-nav__link">
+  <a href="#mod_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         原生 Mod 没有加载
@@ -2060,7 +2116,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#mod_2" class="md-nav__link">
+  <a href="#mod_3" class="md-nav__link">
     <span class="md-ellipsis">
       
         脚本 Mod 没有加载
@@ -2071,7 +2127,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#mod_3" class="md-nav__link">
+  <a href="#mod_4" class="md-nav__link">
     <span class="md-ellipsis">
       
         安装 Mod 后变慢或不稳定
@@ -2108,6 +2164,40 @@
 
 <h1 id="bml">使用 BML+<a class="headerlink" href="#bml" title="Permanent link">&para;</a></h1>
 <p>本文面向安装 BML+ 运行时和 Mod 的玩家，不需要编译器或 BML+ SDK。</p>
+<h2 id="0314-0315">从 0.3.14 升级到 0.3.15<a class="headerlink" href="#0314-0315" title="Permanent link">&para;</a></h2>
+<p>关闭 Player，备份 <code>ModLoader/Mods</code>、<code>ModLoader/Configs</code> 和 <code>ModLoader/Trails</code>。
+原来的 CFG、分段记录和幽灵球录像可继续使用，无需转换。</p>
+<ul>
+<li>使用 Updater 升级时，已安装的 Mod 保持原样。要获得随附 Mod 的修复，请从
+  <code>BMLPlus-Mods-v0.3.15.zip</code> 中选取正在使用的包，替换同名文件。保留 ZIP
+  形式的 Mod，不要同时安装同一 Mod 的展开副本。</li>
+<li>手动解压主包时，包内的 CameraUtilities、DebugUtilities 和 TravelMode
+  会安装到 Mods 目录。若之前移除过其中某个 Mod，请在启动前检查目录。</li>
+</ul>
+<h3 id="mod">哪些原生 Mod 需要更新<a class="headerlink" href="#mod" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>使用的接口</th>
+<th>作者需要做什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>直接导入 <code>BML_Imc_*</code></td>
+<td>改用 <a href="../imc/">IMC 1.0 函数表</a>，重新生成 C++ 绑定并传入自身 Context，重新编译。已有脚本调用方式保留。</td>
+</tr>
+<tr>
+<td>查询 <code>bml.behavior</code> 1.0</td>
+<td>按 <a href="../behavior-authoring/">Behavior 2.0 指南</a> 迁移并检查查询结果。旧主版本查询会失败。仅使用 ScriptHelper 或 ExecuteBB 可沿用原接口。</td>
+</tr>
+<tr>
+<td>直接使用 Dear ImGui</td>
+<td>按 SDK 中的 1.93.1 头文件重新编译并核对绘制与输入。0.3.14 随附的是 1.92.9b。</td>
+</tr>
+</tbody>
+</table>
+<p>如果更新后某个 Mod 无法加载，请先查看 <code>ModLoader/ModLoader.log</code>，再向作者索取适配版本。</p>
 <h2 id="_1">运行要求<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Windows 上的 BallancePlayer。BML+ 不支持原版 Ballance Player。</li>
@@ -2136,7 +2226,7 @@ DLL 时，Windows 无法安全替换它。</p>
    完成且没有 Loader 错误。</li>
 </ol>
 <p>按 <code>/</code> 打开 BML+ 命令栏。输入 <code>bml</code> 可以查看 Loader 版本和已加载的 Mod。</p>
-<h2 id="mod">安装 Mod<a class="headerlink" href="#mod" title="Permanent link">&para;</a></h2>
+<h2 id="mod_1">安装 Mod<a class="headerlink" href="#mod_1" title="Permanent link">&para;</a></h2>
 <p>将支持的 Mod 包放入 <code>ModLoader/Mods</code>：</p>
 <ul>
 <li>原生 Mod 通常是 <code>.bmodp</code> DLL，或者包含原生 Mod 及其文件的受支持 zip 包。</li>
@@ -2260,21 +2350,21 @@ Updater。</p>
 <li>安装 x86 Visual C++ 2015–2022 Redistributable。</li>
 <li>清理旧 Loader 混装的运行时文件，再从一个完整 BML+ 包重新安装。</li>
 </ul>
-<h3 id="mod_1">原生 Mod 没有加载<a class="headerlink" href="#mod_1" title="Permanent link">&para;</a></h3>
+<h3 id="mod_2">原生 Mod 没有加载<a class="headerlink" href="#mod_2" title="Permanent link">&para;</a></h3>
 <ul>
 <li>确认文件使用 <code>.bmodp</code> 扩展名，或采用作者说明的包格式。</li>
 <li>在 <code>ModLoader/ModLoader.log</code> 中搜索 Mod id、缺少的依赖、不兼容的 BML+ 版本
   或 DLL 加载错误。</li>
 <li>只保留该 Mod 及其必需依赖进行测试。</li>
 </ul>
-<h3 id="mod_2">脚本 Mod 没有加载<a class="headerlink" href="#mod_2" title="Permanent link">&para;</a></h3>
+<h3 id="mod_3">脚本 Mod 没有加载<a class="headerlink" href="#mod_3" title="Permanent link">&para;</a></h3>
 <ul>
 <li>确认存在配套的 <code>BuildingBlocks/AngelScript.dll</code>。</li>
 <li>确认包中只有一个 <code>*.mod.as</code> 入口。</li>
 <li>依次使用 <code>script status</code>、<code>script diag &lt;id&gt;</code> 和 <code>script logs error</code>。</li>
 <li>删除同一 Mod id 的重复目录、单文件或 zip 副本。</li>
 </ul>
-<h3 id="mod_3">安装 Mod 后变慢或不稳定<a class="headerlink" href="#mod_3" title="Permanent link">&para;</a></h3>
+<h3 id="mod_4">安装 Mod 后变慢或不稳定<a class="headerlink" href="#mod_4" title="Permanent link">&para;</a></h3>
 <ul>
 <li>修改 BML+ 设置前，先禁用该 Mod 复测。</li>
 <li>每次只恢复一个 Mod，以定位冲突。</li>

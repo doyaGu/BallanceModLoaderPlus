@@ -2254,7 +2254,7 @@ C 符号 <code>BMLEntry</code> 和 <code>BMLExit</code>。入口缺失或被 C++
 </tr>
 <tr>
 <td><code>Behavior.h</code>, <code>Behavior.hpp</code></td>
-<td>Virtools Building Block 发现、编写、执行、行为图检查与编辑</td>
+<td>Virtools Building Block 构建、执行、行为图检查与编辑</td>
 </tr>
 <tr>
 <td><code>Command.h/.hpp</code>, <code>Time.h/.hpp</code>, <code>Scene.h</code>, <code>Gameplay.h</code>, <code>Speedrun.h</code>, <code>UI.h</code></td>
@@ -2295,8 +2295,7 @@ C 符号 <code>BMLEntry</code> 和 <code>BMLExit</code>。入口缺失或被 C++
 </tbody>
 </table>
 <p><code>BML::Result&lt;T&gt;</code> 组合 BML 状态码与可选值。需要结构化诊断的模块可使用
-<code>BML::Result&lt;T, ModuleStatus&gt;</code>；例如 <code>Behavior::Result&lt;T&gt;</code> 传入
-<code>Behavior::Status</code>，无需改变共用容器或 C ABI。<code>Failure()</code> 收到非错误码时会将其
+<code>BML::Result&lt;T, ModuleStatus&gt;</code>，无需改变 C ABI。<code>Failure()</code> 收到非错误码时会将其
 规范化为 <code>BML_ERROR_FAIL</code>，因此失败的 <code>Result&lt;void&gt;</code> 不会被判为成功。</p>
 <h2 id="mods">自定义 Mods 菜单页面<a class="headerlink" href="#mods" title="Permanent link">&para;</a></h2>
 <p>原生 Mod 可通过 <code>BML::ModMenu::Page</code> 在自己的详情页末尾追加 Ballance 风格
@@ -2484,18 +2483,14 @@ Integer、Float、Boolean 基础解析。<code>ILogger</code> 提供三个日志
 <li><code>BML::Gameplay</code>：作弊状态、highscore、关卡、能量、目录、检查点和重置点。</li>
 <li><code>BML::UI</code>：消息板、Mod/地图菜单和 HUD。</li>
 <li><code>BML::Speedrun</code>：共享 Speedrun 计时器。</li>
-<li><code>BML::Behavior</code>：Virtools Building Block 发现、配置后的 Run、自持有
-  Frame、行为图检查、Watch、Patch、持久 Plan，以及访问已安装 Edit Node 和参数
-  Port 的 revisioned installation binding。</li>
+<li><code>BML::Context(this).Behavior()</code> 用于执行 Building Block 和行为图、检查快照、提交可撤销的补丁。</li>
 </ul>
 <p>版本规则写在 <code>Interface.h</code> 里：结构体只能在末尾追加成员并提升次版本号，而
 <code>BML_IFACE_HAS</code> 用来询问正在运行的 Loader 有没有某个比 Mod 编译时的头文件更晚
 加入的成员。</p>
-<p><code>bml.behavior.v2</code> 直接沿用 Virtools 的 Prototype、Layout、Setting、Pin、Local、In、
-Out、Pout、Graph、Patch 与 Plan 词汇。C interface 是稳定的传输 seam；原生 C++
-Mod 通常应使用 <code>Behavior.hpp</code>，由它持有字符串、数组、callback、handle 和 Frame
-字节。完整的 ownership、线程、world reset、错误恢复与热路径规则见
-<a href="../behavior-authoring/">Behavior 编写</a>。</p>
+<p><code>bml.behavior</code> 2.0 和 <code>bml.behavior.context</code> 1.0 提供 C 函数表。
+C++ SDK 管理行为描述、快照、订阅和实时引用。
+C、C++ 和 AngelScript 示例见<a href="../behavior-authoring/">Behavior 编写</a>。</p>
 <p>原生 <code>BML::Gameplay</code> 的集合读取函数会在调用方持有的 <code>std::vector</code> 中返回完整
 快照。目录应在初始化时读取，检查点和重置点应在关卡变化时刷新；这些调用会
 传输完整集合，不适合逐帧轮询。</p>

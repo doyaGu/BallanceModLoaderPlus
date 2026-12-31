@@ -2146,7 +2146,14 @@
 </tr>
 </tbody>
 </table>
-<p>C ABI 只导出 <code>BML_Imc_*</code> 函数，并只使用 C 标量、固定布局结构体、字节区间、
+<p>从 0.3.15 起，可用 <code>BML_GetInterface(BML_IMC_INTERFACE_ID, 1, &amp;table)</code> 获取
+<code>BML_Imc</code> 表。在游戏线程使用自身的 <code>IMod</code> 地址调用 <code>BML_BehaviorContextInterface</code>
+的 <code>Acquire</code>，将得到的 <code>BML_ModContextHandle</code> 传给表中的 <code>OpenClient</code>。
+凭证随 Mod 实例失效。原先导入 <code>BML_Imc_*</code> 的原生 Mod 需要重新编译。
+C 调用方改用表中的函数指针。C++ 调用方需重新生成绑定，并在打开客户端或启动
+Provider 时传入实例凭证。已有 AngelScript 绑定可继续使用。
+如果排队期间 RPC 注册被替换，旧请求返回 <code>BML_ERROR_IMC_ENDPOINT_NOT_FOUND</code>。</p>
+<p>C ABI 只使用 C 标量、固定布局结构体、字节区间、
 回调和不透明句柄。C++ 类、异常、RTTI 对象和由分配器持有的值不会跨模块边界。</p>
 <p><code>BML/ImcWire.hpp</code> 定义生成绑定使用的小端字段编码。生成的载荷只声明一张字段表，
 该头文件里的大小计算、编码和解码驱动会遍历这张表，因此新增字段只多一行，而不是

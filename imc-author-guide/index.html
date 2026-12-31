@@ -1432,11 +1432,11 @@ values and return an ordinary BML status code.</p>
 <a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">BML_OK</span><span class="p">;</span>
 <a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="p">}</span>
 <a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a>
-<a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a><span class="kt">int</span><span class="w"> </span><span class="nf">StartEchoProvider</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a><span class="kt">int</span><span class="w"> </span><span class="nf">StartEchoProvider</span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="n">BML</span><span class="o">::</span><span class="n">Context</span><span class="w"> </span><span class="o">&amp;</span><span class="n">ctx</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a><span class="w">    </span><span class="n">Echo</span><span class="o">::</span><span class="n">Provider</span><span class="o">::</span><span class="n">Handlers</span><span class="w"> </span><span class="n">handlers</span><span class="p">{};</span>
 <a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a><span class="w">    </span><span class="n">handlers</span><span class="p">.</span><span class="n">Echo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">&amp;</span><span class="n">HandleEcho</span><span class="p">;</span>
 <a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a><span class="w">    </span><span class="n">handlers</span><span class="p">.</span><span class="n">Execution</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BML_IMC_EXECUTION_CALLER_THREAD</span><span class="p">;</span>
-<a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">g_EchoProvider</span><span class="p">.</span><span class="n">Start</span><span class="p">(</span><span class="n">handlers</span><span class="p">);</span>
+<a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">g_EchoProvider</span><span class="p">.</span><span class="n">Start</span><span class="p">(</span><span class="n">handlers</span><span class="p">,</span><span class="w"> </span><span class="n">ctx</span><span class="p">);</span>
 <a id="__codelineno-7-19" name="__codelineno-7-19" href="#__codelineno-7-19"></a><span class="p">}</span>
 <a id="__codelineno-7-20" name="__codelineno-7-20" href="#__codelineno-7-20"></a>
 <a id="__codelineno-7-21" name="__codelineno-7-21" href="#__codelineno-7-21"></a><span class="kt">int</span><span class="w"> </span><span class="nf">StopEchoProvider</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
@@ -1458,9 +1458,14 @@ simply <code>int ClearCache(void *userdata)</code> and the client call is
 <p>Use caller-thread execution only for short, thread-safe code. A handler that
 touches Virtools, BML UI, or other game-thread state must use
 <code>BML_IMC_EXECUTION_GAME_THREAD</code> (the generated default).</p>
-<p><code>Start()</code> with no owner ID resolves the native mod from the calling DLL. If one
-DLL contains multiple mods, pass that mod's explicit owner ID as the second
-argument. <code>Provider::Close</code> also works from one of that Provider's callbacks:
+<p>Use the context of the Mod that owns the client or provider.
+In <code>OnLoad</code>, construct <code>BML::Context ctx(this)</code> and call <code>provider.Start(handlers, ctx)</code>
+or <code>client.Open(ctx)</code>. These overloads also accept <code>ctx.Handle()</code>.
+<code>EnsureOpen(ctx)</code> rejects a client opened for a different instance or adopted
+without a context. Open a context-bound client on the game thread before sharing it
+with workers. Existing generated scripts keep working. Regenerated scripts use
+<code>BML::Detail</code> functions and require 0.3.15. The script parameter remains <code>BML::ModContext</code>.</p>
+<p><code>Provider::Close</code> works from one of that Provider's callbacks:
 it prevents another dispatch immediately and completes removal after the
 outermost callback returns. A generated Provider may therefore be destroyed by
 its own game-thread Handler without a retry state machine.</p>
@@ -1471,7 +1476,7 @@ retain the Provider and retry an individual unregister after the callback.</p>
 <h2 id="4-call-synchronously-or-asynchronously">4. Call synchronously or asynchronously<a class="headerlink" href="#4-call-synchronously-or-asynchronously" title="Permanent link">&para;</a></h2>
 <p>The ordinary generated method performs the complete typed call:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">Echo</span><span class="o">::</span><span class="n">Client</span><span class="w"> </span><span class="n">client</span><span class="p">;</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="kt">int</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">client</span><span class="p">.</span><span class="n">Open</span><span class="p">();</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="kt">int</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">client</span><span class="p">.</span><span class="n">Open</span><span class="p">(</span><span class="n">ctx</span><span class="p">);</span>
 <a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
 <a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="n">Echo</span><span class="o">::</span><span class="n">EchoRequestValue</span><span class="w"> </span><span class="n">request</span><span class="p">;</span>
 <a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="n">request</span><span class="p">.</span><span class="n">Text</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"hello"</span><span class="p">;</span>
