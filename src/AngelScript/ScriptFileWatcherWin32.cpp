@@ -150,7 +150,17 @@ bool ScriptFileWatcherWin32::Watch(const std::wstring &root, bool recursive) {
     } catch (const std::future_error &) {
         // The worker exited before it could start the first read.
     }
-    Unwatch(root);
+    std::vector<WatchState *> failed;
+    {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        auto it = std::find(m_Watches.begin(), m_Watches.end(), state);
+        if (it != m_Watches.end()) {
+            failed.push_back(*it);
+            m_Watches.erase(it);
+        }
+    }
+    if (!failed.empty())
+        StopWatches(failed);
     return false;
 }
 
