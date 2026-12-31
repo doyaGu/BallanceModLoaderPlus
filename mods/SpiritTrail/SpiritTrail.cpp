@@ -49,15 +49,22 @@ std::string GetFileHash(const char *filename) {
 }
 
 static bool PublishRecord(const std::string &path, const char *temp, const std::vector<unsigned char> &original) {
-    if (original.empty())
-        return MoveFileExA(temp, path.c_str(), 0) != FALSE;
-
-    // Serialize only the compare-and-replace step between Player instances.
-    HANDLE lock = CreateFileA((path + ".lock").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                              FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    // Exclusive ownership, not the presence of a stale file, serializes publication.
+    HANDLE lock = CreateFileA((path + ".lock").c_str(), GENERIC_READ | DELETE, 0, nullptr, OPEN_ALWAYS,
+                              FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (lock == INVALID_HANDLE_VALUE)
         return false;
     const std::unique_ptr<void, decltype(&CloseHandle)> guard(lock, CloseHandle);
+    BY_HANDLE_FILE_INFORMATION info{};
+    FILE_DISPOSITION_INFO remove{TRUE};
+    if (!GetFileInformationByHandle(lock, &info) || info.nFileSizeHigh || info.nFileSizeLow ||
+        info.nNumberOfLinks != 1 || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+        !SetFileInformationByHandle(lock, FileDispositionInfo, &remove, sizeof(remove)))
+        return false;
+
+    if (original.empty())
+        return MoveFileExA(temp, path.c_str(), 0) != FALSE;
+
     std::ifstream current(path, std::ios::binary);
     const bool unchanged = Trail::Matches(current, original);
     current.close();
