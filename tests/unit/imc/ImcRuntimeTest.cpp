@@ -197,6 +197,40 @@ TEST_F(ImcRuntimeTest, UnregisterRpcRejectsClosedClientsRegardlessOfFutureLifeti
     }
 }
 
+TEST_F(ImcRuntimeTest, UnsubscribeRejectsClosedClientsRegardlessOfFutureLifetime) {
+    BML_ImcRpcId rpc{};
+    BML_ImcTopicId topic{};
+    ASSERT_EQ(m_Runtime.GetRpcId(m_Consumer, "sample/v1/rpc/sub-reuse", &rpc), BML_OK);
+    ASSERT_EQ(m_Runtime.GetTopicId(m_Consumer, "sample/v1/topic/sub-reuse", &topic), BML_OK);
+    ASSERT_EQ(m_Runtime.RegisterRpc(m_Provider, rpc, nullptr, EchoRpc, nullptr), BML_OK);
+
+    std::atomic<int> count{0};
+    BML_ImcSubscription consumerSub{};
+    ASSERT_EQ(m_Runtime.Subscribe(m_Consumer, topic, nullptr,
+                                  CountTopic, &count, &consumerSub),
+              BML_OK);
+
+    for (bool retainFuture : {false, true}) {
+        SCOPED_TRACE(retainFuture);
+        BML_ImcClient original{};
+        ASSERT_EQ(m_Runtime.OpenClient("original", &original), BML_OK);
+        BML_ImcFuture future{};
+        if (retainFuture)
+            ASSERT_EQ(m_Runtime.CallRpc(original, rpc, nullptr, nullptr, &future), BML_OK);
+
+        ASSERT_EQ(m_Runtime.CloseClient(original), BML_OK);
+        EXPECT_EQ(m_Runtime.Unsubscribe(original, consumerSub), BML_ERROR_INVALID_HANDLE);
+        if (retainFuture) {
+            EXPECT_EQ(m_Runtime.FutureAwait(future, 0), BML_OK);
+            EXPECT_EQ(m_Runtime.FutureRelease(future), BML_OK);
+            EXPECT_EQ(m_Runtime.Unsubscribe(original, consumerSub), BML_ERROR_INVALID_HANDLE);
+        }
+    }
+
+    EXPECT_EQ(m_Runtime.Unsubscribe(m_Consumer, consumerSub), BML_OK);
+    EXPECT_EQ(m_Runtime.UnregisterRpc(m_Provider, rpc), BML_OK);
+}
+
 TEST(ImcClientHandleTest, ClosedHandleNeverAliasesANewerClient) {
     BML::ImcRuntime runtime;
     BML_ImcClient stale = nullptr;

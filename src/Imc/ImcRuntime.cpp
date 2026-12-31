@@ -413,12 +413,13 @@ struct ImcRuntime::State {
         FuturePool.Destroy(future);
     }
 
-    BML_ImcFuture_T *CreateFuture(BML_ImcClient owner) {
+    BML_ImcFuture_T *CreateFuture(BML_ImcClient owner, bool admitted = false) {
         auto *future = FuturePool.Construct();
         if (!future)
             return nullptr;
         future->Runtime = Runtime;
         future->Owner = owner;
+        future->Admitted = admitted;
         AddClientRef(owner);
         try {
             std::lock_guard lock(FutureMutex);
@@ -497,6 +498,8 @@ struct ImcRuntime::State {
                          BML_ImcSubscription subscription) noexcept {
         try {
             std::unique_lock subscriptionLock(SubscriptionMutex);
+            if (!client->Active.load(std::memory_order_acquire))
+                return BML_ERROR_INVALID_HANDLE;
             const auto found = Subscriptions.find(subscription);
             if (found == Subscriptions.end() || !found->second->IsActive())
                 return BML_ERROR_INVALID_HANDLE;
@@ -978,7 +981,7 @@ int ImcRuntime::CallRpc(BML_ImcClient client, BML_ImcRpcId rpcId,
         return access;
     }
 
-    auto *future = m_State->CreateFuture(owned);
+    auto *future = m_State->CreateFuture(owned, inlineCall);
     if (!future) {
         m_State->ReleaseClientRef(owned);
         return BML_ERROR_OUT_OF_MEMORY;
@@ -1293,7 +1296,7 @@ int ImcRuntime::Subscribe(BML_ImcClient client, BML_ImcTopicId topicId,
 
 int ImcRuntime::Unsubscribe(BML_ImcClient client,
                             BML_ImcSubscription subscription) {
-    auto *owned = m_State->AcquireClient(client, false);
+    auto *owned = m_State->AcquireClient(client);
     if (!owned)
         return BML_ERROR_INVALID_HANDLE;
     if (m_State->CallbackGate.IsCallActiveOnCurrentThread()) {
@@ -1303,6 +1306,10 @@ int ImcRuntime::Unsubscribe(BML_ImcClient client,
     }
     auto mutation = m_State->CallbackGate.LockMutation();
     std::unique_lock submission(m_State->SubmissionMutex);
+    if (!owned->Active.load(std::memory_order_acquire)) {
+        m_State->ReleaseClientRef(owned);
+        return BML_ERROR_INVALID_HANDLE;
+    }
     {
         std::unique_lock lock(m_State->SubscriptionMutex);
         const auto found = m_State->Subscriptions.find(subscription);
