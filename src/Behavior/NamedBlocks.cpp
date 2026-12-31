@@ -212,6 +212,9 @@ void Process(CKContext *ck) noexcept {
     if (pumping)
         return;
     pumping = true;
+    struct Exit {
+        ~Exit() { pumping = false; }
+    } exit;
     auto left = active.size();
     for (auto it = active.begin(); it != active.end() && left; --left) {
         auto &b = **it;
@@ -232,7 +235,6 @@ void Process(CKContext *ck) noexcept {
         auto done = std::move(*it);
         it = active.erase(it);
     }
-    pumping = false;
 }
 
 void Retire(Owner owner) noexcept {
