@@ -446,9 +446,20 @@ CKBehaviorIO *AppendIO(Token k, CKBehavior *n, const char *name, bool output) {
         c->checks.push_back(check);
         c->undo.emplace_back("port", [=] {
             auto *node = Get<CKBehavior>(ref);
-            if (!node || !Get(*saved))
+            auto *port = Get<CKBehaviorIO>(*saved);
+            if (!node || !port)
                 return true;
-            if (!check())
+            auto ioInUse = [port](CKBehavior *graph) {
+                if (!graph)
+                    return false;
+                for (int i = 0; i < graph->GetSubBehaviorLinkCount(); ++i) {
+                    auto *l = graph->GetSubBehaviorLink(i);
+                    if (l && (l->GetInBehaviorIO() == port || l->GetOutBehaviorIO() == port))
+                        return true;
+                }
+                return false;
+            };
+            if (!check() || ioInUse(node) || ioInUse(node->GetParent()))
                 return false;
             auto *io = output ? node->RemoveOutput(index) : node->RemoveInput(index);
             if (!io)
@@ -611,7 +622,8 @@ int Assign(Token k, CKObject *obj, GraphDetail::Value v) {
             auto *n = CKBehavior::Cast(in->GetOwner());
             if (!Allowed(*c, n))
                 return BML_ERROR_ACCESS_DENIED;
-            auto *local = AppendParameter(k, n->GetParent() ? n->GetParent() : n, "",
+            auto *holder = (n != Get<CKBehavior>(c->root) && n->GetParent()) ? n->GetParent() : n;
+            auto *local = AppendParameter(k, holder, "",
                                           v.object ? in->GetGUID() : v.type, 0);
             if (!local)
                 return BML_ERROR_FAIL;

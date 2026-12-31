@@ -74,6 +74,19 @@ bool Matches(const Picture &p) {
     return now && *now == p;
 }
 
+std::shared_ptr<const Picture> Rebase(const Picture &origin, const Picture &current) {
+    if (origin.view != current.view || origin.links != current.links ||
+        origin.identities != current.identities || origin.nodes.size() != current.nodes.size())
+        return {};
+    auto updated = std::make_shared<Picture>(origin);
+    for (size_t i = 0; i < updated->nodes.size(); ++i) {
+        updated->nodes[i].revision = current.nodes[i].revision;
+        if (updated->nodes[i] != current.nodes[i])
+            return {};
+    }
+    return updated;
+}
+
 template <class T> bool Lookup(ContextId ctx, Id id, T &out) {
     return Visit<T>(ctx, id, [&](const T &v) {
                out = v;

@@ -1403,3 +1403,136 @@ TEST_F(BehaviorEdit, BoundObjectPinKeepsDeclaredTypeSeparateFromItsEntitySource)
     EXPECT_TRUE(input.Ref()->Get<BML_ObjectRef>());
     EXPECT_EQ(input.Ref()->Get<BML_ObjectRef>(type).Code(), BML_ERROR_TYPE_MISMATCH);
 }
+
+TEST_F(BehaviorEdit, OutOfOrderCloseOnAppendedPortDefersUntilDownstreamLinkCloses) {
+    auto *a = Make("A", root), *b = Make("B", root);
+    ASSERT_TRUE(a && b);
+    auto v1 = Inspect(root), e1 = Get(api.BeginEdit, v1);
+    auto appendedOut = Get(api.AddGraphPort, e1, Find(v1, "A"), BML_BEHAVIOR_OUT, "Extra", BML_BehaviorGuid{}, nullptr);
+    auto appendedRootIn = Get(api.AddGraphPort, e1, Id(0), BML_BEHAVIOR_IN, "ExtraEntry", BML_BehaviorGuid{}, nullptr);
+    auto p1 = Install(e1);
+    ASSERT_EQ(a->GetOutputCount(), 2);
+    ASSERT_EQ(root->GetInputCount(), 2);
+    (void)appendedOut;
+    (void)appendedRootIn;
+
+    auto v2 = Inspect(root), e2 = Get(api.BeginEdit, v2);
+    Get(api.Flow, e2, Slot(Find(v2, "A"), BML_BEHAVIOR_OUT, 1), Slot(Find(v2, "B"), BML_BEHAVIOR_IN, 0), 0, 0);
+    Get(api.Flow, e2, Slot(v2, BML_BEHAVIOR_IN, 1), Slot(Find(v2, "A"), BML_BEHAVIOR_IN, 0), 0, 0);
+    auto p2 = Install(e2);
+    ASSERT_EQ(root->GetSubBehaviorLinkCount(), 2);
+
+    // Closing p1 while p2's links still reference p1's appended ports must not
+    // destroy the CKBehaviorIOs or leave half-null links in CK2.
+    EXPECT_EQ(api.ClosePatch(ctx, p1), BML_ERROR_ROLLBACK_CONFLICT);
+    EXPECT_EQ(a->GetOutputCount(), 2);
+    EXPECT_EQ(root->GetInputCount(), 2);
+    Id physical{};
+    ASSERT_EQ(api.Inspect(ctx, host.Host().ObjectRefs().Issue(root), BML_BEHAVIOR_PHYSICAL, &physical),
+              BML_OK);
+    Keep(physical);
+    EXPECT_EQ(Count(physical, BML_BEHAVIOR_LINKS), 2u);
+
+    // Once p2 closes, draining pending work cleanly retires p1's appended ports too.
+    ASSERT_EQ(api.ClosePatch(ctx, p2), BML_OK);
+    BML::GraphRuntime::Drain();
+    Advance();
+    EXPECT_EQ(root->GetSubBehaviorLinkCount(), 0);
+    EXPECT_EQ(a->GetOutputCount(), 1);
+    EXPECT_EQ(root->GetInputCount(), 1);
+}
+
+TEST_F(BehaviorEdit, ChildSubgraphBoundaryPinsStoreLiteralsInsideSubgraph) {
+    auto *sub = Make("ChildSubgraph", root);
+    ASSERT_NE(sub, nullptr);
+    auto *existingPin = sub->CreateInputParameter("Existing", CKPGUID_INT);
+    ASSERT_NE(existingPin, nullptr);
+
+    auto service = BML::Context(ctx).Behavior();
+    auto top = service.Inspect(host.Host().ObjectRefs().Issue(root));
+    ASSERT_TRUE(top);
+    auto subNode = top->FindUnique("ChildSubgraph");
+    ASSERT_TRUE(subNode);
+    auto subSnap = subNode->Inspect();
+    ASSERT_TRUE(subSnap);
+
+    auto edit = subSnap->Edit();
+    edit.Set(subSnap->Pin(0), 19);
+    auto addedPin = edit.AddPin("AddedPin", 73);
+    auto patch = service.Commit(edit, "subgraph-pins");
+    ASSERT_TRUE(patch) << patch.Code();
+    EXPECT_EQ(root->GetLocalParameterCount(), 0);
+    EXPECT_EQ(sub->GetLocalParameterCount(), 2);
+
+    int32_t v0 = 0, v1 = 0;
+    EXPECT_EQ(sub->GetInputParameterValue(0, &v0), CK_OK);
+    EXPECT_EQ(sub->GetInputParameterValue(1, &v1), CK_OK);
+    EXPECT_EQ(v0, 19);
+    EXPECT_EQ(v1, 73);
+    auto resolved = patch->Resolve(addedPin);
+    ASSERT_TRUE(resolved);
+    EXPECT_EQ(resolved->Get<int>().ValueOr(0), 73);
+
+    ASSERT_TRUE(patch->Close());
+    EXPECT_EQ(sub->GetInputParameterCount(), 1);
+    EXPECT_EQ(sub->GetLocalParameterCount(), 0);
+    EXPECT_EQ(root->GetLocalParameterCount(), 0);
+}
+
+TEST_F(BehaviorEdit, DisconnectClearsInputSetAndTargetBindAndDisableRejectsExternalMutationWhileActive) {
+    auto *a = Make("A", root), *b = Make("B", root), *c = Make("C", root);
+    Edge(a, b);
+    auto *origLocal = root->CreateLocalParameter("Orig", CKPGUID_INT);
+    int32_t origVal = 7;
+    ASSERT_EQ(origLocal->SetValue(&origVal, sizeof origVal), CK_OK);
+    auto *pinA = a->CreateInputParameter("Val", CKPGUID_INT);
+    ASSERT_EQ(pinA->SetDirectSource(origLocal), CK_OK);
+    auto *pinB = b->CreateInputParameter("UnboundVal", CKPGUID_INT);
+    ASSERT_NE(pinB, nullptr);
+
+    auto *entity = host.CK()->CreateObject(CKCID_3DOBJECT, const_cast<char *>("TargetEnt"));
+    ASSERT_NE(entity, nullptr);
+    auto entityRef = host.Host().ObjectRefs().Issue(entity);
+
+    auto service = BML::Context(ctx).Behavior();
+    auto snap = service.Inspect(host.Host().ObjectRefs().Issue(root));
+    ASSERT_TRUE(snap);
+    auto edit = snap->Edit();
+    auto nodeA = snap->FindUnique("A");
+    auto nodeB = snap->FindUnique("B");
+    ASSERT_TRUE(nodeA && nodeB);
+
+    // 1. Set followed by Disconnect on an InputPort must leave the pin unbound.
+    edit.Disconnect(nodeA->Pin(0));
+    edit.Set(nodeA->Pin(0), 99);
+    edit.Disconnect(nodeA->Pin(0));
+    edit.Set(nodeB->Pin(0), 123);
+    edit.Disconnect(nodeB->Pin(0));
+
+    // 2. BindTo followed by Disconnect on an added targetable block without Block::Target.
+    auto entLocal = edit.AddLocal("Ent", BML::Value::As(BML_BehaviorEntityType(), entityRef));
+    auto targetable = edit.Add(BML::Block({SnapshotId.d1, SnapshotId.d2}));
+    edit.BindTo(entLocal, targetable.Target());
+    edit.Disconnect(targetable.Target());
+
+    int hookCalls = 0;
+    edit.HookAfter(*nodeA, [&](BML::HookContext &) { ++hookCalls; });
+
+    auto patch = service.Commit(edit, "disconnect-and-rebase");
+    ASSERT_TRUE(patch) << patch.Code();
+    EXPECT_EQ(pinA->GetDirectSource(), nullptr);
+    EXPECT_EQ(pinB->GetDirectSource(), nullptr);
+    auto liveTargetable = patch->Resolve(targetable);
+    ASSERT_TRUE(liveTargetable);
+    auto *nativeTargetable = BML::GraphRuntime::Native(*liveTargetable);
+    ASSERT_NE(nativeTargetable, nullptr);
+    ASSERT_NE(nativeTargetable->GetTargetParameter(), nullptr);
+    EXPECT_EQ(nativeTargetable->GetTargetParameter()->GetDirectSource(), nullptr);
+
+    // 3. External graph mutation while enabled must not overwrite p.baseline on SetEnabled(false).
+    Edge(a, c);
+    ASSERT_TRUE(patch->SetEnabled(false));
+    EXPECT_EQ(pinA->GetDirectSource(), origLocal);
+    EXPECT_EQ(patch->SetEnabled(true).Code(), BML_ERROR_OBJECT_INVALID);
+    ASSERT_TRUE(patch->Close());
+}

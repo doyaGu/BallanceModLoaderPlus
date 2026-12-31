@@ -4,6 +4,7 @@ struct Member {
     Id edit;
     std::shared_ptr<GraphData> graph;
     std::shared_ptr<const Picture> baseline;
+    std::shared_ptr<const Picture> installed;
     Id key{};
     std::vector<Object> nodes;
     std::vector<Layout> added;
@@ -14,6 +15,7 @@ struct Member {
     std::vector<Wiring> wires;
     std::vector<Address> disconnected;
     std::vector<HookBinding> hooks;
+    std::vector<HookBinding> resolvedHooks;
 
     const HookBinding *Custom(size_t node) const {
         for (auto &h : hooks)
@@ -132,6 +134,7 @@ struct Member {
         extra.clear();
         wires.clear();
         disconnected.clear();
+        resolvedHooks = hooks;
         for (auto &layout : graph->base->nodes)
             nodes.push_back(layout.node);
         while (nodes.size() <= graph->nodes.size()) {
@@ -148,15 +151,15 @@ struct Member {
                 return rc;
             auto *child = part->block.bb;
             child->Activate(FALSE, FALSE);
-            if (!d.graph && !child->IsUsingTarget())
-                for (auto &w : graph->wiring)
+            if (!d.graph && !child->IsUsingTarget() && child->IsTargetable())
+                for (auto &w : graph->instructions)
                     if (w.to.node == nodes.size() && w.to.kind == BML_BEHAVIOR_TARGET &&
                         child->UseTarget(TRUE) != CK_OK)
                         return BML_ERROR_INVALID_TARGET;
             nodes.emplace_back(child);
             prepared.push_back(std::move(part));
         }
-        for (auto &hook : hooks) {
+        for (auto &hook : resolvedHooks) {
             using Kind = HookBinding::Kind;
             if (hook.kind == Kind::Tap) {
                 if (int rc = Normalize(hook.address))
@@ -434,7 +437,7 @@ struct Member {
                 return rc;
         // Attach last so reverse undo returns every edge to its logical form
         // before removing an added link or its endpoints.
-        for (auto &hook : hooks) {
+        for (auto &hook : resolvedHooks) {
             if (hook.kind == HookBinding::Kind::Custom)
                 continue;
             auto tap = hook.kind == HookBinding::Kind::Tap;
@@ -616,6 +619,7 @@ struct Batch {
         int rc = BML_OK;
         for (auto i = parts.rbegin(); i != parts.rend(); ++i) {
             i->prepared.clear();
+            i->installed.reset();
             if (i->key) {
                 if (GraphRuntime::Api()->Close(ctx, i->key))
                     rc = BML_ERROR_ROLLBACK_CONFLICT;
@@ -653,6 +657,11 @@ struct Batch {
                 }
                 p.Permissions(*next);
                 p.prepared.clear();
+            }
+            for (auto &p : parts) {
+                p.installed = Sample(p.Root(), p.baseline->view);
+                if (!p.installed)
+                    return BML_ERROR_OBJECT_INVALID;
             }
             generation = std::move(next);
             return BML_OK;
@@ -700,8 +709,10 @@ int CloseBatch(Id id) {
     }
     Mutation guard;
     int rc = patch->Undo();
-    for (auto &part : patch->parts)
+    for (auto &part : patch->parts) {
         part.hooks.clear();
+        part.resolvedHooks.clear();
+    }
     if (!rc)
         patches.erase(id);
     else
@@ -760,15 +771,23 @@ int BML_CDECL SetEnabled(ContextId ctx, Id id, uint32_t enabled) {
         Mutation guard;
         if (enabled)
             return b->Start(host);
+        std::vector<bool> intact;
+        intact.reserve(b->parts.size());
+        for (const auto &p : b->parts)
+            intact.push_back(p.installed && Matches(*p.installed));
         if (int rc = b->Undo())
             return rc;
-        for (auto &p : b->parts) {
-            auto base = Sample(p.Root(), 0);
+        for (size_t i = 0; i < b->parts.size(); ++i) {
+            auto &p = b->parts[i];
+            auto base = Sample(p.Root(), p.baseline->view);
             if (!base) {
                 b->closed = true;
                 return BML_ERROR_OBJECT_INVALID;
             }
-            p.baseline = std::move(base);
+            if (intact[i])
+                p.baseline = std::move(base);
+            else if (auto rebased = Rebase(*p.baseline, *base))
+                p.baseline = std::move(rebased);
         }
         return BML_OK;
     });
@@ -828,6 +847,13 @@ int Submit(ContextId ctx, Id replace, const Id *edits, size_t count, const char 
             if (old->Undo()) {
                 b->Undo();
                 return BML_ERROR_ROLLBACK_CONFLICT;
+            }
+            for (auto &p : b->parts) {
+                p.installed = Sample(p.Root(), p.baseline->view);
+                if (!p.installed) {
+                    b->Undo();
+                    return BML_ERROR_OBJECT_INVALID;
+                }
             }
             *old = std::move(*b);
             b = old;

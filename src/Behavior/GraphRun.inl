@@ -130,14 +130,29 @@ int ApplyWire(ModContext &host, Prepared &p, const Wiring &op) {
 
 int WireData(ModContext &host, Prepared &p) {
     std::vector<Wiring> wired;
+    std::vector<Address> disconnected;
     for (auto op : p.graph->instructions) {
         if (NeedsSource(op.op))
             if (int rc = ResolveAddress(host, p, op.from))
                 return rc;
         if (int rc = ResolveAddress(host, p, op.to))
             return rc;
+        if (op.op == Connection::Disconnect && InputPort(op.to.kind))
+            disconnected.push_back(op.to);
         if (int rc = Wire(wired, std::move(op)))
             return rc;
+    }
+    for (const auto &a : disconnected) {
+        if (std::any_of(wired.begin(), wired.end(), [&](const auto &w) { return w.to == a; }))
+            continue;
+        auto &dest = p.Child(a.node);
+        auto *pin = SourceSlot(p, a);
+        dest.objects.erase(pin->GetDirectSource());
+        pin->SetDirectSource(nullptr);
+        if (a.kind == BML_BEHAVIOR_TARGET) {
+            dest.target = {};
+            dest.block.target = {};
+        }
     }
     for (const auto &op : wired)
         if (int rc = ApplyWire(host, p, op))
@@ -175,8 +190,8 @@ int PrepareNode(ModContext &host, const Description &d, Prepared &p, Prepared &r
         auto targetsChild = [&](const Wiring &w) {
             return w.to.node == p.children.size() && w.to.kind == BML_BEHAVIOR_TARGET;
         };
-        if (!part.graph && !part.block.bb->IsUsingTarget() &&
-            std::any_of(d.graph->wiring.begin(), d.graph->wiring.end(), targetsChild) &&
+        if (!part.graph && !part.block.bb->IsUsingTarget() && part.block.bb->IsTargetable() &&
+            std::any_of(d.graph->instructions.begin(), d.graph->instructions.end(), targetsChild) &&
             part.block.bb->UseTarget(TRUE) != CK_OK)
             return BML_ERROR_INVALID_TARGET;
         if (b.bb->AddSubBehavior(part.block.bb) != CK_OK)

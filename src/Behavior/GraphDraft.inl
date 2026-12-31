@@ -366,7 +366,7 @@ int Wire(std::vector<Wiring> &wires, Wiring op, bool symbolic = false) {
             // its Settings are applied, retaining the full instruction order.
             bool possible = symbolic && e.to.node == b.node && e.to.kind == b.kind &&
                             e.to.key.name.has_value() != b.key.name.has_value();
-            return e.op != Connection::Set && (e.to == b || possible);
+            return (input || e.op != Connection::Set) && (e.to == b || possible);
         });
         return BML_OK;
     case Connection::Set:
