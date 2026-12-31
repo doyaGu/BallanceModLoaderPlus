@@ -106,6 +106,8 @@ class ScriptImcInterop {
 
         Test::Scriptinterop::Handlers handlers;
         @handlers.ScriptEcho = Test::Scriptinterop::ScriptEchoHandler(this.OnScriptEcho);
+        if (provider.Start(empty, handlers) != BML::ERROR_INVALID_HANDLE)
+            return;
         int providerStatus = provider.Start(copy, handlers);
         providerReady = providerStatus == BML::ERROR_OK &&
             copy._IsImcRpcAvailable(route, available) == BML::ERROR_OK && available &&

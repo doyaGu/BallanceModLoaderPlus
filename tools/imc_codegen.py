@@ -1722,6 +1722,7 @@ def append_as_provider(lines: list[str], api: ApiDefinition,
     for endpoint in rpc_endpoints:
         name = camel(endpoint.name)
         lines.append(f"    {name}Handler@ {name};")
+    first_route = f"{api.api_id}/v{api.major}/rpc/{rpc_endpoints[0].name}"
     lines.extend(["}", "", "class Provider {",
                   "    private BML::Detail::ImcProviderRef@ _Transport;", "",
                   "    bool IsOpen() const {",
@@ -1730,6 +1731,9 @@ def append_as_provider(lines: list[str], api: ApiDefinition,
                   "    int Open(const BML::ModContext &in ctx) {",
                   "        int closeStatus = Close();",
                   "        if (IsOpen()) return closeStatus;",
+                  "        bool probe = false;",
+                  f'        int check = BML::Detail::IsImcRpcAvailable(ctx, "{first_route}", probe);',
+                  "        if (check == BML::ERROR_INVALID_HANDLE) return check;",
                   "        @_Transport = BML::Detail::OpenImcProvider(ctx);",
                   "        if (_Transport is null) return BML::ERROR_OUT_OF_MEMORY;",
                   "        int status = _Transport.Status;",

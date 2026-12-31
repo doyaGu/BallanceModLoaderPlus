@@ -131,6 +131,7 @@ def main() -> int:
             "class Handlers {",
             "class Provider {",
             "bool IsOpen() const",
+            "if (check == BML::ERROR_INVALID_HANDLE) return check;",
             "int RegisterLookup(LookupHandler@ handler)",
             "int UnregisterLookup()",
             'return _Transport._RegisterRpc("test.codegen/v1/rpc/lookup",',
