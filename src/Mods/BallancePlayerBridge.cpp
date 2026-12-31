@@ -1,6 +1,7 @@
 #include "Mods/BallancePlayerBridge.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -508,8 +509,23 @@ ModMenuSettingsApplyResult BallancePlayerBridge::ApplyEdits(const ModMenuEditBat
             }
             bp_int32_t newInt = 0;
             bp_int32_t baseInt = 0;
+            auto resolveBaselineChoice = [&](std::string_view text, bp_int32_t &out) {
+                if (ResolveChoiceValue(settingIdx, text, out))
+                    return true;
+                const char *first = text.data();
+                const char *last = first + text.size();
+                bp_int32_t parsed = 0;
+                const auto [ptr, ec] = std::from_chars(first, last, parsed);
+                if (ec != std::errc{} || ptr != last || std::to_string(parsed) != text)
+                    return false;
+                std::string dummy;
+                if (ResolveChoiceLabel(settingIdx, parsed, dummy))
+                    return false;
+                out = parsed;
+                return true;
+            };
             if (!ResolveChoiceValue(settingIdx, *newStr, newInt) ||
-                !ResolveChoiceValue(settingIdx, *baseStr, baseInt)) {
+                !resolveBaselineChoice(*baseStr, baseInt)) {
                 result.error = StatusErrorText(BP_ERROR_OUT_OF_RANGE);
                 return result;
             }
@@ -577,8 +593,13 @@ void BallancePlayerBridge::SynchronizeGraphicsDraft() {
     if (state.LastApplyStatus != BP_OK && state.LastApplyMessage[0] != '\0')
         m_DisplayDraft.errorMessage = state.LastApplyMessage;
 
-    if (!m_DisplayDraft.dirty)
+    if (!m_DisplayDraft.dirty) {
+        std::string preservedStatus =
+            (state.LastApplyStatus == BP_OK) ? std::move(m_DisplayDraft.statusMessage) : std::string();
         RevertGraphicsDraft();
+        if (m_DisplayDraft.errorMessage.empty())
+            m_DisplayDraft.statusMessage = std::move(preservedStatus);
+    }
 }
 
 void BallancePlayerBridge::ReloadModesForSelectedDriver(int preferredWidth,

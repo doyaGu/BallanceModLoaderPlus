@@ -599,3 +599,57 @@ TEST(PlayerHostBridgeTest, GraphicsDraftWorkflowAndActions) {
     EXPECT_TRUE(state.restartScheduled);
     EXPECT_EQ(state.lastRestartFlags, BP_RESTART_DROP_RUNTIME_CLI_ARGS);
 }
+
+TEST(PlayerHostBridgeTest, OutOfSetPersistedChoiceCanBeRepairedAndDeferredApplyKeepsStatus) {
+    MockHostState state;
+    g_State = &state;
+    state.language = 99; // Unrecognized persisted choice value in Player.ini
+
+    auto bridge = std::make_shared<BallancePlayerBridge>();
+    bridge->AttachInterfaces(&kMockHost, &kMockConfig, &kMockDisplay);
+    ModMenuSettings registry;
+    ASSERT_TRUE(registry.Register("BallancePlayer", bridge));
+    const auto lookup = registry.Find("BallancePlayer");
+    ASSERT_TRUE(lookup);
+
+    const ModMenuOwner owner{"BallancePlayer", 2, 0};
+    ModMenuSettingsSnapshot snapshot;
+    ASSERT_TRUE(lookup.provider->BuildSettings(owner, snapshot));
+    std::string baselineLabel;
+    for (const auto &cat : snapshot.categories) {
+        for (const auto &setting : cat.settings) {
+            if (setting.key.property == "Language")
+                baselineLabel = std::get<std::string>(setting.value);
+        }
+    }
+    ASSERT_EQ(baselineLabel, "99");
+
+    ModMenuDocument doc;
+    doc.owner = owner;
+    doc.name = bridge->GetDisplayName();
+    doc.schemaRevision = snapshot.schemaRevision;
+    doc.valueRevision = snapshot.valueRevision;
+    for (ModMenuCategoryDocument &cat : snapshot.categories)
+        doc.detailsActions.emplace_back(std::move(cat));
+
+    ModMenuSession session;
+    ASSERT_TRUE(session.SelectMod(owner));
+    ASSERT_TRUE(session.Reconcile(doc));
+    ASSERT_EQ(session.Edit({owner, "Game", "Language"}, std::string("German")),
+              ModMenuEditResult::Changed);
+    auto prepared = session.PrepareEdits();
+    ASSERT_TRUE(prepared.has_value());
+    const auto repaired = lookup.provider->ApplyEdits(prepared->GetBatch());
+    EXPECT_TRUE(repaired.ok) << repaired.error;
+    EXPECT_EQ(state.language, 0);
+
+    // Deferred display completion bumping displayRev on the next frame must preserve statusMessage.
+    bridge->EnterGraphicsPage();
+    bridge->SetGraphicsFullscreen(true);
+    ASSERT_TRUE(bridge->ApplyGraphicsDraft());
+    ASSERT_FALSE(bridge->GetDisplayDraft().statusMessage.empty());
+    state.pending = false;
+    ++state.displayRev;
+    bridge->SynchronizeGraphicsDraft();
+    EXPECT_FALSE(bridge->GetDisplayDraft().statusMessage.empty());
+}
