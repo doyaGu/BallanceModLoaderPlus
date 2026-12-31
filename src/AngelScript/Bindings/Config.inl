@@ -143,16 +143,21 @@ public:
         if (api.ArrayGetSize(const_cast<void *>(array), &count) != CKAS_OK)
             return false;
 
+        BML::ScriptDiagnostic diagnostic;
+        asIScriptEngine *engine = count ? owner->GetRuntimeForFacade().BorrowEngine(diagnostic) : nullptr;
+        if (count && !engine)
+            return false;
+
         try {
             std::vector<std::string> choices;
             choices.reserve(count);
             for (CKDWORD index = 0; index < count; ++index) {
                 const void *address = nullptr;
                 if (api.ArrayGetConstElementAddress(array, index, &address) != CKAS_OK ||
-                    !address) {
+                    !address ||
+                    !BML::ScriptStringInterop::ReadStringObject(engine, address, choices.emplace_back())) {
                     return false;
                 }
-                choices.push_back(*static_cast<const std::string *>(address));
             }
 
             std::vector<const char *> values;
