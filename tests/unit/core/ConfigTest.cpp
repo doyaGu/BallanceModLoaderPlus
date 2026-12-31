@@ -1618,6 +1618,62 @@ TEST_F(ConfigTest, SaveUsesSnapshottedModMetadata) {
     _wremove(filename);
 }
 
+TEST_F(ConfigTest, NonFiniteFloatsAreRejectedByApplyEditsAndNeverPoisonRetainedUnsavedValues) {
+    IProperty *scale = config->GetProperty("Physics", "Scale");
+    IProperty *count = config->GetProperty("Physics", "Count");
+    scale->SetDefaultFloat(2.5f);
+    count->SetDefaultInteger(3);
+    ASSERT_TRUE(config->Save(configPath.c_str()));
+
+    // ApplyEdits rejects NaN and +/-Inf as new values, while allowing repair from a bad in-memory value.
+    for (float bad : {std::numeric_limits<float>::quiet_NaN(),
+                      std::numeric_limits<float>::infinity(),
+                      -std::numeric_limits<float>::infinity()}) {
+        const auto rejected = config->ApplyEdits(
+            mockMod, config->GetSchemaRevision(),
+            {{"Physics", "Scale", IProperty::FLOAT, 2.5f, bad}});
+        EXPECT_EQ(rejected.Error, Config::ApplyError::InvalidValue);
+        EXPECT_FLOAT_EQ(scale->GetFloat(), 2.5f);
+    }
+
+    scale->SetFloat(std::numeric_limits<float>::quiet_NaN());
+    count->SetInteger(9);
+    EXPECT_FALSE(config->Save(configPath.c_str()));
+    EXPECT_TRUE(config->IsDirty());
+
+    // Retaining unsaved config across restart preserves valid unsaved edits (Count=9)
+    // while falling back to the last readable on-disk float (Scale=2.5f) instead of NaN.
+    ConfigStore store;
+    auto retained = std::make_unique<Config>(mockMod);
+    retained->GetProperty("Physics", "Scale")->SetFloat(std::numeric_limits<float>::quiet_NaN());
+    retained->GetProperty("Physics", "Count")->SetInteger(9);
+    EXPECT_FALSE(retained->Save(configPath.c_str()));
+    store.RetainUnsaved(std::move(retained));
+
+    auto restarted = std::make_unique<Config>(mockMod);
+    ASSERT_TRUE(restarted->Load(configPath.c_str()));
+    Config *active = store.Add(mockMod->GetID(), mockMod, std::move(restarted));
+    ASSERT_NE(active, nullptr);
+    IProperty *restoredScale = active->GetProperty("Physics", "Scale");
+    IProperty *restoredCount = active->GetProperty("Physics", "Count");
+    restoredScale->SetDefaultFloat(1.0f);
+    restoredCount->SetDefaultInteger(1);
+    EXPECT_FLOAT_EQ(restoredScale->GetFloat(), 2.5f);
+    EXPECT_EQ(restoredCount->GetInteger(), 9);
+    EXPECT_TRUE(active->IsDirty());
+    EXPECT_TRUE(active->Save(configPath.c_str()));
+
+    // Repairing an in-memory NaN back to a finite float via ApplyEdits remains permitted.
+    restoredScale->SetFloat(std::numeric_limits<float>::quiet_NaN());
+    const auto repaired = active->ApplyEdits(
+        mockMod, active->GetSchemaRevision(),
+        {{"Physics", "Scale", IProperty::FLOAT,
+          std::numeric_limits<float>::quiet_NaN(), 4.25f}});
+    EXPECT_EQ(repaired.Error, Config::ApplyError::None);
+    EXPECT_FLOAT_EQ(restoredScale->GetFloat(), 4.25f);
+    EXPECT_TRUE(active->Save(configPath.c_str()));
+}
+
 // Performance test
 TEST_F(ConfigTest, PropertyLookupPerformance) {
     const int NUM_CATEGORIES = 10;

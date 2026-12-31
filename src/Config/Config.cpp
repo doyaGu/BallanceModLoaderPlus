@@ -195,9 +195,26 @@ void Config::RestoreUnsavedValues(const Config &previous) {
     // Recreate only the document a successful save would have written.
     // The new owner supplies its own property schema and editor metadata.
     ConfigData values;
+    bool hasUnsaved = false;
     for (const auto *category : previous.m_Categories) {
         for (const auto *property : category->m_Properties) {
-            values.Set(category->GetName(), property->GetName(), property->m_Type, property->m_Value);
+            if (property->m_Type == IProperty::FLOAT &&
+                !std::isfinite(std::get<float>(property->m_Value))) {
+                if (const auto *saved =
+                        m_LoadedValues.Find(category->GetName(), property->GetName())) {
+                    values.Set(category->GetName(), property->GetName(), saved->Type,
+                               saved->Value);
+                }
+                continue;
+            }
+            const auto *saved =
+                m_LoadedValues.Find(category->GetName(), property->GetName());
+            if (!saved || saved->Type != property->m_Type ||
+                !ConfigValuesEqual(property->m_Type, saved->Value, property->m_Value)) {
+                hasUnsaved = true;
+            }
+            values.Set(category->GetName(), property->GetName(), property->m_Type,
+                       property->m_Value);
         }
     }
     m_LoadedValues = std::move(values);
@@ -205,7 +222,8 @@ void Config::RestoreUnsavedValues(const Config &previous) {
         for (auto *property : category->m_Properties)
             RestoreProperty(*property);
     }
-    MarkDirty();
+    if (hasUnsaved)
+        MarkDirty();
 }
 
 void Config::SnapshotModMetadata() {
@@ -402,7 +420,9 @@ Config::ApplyResult Config::ApplyEdits(const IMod *expectedOwner,
         if (property->m_Type != edit.ExpectedType)
             return {ApplyError::TypeChanged, i};
         if (!ConfigValueMatchesType(edit.ExpectedType, edit.BaseValue) ||
-            !ConfigValueMatchesType(edit.ExpectedType, edit.NewValue)) {
+            !ConfigValueMatchesType(edit.ExpectedType, edit.NewValue) ||
+            (edit.ExpectedType == IProperty::FLOAT &&
+             !std::isfinite(std::get<float>(edit.NewValue)))) {
             return {ApplyError::InvalidValue, i};
         }
         if (!ConfigValuesEqual(edit.ExpectedType, property->m_Value, edit.BaseValue))

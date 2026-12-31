@@ -537,7 +537,7 @@ struct ModMenuPresentation::State {
                 break;
             case IProperty::FLOAT: {
                 float next = std::get<float>(*source);
-                if (Bui::InputFloatButton(setting.label.c_str(), &next))
+                if (Bui::InputFloatButton(setting.label.c_str(), &next) && std::isfinite(next))
                     model.EditSetting(setting.key, next);
                 break;
             }
