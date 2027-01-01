@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "HUD/HUDRuntime.h"
+#include "imgui_internal.h"
 
 class HUDRuntimeTest : public ::testing::Test {
 protected:
@@ -32,10 +33,60 @@ protected:
         ImGui::Render();
     }
 
+    HUD &Window() { return hud.m_Window; }
+    HUDContainer &Timer() { return *HUDCast<HUDContainer>(hud.m_SRElement); }
+
     HUDRuntime hud;
     std::shared_ptr<HUDText> value;
     std::shared_ptr<HUDText> fps;
 };
+
+TEST_F(HUDRuntimeTest, SkipsHiddenRootsAndRendersImmediatelyWhenShown) {
+    hud.ShowFPS(false);
+    hud.ShowSRTimer(false);
+    Frame(16);
+    EXPECT_EQ(ImGui::FindWindowByName("HUD"), nullptr);
+    EXPECT_EQ(ImGui::GetDrawData()->TotalIdxCount, 0);
+
+    hud.ShowFPS(true);
+    Frame(16);
+    EXPECT_GT(ImGui::GetDrawData()->TotalIdxCount, 0);
+    hud.ShowFPS(false);
+    Frame(16);
+    ASSERT_NE(ImGui::FindWindowByName("HUD"), nullptr);
+    EXPECT_FALSE(ImGui::FindWindowByName("HUD")->Active);
+}
+
+TEST_F(HUDRuntimeTest, SkipsInactivePagesButKeepsUnpagedElements) {
+    fps->SetPage("stats");
+    Window().SetActivePage("game");
+    hud.ShowSRTimer(false);
+    Frame(16);
+    EXPECT_EQ(ImGui::FindWindowByName("HUD"), nullptr);
+    Window().SetActivePage("stats");
+    Frame(16);
+    EXPECT_GT(ImGui::GetDrawData()->TotalIdxCount, 0);
+    Window().SetActivePage("game");
+    hud.ShowSRTimer(true);
+    Frame(16);
+    EXPECT_GT(ImGui::GetDrawData()->TotalIdxCount, 0);
+}
+
+TEST_F(HUDRuntimeTest, HiddenTimerAdvancesChildAnimationAndFadeWithoutDrawing) {
+    hud.ShowSRTimer(false);
+    Timer().EnableFade(true).SetAlpha(1.0f).SetFadeTarget(0.5f).SetFadeSpeed(1.0f);
+    value->AddAnimation(HUDAnimation(HUDAnimation::Alpha, 1.0f, 0.25f, 0.5f));
+    ImGui::GetIO().DeltaTime = 0.25f;
+    Frame(16);
+    Frame(16);
+    EXPECT_FALSE(value->HasActiveAnimations());
+    EXPECT_FLOAT_EQ(value->GetLocalAlpha(), 0.25f);
+    EXPECT_FLOAT_EQ(Timer().GetAlpha(), 0.5f);
+    hud.ShowFPS(false);
+    hud.ShowSRTimer(true);
+    Frame(16);
+    EXPECT_GT(ImGui::GetDrawData()->TotalIdxCount, 0);
+}
 
 TEST_F(HUDRuntimeTest, ShowsLatestHiddenFpsSampleBeforeNextSamplingInterval) {
     Frame(0);

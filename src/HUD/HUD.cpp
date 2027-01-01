@@ -850,17 +850,18 @@ void HUD::OnPreBegin() {
     ImGui::SetNextWindowSize(vp->Size);
 }
 
+static bool IsVisibleOnPage(const HUDElement &element, const std::string &activePage) {
+    const auto &page = element.GetPage();
+    return element.IsVisible() && (activePage.empty() || page.empty() || page == activePage);
+}
+
 void HUD::OnDraw() {
     ImDrawList *drawList = ImGui::GetWindowDrawList();
     const ImVec2 viewportSize = ImGui::GetMainViewport()->Size;
 
     for (size_t index = 0; index < m_Elements.size(); ++index) {
         auto &element = m_Elements[index];
-        if (element) {
-            const std::string &page = element->GetPage();
-            if (!m_ActivePage.empty() && !page.empty() && page != m_ActivePage) {
-                continue;
-            }
+        if (element && IsVisibleOnPage(*element, m_ActivePage)) {
 #ifdef IMGUI_ENABLE_TEST_ENGINE
             // HUD elements render straight into the draw list, so they do not
             // naturally produce ImGui items. Publish the real named roots as
@@ -869,7 +870,7 @@ void HUD::OnDraw() {
             const auto named = std::find_if(
                 m_Named.begin(), m_Named.end(),
                 [index](const auto &entry) { return entry.second == index; });
-            if (named != m_Named.end() && element->IsVisible()) {
+            if (named != m_Named.end()) {
                 const ImVec2 size = element->GetElementSize(viewportSize);
                 const ImVec2 pos = element->ResolveDrawPosition(viewportSize);
                 if (size.x > 0.0f && size.y > 0.0f) {
@@ -894,9 +895,10 @@ void HUD::OnDraw() {
 static void UpdateElementTree(const std::shared_ptr<HUDElement> &element, float deltaTime) {
     if (!element) return;
 
-    element->UpdateAnimations(deltaTime);
+    if (element->HasActiveAnimations())
+        element->UpdateAnimations(deltaTime);
 
-    if (auto container = HUDCast<HUDContainer>(element)) {
+    if (auto *container = HUDCast<HUDContainer>(element.get())) {
         container->TickFade(deltaTime);
 
         const size_t childCount = container->GetChildCount();
@@ -911,9 +913,15 @@ static void UpdateElementTree(const std::shared_ptr<HUDElement> &element, float 
 void HUD::OnProcess() {
     const float deltaTime = ImGui::GetIO().DeltaTime;
 
+    // Hidden elements still advance animations and fades.
+    bool visible = false;
     for (auto &element : m_Elements) {
         UpdateElementTree(element, deltaTime);
+        if (!visible && element && IsVisibleOnPage(*element, m_ActivePage))
+            visible = true;
     }
+    if (visible)
+        Render();
 }
 
 std::shared_ptr<HUDText> HUD::AddText(const char *text, AnchorPoint anchor) {

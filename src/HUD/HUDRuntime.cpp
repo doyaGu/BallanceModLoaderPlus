@@ -149,7 +149,6 @@ void HUDRuntime::OnProcess(float frameDeltaSeconds, float gameDeltaMilliseconds)
     UpdateTimerDisplay();
 
     m_Window.OnProcess();
-    m_Window.Render();
 }
 
 void HUDRuntime::OnMenuStart() {
@@ -240,10 +239,9 @@ void HUDRuntime::SetFPSUpdateFrequency(uint32_t frames) {
 }
 
 void HUDRuntime::UpdateTimerDisplay() {
-    if (m_FPSElement) {
-        if (auto textElement = HUDCast<HUDText>(m_FPSElement)) {
-            if (m_FPSElement->IsVisible() &&
-                (m_FPSCounter.IsDirty() || std::strlen(textElement->GetText()) == 0)) {
+    if (m_FPSElement && m_FPSElement->IsVisible()) {
+        if (auto *textElement = HUDCast<HUDText>(m_FPSElement.get())) {
+            if (m_FPSCounter.IsDirty() || textElement->GetText()[0] == '\0') {
                 textElement->SetText(m_FPSCounter.GetFormattedFps());
                 m_FPSCounter.ClearDirty();
             }
