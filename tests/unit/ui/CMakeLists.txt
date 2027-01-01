@@ -13,6 +13,7 @@ add_bml_test(ImGuiBackendTest
 )
 target_include_directories(ImGuiBackendTest BEFORE PRIVATE
         ${IMGUI_SOURCE_DIR}
+        ${VIRTOOLS_SDK_INCLUDE_DIR}
 )
 target_compile_definitions(ImGuiBackendTest PRIVATE
         BML_IMGUI_TEST_ENGINE_SOURCE

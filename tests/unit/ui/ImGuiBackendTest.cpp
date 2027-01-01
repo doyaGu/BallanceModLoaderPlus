@@ -1,4 +1,5 @@
 #include "imgui.h"
+#include "CKRenderContext.h"
 
 #include <gtest/gtest.h>
 
@@ -36,6 +37,27 @@ unsigned int ImGui_ImplCK2_TestCountTextureBindings(const ImTextureID *textures,
 unsigned int ImGui_ImplCK2_TestGetTextureRetryDelay(unsigned int failure_count);
 void ImGui_ImplCK2_TestCopyTextureRegion(bool use_colors, const ImU32 *src, int src_pitch,
                                          ImU32 *dst, int dst_pitch, int width, int height);
+
+CKDWORD ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATETYPE state, CKDWORD saved, CKDWORD current);
+
+
+TEST(ImGuiBackendTest, DoesNotWriteUntouchedDefaultsOrAnUnsetBlendOperation) {
+    EXPECT_EQ(ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATE_TEXTUREFACTOR, 0xff000000, 0xff000000), 0xff000000u);
+    EXPECT_EQ(ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATE_BLENDOP, 0, 0), 0u);
+    EXPECT_EQ(ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATE_BLENDOP, 0, VXBLENDOP_ADD), VXBLENDOP_ADD);
+}
+
+TEST(ImGuiBackendTest, FirstFrameCallbackCannotLeaveANonDefaultBlendOperation) {
+    for (auto op : {VXBLENDOP_SUBTRACT, VXBLENDOP_REVSUBTRACT, VXBLENDOP_MIN, VXBLENDOP_MAX}) {
+        EXPECT_EQ(ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATE_BLENDOP, 0, op), VXBLENDOP_ADD);
+        EXPECT_EQ(ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATE_BLENDOP, op, VXBLENDOP_ADD), op);
+    }
+}
+
+TEST(ImGuiBackendTest, RestoresChangedMaterialStatesIncludingZeroTextureFactor) {
+    EXPECT_EQ(ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATE_BLENDOP, VXBLENDOP_REVSUBTRACT, VXBLENDOP_ADD), VXBLENDOP_REVSUBTRACT);
+    EXPECT_EQ(ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATE_TEXTUREFACTOR, 0, 0xffffffff), 0u);
+}
 
 TEST(ImGuiBackendTest, AcceptsDrawListGeneratedByImGui) {
     ImGuiContext *previous = ImGui::GetCurrentContext();

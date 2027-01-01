@@ -17,7 +17,7 @@
 //  2025-08-20: Virtools: Changed default texture sampler to Clamp instead of Repeat/Wrap.
 
 #include "imgui.h"
-#include "UI/imgui_impl_ck2.h"
+#include "imgui_impl_ck2.h"
 
 static const unsigned int ImGui_ImplCK2_MaxIndexedVertices = 0x10000U;
 static const unsigned int ImGui_ImplCK2_MaxSegmentExpansion = 2U;
@@ -151,22 +151,13 @@ static bool ImGui_ImplCK2_ShouldUploadDrawSegment(const ImDrawCmd *commands,
            segment.VertexCount <= sliced_vertex_count * ImGui_ImplCK2_MaxSegmentExpansion;
 }
 
-#if !defined(BML_TEST_CK2_BACKEND_LOGIC)
 // Virtools
+#include "CKRenderContext.h"
+#if !defined(BML_TEST_CK2_BACKEND_LOGIC)
 #include "CKContext.h"
 #include "CKRenderManager.h"
-#include "CKRenderContext.h"
 #include "CKTexture.h"
 #include "CKMaterial.h"
-
-#include "HookUtils.h"
-
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <chrono>
 
 enum ImGui_ImplCK2_TextureFailure
@@ -248,6 +239,15 @@ static ImGui_ImplCK2_TextureLimits ImGui_ImplCK2_SelectTextureLimits(unsigned in
     };
 }
 
+static CKDWORD ImGui_ImplCK2_RestoreValue(VXRENDERSTATETYPE state, CKDWORD saved, CKDWORD current)
+{
+    // CK2 may report an unset blend operation on the first frame. A callback
+    // can change it after setup, so restore the default instead of writing zero.
+    if (state == VXRENDERSTATE_BLENDOP && saved == 0 && current != 0)
+        return VXBLENDOP_ADD;
+    return saved;
+}
+
 #if !defined(BML_TEST_CK2_BACKEND_LOGIC)
 static const VXRENDERSTATETYPE ImGui_ImplCK2_RenderStates[] = {
     VXRENDERSTATE_FILLMODE,
@@ -287,7 +287,13 @@ public:
     {
         Context->SetViewRect(ViewRect);
         for (int i = 0; i < IM_ARRAYSIZE(ImGui_ImplCK2_RenderStates); ++i)
-            Context->SetState(ImGui_ImplCK2_RenderStates[i], Values[i]);
+        {
+            const auto state = ImGui_ImplCK2_RenderStates[i];
+            const CKDWORD current = Context->GetState(state);
+            const CKDWORD value = ImGui_ImplCK2_RestoreValue(state, Values[i], current);
+            if (value != current)
+                Context->SetState(state, value);
+        }
     }
 
     ImGui_ImplCK2_RenderStateBackup(const ImGui_ImplCK2_RenderStateBackup &) = delete;
@@ -383,6 +389,11 @@ static inline ImVec2 ImGui_ImplCK2_PixelCenter(ImVec2 pos, ImVec2 offset, ImVec2
 }
 
 #if defined(BML_TEST)
+CKDWORD ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATETYPE state, CKDWORD saved, CKDWORD current)
+{
+    return ImGui_ImplCK2_RestoreValue(state, saved, current);
+}
+
 ImVec2 ImGui_ImplCK2_TestPixelCenter(ImVec2 pos, ImVec2 offset, ImVec2 scale)
 {
     return ImGui_ImplCK2_PixelCenter(pos, offset, scale);
@@ -644,7 +655,7 @@ static void ImGui_ImplCK2_RecordTextureFailure(ImGui_ImplCK2_Data *bd, ImTexture
     bd->LastTextureFailureCount = state->FailureCount;
 
     if (failure_changed || (state->FailureCount & (state->FailureCount - 1)) == 0)
-        utils::OutputDebugA("BML CK2 renderer texture %d failed during %s (attempt %u)\n",
+        IMGUI_DEBUG_LOG("CK2 renderer texture %d failed during %s (attempt %u)\n",
                             tex->UniqueID, ImGui_ImplCK2_GetTextureFailureName(failure), state->FailureCount);
 }
 
@@ -1207,7 +1218,7 @@ bool ImGui_ImplCK2_Init(CKContext *context)
     bd->TextureMaxHeight = texture_limits.Height;
 
     if (texture_limits.UsedFallback)
-        utils::OutputDebugA("BML CK2 renderer received invalid texture limits; using %dx%d\n",
+        IMGUI_DEBUG_LOG("CK2 renderer received invalid texture limits; using %dx%d\n",
                             texture_limits.Width, texture_limits.Height);
 
     return true;
