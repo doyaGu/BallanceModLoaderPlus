@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "version": "v0.3.15",
-  "packageUrl": "https://github.com/doyaGu/BallanceModLoaderPlus/releases/download/v0.3.15/BMLPlus-Update-v0.3.15.zip",
-  "manifestUrl": "https://github.com/doyaGu/BallanceModLoaderPlus/releases/download/v0.3.15/BMLPlus-Update-v0.3.15.manifest.json",
+  "version": "v0.3.14",
+  "packageUrl": "https://github.com/doyaGu/BallanceModLoaderPlus/releases/download/v0.3.14/BMLPlus-Update-v0.3.14.zip",
+  "manifestUrl": "https://github.com/doyaGu/BallanceModLoaderPlus/releases/download/v0.3.14/BMLPlus-Update-v0.3.14.manifest.json",
   "revokedVersions": [],
   "revokedManifestHashes": []
 }
