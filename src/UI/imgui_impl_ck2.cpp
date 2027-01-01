@@ -239,6 +239,18 @@ static ImGui_ImplCK2_TextureLimits ImGui_ImplCK2_SelectTextureLimits(unsigned in
     };
 }
 
+static bool ImGui_ImplCK2_NeedsRenderPass(const ImDrawData &data)
+{
+    // Callback-only lists can have no vertices or indices.
+    if (!data.CmdLists.empty())
+        return true;
+    if (data.Textures)
+        for (const auto *tex : *data.Textures)
+            if (tex->Status != ImTextureStatus_OK && tex->Status != ImTextureStatus_Destroyed)
+                return true;
+    return false;
+}
+
 static CKDWORD ImGui_ImplCK2_RestoreValue(VXRENDERSTATETYPE state, CKDWORD saved, CKDWORD current)
 {
     // CK2 may report an unset blend operation on the first frame. A callback
@@ -265,7 +277,21 @@ static bool ImGui_ImplCK2_IsResetCallback(ImDrawCallback callback)
     return callback == ImGui_ImplCK2_DrawCallback_ResetRenderState;
 }
 
+static bool ImGui_ImplCK2_NeedsViewUpdate(const VxRect &current, const VxRect &rect, bool force)
+{
+    return force || current != rect;
+}
+
 #if !defined(BML_TEST_CK2_BACKEND_LOGIC)
+static void ImGui_ImplCK2_SetViewRectIfChanged(CKRenderContext *context, VxRect &rect, bool force)
+{
+    // SetViewRect forces a projection update even when nothing changed.
+    VxRect current;
+    context->GetViewRect(current);
+    if (ImGui_ImplCK2_NeedsViewUpdate(current, rect, force))
+        context->SetViewRect(rect);
+}
+
 static const VXRENDERSTATETYPE ImGui_ImplCK2_RenderStates[] = {
     VXRENDERSTATE_FILLMODE,
     VXRENDERSTATE_SHADEMODE,
@@ -302,7 +328,7 @@ public:
 
     ~ImGui_ImplCK2_RenderStateBackup()
     {
-        Context->SetViewRect(ViewRect);
+        ImGui_ImplCK2_SetViewRectIfChanged(Context, ViewRect, ForceViewRestore);
         for (int i = 0; i < IM_ARRAYSIZE(ImGui_ImplCK2_RenderStates); ++i)
         {
             const auto state = ImGui_ImplCK2_RenderStates[i];
@@ -315,6 +341,9 @@ public:
 
     ImGui_ImplCK2_RenderStateBackup(const ImGui_ImplCK2_RenderStateBackup &) = delete;
     ImGui_ImplCK2_RenderStateBackup &operator=(const ImGui_ImplCK2_RenderStateBackup &) = delete;
+
+    // A user callback can change the native viewport behind CK2's back.
+    bool ForceViewRestore = false;
 
 private:
     CKRenderContext *Context;
@@ -406,6 +435,11 @@ static inline ImVec2 ImGui_ImplCK2_PixelCenter(ImVec2 pos, ImVec2 offset, ImVec2
 }
 
 #if defined(BML_TEST)
+bool ImGui_ImplCK2_TestNeedsRenderPass(const ImDrawData &data)
+{
+    return ImGui_ImplCK2_NeedsRenderPass(data);
+}
+
 CKDWORD ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATETYPE state, CKDWORD saved, CKDWORD current)
 {
     return ImGui_ImplCK2_RestoreValue(state, saved, current);
@@ -419,6 +453,11 @@ void ImGui_ImplCK2_TestRegisterDrawCallbacks(ImGuiPlatformIO &platform_io)
 bool ImGui_ImplCK2_TestIsResetCallback(ImDrawCallback callback)
 {
     return ImGui_ImplCK2_IsResetCallback(callback);
+}
+
+bool ImGui_ImplCK2_TestNeedsViewUpdate(const VxRect &current, const VxRect &rect, bool force)
+{
+    return ImGui_ImplCK2_NeedsViewUpdate(current, rect, force);
 }
 
 ImVec2 ImGui_ImplCK2_TestPixelCenter(ImVec2 pos, ImVec2 offset, ImVec2 scale)
@@ -718,7 +757,7 @@ static bool ImGui_ImplCK2_ValidateUpdateRects(const ImTextureData *tex)
     return true;
 }
 
-static void ImGui_ImplCK2_SetupRenderState(ImDrawData *draw_data)
+static void ImGui_ImplCK2_SetupRenderState(ImDrawData *draw_data, bool force_view = false)
 {
     ImGui_ImplCK2_Data *bd = ImGui_ImplCK2_GetBackendData();
     CKRenderContext *dev = bd->RenderContext;
@@ -726,7 +765,7 @@ static void ImGui_ImplCK2_SetupRenderState(ImDrawData *draw_data)
     // Setup viewport
     VxRect viewport(0, 0, draw_data->DisplaySize.x * draw_data->FramebufferScale.x,
                         draw_data->DisplaySize.y * draw_data->FramebufferScale.y);
-    dev->SetViewRect(viewport);
+    ImGui_ImplCK2_SetViewRectIfChanged(dev, viewport, force_view);
 
     // Setup render state: alpha-blending, no face culling, no depth testing, shade mode
     dev->SetState(VXRENDERSTATE_FILLMODE, VXFILL_SOLID);
@@ -971,6 +1010,9 @@ static void ImGui_ImplCK2_RenderDrawDataInternal(ImDrawData *draw_data, ImGui_Im
 {
     CKRenderContext *dev = bd->RenderContext;
 
+    if (!ImGui_ImplCK2_NeedsRenderPass(*draw_data))
+        return;
+
     ImGui_ImplCK2_RenderStateBackup state_backup(dev);
     // Catch up with texture updates. Most of the times, the list will have 1 element with an OK status, aka nothing to do.
     // (This almost always points to ImGui::GetPlatformIO().Textures[] but is part of ImDrawData to allow overriding or disabling texture updates).
@@ -978,6 +1020,9 @@ static void ImGui_ImplCK2_RenderDrawDataInternal(ImDrawData *draw_data, ImGui_Im
         for (ImTextureData *tex : *draw_data->Textures)
             if (tex->Status != ImTextureStatus_OK)
                 ImGui_ImplCK2_UpdateTexture(tex);
+
+    if (draw_data->CmdLists.empty())
+        return;
 
     // Setup desired render state
     ImGui_ImplCK2_SetupRenderState(draw_data);
@@ -1029,12 +1074,13 @@ static void ImGui_ImplCK2_RenderDrawDataInternal(ImDrawData *draw_data, ImGui_Im
                 // User callback, registered via ImDrawList::AddCallback()
                 if (ImGui_ImplCK2_IsResetCallback(pcmd->UserCallback))
                 {
-                    ImGui_ImplCK2_SetupRenderState(draw_data);
+                    ImGui_ImplCK2_SetupRenderState(draw_data, true);
                     ++metrics->RenderStateSetupCount;
                     texture_binding.Invalidate();
                 }
                 else
                 {
+                    state_backup.ForceViewRestore = true;
                     pcmd->UserCallback(cmd_list, pcmd);
                     segment_upload_attempted = false;
                     segment_data = NULL;

@@ -38,9 +38,19 @@ unsigned int ImGui_ImplCK2_TestGetTextureRetryDelay(unsigned int failure_count);
 void ImGui_ImplCK2_TestCopyTextureRegion(bool use_colors, const ImU32 *src, int src_pitch,
                                          ImU32 *dst, int dst_pitch, int width, int height);
 
+bool ImGui_ImplCK2_TestNeedsRenderPass(const ImDrawData &data);
 CKDWORD ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATETYPE state, CKDWORD saved, CKDWORD current);
 void ImGui_ImplCK2_TestRegisterDrawCallbacks(ImGuiPlatformIO &platform_io);
 bool ImGui_ImplCK2_TestIsResetCallback(ImDrawCallback callback);
+bool ImGui_ImplCK2_TestNeedsViewUpdate(const VxRect &current, const VxRect &rect, bool force);
+
+TEST(ImGuiBackendTest, PreservesOffsetsAndHonorsExplicitViewportReset) {
+    const VxRect original(7, 8, 1031, 776), fullscreen(0, 0, 1024, 768);
+    EXPECT_TRUE(ImGui_ImplCK2_TestNeedsViewUpdate(original, fullscreen, false));
+    EXPECT_TRUE(ImGui_ImplCK2_TestNeedsViewUpdate(fullscreen, original, false));
+    EXPECT_FALSE(ImGui_ImplCK2_TestNeedsViewUpdate(fullscreen, fullscreen, false));
+    EXPECT_TRUE(ImGui_ImplCK2_TestNeedsViewUpdate(fullscreen, fullscreen, true));
+}
 
 TEST(ImGuiBackendTest, DoesNotWriteUntouchedDefaultsOrAnUnsetBlendOperation) {
     EXPECT_EQ(ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATE_TEXTUREFACTOR, 0xff000000, 0xff000000), 0xff000000u);
@@ -88,6 +98,40 @@ TEST(ImGuiBackendTest, RecognizesStandardAndLegacyResetCallbacksOnly) {
     ImGui::SetCurrentContext(previous);
 }
 
+TEST(ImGuiBackendTest, EmptyFramesStillServicePendingTextures) {
+    ImDrawData data;
+    EXPECT_FALSE(ImGui_ImplCK2_TestNeedsRenderPass(data));
+    ImTextureData texture;
+    ImVector<ImTextureData *> textures;
+    textures.push_back(&texture);
+    data.Textures = &textures;
+    EXPECT_FALSE(ImGui_ImplCK2_TestNeedsRenderPass(data));
+    for (auto status : {ImTextureStatus_WantCreate, ImTextureStatus_WantUpdates, ImTextureStatus_WantDestroy}) {
+        texture.SetStatus(status);
+        EXPECT_TRUE(ImGui_ImplCK2_TestNeedsRenderPass(data));
+    }
+    texture.SetStatus(ImTextureStatus_OK);
+    EXPECT_FALSE(ImGui_ImplCK2_TestNeedsRenderPass(data));
+}
+
+TEST(ImGuiBackendTest, CallbackOnlyListsRequireDrawingEvenWithoutIndices) {
+    ImGuiContext *previous = ImGui::GetCurrentContext();
+    ImGuiContext *context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(context);
+    ImGuiIO &io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(800, 600);
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    ImGui::NewFrame();
+    ImGui::GetForegroundDrawList()->AddCallback([](const ImDrawList *, const ImDrawCmd *) {}, nullptr);
+    ImGui::Render();
+    const auto *data = ImGui::GetDrawData();
+    EXPECT_EQ(data->TotalIdxCount, 0);
+    EXPECT_TRUE(ImGui_ImplCK2_TestNeedsRenderPass(*data));
+    ImGui::DestroyContext(context);
+    ImGui::SetCurrentContext(previous);
+}
+
 TEST(ImGuiBackendTest, AcceptsDrawListGeneratedByImGui) {
     ImGuiContext *previous = ImGui::GetCurrentContext();
     ImGuiContext *context = ImGui::CreateContext();
@@ -106,6 +150,7 @@ TEST(ImGuiBackendTest, AcceptsDrawListGeneratedByImGui) {
     const ImDrawData *data = ImGui::GetDrawData();
     EXPECT_EQ(data->CmdLists.Size, 1);
     EXPECT_GT(data->TotalIdxCount, 0);
+    EXPECT_TRUE(ImGui_ImplCK2_TestNeedsRenderPass(*data));
     EXPECT_TRUE(ImGui_ImplCK2_TestShouldUploadDrawSegment(
         list->CmdBuffer.Data, list->CmdBuffer.Size, list->IdxBuffer.Data,
         list->IdxBuffer.Size, 0, list->VtxBuffer.Size));
