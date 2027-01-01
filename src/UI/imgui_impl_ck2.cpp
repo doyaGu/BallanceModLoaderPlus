@@ -248,6 +248,23 @@ static CKDWORD ImGui_ImplCK2_RestoreValue(VXRENDERSTATETYPE state, CKDWORD saved
     return saved;
 }
 
+// The render loop recognizes this callback and re-applies the current draw data.
+static void ImGui_ImplCK2_DrawCallback_ResetRenderState(const ImDrawList *, const ImDrawCmd *) {}
+
+static void ImGui_ImplCK2_RegisterDrawCallbacks(ImGuiPlatformIO &platform_io)
+{
+    platform_io.DrawCallback_ResetRenderState = ImGui_ImplCK2_DrawCallback_ResetRenderState;
+}
+
+static bool ImGui_ImplCK2_IsResetCallback(ImDrawCallback callback)
+{
+#ifndef IMGUI_DISABLE_OBSOLETE_FUNCTIONS
+    if (callback == ImDrawCallback_ResetRenderState)
+        return true;
+#endif
+    return callback == ImGui_ImplCK2_DrawCallback_ResetRenderState;
+}
+
 #if !defined(BML_TEST_CK2_BACKEND_LOGIC)
 static const VXRENDERSTATETYPE ImGui_ImplCK2_RenderStates[] = {
     VXRENDERSTATE_FILLMODE,
@@ -392,6 +409,16 @@ static inline ImVec2 ImGui_ImplCK2_PixelCenter(ImVec2 pos, ImVec2 offset, ImVec2
 CKDWORD ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATETYPE state, CKDWORD saved, CKDWORD current)
 {
     return ImGui_ImplCK2_RestoreValue(state, saved, current);
+}
+
+void ImGui_ImplCK2_TestRegisterDrawCallbacks(ImGuiPlatformIO &platform_io)
+{
+    ImGui_ImplCK2_RegisterDrawCallbacks(platform_io);
+}
+
+bool ImGui_ImplCK2_TestIsResetCallback(ImDrawCallback callback)
+{
+    return ImGui_ImplCK2_IsResetCallback(callback);
 }
 
 ImVec2 ImGui_ImplCK2_TestPixelCenter(ImVec2 pos, ImVec2 offset, ImVec2 scale)
@@ -1000,8 +1027,7 @@ static void ImGui_ImplCK2_RenderDrawDataInternal(ImDrawData *draw_data, ImGui_Im
             if (pcmd->UserCallback)
             {
                 // User callback, registered via ImDrawList::AddCallback()
-                // (ImDrawCallback_ResetRenderState is a special callback value used by the user to request the renderer to reset render state.)
-                if (pcmd->UserCallback == ImDrawCallback_ResetRenderState)
+                if (ImGui_ImplCK2_IsResetCallback(pcmd->UserCallback))
                 {
                     ImGui_ImplCK2_SetupRenderState(draw_data);
                     ++metrics->RenderStateSetupCount;
@@ -1209,6 +1235,7 @@ bool ImGui_ImplCK2_Init(CKContext *context)
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;  // We can honor ImGuiPlatformIO::Textures[] requests during render.
 
     ImGuiPlatformIO &platform_io = ImGui::GetPlatformIO();
+    ImGui_ImplCK2_RegisterDrawCallbacks(platform_io);
     platform_io.Renderer_TextureMaxWidth = texture_limits.Width;
     platform_io.Renderer_TextureMaxHeight = texture_limits.Height;
 

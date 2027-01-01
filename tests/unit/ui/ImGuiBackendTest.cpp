@@ -39,7 +39,8 @@ void ImGui_ImplCK2_TestCopyTextureRegion(bool use_colors, const ImU32 *src, int 
                                          ImU32 *dst, int dst_pitch, int width, int height);
 
 CKDWORD ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATETYPE state, CKDWORD saved, CKDWORD current);
-
+void ImGui_ImplCK2_TestRegisterDrawCallbacks(ImGuiPlatformIO &platform_io);
+bool ImGui_ImplCK2_TestIsResetCallback(ImDrawCallback callback);
 
 TEST(ImGuiBackendTest, DoesNotWriteUntouchedDefaultsOrAnUnsetBlendOperation) {
     EXPECT_EQ(ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATE_TEXTUREFACTOR, 0xff000000, 0xff000000), 0xff000000u);
@@ -57,6 +58,34 @@ TEST(ImGuiBackendTest, FirstFrameCallbackCannotLeaveANonDefaultBlendOperation) {
 TEST(ImGuiBackendTest, RestoresChangedMaterialStatesIncludingZeroTextureFactor) {
     EXPECT_EQ(ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATE_BLENDOP, VXBLENDOP_REVSUBTRACT, VXBLENDOP_ADD), VXBLENDOP_REVSUBTRACT);
     EXPECT_EQ(ImGui_ImplCK2_TestRestoreValue(VXRENDERSTATE_TEXTUREFACTOR, 0, 0xffffffff), 0u);
+}
+
+TEST(ImGuiBackendTest, RecognizesStandardAndLegacyResetCallbacksOnly) {
+    ImGuiContext *previous = ImGui::GetCurrentContext();
+    ImGuiContext *context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(context);
+    ImGuiPlatformIO &platform = ImGui::GetPlatformIO();
+    ImGui_ImplCK2_TestRegisterDrawCallbacks(platform);
+    EXPECT_NE(platform.DrawCallback_ResetRenderState, nullptr);
+    EXPECT_FALSE(ImGui_ImplCK2_TestIsResetCallback(nullptr));
+    EXPECT_FALSE(ImGui_ImplCK2_TestIsResetCallback([](const ImDrawList *, const ImDrawCmd *cmd) {
+        ADD_FAILURE() << cmd;
+    }));
+    if (platform.DrawCallback_ResetRenderState) {
+        ImDrawList list(ImGui::GetDrawListSharedData());
+        list._ResetForNewFrame();
+        list.AddCallback(platform.DrawCallback_ResetRenderState, nullptr);
+        EXPECT_TRUE(ImGui_ImplCK2_TestIsResetCallback(list.CmdBuffer[0].UserCallback));
+#ifndef IMGUI_DISABLE_OBSOLETE_FUNCTIONS
+        list.AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+        EXPECT_EQ(list.CmdBuffer[1].UserCallback, platform.DrawCallback_ResetRenderState);
+        EXPECT_TRUE(ImGui_ImplCK2_TestIsResetCallback(ImDrawCallback_ResetRenderState));
+#endif
+    }
+    platform.ClearRendererHandlers();
+    EXPECT_EQ(platform.DrawCallback_ResetRenderState, nullptr);
+    ImGui::DestroyContext(context);
+    ImGui::SetCurrentContext(previous);
 }
 
 TEST(ImGuiBackendTest, AcceptsDrawListGeneratedByImGui) {
